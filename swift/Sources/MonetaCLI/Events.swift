@@ -6,7 +6,7 @@ struct Events: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Create, list, show, edit, delete and undo events.",
         subcommands: [
-            Create.self, List.self, Show.self, Edit.self, Respond.self, Join.self, Delete.self, Undo.self,
+            Create.self, List.self, Show.self, Instances.self, Edit.self, Respond.self, Join.self, Delete.self, Undo.self,
             Move.self, Copy.self, Duplicate.self, Import.self, Export.self,
         ]
     )
@@ -23,6 +23,7 @@ struct Events: AsyncParsableCommand {
         @Option var location: String?
         @Option var notes: String?
         @OptionGroup var details: EventDetailOptions
+        @Option(name: .customLong("repeat"), help: "daily, weekdays, weekly, monthly, yearly or an RRULE.") var repeatRule: String?
 
         func validate() throws {
             guard [end != nil, length != nil, allDay].filter({ $0 }).count == 1 else {
@@ -36,6 +37,7 @@ struct Events: AsyncParsableCommand {
             draft.location = location
             draft.notes = notes
             try details.resolve().apply(to: &draft)
+            draft.recurrence = try repeatRule.map { try Repeat.recurrence($0, first: draft.time) }
             try await global.output.receipt(moneta.send(.event(.create(draft))), "created", moneta)
         }
 
@@ -76,7 +78,8 @@ struct Events: AsyncParsableCommand {
 
     struct Edit: AsyncParsableCommand {
         @OptionGroup var global: GlobalOptions
-        @Argument var id: EventID
+        @Argument(help: "<id>, or <id>@<date or ISO start> for one occurrence of a repeating event.") var ref: OccurrenceRef
+        @Option(help: "For a repeating event: this, following or all.") var scope: ScopeOption?
         @Option var title: String?
         @Option(help: "When: fri 1pm, tomorrow, YYYY-MM-DD or an ISO 8601 instant.") var start: String?
         @Option var end: String?
@@ -87,17 +90,17 @@ struct Events: AsyncParsableCommand {
 
         func run() async throws {
             let moneta = try await global.open()
-            let current = try await moneta.occurrence(id)
+            let (target, current) = try await moneta.target(ref, scope: scope)
             let time = try retimed(current.event.time)
             let resolved = try details.resolve(against: current.event, removingGuests: removedGuests)
-            let receipt = try await moneta.send(.event(.edit(.event(id)) { [title, location, notes] event in
+            let receipt = try await moneta.send(.event(.edit(target) { [title, location, notes] event in
                 resolved.apply(to: &event)
                 if let title { event.title = title }
                 if let time { event.time = time }
                 if let location { event.location = location }
                 if let notes { event.notes = notes }
             }))
-            await global.output.receipt(receipt, "edited", moneta, id)
+            await global.output.receipt(receipt, "edited", moneta, target.singleEvent)
         }
 
         private func retimed(_ time: EventTime) throws -> EventTime? {
@@ -117,11 +120,13 @@ struct Events: AsyncParsableCommand {
 
     struct Delete: AsyncParsableCommand {
         @OptionGroup var global: GlobalOptions
-        @Argument var id: EventID
+        @Argument(help: "<id>, or <id>@<date or ISO start> for one occurrence of a repeating event.") var ref: OccurrenceRef
+        @Option(help: "For a repeating event: this, following or all.") var scope: ScopeOption?
 
         func run() async throws {
             let moneta = try await global.open()
-            try await global.output.receipt(moneta.send(.event(.delete(.event(id)))), "deleted", moneta, id)
+            let (target, _) = try await moneta.target(ref, scope: scope)
+            try await global.output.receipt(moneta.send(.event(.delete(target))), "deleted", moneta, target.singleEvent)
         }
     }
 

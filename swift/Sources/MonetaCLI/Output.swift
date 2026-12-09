@@ -59,7 +59,7 @@ struct Output {
     }
 
     func line(_ occurrence: Occurrence) -> String {
-        [occurrence.event.id.description, when(occurrence.time), occurrence.event.title,
+        [occurrence.id.ref, when(occurrence.time), occurrence.event.title,
          "[\(occurrence.calendar.name)]", occurrence.sync.rawValue].joined(separator: "  ")
     }
 
@@ -141,7 +141,7 @@ struct EventJSON: Encodable {
 
     init(_ occurrence: Occurrence) {
         let event = occurrence.event
-        id = event.id.description
+        id = occurrence.id.ref
         title = event.title
         calendar = occurrence.calendar.id.remote
         location = event.location

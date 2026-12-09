@@ -62,7 +62,14 @@ extension Events {
             let calendar = try await moneta.calendar(named: cal)
             let agenda = await moneta.agenda(in: DateInterval(start: start, end: end)).first { _ in true }
             var seen = Set<EventID>()
-            let events = (agenda?.occurrences ?? []).filter { $0.calendar.id == calendar.id }.map(\.event).filter { seen.insert($0.id).inserted }
+            var events: [Event] = []
+            for occurrence in agenda?.occurrences ?? [] where occurrence.calendar.id == calendar.id && seen.insert(occurrence.id.event).inserted {
+                guard case .instance(let key) = occurrence.id else {
+                    events.append(occurrence.event)
+                    continue
+                }
+                events.append(try await moneta.occurrence(key.series).event)
+            }
             let text = ICalendarCodec.encode(events, calendarName: calendar.name)
             do {
                 try text.write(to: URL(filePath: out), atomically: true, encoding: .utf8)
