@@ -5,13 +5,17 @@ struct Output {
     let json: Bool
 
     func receipt(_ receipt: Receipt, _ verb: String, _ moneta: Moneta, _ target: EventID? = nil) async {
-        let created = receipt.created.lazy.compactMap { if case .event(let id) = $0 { id } else { nil } }.first
-        let occurrence: Occurrence? = if let id = target ?? created { await moneta.event(id).first { _ in true } ?? nil } else { nil }
-        if json {
-            return emit(ReceiptJSON(receipt: receipt.id.description, canUndo: receipt.canUndo, event: occurrence.map(EventJSON.init)))
-        }
+        let (details, occurrence) = await receiptDetails(receipt, moneta, target)
+        if json { return emit(details) }
         print("\(verb)  receipt \(receipt.id)")
         if let occurrence { print(line(occurrence)) }
+    }
+
+    func receiptDetails(_ receipt: Receipt, _ moneta: Moneta, _ target: EventID? = nil) async -> (ReceiptJSON, Occurrence?) {
+        let created = receipt.created.lazy.compactMap { if case .event(let id) = $0 { id } else { nil } }.first
+        let occurrence: Occurrence? = if let id = target ?? created { await moneta.event(id).first { _ in true } ?? nil } else { nil }
+        let details = ReceiptJSON(receipt: receipt.id.description, canUndo: receipt.canUndo, event: occurrence.map(EventJSON.init))
+        return (details, occurrence)
     }
 
     func list(_ occurrences: [Occurrence]) {
@@ -54,12 +58,12 @@ struct Output {
         return (parts + [item.lastError].compactMap { $0 }).joined(separator: "  ")
     }
 
-    private func line(_ occurrence: Occurrence) -> String {
+    func line(_ occurrence: Occurrence) -> String {
         [occurrence.event.id.description, when(occurrence.time), occurrence.event.title,
          "[\(occurrence.calendar.name)]", occurrence.sync.rawValue].joined(separator: "  ")
     }
 
-    private func when(_ time: EventTime) -> String {
+    func when(_ time: EventTime) -> String {
         switch time {
         case .timed(let range):
             let sameDay = Calendar.current.isDate(range.start, inSameDayAs: range.end)
@@ -70,14 +74,14 @@ struct Output {
         }
     }
 
-    private func format(_ date: Date, _ pattern: String) -> String {
+    func format(_ date: Date, _ pattern: String) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = pattern
         return formatter.string(from: date)
     }
 
-    private func emit(_ value: some Encodable) {
+    func emit(_ value: some Encodable) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         print(String(decoding: (try? encoder.encode(value)) ?? Data(), as: UTF8.self))
@@ -118,13 +122,13 @@ private struct OutboxJSON: Encodable {
     }
 }
 
-private struct ReceiptJSON: Encodable {
+struct ReceiptJSON: Encodable {
     let receipt: String
     let canUndo: Bool
     let event: EventJSON?
 }
 
-private struct EventJSON: Encodable {
+struct EventJSON: Encodable {
     let id: String
     let title: String
     let calendar: String

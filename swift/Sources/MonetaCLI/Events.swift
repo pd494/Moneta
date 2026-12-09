@@ -11,7 +11,7 @@ struct Events: AsyncParsableCommand {
     struct Create: AsyncParsableCommand {
         @OptionGroup var global: GlobalOptions
         @Argument var title: String
-        @Option(help: "ISO 8601 instant or YYYY-MM-DD.") var start: String
+        @Option(help: "When: fri 1pm, tomorrow, YYYY-MM-DD or an ISO 8601 instant.") var start: String
         @Option var end: String?
         @Option(name: .customLong("for"), help: "Length such as 45m or 1h30m.") var length: String?
         @Flag var allDay = false
@@ -36,11 +36,11 @@ struct Events: AsyncParsableCommand {
 
         private func time() throws -> EventTime {
             if allDay {
-                let first = try When.day(start)
+                let first = try When.argument(start).civilDay
                 return .allDay(try DayRange(first: first, endExclusive: first.adding(days: days)))
             }
-            let from = try When.instant(start)
-            let to = try end.map(When.instant) ?? from.addingTimeInterval(When.seconds(length ?? ""))
+            let from = try When.argument(start).startInstant
+            let to = try end.map { try When.argument($0).startInstant } ?? from.addingTimeInterval(Length.seconds(length ?? ""))
             return .timed(try TimedRange(start: from, end: to, zone: .current))
         }
     }
@@ -51,8 +51,8 @@ struct Events: AsyncParsableCommand {
         @Option(help: "Last day (inclusive) or instant. Default: a week after --from.") var to: String?
 
         func run() async throws {
-            let start = try from.map(When.instant) ?? Calendar.current.startOfDay(for: .now)
-            let end = try to.map(When.rangeEnd) ?? start.addingTimeInterval(7 * 86_400)
+            let start = try from.map { try When.argument($0).startInstant } ?? Calendar.current.startOfDay(for: .now)
+            let end = try to.map { try When.argument($0).rangeEndInstant } ?? start.addingTimeInterval(7 * 86_400)
             guard end > start else { throw ValidationError("--to must be after --from.") }
             let moneta = try await global.open()
             let agenda = await moneta.agenda(in: DateInterval(start: start, end: end)).first { _ in true }
@@ -73,7 +73,7 @@ struct Events: AsyncParsableCommand {
         @OptionGroup var global: GlobalOptions
         @Argument var id: EventID
         @Option var title: String?
-        @Option var start: String?
+        @Option(help: "When: fri 1pm, tomorrow, YYYY-MM-DD or an ISO 8601 instant.") var start: String?
         @Option var end: String?
         @Option var location: String?
         @Option var notes: String?
@@ -95,12 +95,12 @@ struct Events: AsyncParsableCommand {
             guard start != nil || end != nil else { return nil }
             switch time {
             case .timed(let range):
-                let from = try start.map(When.instant) ?? range.start
-                let to = try end.map(When.instant) ?? from.addingTimeInterval(range.end.timeIntervalSince(range.start))
+                let from = try start.map { try When.argument($0).startInstant } ?? range.start
+                let to = try end.map { try When.argument($0).startInstant } ?? from.addingTimeInterval(range.end.timeIntervalSince(range.start))
                 return .timed(try TimedRange(start: from, end: to, startZone: range.startZone, endZone: range.endZone))
             case .allDay(let days):
-                let first = try start.map(When.day) ?? days.first
-                let last = try end.map(When.day) ?? first.adding(days: days.dayCount - 1)
+                let first = try start.map { try When.argument($0).civilDay } ?? days.first
+                let last = try end.map { try When.argument($0).civilDay } ?? first.adding(days: days.dayCount - 1)
                 return .allDay(try DayRange(first: first, endExclusive: last.adding(days: 1)))
             }
         }
