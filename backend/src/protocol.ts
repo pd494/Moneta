@@ -1,7 +1,33 @@
+import { isCivilDay, recordSchemas } from "./records";
+
 export type Brand<T, B extends string> = T & { readonly __brand: B };
 export type UserKey = Brand<string, "UserKey">;
 export type IdentityProvider = "dev";
 export type Identity = Brand<`${IdentityProvider}:${string}`, "Identity">;
+
+export type PatchId = Brand<string, "PatchId">;
+export type Seq = Brand<number, "Seq">;
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+export type RecordKind = "todo" | "list" | "todoOccurrence" | "settings";
+
+export type RecordPatch =
+  | { patchId: PatchId; kind: RecordKind; id: string; set: Record<string, Json> }
+  | { patchId: PatchId; kind: RecordKind; id: string; delete: true };
+
+export interface StoredRecord {
+  kind: RecordKind;
+  id: string;
+  body: Record<string, Json>;
+  seq: Seq;
+  deletedAt: number | null;
+}
+
+export interface PatchAck {
+  patchId: PatchId;
+  seq: Seq;
+}
+
+export type ChangesResponse = { seq: Seq; records: StoredRecord[] } | { resync: true };
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -22,6 +48,12 @@ export interface MeResponse {
 const SESSION_SECRET_BYTES = 32;
 const USER_KEY_PATTERN = /^[0-9a-f]{64}$/;
 const BEARER_TOKEN_PATTERN = /^Bearer mt_([0-9a-f]{64})\.([A-Za-z0-9_-]{43})$/;
+const MAX_PATCHES_PER_REQUEST = 200;
+const RECORD_KINDS: readonly RecordKind[] = ["todo", "list", "todoOccurrence", "settings"];
+const RECORD_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
+const OCCURRENCE_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}:(\d{4}-\d{2}-\d{2})$/;
+const SETTINGS_ID = "user";
+const SINCE_PATTERN = /^\d{1,15}$/;
 const DEV_IDENTITY_PATTERN = /^dev:[A-Za-z0-9._-]{1,64}$/;
 
 export function userKeyFromDigest(digest: ArrayBuffer): UserKey {
@@ -60,4 +92,71 @@ export function parseDevSessionRequest(body: unknown): ParseResult<Identity> {
     return { ok: false, error: "identity must look like dev:<name>" };
   }
   return { ok: true, value: identity as Identity };
+}
+
+function isRecordKind(value: unknown): value is RecordKind {
+  return RECORD_KINDS.some((kind) => kind === value);
+}
+
+function isJsonObject(value: unknown): value is Record<string, Json> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isRecordId(kind: RecordKind, id: string): boolean {
+  if (kind === "settings") return id === SETTINGS_ID;
+  if (kind === "todoOccurrence") {
+    const match = OCCURRENCE_ID_PATTERN.exec(id);
+    return match !== null && isCivilDay(match[1] ?? "");
+  }
+  return RECORD_ID_PATTERN.test(id);
+}
+
+function parsePatch(candidate: unknown, index: number): ParseResult<RecordPatch> {
+  const fail = (error: string): ParseResult<RecordPatch> => ({ ok: false, error: `patches[${index}]: ${error}` });
+  if (!isJsonObject(candidate)) return fail("must be an object");
+  const { patchId, kind, id, set } = candidate;
+  if (typeof patchId !== "string" || !RECORD_ID_PATTERN.test(patchId)) return fail("patchId is malformed");
+  if (!isRecordKind(kind)) return fail("kind is unknown");
+  if (typeof id !== "string" || !isRecordId(kind, id)) return fail(`id is not valid for ${kind}`);
+  const base = { patchId: patchId as PatchId, kind, id };
+
+  if ("delete" in candidate) {
+    if (candidate["delete"] !== true || "set" in candidate) return fail("delete must be true and cannot be combined with set");
+    return { ok: true, value: { ...base, delete: true } };
+  }
+  if (!isJsonObject(set) || Object.keys(set).length === 0) return fail("set must be an object with at least one field");
+  const schema = recordSchemas[kind];
+  for (const [field, value] of Object.entries(set)) {
+    if (!Object.hasOwn(schema, field)) return fail(`${kind} has no field ${field}`);
+    if (schema[field]?.(value) !== true) return fail(`${kind}.${field} is invalid`);
+  }
+  return { ok: true, value: { ...base, set } };
+}
+
+export function parsePatches(body: unknown): ParseResult<RecordPatch[]> {
+  if (!isJsonObject(body) || !Array.isArray(body["patches"])) return { ok: false, error: "body must be an object with a patches array" };
+  const candidates: unknown[] = body["patches"];
+  if (candidates.length === 0 || candidates.length > MAX_PATCHES_PER_REQUEST) {
+    return { ok: false, error: `patches must hold 1 to ${MAX_PATCHES_PER_REQUEST} entries` };
+  }
+  const patches: RecordPatch[] = [];
+  for (const [index, candidate] of candidates.entries()) {
+    const parsed = parsePatch(candidate, index);
+    if (!parsed.ok) return parsed;
+    patches.push(parsed.value);
+  }
+  return { ok: true, value: patches };
+}
+
+export function parseSince(raw: string | null): ParseResult<Seq> {
+  if (raw === null) return { ok: true, value: 0 as Seq };
+  if (!SINCE_PATTERN.test(raw)) return { ok: false, error: "since must be a non-negative integer" };
+  return { ok: true, value: Number(raw) as Seq };
+}
+
+export function parseStoredRecord(row: { kind: string; id: string; body: string; seq: number; deleted_at: number | null }): ParseResult<StoredRecord> {
+  const body: unknown = JSON.parse(row.body);
+  if (!isRecordKind(row.kind)) return { ok: false, error: "stored record kind is unknown" };
+  if (!isJsonObject(body)) return { ok: false, error: "stored record body is not an object" };
+  return { ok: true, value: { kind: row.kind, id: row.id, body, seq: row.seq as Seq, deletedAt: row.deleted_at } };
 }

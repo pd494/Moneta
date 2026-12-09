@@ -1,0 +1,14 @@
+{
+  "seq": 4,
+  "records": [
+    { "kind": "list", "id": "inbox", "body": { "name": "Inbox", "orderKey": "a0" }, "seq": 1, "deletedAt": null },
+    {
+      "kind": "todo",
+      "id": "t-001",
+      "body": { "title": "Write report", "listId": "inbox", "orderKey": "a0", "due": { "day": "2026-12-09" }, "estimateMinutes": 45 },
+      "seq": 2,
+      "deletedAt": null
+    },
+    { "kind": "todo", "id": "t-002", "body": {}, "seq": 4, "deletedAt": 1700000000000 }
+  ]
+}

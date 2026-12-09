@@ -1,11 +1,15 @@
 import { DurableObject, RpcTarget } from "cloudflare:workers";
 import type { Env } from "./worker";
+import { Records, RECORD_MIGRATION_STATEMENTS } from "./records";
 import {
   formatSessionToken,
   newSessionSecret,
   parseStoredUser,
   type Identity,
   type MeResponse,
+  type PatchAck,
+  type RecordPatch,
+  type Seq,
   type UserKey,
 } from "./protocol";
 
@@ -33,6 +37,7 @@ export const MIGRATIONS: readonly Migration[] = [
        )`,
     ],
   },
+  { version: 2, statements: RECORD_MIGRATION_STATEMENTS },
 ];
 
 export function runMigrations(storage: DurableObjectStorage, migrations: readonly Migration[] = MIGRATIONS): number[] {
@@ -55,10 +60,12 @@ async function hashSecret(secret: string): Promise<ArrayBuffer> {
 
 export class UserDO extends DurableObject<Env> {
   private readonly sql: SqlStorage;
+  private readonly records: Records;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    this.records = new Records(ctx.storage);
     ctx.blockConcurrencyWhile(async () => {
       runMigrations(ctx.storage);
     });
@@ -80,16 +87,27 @@ export class UserDO extends DurableObject<Env> {
     const row = this.sql.exec<{ user_key: string; identity: string }>("SELECT user_key, identity FROM user WHERE id = 1").one();
     const stored = parseStoredUser(row);
     if (!stored.ok) throw new Error(stored.error);
-    return new AuthedUser(stored.value);
+    return new AuthedUser(stored.value, this.records);
   }
 }
 
 export class AuthedUser extends RpcTarget {
-  constructor(private readonly profile: MeResponse) {
+  constructor(
+    private readonly profile: MeResponse,
+    private readonly records: Records,
+  ) {
     super();
   }
 
   me(): MeResponse {
     return this.profile;
+  }
+
+  applyPatches(patches: RecordPatch[]): PatchAck[] {
+    return this.records.apply(patches, Date.now());
+  }
+
+  changesSince(since: Seq): string {
+    return JSON.stringify(this.records.since(since));
   }
 }

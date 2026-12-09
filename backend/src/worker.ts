@@ -1,5 +1,7 @@
 import {
   parseDevSessionRequest,
+  parsePatches,
+  parseSince,
   parseSessionToken,
   userKeyFromDigest,
   type ClientConfig,
@@ -24,6 +26,8 @@ type Route =(request: Request, env: Env) => Promise<Response> | Response;
 const routes = new Map<string, Route>([
   ["GET /v1/config", (_request, env) => Response.json(clientConfig(env))],
   ["GET /v1/me", (request, env) => asUser(request, env, async (user) => Response.json(await user.me()))],
+  ["POST /v1/records/patches", postPatches],
+  ["GET /v1/records", getRecords],
   ["POST /v1/dev/session", devSession],
 ]);
 
@@ -74,4 +78,26 @@ async function devSession(request: Request, env: Env): Promise<Response> {
   const userKey = await userKeyFor(identity.value, env);
   const session = await env.USER.getByName(userKey).signIn(userKey, identity.value);
   return Response.json({ session });
+}
+
+async function postPatches(request: Request, env: Env): Promise<Response> {
+  const body: unknown = await request.json().catch(() => undefined);
+  return asUser(request, env, async (user) => {
+    const patches = parsePatches(body);
+    if (!patches.ok) return rejectAfterAuthenticating(user, patches.error);
+    return Response.json({ acks: await user.applyPatches(patches.value) });
+  });
+}
+
+function getRecords(request: Request, env: Env): Promise<Response> {
+  const since = parseSince(new URL(request.url).searchParams.get("since"));
+  return asUser(request, env, async (user) => {
+    if (!since.ok) return rejectAfterAuthenticating(user, since.error);
+    return new Response(await user.changesSince(since.value), { headers: { "content-type": "application/json" } });
+  });
+}
+
+async function rejectAfterAuthenticating(user: PendingUser, error: string): Promise<Response> {
+  await user.me();
+  return failure(error, 400);
 }

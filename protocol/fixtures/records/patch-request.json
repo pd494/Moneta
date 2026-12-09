@@ -1,0 +1,13 @@
+{
+  "patches": [
+    { "patchId": "p-001", "kind": "list", "id": "inbox", "set": { "name": "Inbox", "orderKey": "a0" } },
+    {
+      "patchId": "p-002",
+      "kind": "todo",
+      "id": "t-001",
+      "set": { "title": "Write report", "listId": "inbox", "orderKey": "a0", "due": { "day": "2026-12-09" }, "estimateMinutes": 45 }
+    },
+    { "patchId": "p-003", "kind": "todo", "id": "t-002", "set": { "title": "Buy milk", "listId": "inbox", "orderKey": "a1" } },
+    { "patchId": "p-004", "kind": "todo", "id": "t-002", "delete": true }
+  ]
+}

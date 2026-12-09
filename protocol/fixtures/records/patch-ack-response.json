@@ -1,0 +1,8 @@
+{
+  "acks": [
+    { "patchId": "p-001", "seq": 1 },
+    { "patchId": "p-002", "seq": 2 },
+    { "patchId": "p-003", "seq": 3 },
+    { "patchId": "p-004", "seq": 4 }
+  ]
+}
