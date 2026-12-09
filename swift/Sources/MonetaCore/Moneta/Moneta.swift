@@ -3,28 +3,33 @@ import Foundation
 
 public final class Moneta: Sendable {
     public enum Configuration: Sendable {
-        case device(directory: URL)
+        case device(directory: URL, backend: BackendConfiguration)
         case fake(file: URL, faults: [FakeFault] = [])
         case inMemoryFake
     }
 
     private let store: Store
     private let engine: SyncEngine?
+    private let accountService: AccountService?
 
-    private init(store: Store, engine: SyncEngine?) {
+    private init(store: Store, engine: SyncEngine?, accountService: AccountService?) {
         self.store = store
         self.engine = engine
+        self.accountService = accountService
     }
 
     public static func open(_ configuration: Configuration) async throws -> Moneta {
         switch configuration {
-        case .device(let directory):
+        case .device(let directory, let backend):
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             } catch {
                 throw MonetaError.storage(String(describing: error))
             }
-            return try await open(store: Store(file: directory.appending(path: "moneta.sqlite")), provider: nil)
+            return try await open(
+                store: Store(file: directory.appending(path: "moneta.sqlite")), provider: nil,
+                accountService: AccountService(backend)
+            )
         case .fake(let file, let faults):
             let database = file.deletingPathExtension().appendingPathExtension("sqlite")
             let provider = try FakeCalendarProvider(file: file)
@@ -36,14 +41,17 @@ public final class Moneta: Sendable {
     }
 
     static func open(
-        store: Store, provider: (any CalendarProvider)?, clock: SyncClock = .live
+        store: Store, provider: (any CalendarProvider)?, clock: SyncClock = .live, accountService: AccountService? = nil
     ) async throws(MonetaError) -> Moneta {
         if let provider {
             let calendars: [CalendarEntry]
             do { calendars = try await provider.calendars() } catch { throw .provider(String(describing: error)) }
             try await store.sync { try $0.replaceCalendars(calendars, of: provider.account) }
         }
-        return Moneta(store: store, engine: provider.map { SyncEngine(store: store, provider: $0, clock: clock) })
+        return Moneta(
+            store: store, engine: provider.map { SyncEngine(store: store, provider: $0, clock: clock) },
+            accountService: accountService
+        )
     }
 
     @discardableResult
@@ -93,6 +101,35 @@ public final class Moneta: Sendable {
     public func calendars() -> AsyncStream<[CalendarEntry]> {
         store.observe { reader in
             try reader.calendars().sorted { ($0.isPrimary ? 0 : 1, $0.name) < ($1.isPrimary ? 0 : 1, $1.name) }
+        }
+    }
+
+    @discardableResult
+    public func signIn(with provider: SignInProvider) async throws -> [Account] {
+        try await service.signIn(with: provider)
+    }
+
+    @discardableResult
+    public func link(_ kind: AccountKind) async throws -> Account {
+        try await service.link(kind)
+    }
+
+    public func unlink(_ account: AccountID) async throws {
+        try await service.unlink(account)
+    }
+
+    public func accounts() async throws -> [Account] {
+        try await service.client.me()
+    }
+
+    public func signOut() async throws {
+        try await service.signOut()
+    }
+
+    private var service: AccountService {
+        get throws(MonetaError) {
+            guard let accountService else { throw .unsupported(.accounts) }
+            return accountService
         }
     }
 }

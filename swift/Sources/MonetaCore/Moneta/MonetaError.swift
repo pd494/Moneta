@@ -1,3 +1,5 @@
+import Foundation
+
 public enum MonetaError: Error, Sendable, Hashable {
     case eventNotFound(EventID)
     case calendarNotFound(CalendarID)
@@ -15,8 +17,27 @@ public enum MonetaError: Error, Sendable, Hashable {
     case noFailedOp(OutboxItem.ID)
     case provider(String)
     case storage(String)
+    case signedOut
+    case accountNeedsReauth(AccountID)
+    case accountNotFound(AccountID)
+    case authorizationFailed(String)
+    case backend(String)
+}
+
+extension MonetaError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .signedOut: "Run moneta auth login first."
+        case .accountNeedsReauth(let id): "Account \(id) needs to sign in again."
+        case .accountNotFound(let id): "No account has the id \(id)."
+        case .authorizationFailed(let reason): "Sign-in did not finish: \(reason)"
+        case .backend(let message): "The backend failed: \(message)"
+        case .unsupported(.accounts): "Accounts need a backend."
+        default: nil
+        }
+    }
 }
 
 public enum UnsupportedFeature: String, Sendable, Hashable {
-    case recurringEvents, todos, copyAndMove
+    case recurringEvents, todos, copyAndMove, accounts
 }
