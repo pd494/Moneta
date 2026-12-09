@@ -14,7 +14,7 @@ public struct OutboxItem: Sendable, Hashable, Identifiable {
         public var description: String { String(seq) }
     }
 
-    public enum Action: String, Sendable, Hashable { case insert, patch, delete }
+    public enum Action: String, Sendable, Hashable { case insert, patch, delete, respond }
 
     public enum Delivery: Sendable, Hashable {
         case pending

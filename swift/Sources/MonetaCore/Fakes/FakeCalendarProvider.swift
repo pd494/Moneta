@@ -82,6 +82,13 @@ final class FakeCalendarProvider: CalendarProvider {
         state.withLock { $0.events[id].flatMap { $0.isDeleted ? nil : $0.event } }
     }
 
+    func deliverRemotely(_ event: Event) {
+        mutate { state in
+            state.version += 1
+            state.events[event.id] = Stored(event: event, version: state.version, isDeleted: false)
+        }
+    }
+
     func mutateRemotely(_ id: EventID, _ change: (inout Event) -> Void) {
         mutate { state in
             guard var stored = state.events[id] else { return }
@@ -130,10 +137,18 @@ final class FakeCalendarProvider: CalendarProvider {
             switch op {
             case .insert(let inserted, _):
                 guard existing?.isDeleted ?? true else { throw .alreadyExists }
-                event = inserted
+                guard inserted.kind.canBeCreated else { throw .rejected("Google cannot create \(inserted.kind.name) events.") }
+                event = try FakeGoogleRules.accept(inserted, existing: nil, guestsChanged: true, in: state.calendars)
             case .patch(_, let patch, _):
                 guard let existing, !existing.isDeleted else { throw .notFound }
-                event = patch.applied(to: existing.event)
+                event = try FakeGoogleRules.accept(
+                    patch.applied(to: existing.event), existing: existing.event,
+                    guestsChanged: patch.fields.contains(.attendees), in: state.calendars
+                )
+            case .respond(_, let response):
+                guard let existing, !existing.isDeleted else { throw .notFound }
+                guard existing.event.selfAttendee != nil else { throw .rejected("You are not a guest of this event.") }
+                event = existing.event.responding(response)
             case .delete:
                 guard let existing else { throw .notFound }
                 guard !existing.isDeleted else { throw .gone }

@@ -6,7 +6,7 @@ enum Planner {
         case .event(.create(let draft)): try create(draft, in: snapshot, ids: ids)
         case .event(.edit(let target, let notify, let edit)): try self.edit(target, notify: notify, edit, in: snapshot)
         case .event(.delete(let target, let notify)): try delete(target, notify: notify, in: snapshot)
-        case .event(.respond): throw .unsupported(.rsvp)
+        case .event(.respond(let target, let response)): try respond(target, response, in: snapshot)
         case .event(.duplicate), .event(.transfer): throw .unsupported(.copyAndMove)
         case .todo: throw .unsupported(.todos)
         case .undo(let receipt): try undo(receipt, in: snapshot)
@@ -39,6 +39,7 @@ enum Planner {
             attachments: draft.attachments
         )
         try validate(event, in: snapshot)
+        try requireEditable(EventPatch(from: event.withDefaults(), to: event), kind: event.kind)
         return Plan(
             lane: .event(event.id),
             ops: [.insert(event, notify: draft.notify)],
@@ -58,15 +59,25 @@ enum Planner {
         }
         guard after.kind.name == before.kind.name else { throw .kindIsFixed }
         let patch = EventPatch(from: before, to: after)
-        if let field = patch.fields.first(where: { !before.kind.editableFields.contains($0) }) {
-            throw .fieldNotEditable(field, before.kind.name)
-        }
+        try requireEditable(patch, kind: before.kind)
         try validate(after, in: snapshot)
         let changed = !patch.isEmpty
         return Plan(
             lane: .event(before.id),
             ops: changed ? [.patch(before.address, patch, notify: notify)] : [],
             undo: changed ? [.patch(before.address, patch.reverting(before), notify: notify)] : nil,
+            created: []
+        )
+    }
+
+    private static func respond(_ target: EventTarget, _ response: Response, in snapshot: PlanningSnapshot) throws(MonetaError) -> Plan {
+        let before = try single(target, in: snapshot)
+        guard let mine = before.selfAttendee else { throw .notAnAttendee(before.id) }
+        let changed = mine.response != response
+        return Plan(
+            lane: .event(before.id),
+            ops: changed ? [.respond(before.address, response)] : [],
+            undo: changed ? [.respond(before.address, mine.response)] : nil,
             created: []
         )
     }
@@ -80,6 +91,12 @@ enum Planner {
             undo: [.insert(before, notify: notify)],
             created: []
         )
+    }
+
+    private static func requireEditable(_ patch: EventPatch, kind: EventKind) throws(MonetaError) {
+        if let field = patch.fields.first(where: { !kind.editableFields.contains($0) }) {
+            throw .fieldNotEditable(field, kind.name)
+        }
     }
 
     private static func single(_ target: EventTarget, in snapshot: PlanningSnapshot) throws(MonetaError) -> Event {
@@ -104,6 +121,15 @@ enum Planner {
         guard let calendar = snapshot.calendars[id] else { throw .calendarNotFound(id) }
         guard calendar.access.canEditEvents else { throw .calendarIsReadOnly(id) }
         return calendar
+    }
+}
+
+private extension Event {
+    func withDefaults() -> Event {
+        Event(
+            id: id, calendar: calendar, title: title, time: time, kind: kind,
+            visibility: kind.forcedVisibility ?? .calendarDefault, availability: kind.forcedAvailability ?? .busy
+        )
     }
 }
 

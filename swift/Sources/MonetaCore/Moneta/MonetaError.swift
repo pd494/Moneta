@@ -10,6 +10,7 @@ public enum MonetaError: Error, Sendable, Hashable {
     case kindRejectsTime(EventKind.Name)
     case specialKindNeedsPrimaryCalendar(EventKind.Name)
     case tooManyGuests(Int)
+    case notAnAttendee(EventID)
     case unsupported(UnsupportedFeature)
     case noFailedOp(OutboxItem.ID)
     case provider(String)
@@ -17,5 +18,5 @@ public enum MonetaError: Error, Sendable, Hashable {
 }
 
 public enum UnsupportedFeature: String, Sendable, Hashable {
-    case recurringEvents, todos, rsvp, copyAndMove
+    case recurringEvents, todos, copyAndMove
 }
