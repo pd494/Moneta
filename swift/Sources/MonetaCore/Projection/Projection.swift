@@ -25,7 +25,7 @@ struct Projection: Sendable {
             }
         }
         for entry in outbox where entry.state == .ready {
-            apply(entry.op)
+            if let op = entry.op.provider { apply(op) }
         }
         for entry in outbox where entry.state == .failed {
             if let target = entry.op.address?.target { markFailed(target) }

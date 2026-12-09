@@ -9,12 +9,14 @@ public final class Moneta: Sendable {
     }
 
     private let store: Store
-    private let engine: Result<SyncEngine?, MonetaError>
+    private let engine: SyncEngine
+    private let clock: SyncClock
     private let accountService: AccountService?
 
-    private init(store: Store, engine: Result<SyncEngine?, MonetaError>, accountService: AccountService?) {
+    private init(store: Store, engine: SyncEngine, clock: SyncClock, accountService: AccountService?) {
         self.store = store
         self.engine = engine
+        self.clock = clock
         self.accountService = accountService
     }
 
@@ -31,22 +33,22 @@ public final class Moneta: Sendable {
             let database = file.deletingPathExtension().appendingPathExtension("sqlite")
             let provider = try FakeCalendarProvider(file: file)
             faults.forEach { provider.failNext($0) }
-            return try await open(store: Store(file: database), provider: provider)
+            return try await open(store: Store(file: database), provider: provider, records: provider)
         case .inMemoryFake:
-            return try await open(store: Store(file: nil), provider: FakeCalendarProvider(file: nil))
+            let provider = try FakeCalendarProvider(file: nil)
+            return try await open(store: Store(file: nil), provider: provider, records: provider)
         }
     }
 
     static func open(store: Store, accountService: AccountService) async -> Moneta {
         let provider = await accountService.calendarProvider()
-        return Moneta(
-            store: store, engine: provider.map { $0.map { SyncEngine(store: store, provider: $0, clock: .live) } },
-            accountService: accountService
-        )
+        let engine = SyncEngine(store: store, provider: provider, records: accountService.client, clock: .live)
+        return Moneta(store: store, engine: engine, clock: .live, accountService: accountService)
     }
 
     static func open(
-        store: Store, provider: (any CalendarProvider)?, clock: SyncClock = .live, accountService: AccountService? = nil
+        store: Store, provider: (any CalendarProvider)?, records: (any RecordsBackend)? = nil, clock: SyncClock = .live,
+        accountService: AccountService? = nil
     ) async throws(MonetaError) -> Moneta {
         if let provider {
             let calendars: [CalendarEntry]
@@ -54,41 +56,41 @@ public final class Moneta: Sendable {
             try await store.sync { try $0.replaceCalendars(calendars, of: provider.account) }
         }
         return Moneta(
-            store: store, engine: .success(provider.map { SyncEngine(store: store, provider: $0, clock: clock) }),
+            store: store, engine: SyncEngine(store: store, provider: .success(provider), records: records, clock: clock), clock: clock,
             accountService: accountService
         )
     }
 
     @discardableResult
     public func send(_ command: Command) async throws -> Receipt {
+        let now = clock.now()
         let receipt = try await store.send { transaction in
-            let plan = try Planner.plan(command, in: transaction.snapshot(for: command), ids: .random)
+            let plan = try Planner.plan(command, in: transaction.snapshot(for: command), ids: .random, now: now)
             let receipt = ReceiptID("r\(EventID.generate())")!
             try transaction.append(plan, receipt: receipt)
             return Receipt(id: receipt, created: plan.created, canUndo: plan.undo != nil)
         }
-        try await engine.get()?.drain()
+        try await engine.drain()
         return receipt
     }
 
     @discardableResult
     public func syncNow() async throws -> SyncReport {
-        try await engine.get()?.sync() ?? SyncReport(sent: 0, pulled: 0)
+        try await engine.sync()
     }
 
     public func sharing(of calendar: CalendarID) async throws -> [AclRule] {
-        guard let engine = try engine.get() else { throw MonetaError.provider("No account is connected.") }
-        return try await engine.sharing(of: calendar)
+        try await engine.sharing(of: calendar)
     }
 
     public func retry(_ op: OutboxItem.ID) async throws {
         try await store.send { try $0.retry(op) }
-        try await engine.get()?.drain()
+        try await engine.drain()
     }
 
     public func drop(_ op: OutboxItem.ID) async throws {
         try await store.send { try $0.drop(op) }
-        try await engine.get()?.drain()
+        try await engine.drain()
     }
 
     public func status() -> AsyncStream<SyncStatus> {
@@ -110,6 +112,15 @@ public final class Moneta: Sendable {
 
     public func event(_ key: OccurrenceKey) -> AsyncStream<Occurrence?> {
         store.observe { try $0.occurrence(key) }
+    }
+
+    public func todos(_ filter: TodoFilter = TodoFilter()) -> AsyncStream<[TodoItem]> {
+        let zone = TimeZone.current
+        return store.observe { [clock] reader in try reader.records().todos(filter, now: clock.now(), zone: zone) }
+    }
+
+    public func lists() -> AsyncStream<[TodoList]> {
+        store.observe { try $0.records().sortedLists }
     }
 
     public func calendars() -> AsyncStream<[CalendarEntry]> {

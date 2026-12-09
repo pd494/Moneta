@@ -99,6 +99,19 @@ final class Store: Sendable {
         migrator.registerMigration("occurrence-original-start") { db in
             try db.alter(table: "remote_event") { $0.add(column: "original_start", .jsonText) }
         }
+        migrator.registerMigration("todo-records") { db in
+            try db.create(table: "remote_record") { t in
+                t.column("kind", .text).notNull()
+                t.column("id", .text).notNull()
+                t.column("body", .jsonText).notNull()
+                t.column("seq", .integer).notNull()
+                t.primaryKey(["kind", "id"])
+            }
+            try db.create(table: "record_cursor") { t in
+                t.primaryKey("id", .integer)
+                t.column("seq", .integer).notNull()
+            }
+        }
         return migrator
     }
 }

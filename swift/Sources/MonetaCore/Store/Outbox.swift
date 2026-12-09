@@ -9,7 +9,7 @@ struct OutboxEntry: StoredRecord, Sendable {
     var seq: Int64?
     let lane: Lane
     let receipt: ReceiptID
-    let op: ProviderOp
+    let op: OutboxOp
     var state: State
     var attempts: Int
     var nextAttemptAt: Date?
@@ -42,7 +42,7 @@ struct ReceiptRow: StoredRecord {
 
     let id: ReceiptID
     let lane: Lane
-    let undo: [ProviderOp]
+    let undo: [OutboxOp]
 }
 
 extension Lane: RawRepresentable, Codable, DatabaseValueConvertible {}
@@ -72,6 +72,7 @@ extension SendTransaction {
         try PlanningSnapshot(
             calendars: Dictionary(reader.calendars().map { ($0.id, $0) }) { $1 },
             projection: reader.projection(of: command.eventIDs),
+            records: reader.records(),
             undo: command.undoneReceipt.flatMap(reader.undo)
         )
     }
@@ -119,7 +120,7 @@ extension SyncTransaction {
         case .cancelled(let key, let calendar): try RemoteEventRow(cancelled: key, in: calendar).upsert(db)
         case .calendars(let calendars, let account):
             try replaceCalendars(calendars, of: account)
-            if case .calendar(.clear(let id)) = entry.op { try discardEvents(of: id) }
+            if case .provider(.calendar(.clear(let id))) = entry.op { try discardEvents(of: id) }
         }
     }
 

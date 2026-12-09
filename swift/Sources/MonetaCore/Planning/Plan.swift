@@ -1,28 +1,45 @@
 struct Plan: Sendable {
     let lane: Lane
-    let ops: [ProviderOp]
-    let undo: [ProviderOp]?
+    let ops: [OutboxOp]
+    let undo: [OutboxOp]?
     let created: [CreatedEntity]
     var undoing: ReceiptID?
 }
 
+extension Plan {
+    init(lane: Lane, ops: [ProviderOp], undo: [ProviderOp]?, created: [CreatedEntity]) {
+        self.init(lane: lane, ops: ops.map(OutboxOp.provider), undo: undo?.map(OutboxOp.provider), created: created)
+    }
+
+    init(record: RecordKey, patches: [RecordPatch], undo: [RecordPatch]?, created: [CreatedEntity] = []) {
+        self.init(lane: .record(record), ops: patches.map(OutboxOp.record), undo: undo?.map(OutboxOp.record), created: created)
+    }
+}
+
 struct StoredUndo: Sendable {
     let lane: Lane
-    let ops: [ProviderOp]
+    let ops: [OutboxOp]
 }
 
 struct PlanningSnapshot: Sendable {
     let calendars: [CalendarID: CalendarEntry]
     let projection: Projection
+    let records: RecordProjection
     let undo: StoredUndo?
 
     var events: [EventID: Event] { projection.events.mapValues(\.event) }
 }
 
 struct IDSource: Sendable {
-    let event: @Sendable () -> EventID
+    private static let tokenDigits = Array("0123456789abcdefghijklmnopqrstuv")
 
-    static let random = IDSource { EventID.generate() }
+    let event: @Sendable () -> EventID
+    let token: @Sendable () -> String
+
+    static let random = IDSource(
+        event: { EventID.generate() },
+        token: { String((0..<16).map { _ in tokenDigits[Int.random(in: 0..<tokenDigits.count)] }) }
+    )
 }
 
 extension Command {

@@ -6,6 +6,11 @@ public enum MonetaError: Error, Sendable, Hashable {
     case occurrenceNotFound(OccurrenceKey)
     case scopeNotPossible(EditScope)
     case calendarNotFound(CalendarID)
+    case todoNotFound(TodoID)
+    case listNotFound(TodoListID)
+    case invalidTodo(DomainError)
+    case inboxIsFixed
+    case orderKeysExhausted
     case receiptNotFound(ReceiptID)
     case calendarIsReadOnly(CalendarID)
     case calendarNeedsOwner(CalendarID)
@@ -38,6 +43,12 @@ extension MonetaError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .eventAlreadyExists(let id): "An event with the id \(id) already exists."
+        case .todoNotFound(let id): "No todo has the id \(id)."
+        case .listNotFound(let id): "No list has the id \(id)."
+        case .invalidTodo(.emptyTitle): "A todo or list needs a name."
+        case .invalidTodo(.estimateOutOfRange(let minutes)): "An estimate must be 1 to 1440 whole minutes, not \(minutes)."
+        case .inboxIsFixed: "The inbox cannot be deleted."
+        case .orderKeysExhausted: "There is no room at that place. Move a neighbor first."
         case .signedOut: "Run moneta auth login first."
         case .accountNeedsReauth(let id): "Account \(id) needs to sign in again."
         case .accountNotFound(let id): "No account has the id \(id)."
@@ -53,5 +64,5 @@ extension MonetaError: LocalizedError {
 }
 
 public enum UnsupportedFeature: String, Sendable, Hashable {
-    case recurringEvents, todos, accounts, calendarManagement, microsoftCalendars
+    case recurringEvents, accounts, calendarManagement, microsoftCalendars
 }

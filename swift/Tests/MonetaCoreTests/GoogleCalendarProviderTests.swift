@@ -261,6 +261,7 @@ struct GoogleAccountWiringTests {
             case "/v1/accounts/\(StubBackend.accountID)/token": (200, #"{"accessToken":"g-token","expiresAt":4102444800000}"#)
             case "/calendar/v3/users/me/calendarList": (200, Fixture.text("calendar-list"))
             case "/calendar/v3/calendars/ada@example.com/events": (200, Fixture.text("events-recurring-page"))
+            case "/v1/records": (200, #"{"seq":0,"records":[]}"#)
             default: (200, #"{"items":[],"nextSyncToken":"empty"}"#)
             }
         }

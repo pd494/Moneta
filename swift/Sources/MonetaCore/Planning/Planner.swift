@@ -1,7 +1,9 @@
+import Foundation
+
 enum Planner {
     static let maximumGuests = 200
 
-    static func plan(_ command: Command, in snapshot: PlanningSnapshot, ids: IDSource) throws(MonetaError) -> Plan {
+    static func plan(_ command: Command, in snapshot: PlanningSnapshot, ids: IDSource, now: Date) throws(MonetaError) -> Plan {
         switch command {
         case .event(.create(let draft)): try create(draft, in: snapshot, ids: ids)
         case .event(.edit(let target, let notify, let edit)): try self.edit(target, notify: notify, edit, in: snapshot, ids: ids)
@@ -10,7 +12,8 @@ enum Planner {
         case .event(.duplicate(let id, let destination)): try duplicate(id, into: destination, in: snapshot, ids: ids)
         case .event(.move(let id, let destination, let notify)): try move(id, to: destination, notify: notify, in: snapshot)
         case .calendar(let command): try plan(command, in: snapshot, ids: ids)
-        case .todo, .list: throw .unsupported(.todos)
+        case .todo(let command): try plan(command, in: snapshot, ids: ids, now: now)
+        case .list(let command): try plan(command, in: snapshot, ids: ids)
         case .undo(let receipt): try undo(receipt, in: snapshot)
         }
     }

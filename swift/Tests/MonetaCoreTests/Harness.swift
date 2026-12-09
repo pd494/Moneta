@@ -23,7 +23,7 @@ struct Harness {
         self.clock = clock
         store = try Store(file: directory?.appending(path: "moneta.sqlite"))
         fake = try FakeCalendarProvider(file: directory?.appending(path: "fake.json"), calendars: [FakeCalendarProvider.primary, Self.team])
-        moneta = try await Moneta.open(store: store, provider: fake, clock: SyncClock(now: { clock.now }, jitter: { clock.jitter }))
+        moneta = try await Moneta.open(store: store, provider: fake, records: fake, clock: clock.sync)
     }
 
     static func draft(at start: Date = tenth, in calendar: CalendarID = primary) throws -> EventDraft {
@@ -62,4 +62,6 @@ final class TestClock: Sendable {
     var now: Date { current.withLock { $0 } }
 
     func advance(_ seconds: TimeInterval) { current.withLock { $0 += seconds } }
+
+    var sync: SyncClock { SyncClock(now: { self.now }, jitter: { self.jitter }) }
 }
