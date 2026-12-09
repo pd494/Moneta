@@ -7,8 +7,8 @@ enum Planner {
         case .event(.edit(let target, let notify, let edit)): try self.edit(target, notify: notify, edit, in: snapshot)
         case .event(.delete(let target, let notify)): try delete(target, notify: notify, in: snapshot)
         case .event(.respond(let target, let response)): try respond(target, response, in: snapshot)
-        case .event(.duplicate), .event(.transfer): throw .unsupported(.copyAndMove)
-        case .todo: throw .unsupported(.todos)
+        case .event(.duplicate(let id, let destination)): try duplicate(id, into: destination, in: snapshot, ids: ids)
+        case .event(.move(let id, let destination, let notify)): try move(id, to: destination, notify: notify, in: snapshot)        case .todo: throw .unsupported(.todos)
         case .undo(let receipt): try undo(receipt, in: snapshot)
         }
     }
@@ -99,14 +99,14 @@ enum Planner {
         }
     }
 
-    private static func single(_ target: EventTarget, in snapshot: PlanningSnapshot) throws(MonetaError) -> Event {
+    static func single(_ target: EventTarget, in snapshot: PlanningSnapshot) throws(MonetaError) -> Event {
         guard case .event(let id) = target else { throw .unsupported(.recurringEvents) }
         guard let event = snapshot.events[id] else { throw .eventNotFound(id) }
         guard event.role == .single else { throw .unsupported(.recurringEvents) }
         return event
     }
 
-    private static func validate(_ event: Event, in snapshot: PlanningSnapshot) throws(MonetaError) {
+    static func validate(_ event: Event, in snapshot: PlanningSnapshot) throws(MonetaError) {
         let calendar = try writableCalendar(event.calendar, in: snapshot)
         let kind = event.kind.name
         guard event.kind.accepts(event.time) else { throw .kindRejectsTime(kind) }
@@ -117,7 +117,7 @@ enum Planner {
     }
 
     @discardableResult
-    private static func writableCalendar(_ id: CalendarID, in snapshot: PlanningSnapshot) throws(MonetaError) -> CalendarEntry {
+    static func writableCalendar(_ id: CalendarID, in snapshot: PlanningSnapshot) throws(MonetaError) -> CalendarEntry {
         guard let calendar = snapshot.calendars[id] else { throw .calendarNotFound(id) }
         guard calendar.access.canEditEvents else { throw .calendarIsReadOnly(id) }
         return calendar

@@ -15,6 +15,8 @@ enum Projection {
                 events[id] = events[id].map { ProjectedEvent(event: patch.applied(to: $0.event), sync: .pending) }
             case .respond(_, let response):
                 events[id] = events[id].map { ProjectedEvent(event: $0.event.responding(response), sync: .pending) }
+            case .move(_, let destination, _):
+                events[id] = events[id].map { ProjectedEvent(event: $0.event.moved(to: destination), sync: .pending) }
             case .delete:
                 events[id] = nil
             }

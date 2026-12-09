@@ -117,7 +117,12 @@ extension SyncTransaction {
             case .upsert(let event, let remoteID):
                 try RemoteEventRow(event, remoteID: remoteID).upsert(db)
             case .removal(let id):
-                try RemoteEventRow.filter(Column("id") == id.rawValue || Column("series_id") == id.rawValue).deleteAll(db)
+                try RemoteEventRow
+                    .filter(
+                        Column("account") == calendar.account.rawValue && Column("calendar") == calendar.remote
+                            && (Column("id") == id.rawValue || Column("series_id") == id.rawValue)
+                    )
+                    .deleteAll(db)
             case .cancelledOccurrence(let key):
                 try RemoteEventRow(cancelled: key, in: calendar).upsert(db)
             }

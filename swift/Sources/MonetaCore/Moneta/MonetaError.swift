@@ -7,6 +7,7 @@ public enum MonetaError: Error, Sendable, Hashable {
     case calendarIsReadOnly(CalendarID)
     case identityIsFixed
     case kindIsFixed
+    case kindCannotMoveOrCopy(EventKind.Name)
     case fieldNotEditable(EventField, EventKind.Name)
     case kindCannotBeCreated(EventKind.Name)
     case kindRejectsTime(EventKind.Name)
@@ -39,5 +40,5 @@ extension MonetaError: LocalizedError {
 }
 
 public enum UnsupportedFeature: String, Sendable, Hashable {
-    case recurringEvents, todos, copyAndMove, accounts
+    case recurringEvents, todos, accounts
 }

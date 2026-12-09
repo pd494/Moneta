@@ -8,11 +8,12 @@ enum ProviderOp: Sendable, Hashable, Codable {
     case patch(EventAddress, EventPatch, notify: GuestNotice)
     case delete(EventAddress, notify: GuestNotice)
     case respond(EventAddress, Response)
+    case move(EventAddress, to: CalendarID, notify: GuestNotice)
 
     var address: EventAddress {
         switch self {
         case .insert(let event, _): EventAddress(calendar: event.calendar, event: event.id)
-        case .patch(let address, _, _), .delete(let address, _), .respond(let address, _): address
+        case .patch(let address, _, _), .delete(let address, _), .respond(let address, _), .move(let address, _, _): address
         }
     }
 
@@ -22,6 +23,7 @@ enum ProviderOp: Sendable, Hashable, Codable {
         case .patch: .patch
         case .delete: .delete
         case .respond: .respond
+        case .move: .move
         }
     }
 }
@@ -29,5 +31,4 @@ enum ProviderOp: Sendable, Hashable, Codable {
 struct Lane: Sendable, Hashable {
     let rawValue: String
 
-    static func event(_ id: EventID) -> Lane { Lane(rawValue: "event:\(id)") }
-}
+    static func event(_ id: EventID) -> Lane { Lane(rawValue: "event:\(id)") }}

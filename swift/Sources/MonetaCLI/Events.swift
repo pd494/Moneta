@@ -5,7 +5,10 @@ import MonetaCore
 struct Events: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Create, list, show, edit, delete and undo events.",
-        subcommands: [Create.self, List.self, Show.self, Edit.self, Respond.self, Join.self, Delete.self, Undo.self]
+        subcommands: [
+            Create.self, List.self, Show.self, Edit.self, Respond.self, Join.self, Delete.self, Undo.self,
+            Move.self, Copy.self, Duplicate.self,
+        ]
     )
 
     struct Create: AsyncParsableCommand {

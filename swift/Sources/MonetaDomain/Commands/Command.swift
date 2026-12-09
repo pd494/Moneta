@@ -10,7 +10,7 @@ public enum EventCommand: Sendable {
     case delete(EventTarget, notify: GuestNotice = .externalOnly)
     case respond(EventTarget, Response)
     case duplicate(EventID, into: CalendarID)
-    case transfer(EventID, to: CalendarID, notify: GuestNotice = .externalOnly)
+    case move(EventID, to: CalendarID, notify: GuestNotice = .externalOnly)
 }
 
 public enum TodoCommand: Sendable {

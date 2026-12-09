@@ -13,9 +13,11 @@ final class FakeCalendarProvider: CalendarProvider {
         var event: Event
         var version: Int
         var isDeleted: Bool
+        var previousCalendar: CalendarID?
 
-        var change: EventChanges.Change {
-            switch (isDeleted, event.role) {
+        func change(in calendar: CalendarID) -> EventChanges.Change {
+            if event.calendar != calendar { return .removal(event.id) }
+            return switch (isDeleted, event.role) {
             case (true, .exception(let series, let originalStart)):
                 .cancelledOccurrence(OccurrenceKey(series: series, originalStart: originalStart))
             case (true, _): .removal(event.id)
@@ -108,9 +110,9 @@ final class FakeCalendarProvider: CalendarProvider {
             let since = cursor.flatMap { Int($0.rawValue) }
             if let since, since < state.cursorFloor { throw .cursorExpired }
             let changes = state.events.values
-                .filter { $0.event.calendar == calendar && $0.version > (since ?? -1) }
+                .filter { ($0.event.calendar == calendar || $0.previousCalendar == calendar) && $0.version > (since ?? -1) }
                 .sorted { $0.version < $1.version }
-                .map(\.change)
+                .map { $0.change(in: calendar) }
                 .filter { change in if since == nil, case .removal = change { false } else { true } }
             return EventChanges(changes: changes, cursor: SyncCursor(rawValue: String(state.version)), isFullResync: since == nil)
         }
@@ -134,6 +136,7 @@ final class FakeCalendarProvider: CalendarProvider {
         try mutate { state throws(ProviderError) in
             let existing = state.events[op.address.event]
             let event: Event
+            var movedFrom: CalendarID?
             switch op {
             case .insert(let inserted, _):
                 guard existing?.isDeleted ?? true else { throw .alreadyExists }
@@ -153,10 +156,20 @@ final class FakeCalendarProvider: CalendarProvider {
                 guard let existing else { throw .notFound }
                 guard !existing.isDeleted else { throw .gone }
                 event = existing.event
+            case .move(_, let destination, _):
+                guard let existing, !existing.isDeleted else { throw .notFound }
+                guard state.calendars.contains(where: { $0.id == destination }) else {
+                    throw .rejected("No calendar has the id \(destination.remote).")
+                }
+                if existing.event.calendar != destination { movedFrom = existing.event.calendar }
+                event = existing.event.moved(to: destination)
             }
             state.version += 1
             let isDeleted = if case .delete = op { true } else { false }
-            state.events[event.id] = Stored(event: event, version: state.version, isDeleted: isDeleted)
+            state.events[event.id] = Stored(
+                event: event, version: state.version, isDeleted: isDeleted,
+                previousCalendar: movedFrom ?? existing?.previousCalendar
+            )
             return isDeleted ? .removed(event.id) : .event(event, remoteID: event.id.rawValue)
         }
     }

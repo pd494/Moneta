@@ -1,6 +1,6 @@
 public struct Event: Sendable, Hashable, Codable, Identifiable {
     public let id: EventID
-    public let calendar: CalendarID
+    public private(set) var calendar: CalendarID
     public let role: EventRole
     public var title: String
     public var time: EventTime
@@ -59,6 +59,14 @@ public struct Event: Sendable, Hashable, Codable, Identifiable {
         self.availability = availability
         self.attachments = attachments
         self.todo = todo
+    }
+}
+
+extension Event {
+    public func moved(to calendar: CalendarID) -> Event {
+        var copy = self
+        copy.calendar = calendar
+        return copy
     }
 }
 
