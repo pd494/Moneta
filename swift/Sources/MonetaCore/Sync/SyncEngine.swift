@@ -22,7 +22,7 @@ actor SyncEngine {
     }
 
     func sharing(of calendar: CalendarID) async throws(MonetaError) -> [AclRule] {
-        do { return try await provider.sharing(of: calendar) } catch { throw .provider(error.message) }
+        do { return try await provider.sharing(of: calendar) } catch { throw error.monetaError }
     }
 
     private func serially<T: Sendable>(
@@ -46,7 +46,13 @@ actor SyncEngine {
                 continue
             }
             let result: Result<ProviderOutcome, ProviderError>
-            do { result = .success(try await provider.perform(entry.op)) } catch { result = .failure(error) }
+            do {
+                result = .success(try await provider.perform(entry.op))
+            } catch .unauthorized(let error) {
+                throw error
+            } catch {
+                result = .failure(error)
+            }
             switch Settlement(entry.op, result) {
             case .confirmed(let outcome):
                 try await store.sync { try $0.confirm(entry, outcome) }
@@ -67,7 +73,7 @@ actor SyncEngine {
         let account = provider.account
         var pulled = 0
         let listed: [CalendarEntry]
-        do { listed = try await provider.calendars() } catch { throw .provider(error.message) }
+        do { listed = try await provider.calendars() } catch { throw error.monetaError }
         try await store.sync { try $0.replaceCalendars(listed, of: account) }
         for calendar in try await store.read({ try $0.calendars().map(\.id) }) where calendar.account == account {
             let cursor = try await store.read { try $0.cursor(of: calendar) }
@@ -85,7 +91,7 @@ actor SyncEngine {
         } catch .cursorExpired where cursor != nil {
             return try await changes(in: calendar, after: nil)
         } catch {
-            throw .provider(error.message)
+            throw error.monetaError
         }
     }
 }

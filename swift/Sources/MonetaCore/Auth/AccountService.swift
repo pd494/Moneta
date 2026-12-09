@@ -4,15 +4,39 @@ struct AccountService: Sendable {
     let client: BackendClient
     let tokens: AccessTokenCache
     let presenter: any AuthorizationPresenter
+    let googleCalendarAPI: URL?
 
-    init(client: BackendClient, presenter: any AuthorizationPresenter, now: @escaping @Sendable () -> Date = { Date() }) {
+    init(
+        client: BackendClient, presenter: any AuthorizationPresenter, googleCalendarAPI: URL? = nil,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.client = client
         self.presenter = presenter
+        self.googleCalendarAPI = googleCalendarAPI
         tokens = AccessTokenCache(now: now) { account throws(MonetaError) in try await client.mintAccessToken(for: account) }
     }
 
     init(_ configuration: BackendConfiguration) {
-        self.init(client: BackendClient(base: configuration.url, vault: configuration.vault), presenter: configuration.presenter)
+        self.init(
+            client: BackendClient(base: configuration.url, vault: configuration.vault), presenter: configuration.presenter,
+            googleCalendarAPI: configuration.googleCalendarAPI
+        )
+    }
+
+    func calendarProvider() async -> Result<(any CalendarProvider)?, MonetaError> {
+        do throws(MonetaError) {
+            guard try client.vault.load() != nil else { return .success(nil) }
+            let accounts = try await client.me()
+            guard let google = accounts.first(where: { $0.kind == .google }) else {
+                return accounts.contains { $0.kind == .microsoft } ? .failure(.unsupported(.microsoftCalendars)) : .success(nil)
+            }
+            guard google.status == .active else { return .failure(.accountNeedsReauth(google.id)) }
+            let base: URL
+            if let googleCalendarAPI { base = googleCalendarAPI } else { base = try await client.googleCalendarAPI() }
+            return .success(GoogleCalendarProvider(account: google.id, base: base, tokens: tokens, session: client.session))
+        } catch {
+            return .failure(error)
+        }
     }
 
     func signIn(with provider: SignInProvider) async throws(MonetaError) -> [Account] {

@@ -11,6 +11,7 @@ struct RecordedRequest: Sendable {
 
 final class StubBackend: Sendable {
     typealias Reply = @Sendable (RecordedRequest) -> (status: Int, body: String)
+    typealias Headers = @Sendable (RecordedRequest) -> [String: String]
 
     private static let all = Mutex<[String: StubBackend]>([:])
     static let accountID = AccountID("0123456789abcdef0123456789abcdef")!
@@ -18,11 +19,13 @@ final class StubBackend: Sendable {
 
     let base: URL
     private let reply: Reply
+    private let headers: Headers
     private let log = Mutex<[RecordedRequest]>([])
 
-    init(_ reply: @escaping Reply) {
+    init(headers: @escaping Headers = { _ in [:] }, _ reply: @escaping Reply) {
         base = URL(string: "http://\(UUID().uuidString.lowercased()).test")!
         self.reply = reply
+        self.headers = headers
         Self.all.withLock { $0[base.host()!] = self }
     }
 
@@ -38,15 +41,16 @@ final class StubBackend: Sendable {
         BackendClient(base: base, vault: vault, session: session)
     }
 
-    fileprivate static func answer(_ request: URLRequest) -> (status: Int, body: String) {
+    fileprivate static func answer(_ request: URLRequest) -> (status: Int, body: String, headers: [String: String]) {
         let stub = all.withLock { $0[request.url?.host() ?? ""] }
-        guard let stub else { return (500, "{\"error\":\"no stub\"}") }
+        guard let stub else { return (500, "{\"error\":\"no stub\"}", [:]) }
         let recorded = RecordedRequest(
             method: request.httpMethod ?? "GET", url: request.url!,
             authorization: request.value(forHTTPHeaderField: "Authorization"), body: request.bodyData
         )
         stub.log.withLock { $0.append(recorded) }
-        return stub.reply(recorded)
+        let (status, body) = stub.reply(recorded)
+        return (status, body, stub.headers(recorded))
     }
 }
 
@@ -55,8 +59,8 @@ final class StubURLProtocol: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        let (status, body) = StubBackend.answer(request)
-        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+        let (status, body, headers) = StubBackend.answer(request)
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)

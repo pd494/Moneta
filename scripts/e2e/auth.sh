@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Usage: BACKEND_DIR=<backend checkout containing backend/package.json> scripts/e2e/auth.sh
+# Usage: BACKEND_DIR=<backend checkout containing backend/package.json> [PORT=8787] scripts/e2e/auth.sh
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 backend_dir="${BACKEND_DIR:?Set BACKEND_DIR to a checkout of the backend branch}"
-port=8787
+port="${PORT:-8787}"
 work="$(mktemp -d)"
 profile="e2e-$$"
 pids=()
@@ -31,7 +31,11 @@ export MONETA_BACKEND="http://localhost:$port"
 export MONETA_SESSION_FILE="$work/session"
 moneta() { "$moneta" "$@" --profile "$profile"; }
 
-(cd "$backend_dir/backend" && exec bunx wrangler dev --env dev --port $port --persist-to "$work/state") >"$work/wrangler.log" 2>&1 &
+vars=()
+while IFS= read -r var; do vars+=(--var "$var"); done < <(
+  sed -n "s|^ *\"\([A-Z_]*\)\": \"http://localhost:8787\([^\"]*\)\".*|\1:http://localhost:$port\2|p" "$backend_dir/backend/wrangler.jsonc" | sort -u
+)
+(cd "$backend_dir/backend" && exec bunx wrangler dev --env dev --port "$port" --persist-to "$work/state" "${vars[@]}") >"$work/wrangler.log" 2>&1 &
 pids+=($!)
 
 for _ in $(seq 1 120); do
@@ -83,7 +87,7 @@ moneta accounts unlink "$github_id"
 if moneta accounts list | grep -q github; then echo "github account still linked" >&2; exit 1; fi
 
 echo "== event commands after sign-in"
-if moneta events list 2>&1; then echo "expected a failure" >&2; exit 1; fi
+moneta events list
 
 echo "== auth logout"
 moneta auth logout

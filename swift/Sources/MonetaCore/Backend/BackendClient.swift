@@ -39,6 +39,14 @@ struct BackendClient: Sendable {
         return AccessToken(value: wire.accessToken, expiresAt: Date(timeIntervalSince1970: wire.expiresAt / 1000))
     }
 
+    func googleCalendarAPI() async throws(MonetaError) -> URL {
+        let wire = try decode(ConfigWire.self, from: await send("GET", "v1/config"))
+        guard let url = URL(string: wire.providers.google.calendarApi) else {
+            throw .backend("The backend returned an unreadable calendar API URL.")
+        }
+        return url
+    }
+
     static func failure(status: Int, body: Data, account: AccountID?) -> MonetaError {
         let wire = try? JSONDecoder().decode(ErrorWire.self, from: body)
         switch (status, account) {
@@ -93,6 +101,12 @@ private struct AccountWire: Decodable {
 
 private struct LinkTicketWire: Decodable {
     let url: String
+}
+
+private struct ConfigWire: Decodable {
+    struct Providers: Decodable { let google: Google }
+    struct Google: Decodable { let calendarApi: String }
+    let providers: Providers
 }
 
 private struct AccessTokenWire: Decodable {

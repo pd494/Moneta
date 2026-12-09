@@ -38,6 +38,8 @@ enum ProviderError: Error, Sendable, Equatable {
     case cursorExpired
     case transient(String, retryAfter: TimeInterval? = nil)
     case rejected(String)
+    case unauthorized(MonetaError)
+    case unsupported(UnsupportedFeature)
 
     var message: String {
         switch self {
@@ -46,6 +48,16 @@ enum ProviderError: Error, Sendable, Equatable {
         case .gone: "The event was deleted."
         case .cursorExpired: "The sync cursor expired."
         case .transient(let message, _), .rejected(let message): message
+        case .unauthorized(let error): error.localizedDescription
+        case .unsupported(let feature): MonetaError.unsupported(feature).localizedDescription
+        }
+    }
+
+    var monetaError: MonetaError {
+        switch self {
+        case .unauthorized(let error): error
+        case .unsupported(let feature): .unsupported(feature)
+        default: .provider(message)
         }
     }
 }

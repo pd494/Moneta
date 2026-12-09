@@ -19,12 +19,14 @@ struct GlobalOptions: ParsableArguments {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
 
     func open() async throws -> Moneta {
-        guard let path = environment["MONETA_FAKE"], !path.isEmpty else {
-            guard try vault.load() != nil else { throw ValidationError("Run moneta auth login first.") }
-            throw ValidationError("Calendar sync with a real provider is not available yet. Set MONETA_FAKE=<file> to use the fake provider.")
+        if let path = environment["MONETA_FAKE"], !path.isEmpty {
+            let faults = try (environment["MONETA_FAKE_FAULTS"] ?? "").split(separator: ",").map(FakeFault.init(name:))
+            return try await Moneta.open(.fake(file: URL(filePath: path), faults: faults))
         }
-        let faults = try (environment["MONETA_FAKE_FAULTS"] ?? "").split(separator: ",").map(FakeFault.init(name:))
-        return try await Moneta.open(.fake(file: URL(filePath: path), faults: faults))
+        guard try vault.load() != nil else { throw ValidationError("Run moneta auth login first.") }
+        let moneta = try await openBackend(browser: false)
+        if await moneta.currentCalendars().isEmpty { try await moneta.syncNow() }
+        return moneta
     }
 
     func openBackend(browser: Bool) async throws -> Moneta {
@@ -34,7 +36,11 @@ struct GlobalOptions: ParsableArguments {
         }
         let presenter = LoopbackPresenter(browser: browser ? .system : .printed)
         let directory = URL.applicationSupportDirectory.appending(path: "Moneta/\(profile)")
-        return try await Moneta.open(.device(directory: directory, backend: BackendConfiguration(url: url, vault: vault, presenter: presenter)))
+        let backend = BackendConfiguration(
+            url: url, vault: vault, presenter: presenter,
+            googleCalendarAPI: environment["GOOGLE_CALENDAR_API_BASE"].flatMap { URL(string: $0) }
+        )
+        return try await Moneta.open(.device(directory: directory, backend: backend))
     }
 
     private var vault: any SessionVault {
