@@ -1,0 +1,15 @@
+{
+  "kind": "calendar#colors",
+  "updated": "2012-02-14T00:00:00.000Z",
+  "calendar": {
+    "1": { "background": "#ac725e", "foreground": "#1d1d1d" },
+    "10": { "background": "#b3dc6c", "foreground": "#1d1d1d" },
+    "2": { "background": "#d06b64", "foreground": "#1d1d1d" }
+  },
+  "event": {
+    "1": { "background": "#a4bdfc", "foreground": "#1d1d1d" },
+    "11": { "background": "#dc2127", "foreground": "#1d1d1d" },
+    "2": { "background": "#7ae7bf", "foreground": "#1d1d1d" },
+    "3": { "background": "not-a-color", "foreground": "#1d1d1d" }
+  }
+}

@@ -81,6 +81,20 @@ struct GoogleCalendarProvider: CalendarProvider {
         return rules
     }
 
+    func freeBusy(_ query: FreeBusyQuery) async throws(ProviderError) -> [FreeBusyEntry] {
+        try await GoogleFreeBusyReply(json: api.send("POST", ["freeBusy"], body: GoogleFreeBusyWrite.body(query)), for: query).entries
+    }
+
+    func settings() async throws(ProviderError) -> ProviderSettings {
+        let settings = try await api.send("GET", ["users", "me", "settings"])
+        let primary = try await api.send("GET", ["calendars", "primary"])
+        return try GoogleSettingsReply(settingsJSON: settings, primaryCalendarJSON: primary).settings
+    }
+
+    func colors() async throws(ProviderError) -> ColorPalette {
+        try await GoogleColorsReply(json: api.send("GET", ["colors"])).palette
+    }
+
     func aclPath(of calendar: CalendarID) -> [String] {
         ["calendars", calendar.remote, "acl"]
     }

@@ -9,7 +9,8 @@ struct MonetaCLI: AsyncParsableCommand {
         abstract: "Calendar and todos from the command line.",
         version: "0.1.0",
         subcommands: [
-            Add.self, Events.self, Calendars.self, Todos.self, Lists.self, Sync.self, Outbox.self, Auth.self, Accounts.self,
+            Add.self, Events.self, Calendars.self, FreeBusy.self, Colors.self, Settings.self, Todos.self, Lists.self, Sync.self,
+            Outbox.self, Auth.self, Accounts.self,
         ]
     )
 }

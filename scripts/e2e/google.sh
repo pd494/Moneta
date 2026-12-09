@@ -157,6 +157,19 @@ moneta calendars unshare "$cal" --with sam@example.com
 google "$api/calendars/$cal/acl" | jq -c '[.items[] | {id, role}]'
 [ "$(google "$api/calendars/$cal/acl" | jq '[.items[] | select(.id == "user:sam@example.com")] | length')" = "0" ] || fail "the unshare did not reach Google"
 
+echo "== freebusy"
+moneta events create "Focus" --cal "$cal" --start 2026-12-14T09:00:00Z --for 1h >/dev/null
+moneta freebusy "$cal" nobody@example.com --from 2026-12-14T00:00:00Z --to 2026-12-15T00:00:00Z
+busy="$(moneta freebusy "$cal" nobody@example.com --from 2026-12-14T00:00:00Z --to 2026-12-15T00:00:00Z --json)"
+[ "$(jq -r '.[0].busy | length' <<<"$busy")" = "1" ] || fail "expected one busy block"
+[ "$(jq -r '.[1].error | length > 0' <<<"$busy")" = "true" ] || fail "expected the unknown calendar to report an error"
+
+echo "== colors and settings"
+moneta colors | head -6
+[ "$(moneta colors --json | jq '.event | length')" -gt 0 ] || fail "no event colors"
+moneta settings show
+[ "$(moneta settings show --json | jq -r .timeZone)" = "Etc/GMT" ] || fail "unexpected time zone setting"
+
 echo "== calendars delete"
 moneta calendars delete "$cal"
 if google "$api/calendars/$cal" >/dev/null 2>&1; then fail "the calendar still exists at Google"; fi

@@ -1,0 +1,16 @@
+{
+  "kind": "calendar#calendar",
+  "etag": "\"p33k9vhd6ug5ok0o\"",
+  "id": "ada@example.com",
+  "summary": "ada@example.com",
+  "timeZone": "Europe/Zurich",
+  "workingHours": {
+    "workingHoursEnabled": true,
+    "availableTimes": [
+      { "dayOfWeek": "monday", "periodStart": 540, "periodEnd": 1020 },
+      { "dayOfWeek": "tuesday", "periodStart": 540, "periodEnd": 720 },
+      { "dayOfWeek": "tuesday", "periodStart": 780, "periodEnd": 1020 },
+      { "dayOfWeek": "friday", "periodStart": 600, "periodEnd": 600 }
+    ]
+  }
+}

@@ -11,4 +11,6 @@ public enum DomainError: Error, Sendable, Hashable {
     case emptyCalendarName
     case emptyTitle
     case estimateOutOfRange(minutes: Int)
+    case noFreeBusySubjects
+    case invalidWorkingPeriod(start: Int, end: Int)
 }

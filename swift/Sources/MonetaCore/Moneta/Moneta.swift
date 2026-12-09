@@ -80,7 +80,19 @@ public final class Moneta: Sendable {
     }
 
     public func sharing(of calendar: CalendarID) async throws -> [AclRule] {
-        try await engine.sharing(of: calendar)
+        try await engine.ask { try await $0.sharing(of: calendar) }
+    }
+
+    public func freeBusy(_ query: FreeBusyQuery) async throws -> [FreeBusyEntry] {
+        try await engine.ask { try await $0.freeBusy(query) }
+    }
+
+    public func settings() async throws -> ProviderSettings {
+        try await engine.ask { try await $0.settings() }
+    }
+
+    public func palette() async throws -> ColorPalette {
+        try await engine.ask { try await $0.colors() }
     }
 
     public func retry(_ op: OutboxItem.ID) async throws {

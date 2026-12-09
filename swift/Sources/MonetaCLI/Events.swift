@@ -54,15 +54,12 @@ struct Events: AsyncParsableCommand {
 
     struct List: AsyncParsableCommand {
         @OptionGroup var global: GlobalOptions
-        @Option(help: "First day or instant. Default: today.") var from: String?
-        @Option(help: "Last day (inclusive) or instant. Default: a week after --from.") var to: String?
+        @OptionGroup var window: WindowOptions
 
         func run() async throws {
-            let start = try from.map { try When.argument($0).startInstant } ?? Calendar.current.startOfDay(for: .now)
-            let end = try to.map { try When.argument($0).rangeEndInstant } ?? start.addingTimeInterval(7 * 86_400)
-            guard end > start else { throw ValidationError("--to must be after --from.") }
+            let range = try window.interval()
             let moneta = try await global.open()
-            let agenda = await moneta.agenda(in: DateInterval(start: start, end: end)).first { _ in true }
+            let agenda = await moneta.agenda(in: range).first { _ in true }
             global.output.list(agenda?.occurrences ?? [])
         }
     }

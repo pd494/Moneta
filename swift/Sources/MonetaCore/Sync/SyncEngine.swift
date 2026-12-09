@@ -31,9 +31,17 @@ actor SyncEngine {
         }
     }
 
-    func sharing(of calendar: CalendarID) async throws(MonetaError) -> [AclRule] {
+    func ask<Answer: Sendable>(
+        _ question: @Sendable (any CalendarProvider) async throws -> Answer
+    ) async throws(MonetaError) -> Answer {
         guard let provider = try provider.get() else { throw .provider("No account is connected.") }
-        do { return try await provider.sharing(of: calendar) } catch { throw error.monetaError }
+        do {
+            return try await question(provider)
+        } catch let error as ProviderError {
+            throw error.monetaError
+        } catch {
+            throw .provider(String(describing: error))
+        }
     }
 
     private func serially<T: Sendable>(

@@ -6,6 +6,9 @@ protocol CalendarProvider: Sendable {
     func changes(in calendar: CalendarID, after cursor: SyncCursor?) async throws(ProviderError) -> EventChanges
     func perform(_ op: ProviderOp) async throws(ProviderError) -> ProviderOutcome
     func sharing(of calendar: CalendarID) async throws(ProviderError) -> [AclRule]
+    func freeBusy(_ query: FreeBusyQuery) async throws(ProviderError) -> [FreeBusyEntry]
+    func settings() async throws(ProviderError) -> ProviderSettings
+    func colors() async throws(ProviderError) -> ColorPalette
 }
 
 struct SyncCursor: Sendable, Hashable, Codable {

@@ -1,0 +1,23 @@
+{
+  "kind": "calendar#freeBusy",
+  "timeMin": "2026-12-14T00:00:00.000Z",
+  "timeMax": "2026-12-15T00:00:00.000Z",
+  "calendars": {
+    "ada@example.com": {
+      "busy": [
+        { "start": "2026-12-14T09:00:00Z", "end": "2026-12-14T10:00:00Z" },
+        { "start": "2026-12-14T13:30:00.000Z", "end": "2026-12-14T14:00:00.000Z" }
+      ]
+    },
+    "free@example.com": { "busy": [] },
+    "ghost@example.com": {
+      "errors": [{ "domain": "global", "reason": "notFound" }],
+      "busy": []
+    },
+    "team@example.com": {
+      "errors": [{ "domain": "global", "reason": "groupTooBig" }],
+      "busy": []
+    }
+  },
+  "groups": {}
+}

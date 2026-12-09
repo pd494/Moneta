@@ -1,0 +1,13 @@
+{
+  "kind": "calendar#settings",
+  "etag": "\"1685342680000000\"",
+  "items": [
+    { "kind": "calendar#setting", "etag": "\"1\"", "id": "autoAddHangouts", "value": "false" },
+    { "kind": "calendar#setting", "etag": "\"2\"", "id": "dateFieldOrder", "value": "DMY" },
+    { "kind": "calendar#setting", "etag": "\"3\"", "id": "defaultEventLength", "value": "45" },
+    { "kind": "calendar#setting", "etag": "\"4\"", "id": "format24HourTime", "value": "true" },
+    { "kind": "calendar#setting", "etag": "\"5\"", "id": "locale", "value": "en_GB" },
+    { "kind": "calendar#setting", "etag": "\"6\"", "id": "timezone", "value": "Europe/Zurich" },
+    { "kind": "calendar#setting", "etag": "\"7\"", "id": "weekStart", "value": "1" }
+  ]
+}
