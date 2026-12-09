@@ -31,7 +31,7 @@ extension Command {
         case .event(.edit(let target, _, _)), .event(.delete(let target, _)): [target.event]
         case .event(.respond(.event(let id), _)), .event(.move(let id, _, _)), .event(.duplicate(let id, _)): [id]
         case .event(.create(let draft)): draft.id.map { [$0] } ?? []
-        case .event, .calendar, .todo, .undo: []
+        case .event, .calendar, .todo, .list, .undo: []
         }
     }
 

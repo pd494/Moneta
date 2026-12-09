@@ -10,7 +10,7 @@ enum Planner {
         case .event(.duplicate(let id, let destination)): try duplicate(id, into: destination, in: snapshot, ids: ids)
         case .event(.move(let id, let destination, let notify)): try move(id, to: destination, notify: notify, in: snapshot)
         case .calendar(let command): try plan(command, in: snapshot, ids: ids)
-        case .todo: throw .unsupported(.todos)
+        case .todo, .list: throw .unsupported(.todos)
         case .undo(let receipt): try undo(receipt, in: snapshot)
         }
     }

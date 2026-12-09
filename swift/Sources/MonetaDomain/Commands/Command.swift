@@ -2,6 +2,7 @@ public enum Command: Sendable {
     case event(EventCommand)
     case calendar(CalendarCommand)
     case todo(TodoCommand)
+    case list(TodoListCommand)
     case undo(ReceiptID)
 }
 
@@ -12,8 +13,4 @@ public enum EventCommand: Sendable {
     case respond(EventTarget, Response)
     case duplicate(EventID, into: CalendarID)
     case move(EventID, to: CalendarID, notify: GuestNotice = .externalOnly)
-}
-
-public enum TodoCommand: Sendable {
-    case create(TodoDraft)
 }
