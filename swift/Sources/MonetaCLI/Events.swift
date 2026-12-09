@@ -5,7 +5,7 @@ import MonetaCore
 struct Events: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Create, list, show, edit, delete and undo events.",
-        subcommands: [Create.self, List.self, Show.self, Edit.self, Delete.self, Undo.self]
+        subcommands: [Create.self, List.self, Show.self, Edit.self, Respond.self, Join.self, Delete.self, Undo.self]
     )
 
     struct Create: AsyncParsableCommand {
@@ -19,6 +19,7 @@ struct Events: AsyncParsableCommand {
         @Option var cal: String?
         @Option var location: String?
         @Option var notes: String?
+        @OptionGroup var details: EventDetailOptions
 
         func validate() throws {
             guard [end != nil, length != nil, allDay].filter({ $0 }).count == 1 else {
@@ -31,6 +32,7 @@ struct Events: AsyncParsableCommand {
             var draft = try await EventDraft(calendar: moneta.calendar(named: cal).id, title: title, time: time())
             draft.location = location
             draft.notes = notes
+            try details.resolve().apply(to: &draft)
             try await global.output.receipt(moneta.send(.event(.create(draft))), "created", moneta)
         }
 
@@ -77,12 +79,16 @@ struct Events: AsyncParsableCommand {
         @Option var end: String?
         @Option var location: String?
         @Option var notes: String?
+        @Option(name: .customLong("remove-guest"), help: "Remove a guest. Repeatable.") var removedGuests: [EmailAddress] = []
+        @OptionGroup var details: EventDetailOptions
 
         func run() async throws {
             let moneta = try await global.open()
             let current = try await moneta.occurrence(id)
             let time = try retimed(current.event.time)
+            let resolved = try details.resolve(against: current.event, removingGuests: removedGuests)
             let receipt = try await moneta.send(.event(.edit(.event(id)) { [title, location, notes] event in
+                resolved.apply(to: &event)
                 if let title { event.title = title }
                 if let time { event.time = time }
                 if let location { event.location = location }

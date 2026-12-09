@@ -24,9 +24,8 @@ struct Output {
     }
 
     func show(_ occurrence: Occurrence) {
-        if json { return emit(EventJSON(occurrence)) }
-        let details = [occurrence.event.location.map { "location  \($0)" }, occurrence.event.notes.map { "notes     \($0)" }]
-        print(([line(occurrence)] + details.compactMap { $0 }).joined(separator: "\n"))
+        if json { return emit(EventDetailJSON(occurrence)) }
+        print(([line(occurrence)] + detailLines(occurrence.event)).joined(separator: "\n"))
     }
 
     func sync(_ report: SyncReport, _ status: SyncStatus?) {
