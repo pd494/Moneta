@@ -2,6 +2,7 @@ import Foundation
 
 extension Planner {
     static let estimateMinutes = 1...1440
+    static let defaultBlockLength = Duration.seconds(30 * 60)
 
     static func plan(_ command: TodoCommand, in snapshot: PlanningSnapshot, ids: IDSource, now: Date) throws(MonetaError) -> Plan {
         let records = snapshot.records
@@ -34,6 +35,8 @@ extension Planner {
                 todo.list = list
                 todo.order = order
             }
+        case .timeBlock(let id, let calendar, let start, let length):
+            return try block(try todo(id, in: records), in: calendar, from: start, length: length, snapshot: snapshot, ids: ids)
         }
     }
 
@@ -61,6 +64,29 @@ extension Planner {
             after.order = try place(placement, moving: id, in: records)
             return update(.list(id), from: before.recordBody, to: after.recordBody, ids: ids)
         }
+    }
+
+    private static func block(
+        _ todo: Todo, in calendar: CalendarID, from start: Date, length: Duration?, snapshot: PlanningSnapshot, ids: IDSource
+    ) throws(MonetaError) -> Plan {
+        let span = length ?? todo.estimate ?? defaultBlockLength
+        try validate(estimate: span)
+        let zone = try writableCalendar(calendar, in: snapshot).timeZone
+        let time: EventTime
+        do {
+            time = .timed(try TimedRange(start: start, end: start + TimeInterval(span.components.seconds), zone: zone))
+        } catch {
+            throw .invalidTodo(error)
+        }
+        let event = Event(
+            id: ids.event(), calendar: calendar, title: todo.title, time: time, notes: todo.notes, todo: TodoLink(todo: todo.id)
+        )
+        return Plan(
+            lane: .event(event.id),
+            ops: [.insert(event, notify: .none)],
+            undo: [.delete(event.address, notify: .none)],
+            created: [.event(event.id)]
+        )
     }
 
     private static func change(
@@ -148,11 +174,13 @@ extension Planner {
 
     private static func validate(_ todo: Todo) throws(MonetaError) {
         guard !todo.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw .invalidTodo(.emptyTitle) }
-        if let estimate = todo.estimate {
-            let minutes = Int(estimate.components.seconds / 60)
-            guard estimateMinutes.contains(minutes), estimate == .seconds(minutes * 60) else {
-                throw .invalidTodo(.estimateOutOfRange(minutes: minutes))
-            }
+        if let estimate = todo.estimate { try validate(estimate: estimate) }
+    }
+
+    private static func validate(estimate: Duration) throws(MonetaError) {
+        let minutes = Int(estimate.components.seconds / 60)
+        guard estimateMinutes.contains(minutes), estimate == .seconds(minutes * 60) else {
+            throw .invalidTodo(.estimateOutOfRange(minutes: minutes))
         }
     }
 

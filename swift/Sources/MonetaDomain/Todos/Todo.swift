@@ -34,10 +34,16 @@ public struct Todo: Sendable, Hashable, Identifiable {
 public struct TodoItem: Sendable, Hashable, Identifiable {
     public let todo: Todo
     public let sync: SyncMark
+    public let nextBlock: Occurrence?
 
-    public init(todo: Todo, sync: SyncMark) {
+    public init(todo: Todo, sync: SyncMark, nextBlock: Occurrence? = nil) {
         self.todo = todo
         self.sync = sync
+        self.nextBlock = nextBlock
+    }
+
+    public func withNextBlock(_ block: Occurrence?) -> TodoItem {
+        TodoItem(todo: todo, sync: sync, nextBlock: block)
     }
 
     public var id: TodoID { todo.id }

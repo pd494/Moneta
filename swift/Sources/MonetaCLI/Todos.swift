@@ -6,7 +6,7 @@ struct Todos: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "List, add, edit, complete, reorder, delete and undo todos.",
         discussion: "A todo is named by its id, a unique id prefix or its title (any case).",
-        subcommands: [List.self, Add.self, Edit.self, Done.self, Undone.self, Delete.self, Move.self, Undo.self],
+        subcommands: [List.self, Add.self, Edit.self, Done.self, Undone.self, Delete.self, Move.self, Block.self, Show.self, Undo.self],
         defaultSubcommand: List.self
     )
 
@@ -144,6 +144,54 @@ struct Todos: AsyncParsableCommand {
                 top ? .top(of: list) : .bottom(of: list)
             }
             try await global.output.todoReceipt(moneta.send(.todo(.move(item.id, placement))), "moved", moneta, item.id)
+        }
+    }
+
+    struct Block: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Put a todo on the calendar as an event.",
+            discussion: "The event takes the todo's title. Its length is --for, else the todo's estimate, else 30m. Done does not change a block."
+        )
+
+        @OptionGroup var global: GlobalOptions
+        @Argument(help: "<todo>, or <todo>@<date> for one occurrence of a repeating todo.") var todo: String
+        @Option(help: "When: tomorrow 2pm, fri 1pm or an ISO 8601 instant.") var at: String
+        @Option(name: .customLong("for"), help: "Length such as 45m or 1h30m.") var length: String?
+        @Option(help: "Calendar name or id. Default: primary.") var cal: String?
+
+        func run() async throws {
+            let moneta = try await global.open()
+            let item = try await resolved(todo, in: moneta)
+            guard case .instant(let start) = try When.argument(at) else {
+                throw ValidationError("--at needs a time such as tomorrow 2pm, not only a day.")
+            }
+            let calendar = try await moneta.calendar(named: cal)
+            let length = try length.map { Duration.seconds(try Length.seconds($0)) }
+            let receipt = try await moneta.send(.todo(.timeBlock(item.id, calendar: calendar.id, start: start, length: length)))
+            await global.output.receipt(receipt, "blocked \(item.todo.title)", moneta)
+        }
+
+        private func resolved(_ reference: String, in moneta: Moneta) async throws -> TodoItem {
+            if let whole = try? await moneta.todo(reference) { return whole }
+            if let separator = reference.lastIndex(of: "@"),
+               When.parse(String(reference[reference.index(after: separator)...]), now: .now, zone: .current) != nil {
+                throw ValidationError("Blocking one occurrence of a repeating todo is not supported yet. Block the todo itself.")
+            }
+            return try await moneta.todo(reference)
+        }
+    }
+
+    struct Show: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Show a todo and the calendar blocks it has.")
+
+        @OptionGroup var global: GlobalOptions
+        @Argument var todo: String
+
+        func run() async throws {
+            let moneta = try await global.open()
+            let item = try await moneta.todo(todo)
+            let blocks = await moneta.blocks(of: item.id).first { _ in true } ?? []
+            await global.output.todoDetail(item, blocks: blocks, lists: moneta.listNames())
         }
     }
 

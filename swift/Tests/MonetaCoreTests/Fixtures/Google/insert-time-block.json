@@ -1,0 +1,15 @@
+{
+  "id": "0kfa3r2s9u0000000000000002",
+  "status": "confirmed",
+  "summary": "Write report",
+  "start": { "dateTime": "2026-12-10T13:00:00Z", "timeZone": "Europe/Zurich" },
+  "end": { "dateTime": "2026-12-10T13:50:00Z", "timeZone": "Europe/Zurich" },
+  "guestsCanModify": false,
+  "guestsCanInviteOthers": true,
+  "guestsCanSeeOtherGuests": true,
+  "reminders": { "useDefault": true },
+  "transparency": "opaque",
+  "visibility": "default",
+  "eventType": "default",
+  "extendedProperties": { "private": { "monetaTodoId": "t01JF" } }
+}

@@ -1,3 +1,5 @@
+import Foundation
+
 public enum TodoCommand: Sendable {
     case create(TodoDraft)
     case edit(TodoID, @Sendable (inout Todo) -> Void)
@@ -5,6 +7,7 @@ public enum TodoCommand: Sendable {
     case reopen(TodoID)
     case delete(TodoID)
     case move(TodoID, TodoPlacement)
+    case timeBlock(TodoID, calendar: CalendarID, start: Date, length: Duration?)
 }
 
 public enum TodoPlacement: Sendable, Hashable {

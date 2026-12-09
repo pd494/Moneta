@@ -44,12 +44,20 @@ extension Output {
         }
     }
 
-    private func line(_ item: TodoItem, lists: [TodoListID: TodoList]) -> String {
+    func todoDetail(_ item: TodoItem, blocks: [Occurrence], lists: [TodoListID: TodoList]) {
+        if json { return emit(TodoDetailJSON(todo: TodoJSON(item, lists: lists), blocks: blocks.map(EventJSON.init))) }
+        let notes = item.todo.notes.map { "  notes  \($0)" }
+        let blockLines = blocks.isEmpty ? ["  no blocks"] : blocks.map { "  block  \(line($0))" }
+        print(([line(item, lists: lists), notes].compactMap { $0 } + blockLines).joined(separator: "\n"))
+    }
+
+    func line(_ item: TodoItem, lists: [TodoListID: TodoList]) -> String {
         let todo = item.todo
         let due = todo.due.map { "due \(dueText($0))" }
         let estimate = todo.estimate.map { "\($0.components.seconds / 60)m" }
         let list = "[\(lists[todo.list]?.name ?? todo.list.rawValue)]"
-        return ([todo.id.rawValue, todo.isDone ? "[x]" : "[ ]", todo.title, due, estimate, list, item.sync.rawValue] as [String?])
+        let nextBlock = item.nextBlock.map { "next block \(when($0.time))" }
+        return ([todo.id.rawValue, todo.isDone ? "[x]" : "[ ]", todo.title, due, estimate, list, nextBlock, item.sync.rawValue] as [String?])
             .compactMap { $0 }
             .joined(separator: "  ")
     }
@@ -66,6 +74,7 @@ struct TodoJSON: Encodable {
     let completedAt: String?
     let order: String
     let sync: String
+    let nextBlock: EventJSON?
 
     init(_ item: TodoItem, lists: [TodoListID: TodoList]) {
         let todo = item.todo
@@ -84,7 +93,13 @@ struct TodoJSON: Encodable {
         completedAt = todo.completedAt?.ISO8601Format()
         order = todo.order.rawValue
         sync = item.sync.rawValue
+        nextBlock = item.nextBlock.map(EventJSON.init)
     }
+}
+
+private struct TodoDetailJSON: Encodable {
+    let todo: TodoJSON
+    let blocks: [EventJSON]
 }
 
 private struct ListJSON: Encodable {

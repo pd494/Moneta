@@ -115,7 +115,12 @@ public final class Moneta: Sendable {
 
     public func agenda(in range: DateInterval) -> AsyncStream<Agenda> {
         let zone = TimeZone.current
-        return store.observe { try $0.agenda(in: range, zone: zone) }
+        return store.observe { [clock] in try $0.agenda(in: range, zone: zone, now: clock.now()) }
+    }
+
+    public func blocks(of todo: TodoID) -> AsyncStream<[Occurrence]> {
+        let zone = TimeZone.current
+        return store.observe { try $0.blocks(zone: zone)[todo] ?? [] }
     }
 
     public func event(_ id: EventID) -> AsyncStream<Occurrence?> {
@@ -128,7 +133,7 @@ public final class Moneta: Sendable {
 
     public func todos(_ filter: TodoFilter = TodoFilter()) -> AsyncStream<[TodoItem]> {
         let zone = TimeZone.current
-        return store.observe { [clock] reader in try reader.records().todos(filter, now: clock.now(), zone: zone) }
+        return store.observe { [clock] reader in try reader.todoItems(filter, now: clock.now(), zone: zone) }
     }
 
     public func lists() -> AsyncStream<[TodoList]> {

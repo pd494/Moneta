@@ -3,10 +3,12 @@ import Foundation
 public struct Agenda: Sendable, Hashable {
     public let range: DateInterval
     public let occurrences: [Occurrence]
+    public let dueTodos: [TodoItem]
 
-    public init(range: DateInterval, occurrences: [Occurrence]) {
+    public init(range: DateInterval, occurrences: [Occurrence], dueTodos: [TodoItem] = []) {
         self.range = range
         self.occurrences = occurrences
+        self.dueTodos = dueTodos
     }
 }
 

@@ -17,7 +17,7 @@ extension StoreReader {
         return Occurrence(id: .instance(key), event: projected.event, time: projected.event.time, calendar: calendar, sync: projected.sync)
     }
 
-    func agenda(in range: DateInterval, zone: TimeZone) throws -> Agenda {
+    func agenda(in range: DateInterval, zone: TimeZone, now: Date) throws -> Agenda {
         let outbox = try outbox()
         let projection = Projection(remote: try remoteRecords(overlapping: range, or: outbox.compactMap { $0.op.address?.event }), outbox: outbox)
         let calendars = try Dictionary(calendars().map { ($0.id, $0) }) { $1 }
@@ -38,7 +38,10 @@ extension StoreReader {
             ($0.time.interval(in: zone).start, $0.event.title, $0.event.id.rawValue)
                 < ($1.time.interval(in: zone).start, $1.event.title, $1.event.id.rawValue)
         }
-        return Agenda(range: range, occurrences: sorted)
+        let dueTodos = try todoItems(TodoFilter(), now: now, zone: zone).filter { item in
+            item.todo.due.map { range.start <= $0.instant(in: zone) && $0.instant(in: zone) < range.end } ?? false
+        }
+        return Agenda(range: range, occurrences: sorted, dueTodos: dueTodos)
     }
 }
 
