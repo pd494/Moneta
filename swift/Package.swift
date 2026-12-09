@@ -24,6 +24,7 @@ let package = Package(
         ),
         .testTarget(name: "MonetaDomainTests", dependencies: ["MonetaDomain"]),
         .testTarget(name: "MonetaCoreTests", dependencies: ["MonetaCore"]),
+        .testTarget(name: "MonetaCLITests", dependencies: ["MonetaCLI", "MonetaCore"]),
     ],
     swiftLanguageModes: [.v6]
 )
