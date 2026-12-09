@@ -20,7 +20,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "MonetaCLI",
-            dependencies: [.product(name: "ArgumentParser", package: "swift-argument-parser")]
+            dependencies: ["MonetaCore", .product(name: "ArgumentParser", package: "swift-argument-parser")]
         ),
         .testTarget(name: "MonetaDomainTests", dependencies: ["MonetaDomain"]),
         .testTarget(name: "MonetaCoreTests", dependencies: ["MonetaCore"]),
