@@ -1,0 +1,56 @@
+{
+  "kind": "calendar#acl",
+  "etag": "\"00001685342680000000\"",
+  "nextSyncToken": "00001685342680000000",
+  "items": [
+    {
+      "kind": "calendar#aclRule",
+      "etag": "\"00001685342680000000\"",
+      "id": "user:ada@example.com",
+      "scope": { "type": "user", "value": "ada@example.com" },
+      "role": "owner"
+    },
+    {
+      "kind": "calendar#aclRule",
+      "etag": "\"00001685342681000000\"",
+      "id": "user:sam@example.com",
+      "scope": { "type": "user", "value": "sam@example.com" },
+      "role": "writer"
+    },
+    {
+      "kind": "calendar#aclRule",
+      "etag": "\"00001685342682000000\"",
+      "id": "user:delegate@example.com",
+      "scope": { "type": "user", "value": "delegate@example.com" },
+      "role": "writerWithoutPrivateAccess"
+    },
+    {
+      "kind": "calendar#aclRule",
+      "etag": "\"00001685342683000000\"",
+      "id": "group:team@example.com",
+      "scope": { "type": "group", "value": "team@example.com" },
+      "role": "reader"
+    },
+    {
+      "kind": "calendar#aclRule",
+      "etag": "\"00001685342684000000\"",
+      "id": "domain:example.com",
+      "scope": { "type": "domain", "value": "example.com" },
+      "role": "freeBusyReader"
+    },
+    {
+      "kind": "calendar#aclRule",
+      "etag": "\"00001685342685000000\"",
+      "id": "user:revoked@example.com",
+      "scope": { "type": "user", "value": "revoked@example.com" },
+      "role": "none"
+    },
+    {
+      "kind": "calendar#aclRule",
+      "etag": "\"00001685342686000000\"",
+      "id": "default",
+      "scope": { "type": "default" },
+      "role": "reader"
+    }
+  ]
+}

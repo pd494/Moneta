@@ -135,4 +135,29 @@ grep -q "Planning v2" "$work/list.out" || fail "the restored event is missing"
 grep -q "Standup with design" "$work/list.out" || fail "the edited occurrence is missing"
 grep -q "Design review" "$work/list.out" || fail "the invitation is missing"
 [ "$(grep -c "Standup" "$work/list.out")" = "3" ] || fail "expected three standups from Dec 14 to Dec 17 without the deleted one"
+echo "== calendars create and edit"
+created="$(moneta calendars create "Side project" --tz Europe/Zurich --description "Demo" --json)"
+cal="$(jq -r .calendar.id <<<"$created")"
+jq -c '.calendar | {id, name, timeZone}' <<<"$created"
+moneta calendars edit "$cal" --name "Side project 2" --color "#0088aa" --location "Zurich"
+shared="$(google "$api/calendars/$cal")"
+[ "$(jq -r .summary <<<"$shared")" = "Side project 2" ] || fail "the shared calendar fields did not reach Google"
+entry="$(google "$api/users/me/calendarList/$cal")"
+jq -c '{summary, backgroundColor, location}' <<<"$entry"
+[ "$(jq -r .backgroundColor <<<"$entry")" = "#0088aa" ] || fail "the personal calendar fields did not reach Google"
+
+echo "== calendars share, upgrade, transfer and unshare"
+moneta calendars share "$cal" --with sam@example.com --role reader
+moneta calendars share "$cal" --with sam@example.com --role writer
+moneta calendars transfer "$cal" --to ana@example.com
+moneta calendars acl "$cal" | tee "$work/acl.out"
+grep -q "user:sam@example.com  writer" "$work/acl.out" || fail "the upgraded share is missing"
+grep -q "user:ana@example.com  owner" "$work/acl.out" || fail "the ownership transfer is missing"
+moneta calendars unshare "$cal" --with sam@example.com
+google "$api/calendars/$cal/acl" | jq -c '[.items[] | {id, role}]'
+[ "$(google "$api/calendars/$cal/acl" | jq '[.items[] | select(.id == "user:sam@example.com")] | length')" = "0" ] || fail "the unshare did not reach Google"
+
+echo "== calendars delete"
+moneta calendars delete "$cal"
+if google "$api/calendars/$cal" >/dev/null 2>&1; then fail "the calendar still exists at Google"; fi
 echo "PASS"

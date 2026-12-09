@@ -55,7 +55,6 @@ extension MonetaError: LocalizedError {
         case .authorizationFailed(let reason): "Sign-in did not finish: \(reason)"
         case .backend(let message): "The backend failed: \(message)"
         case .unsupported(.accounts): "Accounts need a backend."
-        case .unsupported(.calendarManagement): "Moneta cannot change Google calendars or their sharing yet."
         case .unsupported(.microsoftCalendars): "Microsoft calendars are not available yet. Sign in with Google to sync a calendar."
         case .provider(let message): message
         default: nil
@@ -64,5 +63,5 @@ extension MonetaError: LocalizedError {
 }
 
 public enum UnsupportedFeature: String, Sendable, Hashable {
-    case recurringEvents, accounts, calendarManagement, microsoftCalendars
+    case recurringEvents, accounts, microsoftCalendars
 }

@@ -226,15 +226,6 @@ struct GoogleCalendarProviderTests {
         guard case .event(let moved, _) = outcome else { Issue.record("expected an event, got \(outcome)"); return }
         #expect(moved.calendar == team)
     }
-
-    @Test func `calendar changes and sharing are not supported yet`() async throws {
-        let stub = StubBackend { _ in (500, "") }
-        let provider = Fixture.provider(stub)
-
-        await #expect(throws: ProviderError.unsupported(.calendarManagement)) { try await provider.perform(.calendar(.clear(Fixture.calendar))) }
-        await #expect(throws: ProviderError.unsupported(.calendarManagement)) { try await provider.sharing(of: Fixture.calendar) }
-        #expect(stub.requests.isEmpty)
-    }
 }
 
 struct GoogleAccountWiringTests {

@@ -2,7 +2,7 @@ import Foundation
 
 struct GoogleCalendarProvider: CalendarProvider {
     let account: AccountID
-    private let api: GoogleAPI
+    let api: GoogleAPI
 
     init(account: AccountID, base: URL, tokens: AccessTokenCache, session: URLSession) {
         self.account = account
@@ -64,13 +64,25 @@ struct GoogleCalendarProvider: CalendarProvider {
         case .move(let address, let destination, let notify):
             let query = [URLQueryItem(name: "destination", value: destination.remote), notify.sendUpdates]
             return try await GoogleEventReply(json: api.send("POST", path(of: address) + ["move"], query: query), in: destination).outcome
-        case .calendar:
-            throw .unsupported(.calendarManagement)
+        case .calendar(let calendarOp):
+            return try await perform(calendarOp)
         }
     }
 
     func sharing(of calendar: CalendarID) async throws(ProviderError) -> [AclRule] {
-        throw .unsupported(.calendarManagement)
+        var rules: [AclRule] = []
+        var token: String?
+        repeat {
+            let query = token.map { [URLQueryItem(name: "pageToken", value: $0)] } ?? []
+            let page = try await GoogleAclPage(json: api.send("GET", aclPath(of: calendar), query: query))
+            rules += page.rules
+            token = page.nextPageToken
+        } while token != nil
+        return rules
+    }
+
+    func aclPath(of calendar: CalendarID) -> [String] {
+        ["calendars", calendar.remote, "acl"]
     }
 
     private func restore(_ event: Event, notify: GuestNotice) async throws(ProviderError) -> ProviderOutcome {

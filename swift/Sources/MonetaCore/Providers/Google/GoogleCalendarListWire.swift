@@ -41,14 +41,7 @@ private struct EntryWire: Decodable {
     let notificationSettings: NotificationSettings?
 
     func entry(in account: AccountID) -> CalendarEntry? {
-        let access: AccessRole? = switch accessRole {
-        case "owner": .owner
-        case "writer", "writerWithoutPrivateAccess": .writer
-        case "reader": .reader
-        case "freeBusyReader": .freeBusyReader
-        default: nil
-        }
-        guard let access else { return nil }
+        guard let access = AccessRole(googleRole: accessRole) else { return nil }
         return CalendarEntry(
             id: CalendarID(account: account, remote: id),
             name: summaryOverride ?? summary ?? id,
