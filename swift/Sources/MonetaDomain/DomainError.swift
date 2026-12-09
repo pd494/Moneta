@@ -4,4 +4,8 @@ public enum DomainError: Error, Sendable, Hashable {
     case reminderOutOfRange(minutes: Int)
     case tooManyAttachments(Int)
     case recurrenceWithoutDates
+    case malformedRecurrence(line: String)
+    case unsupportedRecurrencePart(String)
+    case invalidRecurrenceValue(part: String, value: String)
+    case recurrenceHasCountAndUntil
 }
