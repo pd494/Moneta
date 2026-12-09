@@ -126,6 +126,7 @@ struct ReceiptJSON: Encodable {
     let receipt: String
     let canUndo: Bool
     let event: EventJSON?
+    var todo: TodoJSON?
 }
 
 struct EventJSON: Encodable {

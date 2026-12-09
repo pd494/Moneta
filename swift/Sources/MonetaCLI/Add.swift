@@ -27,9 +27,7 @@ struct Add: AsyncParsableCommand {
         switch (add.kind, dryRun) {
         case (_, true):
             await global.output.quickAdd(report, outcome: .dryRun, moneta)
-        case (.todo, false):
-            await global.output.quickAdd(report, outcome: .todosUnavailable, moneta)
-        case (.event, false):
+        case (_, false):
             try await global.output.quickAdd(report, outcome: .sent(moneta.send(command)), moneta)
         }
     }

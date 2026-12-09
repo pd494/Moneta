@@ -7,7 +7,7 @@ struct Sync: AsyncParsableCommand {
     @OptionGroup var global: GlobalOptions
 
     func run() async throws {
-        let moneta = try await global.open()
+        let moneta = try await global.openTodos()
         let report = try await moneta.syncNow()
         await global.output.sync(report, moneta.status().first { _ in true })
     }
@@ -26,7 +26,7 @@ struct Outbox: AsyncParsableCommand {
         @OptionGroup var global: GlobalOptions
 
         func run() async throws {
-            let moneta = try await global.open()
+            let moneta = try await global.openTodos()
             await global.output.outbox(moneta.outbox().first { _ in true } ?? [])
         }
     }
@@ -38,7 +38,7 @@ struct Outbox: AsyncParsableCommand {
         @Argument var op: OutboxItem.ID
 
         func run() async throws {
-            let moneta = try await global.open()
+            let moneta = try await global.openTodos()
             try await moneta.retry(op)
             await global.output.outbox(moneta.outbox().first { _ in true } ?? [])
         }
@@ -51,7 +51,7 @@ struct Outbox: AsyncParsableCommand {
         @Argument var op: OutboxItem.ID
 
         func run() async throws {
-            let moneta = try await global.open()
+            let moneta = try await global.openTodos()
             try await moneta.drop(op)
             await global.output.outbox(moneta.outbox().first { _ in true } ?? [])
         }

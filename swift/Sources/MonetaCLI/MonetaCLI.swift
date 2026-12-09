@@ -8,7 +8,9 @@ struct MonetaCLI: AsyncParsableCommand {
         commandName: "moneta",
         abstract: "Calendar and todos from the command line.",
         version: "0.1.0",
-        subcommands: [Add.self, Events.self, Calendars.self, Sync.self, Outbox.self, Auth.self, Accounts.self]
+        subcommands: [
+            Add.self, Events.self, Calendars.self, Todos.self, Lists.self, Sync.self, Outbox.self, Auth.self, Accounts.self,
+        ]
     )
 }
 
@@ -27,6 +29,12 @@ struct GlobalOptions: ParsableArguments {
         let moneta = try await openBackend(browser: false)
         if await moneta.currentCalendars().isEmpty { try await moneta.syncNow() }
         return moneta
+    }
+
+    func openTodos() async throws -> Moneta {
+        if let path = environment["MONETA_FAKE"], !path.isEmpty { return try await open() }
+        guard try vault.load() != nil else { throw ValidationError("Run moneta auth login first.") }
+        return try await openBackend(browser: false)
     }
 
     func openBackend(browser: Bool) async throws -> Moneta {

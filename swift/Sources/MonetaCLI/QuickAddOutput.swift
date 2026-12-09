@@ -9,13 +9,11 @@ struct QuickAddReport {
 
 enum QuickAddOutcome {
     case dryRun
-    case todosUnavailable
     case sent(Receipt)
 
     var note: String? {
         switch self {
         case .dryRun: "Dry run. Nothing was sent."
-        case .todosUnavailable: "Todo commands are not available yet. Nothing was sent."
         case .sent: nil
         }
     }
@@ -25,11 +23,18 @@ extension Output {
     func quickAdd(_ report: QuickAddReport, outcome: QuickAddOutcome, _ moneta: Moneta) async {
         let receipt: Receipt? = if case .sent(let receipt) = outcome { receipt } else { nil }
         if json {
-            let details = await receipt.asyncMap { await receiptDetails($0, moneta).0 }
+            let details = await receipt.asyncMap { receipt in
+                switch report.add.kind {
+                case .event: await receiptDetails(receipt, moneta).0
+                case .todo: await todoReceiptDetails(receipt, moneta).0
+                }
+            }
             return emit(QuickAddJSON(report, note: outcome.note, receipt: details))
         }
         print(understood(report).joined(separator: "\n"))
-        if let receipt {
+        if let receipt, case .todo = report.add.kind {
+            await todoReceipt(receipt, "created", moneta)
+        } else if let receipt {
             await self.receipt(receipt, "created", moneta)
         } else if let note = outcome.note {
             print(note)
@@ -52,13 +57,6 @@ extension Output {
         if !add.guests.isEmpty { lines.append("guests      \(add.guests.map(\.rawValue).joined(separator: ", "))") }
         if add.conference != nil { lines.append("conference  requested") }
         return lines
-    }
-
-    private func dueText(_ due: TodoDue) -> String {
-        switch due {
-        case .day(let day): day.description
-        case .at(let instant): format(instant, "EEE MMM d HH:mm")
-        }
     }
 }
 
