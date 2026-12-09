@@ -3,6 +3,8 @@ import Foundation
 public enum MonetaError: Error, Sendable, Hashable {
     case eventNotFound(EventID)
     case eventAlreadyExists(EventID)
+    case occurrenceNotFound(OccurrenceKey)
+    case scopeNotPossible(EditScope)
     case calendarNotFound(CalendarID)
     case receiptNotFound(ReceiptID)
     case calendarIsReadOnly(CalendarID)

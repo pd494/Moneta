@@ -103,6 +103,10 @@ public final class Moneta: Sendable {
         store.observe { try $0.occurrence(id) }
     }
 
+    public func event(_ key: OccurrenceKey) -> AsyncStream<Occurrence?> {
+        store.observe { try $0.occurrence(key) }
+    }
+
     public func calendars() -> AsyncStream<[CalendarEntry]> {
         store.observe { reader in
             try reader.calendars().sorted { ($0.isPrimary ? 0 : 1, $0.name) < ($1.isPrimary ? 0 : 1, $1.name) }

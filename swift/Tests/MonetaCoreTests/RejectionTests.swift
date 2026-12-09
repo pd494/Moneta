@@ -65,12 +65,12 @@ struct RejectionTests {
         #expect(try await harness.agenda().isEmpty)
     }
 
-    @Test func `an edit of one occurrence waits for recurring support`() async throws {
+    @Test func `an event that does not repeat has no occurrence to edit`() async throws {
         let harness = try await Harness()
         let id = try await harness.create()
         let key = OccurrenceKey(series: id, originalStart: .instant(Harness.tenth))
 
-        await #expect(throws: MonetaError.unsupported(.recurringEvents)) {
+        await #expect(throws: MonetaError.occurrenceNotFound(key)) {
             try await harness.moneta.send(.event(.edit(.occurrence(key, .all)) { $0.title = "x" }))
         }
     }

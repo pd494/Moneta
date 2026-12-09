@@ -1,6 +1,29 @@
 struct EventAddress: Sendable, Hashable, Codable {
     let calendar: CalendarID
-    let event: EventID
+    let target: OccurrenceID
+
+    init(calendar: CalendarID, target: OccurrenceID) {
+        self.calendar = calendar
+        self.target = target
+    }
+
+    init(calendar: CalendarID, event: EventID) {
+        self.init(calendar: calendar, target: .event(event))
+    }
+
+    var event: EventID {
+        switch target {
+        case .event(let id): id
+        case .instance(let key): key.series
+        }
+    }
+
+    var removal: ProviderOutcome {
+        switch target {
+        case .event(let id): .removed(id)
+        case .instance(let key): .cancelled(key, calendar: calendar)
+        }
+    }
 }
 
 enum ProviderOp: Sendable, Hashable, Codable {
@@ -13,7 +36,7 @@ enum ProviderOp: Sendable, Hashable, Codable {
 
     var address: EventAddress? {
         switch self {
-        case .insert(let event, _): EventAddress(calendar: event.calendar, event: event.id)
+        case .insert(let event, _): event.address
         case .patch(let address, _, _), .delete(let address, _), .respond(let address, _), .move(let address, _, _): address
         case .calendar: nil
         }

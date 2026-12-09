@@ -4,7 +4,7 @@ enum Planner {
     static func plan(_ command: Command, in snapshot: PlanningSnapshot, ids: IDSource) throws(MonetaError) -> Plan {
         switch command {
         case .event(.create(let draft)): try create(draft, in: snapshot, ids: ids)
-        case .event(.edit(let target, let notify, let edit)): try self.edit(target, notify: notify, edit, in: snapshot)
+        case .event(.edit(let target, let notify, let edit)): try self.edit(target, notify: notify, edit, in: snapshot, ids: ids)
         case .event(.delete(let target, let notify)): try delete(target, notify: notify, in: snapshot)
         case .event(.respond(let target, let response)): try respond(target, response, in: snapshot)
         case .event(.duplicate(let id, let destination)): try duplicate(id, into: destination, in: snapshot, ids: ids)
@@ -21,12 +21,12 @@ enum Planner {
     }
 
     private static func create(_ draft: EventDraft, in snapshot: PlanningSnapshot, ids: IDSource) throws(MonetaError) -> Plan {
-        guard draft.recurrence == nil else { throw .unsupported(.recurringEvents) }
         guard draft.kind.canBeCreated else { throw .kindCannotBeCreated(draft.kind.name) }
         if let id = draft.id, snapshot.events[id] != nil { throw .eventAlreadyExists(id) }
         let event = Event(
             id: draft.id ?? ids.event(),
             calendar: draft.calendar,
+            role: draft.recurrence.map(EventRole.series) ?? .single,
             title: draft.title,
             time: draft.time,
             kind: draft.kind,
@@ -52,18 +52,13 @@ enum Planner {
     }
 
     private static func edit(
-        _ target: EventTarget, notify: GuestNotice, _ edit: (inout Event) -> Void, in snapshot: PlanningSnapshot
+        _ target: EventTarget, notify: GuestNotice, _ edit: (inout Event) -> Void, in snapshot: PlanningSnapshot, ids: IDSource
     ) throws(MonetaError) -> Plan {
-        let before = try single(target, in: snapshot)
-        var after = before
-        edit(&after)
-        guard after.id == before.id, after.calendar == before.calendar, after.role == before.role else {
-            throw .identityIsFixed
+        if case .occurrence(let key, let scope) = target {
+            return try editOccurrence(key, scope, notify: notify, edit, in: snapshot, ids: ids)
         }
-        guard after.kind.name == before.kind.name else { throw .kindIsFixed }
-        let patch = EventPatch(from: before, to: after)
-        try requireEditable(patch, kind: before.kind)
-        try validate(after, in: snapshot)
+        let before = try single(target, in: snapshot)
+        let patch = try edited(before, edit, in: snapshot)
         let changed = !patch.isEmpty
         return Plan(
             lane: .event(before.id),
@@ -85,7 +80,23 @@ enum Planner {
         )
     }
 
-    private static func delete(_ target: EventTarget, notify: GuestNotice, in snapshot: PlanningSnapshot) throws(MonetaError) -> Plan {
+    static func edited(_ before: Event, _ edit: (inout Event) -> Void, in snapshot: PlanningSnapshot) throws(MonetaError) -> EventPatch {
+        var after = before
+        edit(&after)
+        guard after.id == before.id, after.calendar == before.calendar, after.role == before.role else {
+            throw .identityIsFixed
+        }
+        guard after.kind.name == before.kind.name else { throw .kindIsFixed }
+        let patch = EventPatch(from: before, to: after)
+        try requireEditable(patch, kind: before.kind)
+        try validate(after, in: snapshot)
+        return patch
+    }
+
+    static func delete(_ target: EventTarget, notify: GuestNotice, in snapshot: PlanningSnapshot) throws(MonetaError) -> Plan {
+        if case .occurrence(let key, let scope) = target {
+            return try deleteOccurrence(key, scope, notify: notify, in: snapshot)
+        }
         let before = try single(target, in: snapshot)
         try writableCalendar(before.calendar, in: snapshot)
         return Plan(
@@ -96,7 +107,7 @@ enum Planner {
         )
     }
 
-    private static func requireEditable(_ patch: EventPatch, kind: EventKind) throws(MonetaError) {
+    static func requireEditable(_ patch: EventPatch, kind: EventKind) throws(MonetaError) {
         if let field = patch.fields.first(where: { !kind.editableFields.contains($0) }) {
             throw .fieldNotEditable(field, kind.name)
         }
@@ -137,5 +148,5 @@ private extension Event {
 }
 
 extension Event {
-    var address: EventAddress { EventAddress(calendar: calendar, event: id) }
+    var address: EventAddress { EventAddress(calendar: calendar, target: occurrenceID) }
 }

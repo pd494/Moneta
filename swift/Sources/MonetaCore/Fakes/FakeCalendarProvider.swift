@@ -17,11 +17,10 @@ final class FakeCalendarProvider: CalendarProvider {
 
         func change(in calendar: CalendarID) -> EventChanges.Change {
             if event.calendar != calendar { return .removal(event.id) }
-            return switch (isDeleted, event.role) {
-            case (true, .exception(let series, let originalStart)):
-                .cancelledOccurrence(OccurrenceKey(series: series, originalStart: originalStart))
-            case (true, _): .removal(event.id)
-            case (false, _): .upsert(event, remoteID: event.id.rawValue)
+            return switch (isDeleted, event.occurrenceID) {
+            case (true, .instance(let key)): .cancelledOccurrence(key)
+            case (true, .event(let id)): .removal(id)
+            case (false, let id): .upsert(event, remoteID: id.stableID)
             }
         }
     }
@@ -29,7 +28,22 @@ final class FakeCalendarProvider: CalendarProvider {
     struct State: Codable {
         var calendars: [CalendarEntry]
         var rules: [String: [AclRule]] = [:]
-        var events: [EventID: Stored] = [:]
+        var events: [String: Stored] = [:]
+
+        func live(_ target: OccurrenceID) -> Event? {
+            guard let stored = events[target.stableID] else {
+                guard case .instance(let key) = target else { return nil }
+                return events[key.series.rawValue].flatMap { $0.isDeleted ? nil : $0.event.instance(at: key) }
+            }
+            return stored.isDeleted ? nil : stored.event
+        }
+
+        mutating func dropExceptions(of series: EventID) {
+            events = events.filter { _, stored in
+                guard case .instance(let key) = stored.event.occurrenceID else { return true }
+                return key.series != series
+            }
+        }
         var version = 0
         var cursorFloor = 0
     }
@@ -70,35 +84,28 @@ final class FakeCalendarProvider: CalendarProvider {
     }
 
     func cancelRemotely(_ key: OccurrenceKey) {
-        mutate { state in
-            guard let series = state.events[key.series]?.event else { return }
-            state.version += 1
-            let exception = Event(
-                id: .generate(), calendar: series.calendar, role: .exception(of: series.id, originalStart: key.originalStart),
-                title: series.title, time: series.time
-            )
-            state.events[exception.id] = Stored(event: exception, version: state.version, isDeleted: true)
-        }
+        guard let series = event(key.series) else { return }
+        _ = try? apply(.delete(EventAddress(calendar: series.calendar, target: .instance(key)), notify: .none))
     }
 
     func event(_ id: EventID) -> Event? {
-        state.withLock { $0.events[id].flatMap { $0.isDeleted ? nil : $0.event } }
+        state.withLock { $0.live(.event(id)) }
     }
 
     func deliverRemotely(_ event: Event) {
         mutate { state in
             state.version += 1
-            state.events[event.id] = Stored(event: event, version: state.version, isDeleted: false)
+            state.events[event.occurrenceID.stableID] = Stored(event: event, version: state.version, isDeleted: false)
         }
     }
 
     func mutateRemotely(_ id: EventID, _ change: (inout Event) -> Void) {
         mutate { state in
-            guard var stored = state.events[id] else { return }
+            guard var stored = state.events[id.rawValue] else { return }
             change(&stored.event)
             state.version += 1
             stored.version = state.version
-            state.events[id] = stored
+            state.events[id.rawValue] = stored
         }
     }
 
@@ -135,7 +142,8 @@ final class FakeCalendarProvider: CalendarProvider {
 
     private func apply(_ op: ProviderOp) throws(ProviderError) -> ProviderOutcome {
         try mutate { state throws(ProviderError) in
-            let existing = op.address.flatMap { state.events[$0.event] }
+            let stored = op.address.flatMap { state.events[$0.target.stableID] }
+            let existing = op.address.flatMap { state.live($0.target) }
             let event: Event
             var movedFrom: CalendarID?
             switch op {
@@ -143,38 +151,39 @@ final class FakeCalendarProvider: CalendarProvider {
                 try state.apply(calendarOp)
                 return .calendars(state.calendars, account: Self.account)
             case .insert(let inserted, _):
-                guard existing?.isDeleted ?? true else { throw .alreadyExists }
+                guard existing == nil else { throw .alreadyExists }
                 guard inserted.kind.canBeCreated else { throw .rejected("Google cannot create \(inserted.kind.name) events.") }
                 event = try FakeGoogleRules.accept(inserted, existing: nil, guestsChanged: true, in: state.calendars)
             case .patch(_, let patch, _):
-                guard let existing, !existing.isDeleted else { throw .notFound }
+                guard let existing else { throw .notFound }
                 event = try FakeGoogleRules.accept(
-                    patch.applied(to: existing.event), existing: existing.event,
+                    patch.applied(to: existing), existing: existing,
                     guestsChanged: patch.fields.contains(.attendees), in: state.calendars
                 )
             case .respond(_, let response):
-                guard let existing, !existing.isDeleted else { throw .notFound }
-                guard existing.event.selfAttendee != nil else { throw .rejected("You are not a guest of this event.") }
-                event = existing.event.responding(response)
-            case .delete:
                 guard let existing else { throw .notFound }
-                guard !existing.isDeleted else { throw .gone }
-                event = existing.event
+                guard existing.selfAttendee != nil else { throw .rejected("You are not a guest of this event.") }
+                event = existing.responding(response)
+            case .delete(let address, _):
+                guard stored?.isDeleted != true else { throw .gone }
+                guard let existing else { throw .notFound }
+                event = existing
+                if case .event(let id) = address.target { state.dropExceptions(of: id) }
             case .move(_, let destination, _):
-                guard let existing, !existing.isDeleted else { throw .notFound }
+                guard let existing else { throw .notFound }
                 guard state.calendars.contains(where: { $0.id == destination }) else {
                     throw .rejected("No calendar has the id \(destination.remote).")
                 }
-                if existing.event.calendar != destination { movedFrom = existing.event.calendar }
-                event = existing.event.moved(to: destination)
+                if existing.calendar != destination { movedFrom = existing.calendar }
+                event = existing.moved(to: destination)
             }
             state.version += 1
             let isDeleted = if case .delete = op { true } else { false }
-            state.events[event.id] = Stored(
+            state.events[event.occurrenceID.stableID] = Stored(
                 event: event, version: state.version, isDeleted: isDeleted,
-                previousCalendar: movedFrom ?? existing?.previousCalendar
+                previousCalendar: movedFrom ?? stored?.previousCalendar
             )
-            return isDeleted ? .removed(event.id) : .event(event, remoteID: event.id.rawValue)
+            return isDeleted ? event.address.removal : .event(event, remoteID: event.occurrenceID.stableID)
         }
     }
 

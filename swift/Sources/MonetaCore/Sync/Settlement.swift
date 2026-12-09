@@ -10,9 +10,9 @@ enum Settlement {
         case (_, .success(let outcome)):
             self = .confirmed(outcome)
         case (.insert(let event, _), .failure(.alreadyExists)):
-            self = .confirmed(.event(event, remoteID: event.id.rawValue))
+            self = .confirmed(.event(event, remoteID: event.occurrenceID.stableID))
         case (.delete(let address, _), .failure(.notFound)), (.delete(let address, _), .failure(.gone)):
-            self = .confirmed(.removed(address.event))
+            self = .confirmed(address.removal)
         case (_, .failure(.transient(let reason, let retryAfter))):
             self = .retry(after: retryAfter, reason: reason)
         case (_, .failure(let error)):

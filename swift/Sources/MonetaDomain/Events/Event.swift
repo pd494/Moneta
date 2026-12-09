@@ -1,7 +1,7 @@
 public struct Event: Sendable, Hashable, Codable, Identifiable {
-    public let id: EventID
+    public package(set) var id: EventID
     public private(set) var calendar: CalendarID
-    public let role: EventRole
+    public package(set) var role: EventRole
     public var title: String
     public var time: EventTime
     public var kind: EventKind

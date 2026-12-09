@@ -65,4 +65,5 @@ public enum EventKind: Sendable, Hashable, Codable {
 public enum EventField: String, Sendable, Hashable, Codable, CaseIterable {
     case title, time, kind, status, location, notes, attendees, guestPermissions
     case reminders, conference, appearance, visibility, availability, attachments, todo
+    case recurrence
 }

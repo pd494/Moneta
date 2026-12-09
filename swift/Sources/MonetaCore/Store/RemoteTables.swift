@@ -9,6 +9,7 @@ struct RemoteEventRow: StoredRecord {
     let account: AccountID
     let calendar: String
     let seriesId: String?
+    let originalStart: OriginalStart?
     let startUtc: Double?
     let seriesEndUtc: Double?
     let todoId: TodoID?
@@ -17,33 +18,38 @@ struct RemoteEventRow: StoredRecord {
 
     init(_ event: Event, remoteID: String) {
         let span = event.time.anyZoneInterval
-        id = event.id.rawValue
+        let key: OccurrenceKey? = if case .instance(let key) = event.occurrenceID { key } else { nil }
+        id = event.occurrenceID.stableID
         remoteId = remoteID
         account = event.calendar.account
         calendar = event.calendar.remote
-        seriesId = if case .exception(let series, _) = event.role { series.rawValue } else { nil }
+        seriesId = key?.series.rawValue
+        originalStart = key?.originalStart
         startUtc = span.start.timeIntervalSince1970
-        seriesEndUtc = span.end.timeIntervalSince1970
+        seriesEndUtc = (event.seriesEnd ?? span.end).timeIntervalSince1970
         todoId = event.todo?.todo
         cancelled = false
         body = event
     }
 
     init(cancelled key: OccurrenceKey, in calendar: CalendarID) {
-        let start = switch key.originalStart {
-        case .day(let day): day.description
-        case .instant(let instant): instant.ISO8601Format()
-        }
-        id = "\(key.series)@\(start)"
+        id = OccurrenceID.instance(key).stableID
         remoteId = id
         account = calendar.account
         self.calendar = calendar.remote
         seriesId = key.series.rawValue
+        originalStart = key.originalStart
         startUtc = nil
         seriesEndUtc = nil
         todoId = nil
         cancelled = true
         body = nil
+    }
+
+    var record: RemoteRecord? {
+        if let body { return .event(body) }
+        guard let series = seriesId.flatMap(EventID.init), let originalStart else { return nil }
+        return .cancelled(OccurrenceKey(series: series, originalStart: originalStart))
     }
 }
 
@@ -75,17 +81,24 @@ extension StoreReader {
         try CalendarRow.fetchAll(db).map(\.body)
     }
 
-    func remoteEvents(overlapping range: DateInterval, or ids: [EventID]) throws -> [Event] {
-        let overlaps = Column("start_utc") < range.end.timeIntervalSince1970
-            && Column("series_end_utc") > range.start.timeIntervalSince1970
-        return try RemoteEventRow
-            .filter(Column("cancelled") == false && (overlaps || ids.map(\.rawValue).contains(Column("id"))))
-            .fetchAll(db)
-            .compactMap(\.body)
+    func calendar(_ id: CalendarID) throws -> CalendarEntry? {
+        try CalendarRow.fetchOne(db, key: ["account": id.account.rawValue, "remote": id.remote])?.body
     }
 
-    func remoteEvents(_ ids: [EventID]) throws -> [Event] {
-        try RemoteEventRow.fetchAll(db, keys: ids.map(\.rawValue)).compactMap(\.body)
+    func remoteRecords(overlapping range: DateInterval, or ids: [EventID]) throws -> [RemoteRecord] {
+        let overlaps = Column("start_utc") < range.end.timeIntervalSince1970
+            && Column("series_end_utc") > range.start.timeIntervalSince1970
+        let rows = try RemoteEventRow
+            .filter(Column("cancelled") == false && (overlaps || ids.map(\.rawValue).contains(Column("id"))))
+            .fetchAll(db)
+        return try remoteRecords(of: rows.map { $0.seriesId ?? $0.id })
+    }
+
+    func remoteRecords(of ids: [String]) throws -> [RemoteRecord] {
+        try RemoteEventRow
+            .filter(ids.contains(Column("id")) || ids.contains(Column("series_id")))
+            .fetchAll(db)
+            .compactMap(\.record)
     }
 
     func cursor(of calendar: CalendarID) throws -> SyncCursor? {

@@ -71,7 +71,7 @@ extension SendTransaction {
     func snapshot(for command: Command) throws -> PlanningSnapshot {
         try PlanningSnapshot(
             calendars: Dictionary(reader.calendars().map { ($0.id, $0) }) { $1 },
-            events: reader.projectedEvents(command.eventIDs).mapValues(\.event),
+            projection: reader.projection(of: command.eventIDs),
             undo: command.undoneReceipt.flatMap(reader.undo)
         )
     }
@@ -115,7 +115,8 @@ extension SyncTransaction {
         guard try OutboxEntry.deleteOne(db, key: entry.seq) else { return }
         switch outcome {
         case .event(let event, let remoteID): try RemoteEventRow(event, remoteID: remoteID).upsert(db)
-        case .removed(let id): try RemoteEventRow.deleteOne(db, key: id.rawValue)
+        case .removed(let id): try RemoteEventRow.filter(Column("id") == id.rawValue || Column("series_id") == id.rawValue).deleteAll(db)
+        case .cancelled(let key, let calendar): try RemoteEventRow(cancelled: key, in: calendar).upsert(db)
         case .calendars(let calendars, let account):
             try replaceCalendars(calendars, of: account)
             if case .calendar(.clear(let id)) = entry.op { try discardEvents(of: id) }

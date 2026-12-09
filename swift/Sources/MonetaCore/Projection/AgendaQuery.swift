@@ -1,37 +1,44 @@
 import Foundation
 
 extension StoreReader {
-    func projectedEvents(_ ids: [EventID]) throws -> [EventID: ProjectedEvent] {
-        let folded = try Projection.fold(remote: remoteEvents(ids), outbox: outbox())
-        return folded.filter { ids.contains($0.key) }
+    func projection(of ids: [EventID]) throws -> Projection {
+        try Projection(remote: remoteRecords(of: ids.map(\.rawValue)), outbox: outbox())
     }
 
     func occurrence(_ id: EventID) throws -> Occurrence? {
-        guard let projected = try projectedEvents([id])[id] else { return nil }
-        return try occurrences([projected]).first
+        guard let projected = try projection(of: [id]).events[id],
+              let calendar = try calendar(projected.event.calendar) else { return nil }
+        return Occurrence(id: .event(id), event: projected.event, time: projected.event.time, calendar: calendar, sync: projected.sync)
+    }
+
+    func occurrence(_ key: OccurrenceKey) throws -> Occurrence? {
+        guard let projected = try projection(of: [key.series]).instance(key),
+              let calendar = try calendar(projected.event.calendar) else { return nil }
+        return Occurrence(id: .instance(key), event: projected.event, time: projected.event.time, calendar: calendar, sync: projected.sync)
     }
 
     func agenda(in range: DateInterval, zone: TimeZone) throws -> Agenda {
         let outbox = try outbox()
-        let remote = try remoteEvents(overlapping: range, or: outbox.compactMap { $0.op.address?.event })
-        let visible = Projection.fold(remote: remote, outbox: outbox).values.filter {
-            let span = $0.event.time.interval(in: zone)
-            return span.start < range.end && span.end > range.start
+        let projection = Projection(remote: try remoteRecords(overlapping: range, or: outbox.compactMap { $0.op.address?.event }), outbox: outbox)
+        let calendars = try Dictionary(calendars().map { ($0.id, $0) }) { $1 }
+        let occurrences = projection.events.values.flatMap { item -> [Occurrence] in
+            guard let calendar = calendars[item.event.calendar] else { return [] }
+            guard let series = item.event.series(zone: zone) else {
+                let span = item.event.time.interval(in: zone)
+                guard span.start < range.end, span.end > range.start else { return [] }
+                return [Occurrence(id: .event(item.event.id), event: item.event, time: item.event.time, calendar: calendar, sync: item.sync)]
+            }
+            return RecurrenceExpander.occurrences(of: series, overrides: projection.overrides(of: series.id), in: range).compactMap { found in
+                projection.instance(found.key, time: found.time).map {
+                    Occurrence(id: .instance(found.key), event: $0.event, time: found.time, calendar: calendar, sync: $0.sync)
+                }
+            }
         }
-        let sorted = try occurrences(Array(visible)).sorted {
+        let sorted = occurrences.sorted {
             ($0.time.interval(in: zone).start, $0.event.title, $0.event.id.rawValue)
                 < ($1.time.interval(in: zone).start, $1.event.title, $1.event.id.rawValue)
         }
         return Agenda(range: range, occurrences: sorted)
-    }
-
-    private func occurrences(_ projected: [ProjectedEvent]) throws -> [Occurrence] {
-        let calendars = try Dictionary(calendars().map { ($0.id, $0) }) { $1 }
-        return projected.compactMap { item in
-            calendars[item.event.calendar].map {
-                Occurrence(id: .event(item.event.id), event: item.event, time: item.event.time, calendar: $0, sync: item.sync)
-            }
-        }
     }
 }
 

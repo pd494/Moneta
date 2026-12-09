@@ -96,6 +96,9 @@ final class Store: Sendable {
             try db.alter(table: "outbox") { $0.add(column: "last_error", .text) }
             try db.alter(table: "sync_cursor") { $0.add(column: "pulled_at", .datetime).notNull().defaults(to: Date.distantPast) }
         }
+        migrator.registerMigration("occurrence-original-start") { db in
+            try db.alter(table: "remote_event") { $0.add(column: "original_start", .jsonText) }
+        }
         return migrator
     }
 }

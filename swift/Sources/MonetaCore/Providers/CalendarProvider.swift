@@ -27,6 +27,7 @@ struct EventChanges: Sendable {
 enum ProviderOutcome: Sendable {
     case event(Event, remoteID: String)
     case removed(EventID)
+    case cancelled(OccurrenceKey, calendar: CalendarID)
     case calendars([CalendarEntry], account: AccountID)
 }
 

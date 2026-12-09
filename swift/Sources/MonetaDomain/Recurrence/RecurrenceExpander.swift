@@ -31,7 +31,8 @@ public enum RecurrenceExpander {
         for original in series.recurrence.additions where !excluded.contains(original) && overrides[original] == nil {
             if let time = timeline.time(starting: original), timeline.overlaps(time, window) { found[original] = time }
         }
-        for case (let original, .takesPlace(let time)) in overrides where timeline.overlaps(time, window) {
+        for case (let original, .takesPlace(let time)) in overrides
+        where !excluded.contains(original) && timeline.overlaps(time, window) && timeline.produces(original) {
             found[original] = time
         }
 
@@ -97,6 +98,20 @@ private struct Timeline {
         case .allDay: .day(WallClock.day(of: floating))
         case .timed: .instant(ruleClock.instant(floating: floating))
         }
+    }
+
+    func produces(_ original: OriginalStart) -> Bool {
+        if series.recurrence.additions.contains(original) { return true }
+        guard let rule = floatingRule else { return false }
+        let day: TimeInterval = 86_400
+        let near = switch original {
+        case .day(let day): WallClock.floating(of: day)
+        case .instant(let instant): ruleClock.floating(instant)
+        }
+        let starts = rule.end.occurrences == nil
+            ? AnySequence(rule.recurrences(of: firstFloating, in: near - day..<near + day))
+            : AnySequence(rule.recurrences(of: firstFloating).lazy.prefix { $0 < near + day })
+        return starts.contains { self.original(atFloating: $0) == original }
     }
 
     func time(starting original: OriginalStart) -> EventTime? {

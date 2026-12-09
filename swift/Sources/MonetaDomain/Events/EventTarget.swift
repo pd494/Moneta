@@ -10,7 +10,7 @@ public struct OccurrenceKey: Sendable, Hashable, Codable {
     }
 }
 
-public enum OccurrenceID: Sendable, Hashable {
+public enum OccurrenceID: Sendable, Hashable, Codable {
     case event(EventID)
     case instance(OccurrenceKey)
 

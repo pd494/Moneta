@@ -36,6 +36,7 @@ extension Event {
         case .availability: copy.availability = other.availability
         case .attachments: copy.attachments = other.attachments
         case .todo: copy.todo = other.todo
+        case .recurrence: copy.role = other.role
         }
         return copy
     }

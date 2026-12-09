@@ -13,8 +13,10 @@ struct StoredUndo: Sendable {
 
 struct PlanningSnapshot: Sendable {
     let calendars: [CalendarID: CalendarEntry]
-    let events: [EventID: Event]
+    let projection: Projection
     let undo: StoredUndo?
+
+    var events: [EventID: Event] { projection.events.mapValues(\.event) }
 }
 
 struct IDSource: Sendable {
@@ -26,8 +28,8 @@ struct IDSource: Sendable {
 extension Command {
     var eventIDs: [EventID] {
         switch self {
-        case .event(.edit(.event(let id), _, _)), .event(.delete(.event(let id), _)), .event(.respond(.event(let id), _)),
-             .event(.move(let id, _, _)), .event(.duplicate(let id, _)): [id]
+        case .event(.edit(let target, _, _)), .event(.delete(let target, _)): [target.event]
+        case .event(.respond(.event(let id), _)), .event(.move(let id, _, _)), .event(.duplicate(let id, _)): [id]
         case .event(.create(let draft)): draft.id.map { [$0] } ?? []
         case .event, .calendar, .todo, .undo: []
         }
@@ -35,5 +37,14 @@ extension Command {
 
     var undoneReceipt: ReceiptID? {
         if case .undo(let receipt) = self { receipt } else { nil }
+    }
+}
+
+extension EventTarget {
+    var event: EventID {
+        switch self {
+        case .event(let id): id
+        case .occurrence(let key, _): key.series
+        }
     }
 }
