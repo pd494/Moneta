@@ -60,20 +60,28 @@ struct BackendClient: Sendable {
     private func send(
         _ method: String, _ path: String, body: [String: String]? = nil, account: AccountID? = nil
     ) async throws(MonetaError) -> Data {
+        let (status, data) = try await exchange(method, path, body: body.flatMap { try? JSONEncoder().encode($0) })
+        guard (200..<300).contains(status) else { throw Self.failure(status: status, body: data, account: account) }
+        return data
+    }
+
+    func exchange(
+        _ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil
+    ) async throws(MonetaError) -> (status: Int, body: Data) {
         guard let token = try vault.load() else { throw .signedOut }
-        var request = URLRequest(url: base.appending(path: path))
+        let url = base.appending(path: path)
+        var request = URLRequest(url: query.isEmpty ? url : url.appending(queryItems: query))
         request.httpMethod = method
         request.setValue("Bearer \(token.rawValue)", forHTTPHeaderField: "Authorization")
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try? JSONEncoder().encode(body)
+            request.httpBody = body
         }
         let data: Data
         let response: URLResponse
         do { (data, response) = try await session.data(for: request) } catch { throw .backend(error.localizedDescription) }
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw .backend("The backend sent no HTTP response.") }
-        guard (200..<300).contains(status) else { throw Self.failure(status: status, body: data, account: account) }
-        return data
+        return (status, data)
     }
 
     private func decode<Wire: Decodable>(_ type: Wire.Type, from data: Data) throws(MonetaError) -> Wire {

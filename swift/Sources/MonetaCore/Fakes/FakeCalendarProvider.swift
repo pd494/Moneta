@@ -46,6 +46,7 @@ final class FakeCalendarProvider: CalendarProvider {
         }
         var version = 0
         var cursorFloor = 0
+        var records = FakeRecords()
     }
 
     static let account = AccountID("fake")!
@@ -128,16 +129,20 @@ final class FakeCalendarProvider: CalendarProvider {
 
     func perform(_ op: ProviderOp) async throws(ProviderError) -> ProviderOutcome {
         requests.withLock { $0.append(op) }
+        let fault = try injectedFault()
+        let outcome = try apply(op)
+        if fault == .crashAfterApply { throw .transient("Injected crash after apply") }
+        return outcome
+    }
+
+    func injectedFault() throws(ProviderError) -> FakeFault? {
         let fault = faults.withLock { $0.isEmpty ? nil : $0.removeFirst() }
         switch fault {
         case .transient: throw .transient("Injected transient fault")
         case .throttled(let seconds): throw .transient("Injected throttle", retryAfter: seconds)
         case .rejected: throw .rejected("Injected permanent fault")
-        case .crashAfterApply, nil: break
+        case .crashAfterApply, nil: return fault
         }
-        let outcome = try apply(op)
-        if fault == .crashAfterApply { throw .transient("Injected crash after apply") }
-        return outcome
     }
 
     private func apply(_ op: ProviderOp) throws(ProviderError) -> ProviderOutcome {
@@ -187,7 +192,7 @@ final class FakeCalendarProvider: CalendarProvider {
         }
     }
 
-    private func mutate<T, E: Error>(_ change: (inout State) throws(E) -> T) throws(E) -> T {
+    func mutate<T, E: Error>(_ change: (inout State) throws(E) -> T) throws(E) -> T {
         try state.withLock { state throws(E) in
             let result = try change(&state)
             if let file, let data = try? JSONEncoder().encode(state) {
