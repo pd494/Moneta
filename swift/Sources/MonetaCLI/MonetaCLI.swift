@@ -8,7 +8,7 @@ struct MonetaCLI: AsyncParsableCommand {
         commandName: "moneta",
         abstract: "Calendar and todos from the command line.",
         version: "0.1.0",
-        subcommands: [Add.self, Events.self, Sync.self, Outbox.self, Auth.self, Accounts.self]
+        subcommands: [Add.self, Events.self, Calendars.self, Sync.self, Outbox.self, Auth.self, Accounts.self]
     )
 }
 
@@ -53,11 +53,12 @@ extension Moneta {
         return occurrence
     }
 
-    func calendar(named name: String?) async throws -> CalendarEntry {
-        let calendars = await calendars().first { _ in true } ?? []
-        let match = calendars.first { name == nil ? $0.isPrimary : $0.name == name || $0.id.remote == name }
-        guard let match else { throw ValidationError("No calendar is named \(name ?? "primary").") }
-        return match
+    func calendar(named reference: String?) async throws -> CalendarEntry {
+        do {
+            return try await currentCalendars().resolving(reference)
+        } catch {
+            throw ValidationError(error.description)
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 public enum Command: Sendable {
     case event(EventCommand)
+    case calendar(CalendarCommand)
     case todo(TodoCommand)
     case undo(ReceiptID)
 }

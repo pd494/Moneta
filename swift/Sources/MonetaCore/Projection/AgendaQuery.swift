@@ -13,7 +13,7 @@ extension StoreReader {
 
     func agenda(in range: DateInterval, zone: TimeZone) throws -> Agenda {
         let outbox = try outbox()
-        let remote = try remoteEvents(overlapping: range, or: outbox.map(\.op.address.event))
+        let remote = try remoteEvents(overlapping: range, or: outbox.compactMap { $0.op.address?.event })
         let visible = Projection.fold(remote: remote, outbox: outbox).values.filter {
             let span = $0.event.time.interval(in: zone)
             return span.start < range.end && span.end > range.start

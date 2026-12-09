@@ -53,7 +53,8 @@ struct Output {
         case .backingOff(let until): "backing off until \(format(until, "HH:mm:ss"))"
         case .failed: "failed"
         }
-        let parts = ["op \(item.id)", item.lane, "\(item.action) \(item.event)", delivery, "attempts \(item.attempts)"]
+        let work = ([item.action.rawValue] + [item.event?.description].compactMap { $0 }).joined(separator: " ")
+        let parts = ["op \(item.id)", item.lane, work, delivery, "attempts \(item.attempts)"]
         return (parts + [item.lastError].compactMap { $0 }).joined(separator: "  ")
     }
 
@@ -100,7 +101,7 @@ private struct OutboxJSON: Encodable {
     let op: String
     let lane: String
     let action: String
-    let event: String
+    let event: String?
     let state: String
     let nextAttempt: String?
     let attempts: Int
@@ -110,7 +111,7 @@ private struct OutboxJSON: Encodable {
         op = item.id.description
         lane = item.lane
         action = item.action.rawValue
-        event = item.event.description
+        event = item.event?.description
         attempts = item.attempts
         lastError = item.lastError
         (state, nextAttempt) = switch item.delivery {

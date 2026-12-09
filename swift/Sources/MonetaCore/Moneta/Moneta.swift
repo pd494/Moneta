@@ -71,6 +71,11 @@ public final class Moneta: Sendable {
         try await engine?.sync() ?? SyncReport(sent: 0, pulled: 0)
     }
 
+    public func sharing(of calendar: CalendarID) async throws -> [AclRule] {
+        guard let engine else { throw MonetaError.provider("No account is connected.") }
+        return try await engine.sharing(of: calendar)
+    }
+
     public func retry(_ op: OutboxItem.ID) async throws {
         try await store.send { try $0.retry(op) }
         try await engine?.drain()

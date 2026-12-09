@@ -28,6 +28,7 @@ final class FakeCalendarProvider: CalendarProvider {
 
     struct State: Codable {
         var calendars: [CalendarEntry]
+        var rules: [String: [AclRule]] = [:]
         var events: [EventID: Stored] = [:]
         var version = 0
         var cursorFloor = 0
@@ -39,7 +40,7 @@ final class FakeCalendarProvider: CalendarProvider {
     )
 
     var account: AccountID { Self.account }
-    private let state: Mutex<State>
+    let state: Mutex<State>
     private let faults = Mutex<[FakeFault]>([])
     private let requests = Mutex<[ProviderOp]>([])
     private let file: URL?
@@ -134,10 +135,13 @@ final class FakeCalendarProvider: CalendarProvider {
 
     private func apply(_ op: ProviderOp) throws(ProviderError) -> ProviderOutcome {
         try mutate { state throws(ProviderError) in
-            let existing = state.events[op.address.event]
+            let existing = op.address.flatMap { state.events[$0.event] }
             let event: Event
             var movedFrom: CalendarID?
             switch op {
+            case .calendar(let calendarOp):
+                try state.apply(calendarOp)
+                return .calendars(state.calendars, account: Self.account)
             case .insert(let inserted, _):
                 guard existing?.isDeleted ?? true else { throw .alreadyExists }
                 guard inserted.kind.canBeCreated else { throw .rejected("Google cannot create \(inserted.kind.name) events.") }

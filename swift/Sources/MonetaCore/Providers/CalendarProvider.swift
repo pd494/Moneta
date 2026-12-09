@@ -5,6 +5,7 @@ protocol CalendarProvider: Sendable {
     func calendars() async throws(ProviderError) -> [CalendarEntry]
     func changes(in calendar: CalendarID, after cursor: SyncCursor?) async throws(ProviderError) -> EventChanges
     func perform(_ op: ProviderOp) async throws(ProviderError) -> ProviderOutcome
+    func sharing(of calendar: CalendarID) async throws(ProviderError) -> [AclRule]
 }
 
 struct SyncCursor: Sendable, Hashable, Codable {
@@ -26,6 +27,7 @@ struct EventChanges: Sendable {
 enum ProviderOutcome: Sendable {
     case event(Event, remoteID: String)
     case removed(EventID)
+    case calendars([CalendarEntry], account: AccountID)
 }
 
 enum ProviderError: Error, Sendable, Equatable {

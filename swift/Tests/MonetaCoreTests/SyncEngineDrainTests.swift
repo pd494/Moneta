@@ -15,7 +15,7 @@ struct SyncEngineDrainTests {
         harness.clock.advance(60)
         try await harness.moneta.syncNow()
 
-        let sent = harness.fake.performed.map { "\($0.action) \($0.address.event)" }
+        let sent = harness.fake.performed.map { "\($0.action) \($0.address.map { $0.event.description } ?? "")" }
         #expect(sent == ["insert \(first)", "insert \(second)", "insert \(first)", "patch \(first)"])
         #expect(harness.fake.event(first)?.title == "Renamed")
     }

@@ -2,14 +2,6 @@ import Foundation
 @testable import MonetaCore
 import Testing
 
-extension Harness {
-    func remoteEventCalendars() async throws -> [String: String] {
-        try await store.read { reader in
-            Dictionary(uniqueKeysWithValues: try RemoteEventRow.fetchAll(reader.db).map { ($0.id, $0.calendar) })
-        }
-    }
-}
-
 struct CalendarsEventPlacementTests {
     @Test func `a move keeps the event id and moves the remote row`() async throws {
         let harness = try await Harness()
@@ -68,13 +60,14 @@ struct CalendarsEventPlacementTests {
         #expect(harness.fake.event(id)?.calendar == Harness.primary)
     }
 
-    @Test func `a move into the same calendar does nothing, and an unknown calendar is rejected`() async throws {
+    @Test func `a move needs write access on both calendars and does nothing into the same calendar`() async throws {
         let harness = try await Harness()
         let id = try await harness.create()
-        let unknown = CalendarID(account: FakeCalendarProvider.account, remote: "nowhere")
+        let holidays = CalendarID(account: FakeCalendarProvider.account, remote: "holidays@group.calendar.moneta.test")
+        try await harness.moneta.send(.calendar(.subscribe(holidays)))
 
-        await #expect(throws: MonetaError.calendarNotFound(unknown)) {
-            try await harness.moneta.send(.event(.move(id, to: unknown)))
+        await #expect(throws: MonetaError.calendarIsReadOnly(holidays)) {
+            try await harness.moneta.send(.event(.move(id, to: holidays)))
         }
         try await harness.moneta.send(.event(.move(id, to: Harness.primary)))
         #expect(harness.fake.performed.filter { $0.action == .move }.isEmpty)

@@ -21,6 +21,10 @@ actor SyncEngine {
         }
     }
 
+    func sharing(of calendar: CalendarID) async throws(MonetaError) -> [AclRule] {
+        do { return try await provider.sharing(of: calendar) } catch { throw .provider(error.message) }
+    }
+
     private func serially<T: Sendable>(
         _ job: @escaping @Sendable () async throws(MonetaError) -> T
     ) async throws(MonetaError) -> T {
@@ -62,6 +66,9 @@ actor SyncEngine {
     private func pullCalendars() async throws(MonetaError) -> Int {
         let account = provider.account
         var pulled = 0
+        let listed: [CalendarEntry]
+        do { listed = try await provider.calendars() } catch { throw .provider(error.message) }
+        try await store.sync { try $0.replaceCalendars(listed, of: account) }
         for calendar in try await store.read({ try $0.calendars().map(\.id) }) where calendar.account == account {
             let cursor = try await store.read { try $0.cursor(of: calendar) }
             let changes = try await changes(in: calendar, after: cursor)

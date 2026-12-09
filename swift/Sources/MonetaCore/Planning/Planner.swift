@@ -8,7 +8,9 @@ enum Planner {
         case .event(.delete(let target, let notify)): try delete(target, notify: notify, in: snapshot)
         case .event(.respond(let target, let response)): try respond(target, response, in: snapshot)
         case .event(.duplicate(let id, let destination)): try duplicate(id, into: destination, in: snapshot, ids: ids)
-        case .event(.move(let id, let destination, let notify)): try move(id, to: destination, notify: notify, in: snapshot)        case .todo: throw .unsupported(.todos)
+        case .event(.move(let id, let destination, let notify)): try move(id, to: destination, notify: notify, in: snapshot)
+        case .calendar(let command): try plan(command, in: snapshot, ids: ids)
+        case .todo: throw .unsupported(.todos)
         case .undo(let receipt): try undo(receipt, in: snapshot)
         }
     }

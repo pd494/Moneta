@@ -7,7 +7,7 @@ enum Projection {
     static func fold(remote: [Event], outbox: [OutboxEntry]) -> [EventID: ProjectedEvent] {
         var events = Dictionary(remote.map { ($0.id, ProjectedEvent(event: $0, sync: .synced)) }) { $1 }
         for entry in outbox where entry.state == .ready {
-            let id = entry.op.address.event
+            guard let id = entry.op.address?.event else { continue }
             switch entry.op {
             case .insert(let event, _):
                 events[id] = ProjectedEvent(event: event, sync: .pending)
@@ -19,10 +19,12 @@ enum Projection {
                 events[id] = events[id].map { ProjectedEvent(event: $0.event.moved(to: destination), sync: .pending) }
             case .delete:
                 events[id] = nil
+            case .calendar:
+                continue
             }
         }
         for entry in outbox where entry.state == .failed {
-            events[entry.op.address.event]?.sync = .failed
+            if let id = entry.op.address?.event { events[id]?.sync = .failed }
         }
         return events
     }

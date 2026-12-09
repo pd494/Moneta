@@ -8,4 +8,5 @@ public enum DomainError: Error, Sendable, Hashable {
     case unsupportedRecurrencePart(String)
     case invalidRecurrenceValue(part: String, value: String)
     case recurrenceHasCountAndUntil
+    case emptyCalendarName
 }

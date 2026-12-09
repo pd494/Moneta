@@ -14,7 +14,7 @@ public struct OutboxItem: Sendable, Hashable, Identifiable {
         public var description: String { String(seq) }
     }
 
-    public enum Action: String, Sendable, Hashable { case insert, patch, delete, respond, move }
+    public enum Action: String, Sendable, Hashable { case insert, patch, delete, respond, move, calendar }
 
     public enum Delivery: Sendable, Hashable {
         case pending
@@ -25,12 +25,12 @@ public struct OutboxItem: Sendable, Hashable, Identifiable {
     public let id: ID
     public let lane: String
     public let action: Action
-    public let event: EventID
+    public let event: EventID?
     public let delivery: Delivery
     public let attempts: Int
     public let lastError: String?
 
-    public init(id: ID, lane: String, action: Action, event: EventID, delivery: Delivery, attempts: Int, lastError: String?) {
+    public init(id: ID, lane: String, action: Action, event: EventID?, delivery: Delivery, attempts: Int, lastError: String?) {
         self.id = id
         self.lane = lane
         self.action = action

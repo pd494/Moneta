@@ -104,6 +104,19 @@ extension SyncTransaction {
         for calendar in calendars {
             try CalendarRow(calendar).insert(db)
         }
+        let kept = calendars.map(\.id.remote)
+        try RemoteEventRow
+            .filter(Column("account") == account.rawValue && !kept.contains(Column("calendar")))
+            .deleteAll(db)
+        try CursorRow
+            .filter(Column("account") == account.rawValue && !kept.contains(Column("calendar")))
+            .deleteAll(db)
+    }
+
+    func discardEvents(of calendar: CalendarID) throws {
+        let inCalendar = Column("account") == calendar.account.rawValue && Column("calendar") == calendar.remote
+        try RemoteEventRow.filter(inCalendar).deleteAll(db)
+        try CursorRow.filter(inCalendar).deleteAll(db)
     }
 
     func apply(_ changes: EventChanges, to calendar: CalendarID, pulledAt: Date) throws {

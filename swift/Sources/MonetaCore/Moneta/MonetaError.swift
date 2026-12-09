@@ -5,6 +5,12 @@ public enum MonetaError: Error, Sendable, Hashable {
     case calendarNotFound(CalendarID)
     case receiptNotFound(ReceiptID)
     case calendarIsReadOnly(CalendarID)
+    case calendarNeedsOwner(CalendarID)
+    case calendarIsOwned(CalendarID)
+    case primaryCalendarIsFixed(CalendarID)
+    case clearNeedsPrimaryCalendar(CalendarID)
+    case invalidCalendar(DomainError)
+    case roleNotAllowed(AclScope, AccessRole)
     case identityIsFixed
     case kindIsFixed
     case kindCannotMoveOrCopy(EventKind.Name)

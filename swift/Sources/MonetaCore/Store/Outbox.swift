@@ -30,7 +30,7 @@ struct OutboxEntry: StoredRecord, Sendable {
     var item: OutboxItem? {
         seq.map {
             OutboxItem(
-                id: OutboxItem.ID(seq: $0), lane: lane.rawValue, action: op.action, event: op.address.event,
+                id: OutboxItem.ID(seq: $0), lane: lane.rawValue, action: op.action, event: op.address?.event,
                 delivery: delivery, attempts: attempts, lastError: lastError
             )
         }
@@ -116,6 +116,9 @@ extension SyncTransaction {
         switch outcome {
         case .event(let event, let remoteID): try RemoteEventRow(event, remoteID: remoteID).upsert(db)
         case .removed(let id): try RemoteEventRow.deleteOne(db, key: id.rawValue)
+        case .calendars(let calendars, let account):
+            try replaceCalendars(calendars, of: account)
+            if case .calendar(.clear(let id)) = entry.op { try discardEvents(of: id) }
         }
     }
 
