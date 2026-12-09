@@ -1,0 +1,44 @@
+{
+  "kind": "calendar#events",
+  "etag": "\"p32c9vhd6ug5ok0o\"",
+  "summary": "ada@example.com",
+  "updated": "2026-12-08T09:00:00.000Z",
+  "timeZone": "Europe/Zurich",
+  "accessRole": "owner",
+  "defaultReminders": [{ "method": "popup", "minutes": 10 }],
+  "nextSyncToken": "CPDAlvWDx70CEPDAlvWDx70CGAU=",
+  "items": [
+    {
+      "kind": "calendar#event",
+      "id": "7qhq3pf6gvf1fiv1lcp2grrpcg",
+      "status": "confirmed",
+      "summary": "Standup",
+      "start": { "dateTime": "2026-12-07T09:00:00+01:00", "timeZone": "Europe/Zurich" },
+      "end": { "dateTime": "2026-12-07T09:15:00+01:00", "timeZone": "Europe/Zurich" },
+      "recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR", "EXDATE;TZID=Europe/Zurich:20261225T090000"],
+      "reminders": { "useDefault": true },
+      "eventType": "default"
+    },
+    {
+      "kind": "calendar#event",
+      "id": "7qhq3pf6gvf1fiv1lcp2grrpcg_20261209T080000Z",
+      "status": "confirmed",
+      "summary": "Standup (moved)",
+      "recurringEventId": "7qhq3pf6gvf1fiv1lcp2grrpcg",
+      "originalStartTime": { "dateTime": "2026-12-09T09:00:00+01:00", "timeZone": "Europe/Zurich" },
+      "start": { "dateTime": "2026-12-09T10:00:00+01:00", "timeZone": "Europe/Zurich" },
+      "end": { "dateTime": "2026-12-09T10:15:00+01:00", "timeZone": "Europe/Zurich" },
+      "reminders": { "useDefault": true },
+      "eventType": "default"
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3181161784712001\"",
+      "id": "7qhq3pf6gvf1fiv1lcp2grrpcg_20261211T080000Z",
+      "status": "cancelled",
+      "recurringEventId": "7qhq3pf6gvf1fiv1lcp2grrpcg",
+      "originalStartTime": { "dateTime": "2026-12-11T09:00:00+01:00", "timeZone": "Europe/Zurich" }
+    },
+    { "kind": "calendar#event", "etag": "\"3181161784712002\"", "id": "a1b2c3d4e5", "status": "cancelled" }
+  ]
+}

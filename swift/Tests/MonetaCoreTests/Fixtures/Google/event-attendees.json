@@ -1,0 +1,19 @@
+{
+  "kind": "calendar#event",
+  "id": "_60q30c1g60o30e1i60o4ac1g60rj8gpl88rj2c1h84s34h9g60s30c1g60o30c1g",
+  "status": "confirmed",
+  "summary": "Quarterly planning",
+  "organizer": { "email": "sam@example.com", "displayName": "Sam" },
+  "start": { "dateTime": "2026-12-14T15:00:00Z", "timeZone": "Europe/London" },
+  "end": { "dateTime": "2026-12-14T16:00:00Z", "timeZone": "Europe/London" },
+  "attendees": [
+    { "email": "sam@example.com", "displayName": "Sam", "organizer": true, "responseStatus": "accepted" },
+    { "email": "Ada@Example.com", "self": true, "responseStatus": "needsAction" },
+    { "email": "bo@example.com", "optional": true, "responseStatus": "tentative", "comment": "Might be late", "additionalGuests": 1 },
+    { "email": "c_1888abc@resource.calendar.google.com", "displayName": "Room 4B", "resource": true, "responseStatus": "accepted" }
+  ],
+  "guestsCanSeeOtherGuests": false,
+  "eventLabelId": "4a9e0b55-8c3e-4d0f-9a8e-1f2b3c4d5e6f",
+  "reminders": { "useDefault": true },
+  "eventType": "default"
+}

@@ -1,0 +1,15 @@
+{
+  "kind": "calendar#event",
+  "id": "4k8u2snt9v5r4f3g6h7i8j9k0l",
+  "status": "confirmed",
+  "summary": "Out of office",
+  "start": { "dateTime": "2026-12-21T00:00:00+01:00", "timeZone": "Europe/Zurich" },
+  "end": { "dateTime": "2026-12-24T00:00:00+01:00", "timeZone": "Europe/Zurich" },
+  "transparency": "opaque",
+  "eventType": "outOfOffice",
+  "outOfOfficeProperties": {
+    "autoDeclineMode": "declineAllConflictingInvitations",
+    "declineMessage": "On leave until the 24th"
+  },
+  "reminders": { "useDefault": true }
+}

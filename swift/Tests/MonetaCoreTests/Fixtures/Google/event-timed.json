@@ -1,0 +1,41 @@
+{
+  "kind": "calendar#event",
+  "etag": "\"3181161784712000\"",
+  "id": "0g4q8ojp5u1n0b9c2d3e4f5g6h",
+  "status": "confirmed",
+  "htmlLink": "https://www.google.com/calendar/event?eid=MGc0cThvanA1dTFuMGI5YzJkM2U0ZjVnNmg",
+  "created": "2026-12-01T10:00:00.000Z",
+  "updated": "2026-12-01T10:00:00.000Z",
+  "summary": "Design review",
+  "description": "Bring <b>slides</b>",
+  "location": "Room 4B",
+  "creator": { "email": "ada@example.com", "self": true },
+  "organizer": { "email": "ada@example.com", "self": true },
+  "start": { "dateTime": "2026-12-10T09:00:00+01:00", "timeZone": "Europe/Zurich" },
+  "end": { "dateTime": "2026-12-10T10:30:00+01:00", "timeZone": "Europe/Zurich" },
+  "iCalUID": "0g4q8ojp5u1n0b9c2d3e4f5g6h@google.com",
+  "sequence": 0,
+  "guestsCanInviteOthers": false,
+  "guestsCanModify": true,
+  "reminders": {
+    "useDefault": false,
+    "overrides": [
+      { "method": "popup", "minutes": 10 },
+      { "method": "email", "minutes": 1440 }
+    ]
+  },
+  "colorId": "11",
+  "visibility": "private",
+  "transparency": "transparent",
+  "attachments": [
+    {
+      "fileUrl": "https://drive.google.com/open?id=1abc",
+      "title": "Slides",
+      "mimeType": "application/vnd.google-apps.presentation",
+      "iconLink": "https://drive-thirdparty.googleusercontent.com/16/type/application/vnd.google-apps.presentation",
+      "fileId": "1abc"
+    }
+  ],
+  "eventType": "default",
+  "extendedProperties": { "private": { "monetaTodoId": "t01JF", "monetaTodoOccurrence": "2026-12-10", "otherApp": "x" } }
+}

@@ -23,7 +23,7 @@ let package = Package(
             dependencies: ["MonetaCore", .product(name: "ArgumentParser", package: "swift-argument-parser")]
         ),
         .testTarget(name: "MonetaDomainTests", dependencies: ["MonetaDomain"]),
-        .testTarget(name: "MonetaCoreTests", dependencies: ["MonetaCore"]),
+        .testTarget(name: "MonetaCoreTests", dependencies: ["MonetaCore"], resources: [.copy("Fixtures")]),
         .testTarget(name: "MonetaCLITests", dependencies: ["MonetaCLI", "MonetaCore"]),
     ],
     swiftLanguageModes: [.v6]

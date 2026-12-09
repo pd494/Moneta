@@ -1,0 +1,26 @@
+{
+  "id": "0kfa3r2s9u0000000000000000",
+  "status": "confirmed",
+  "summary": "Planning",
+  "description": "Agenda in the doc",
+  "location": "Room 4B",
+  "start": { "dateTime": "2026-12-10T08:00:00Z", "timeZone": "Europe/Zurich" },
+  "end": { "dateTime": "2026-12-10T08:45:00Z", "timeZone": "Europe/Zurich" },
+  "attendees": [
+    { "email": "ana@example.com", "responseStatus": "needsAction" },
+    { "email": "bo@example.com", "optional": true, "responseStatus": "needsAction" }
+  ],
+  "guestsCanModify": false,
+  "guestsCanInviteOthers": true,
+  "guestsCanSeeOtherGuests": true,
+  "reminders": { "useDefault": false, "overrides": [{ "method": "popup", "minutes": 10 }] },
+  "conferenceData": {
+    "createRequest": { "requestId": "0kfa3r2s9u0000000000000000", "conferenceSolutionKey": { "type": "hangoutsMeet" } }
+  },
+  "colorId": "5",
+  "visibility": "private",
+  "transparency": "opaque",
+  "attachments": [{ "fileUrl": "https://drive.google.com/open?id=1abc", "title": "Agenda" }],
+  "eventType": "default",
+  "extendedProperties": { "private": { "monetaTodoId": "t01JF" } }
+}

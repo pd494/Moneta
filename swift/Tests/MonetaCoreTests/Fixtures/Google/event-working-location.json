@@ -1,0 +1,16 @@
+{
+  "kind": "calendar#event",
+  "id": "5l9v3tou0v6s5g4h7i8j9k0l1m",
+  "status": "confirmed",
+  "summary": "Zurich office",
+  "start": { "date": "2026-12-16" },
+  "end": { "date": "2026-12-17" },
+  "visibility": "public",
+  "transparency": "transparent",
+  "eventType": "workingLocation",
+  "workingLocationProperties": {
+    "type": "officeLocation",
+    "officeLocation": { "buildingId": "ZRH-1", "floorId": "4", "deskId": "4B-12", "label": "Zurich office" }
+  },
+  "reminders": { "useDefault": false, "overrides": [] }
+}

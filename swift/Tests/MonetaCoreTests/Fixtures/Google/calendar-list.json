@@ -1,0 +1,43 @@
+{
+  "kind": "calendar#calendarList",
+  "etag": "\"p33k9vhd6ug5ok0o\"",
+  "nextSyncToken": "CKC4o5WDx70CEhBhZGFAZXhhbXBsZS5jb20=",
+  "items": [
+    {
+      "kind": "calendar#calendarListEntry",
+      "id": "ada@example.com",
+      "summary": "ada@example.com",
+      "timeZone": "Europe/Zurich",
+      "colorId": "14",
+      "backgroundColor": "#9fe1e7",
+      "foregroundColor": "#000000",
+      "selected": true,
+      "accessRole": "owner",
+      "defaultReminders": [{ "method": "popup", "minutes": 10 }],
+      "notificationSettings": { "notifications": [{ "type": "eventCreation", "method": "email" }, { "type": "agenda", "method": "email" }] },
+      "primary": true,
+      "conferenceProperties": { "allowedConferenceSolutionTypes": ["hangoutsMeet"] }
+    },
+    {
+      "kind": "calendar#calendarListEntry",
+      "id": "team@group.calendar.google.com",
+      "summary": "Team",
+      "summaryOverride": "Team (shared)",
+      "description": "Team rota",
+      "location": "Zurich",
+      "timeZone": "America/New_York",
+      "backgroundColor": "#16A765",
+      "hidden": true,
+      "accessRole": "writerWithoutPrivateAccess",
+      "defaultReminders": []
+    },
+    {
+      "kind": "calendar#calendarListEntry",
+      "id": "en.swiss#holiday@group.v.calendar.google.com",
+      "summary": "Holidays in Switzerland",
+      "timeZone": "Europe/Zurich",
+      "accessRole": "freeBusyReader",
+      "selected": true
+    }
+  ]
+}

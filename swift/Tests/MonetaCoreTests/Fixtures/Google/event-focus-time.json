@@ -1,0 +1,17 @@
+{
+  "kind": "calendar#event",
+  "id": "3j7t1rms8v4q3e2f5g6h7i8j9k",
+  "status": "confirmed",
+  "summary": "Focus time",
+  "start": { "dateTime": "2026-12-15T08:00:00Z", "timeZone": "Europe/Zurich" },
+  "end": { "dateTime": "2026-12-15T10:00:00Z", "timeZone": "Europe/Zurich" },
+  "visibility": "public",
+  "transparency": "opaque",
+  "eventType": "focusTime",
+  "focusTimeProperties": {
+    "autoDeclineMode": "declineOnlyNewConflictingInvitations",
+    "declineMessage": "Heads down until 11",
+    "chatStatus": "doNotDisturb"
+  },
+  "reminders": { "useDefault": true }
+}

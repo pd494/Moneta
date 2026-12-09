@@ -1,0 +1,11 @@
+{
+  "kind": "calendar#event",
+  "id": "1h5r9pkq6v2o1c0d3e4f5g6h7i",
+  "status": "tentative",
+  "summary": "Holidays",
+  "start": { "date": "2026-12-24" },
+  "end": { "date": "2026-12-27" },
+  "reminders": { "useDefault": true },
+  "transparency": "transparent",
+  "eventType": "default"
+}

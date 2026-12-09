@@ -1,0 +1,15 @@
+{
+  "id": "0kfa3r2s9u0000000000000001",
+  "status": "confirmed",
+  "summary": "Home",
+  "start": { "date": "2026-12-17" },
+  "end": { "date": "2026-12-18" },
+  "guestsCanModify": false,
+  "guestsCanInviteOthers": true,
+  "guestsCanSeeOtherGuests": true,
+  "reminders": { "useDefault": true },
+  "visibility": "public",
+  "transparency": "transparent",
+  "eventType": "workingLocation",
+  "workingLocationProperties": { "type": "homeOffice", "homeOffice": {} }
+}
