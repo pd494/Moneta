@@ -1,5 +1,6 @@
 import Foundation
 @testable import MonetaCore
+import Synchronization
 import Testing
 
 struct Harness {
@@ -12,12 +13,17 @@ struct Harness {
     static let tenth = try! Date("2026-12-10T08:00:00Z", strategy: .iso8601)
     static let week = DateInterval(start: tenth.addingTimeInterval(-86_400), duration: 7 * 86_400)
 
+    let clock: TestClock
+    let store: Store
     let fake: FakeCalendarProvider
     let moneta: Moneta
 
-    init() async throws {
-        fake = try FakeCalendarProvider(file: nil, calendars: [FakeCalendarProvider.primary, Self.team])
-        moneta = try await Moneta.open(store: Store(file: nil), provider: fake)
+    init(files directory: URL? = nil, clock: TestClock = TestClock()) async throws {
+        if let directory { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
+        self.clock = clock
+        store = try Store(file: directory?.appending(path: "moneta.sqlite"))
+        fake = try FakeCalendarProvider(file: directory?.appending(path: "fake.json"), calendars: [FakeCalendarProvider.primary, Self.team])
+        moneta = try await Moneta.open(store: store, provider: fake, clock: SyncClock(now: { clock.now }, jitter: { clock.jitter }))
     }
 
     static func draft(at start: Date = tenth, in calendar: CalendarID = primary) throws -> EventDraft {
@@ -37,4 +43,23 @@ struct Harness {
     func agenda(_ range: DateInterval = week) async throws -> [Occurrence] {
         try #require(await moneta.agenda(in: range).first { _ in true }).occurrences
     }
+
+    func outbox() async throws -> [OutboxItem] {
+        try #require(await moneta.outbox().first { _ in true })
+    }
+
+    func status() async throws -> SyncStatus {
+        try #require(await moneta.status().first { _ in true })
+    }
+}
+
+final class TestClock: Sendable {
+    let jitter: Double
+    private let current = Mutex(Harness.tenth)
+
+    init(jitter: Double = 1) { self.jitter = jitter }
+
+    var now: Date { current.withLock { $0 } }
+
+    func advance(_ seconds: TimeInterval) { current.withLock { $0 += seconds } }
 }

@@ -8,7 +8,7 @@ struct MonetaCLI: AsyncParsableCommand {
         commandName: "moneta",
         abstract: "Calendar and todos from the command line.",
         version: "0.1.0",
-        subcommands: [Events.self]
+        subcommands: [Events.self, Sync.self, Outbox.self]
     )
 }
 
@@ -16,10 +16,12 @@ struct GlobalOptions: ParsableArguments {
     @Flag(help: "Print stable JSON.") var json = false
 
     func open() async throws -> Moneta {
-        guard let path = ProcessInfo.processInfo.environment["MONETA_FAKE"], !path.isEmpty else {
+        let environment = ProcessInfo.processInfo.environment
+        guard let path = environment["MONETA_FAKE"], !path.isEmpty else {
             throw ValidationError("Set MONETA_FAKE=<file> to use the fake provider. Sign-in is not available yet.")
         }
-        return try await Moneta.open(.fake(file: URL(filePath: path)))
+        let faults = try (environment["MONETA_FAKE_FAULTS"] ?? "").split(separator: ",").map(FakeFault.init(name:))
+        return try await Moneta.open(.fake(file: URL(filePath: path), faults: faults))
     }
 
     var output: Output { Output(json: json) }
@@ -38,6 +40,17 @@ extension Moneta {
         let match = calendars.first { name == nil ? $0.isPrimary : $0.name == name || $0.id.remote == name }
         guard let match else { throw ValidationError("No calendar is named \(name ?? "primary").") }
         return match
+    }
+}
+
+extension FakeFault {
+    init(name: Substring) throws {
+        switch name {
+        case "transient": self = .transient
+        case "rejected": self = .rejected
+        case "crash-after-apply": self = .crashAfterApply
+        default: throw ValidationError("MONETA_FAKE_FAULTS takes transient, rejected or crash-after-apply, not \(name).")
+        }
     }
 }
 

@@ -14,6 +14,7 @@ struct SendTests {
         #expect(pending.map(\.sync) == [.pending])
         #expect(harness.fake.event(id) == nil)
 
+        harness.clock.advance(60)
         try await harness.moneta.syncNow()
         let synced = try #require(await updates.next()).occurrences
         #expect(synced.map(\.sync) == [.synced])
@@ -66,7 +67,7 @@ struct SendTests {
         }
     }
 
-    @Test func `a rejected op leaves the fold, and later ops in its lane wait behind it`() async throws {
+    @Test func `a rejected op leaves the fold and marks the event failed, and later ops in its lane wait behind it`() async throws {
         let harness = try await Harness()
         let id = try await harness.create()
         harness.fake.failNext(.rejected)
@@ -74,13 +75,13 @@ struct SendTests {
         try await harness.edit(id) { $0.title = "Renamed" }
         let afterFailure = try #require(try await harness.agenda().first)
         #expect(afterFailure.event.title == "Demo")
-        #expect(afterFailure.sync == .synced)
+        #expect(afterFailure.sync == .failed)
 
         try await harness.edit(id) { $0.location = "Room 4" }
         let waiting = try #require(try await harness.agenda().first)
         #expect(waiting.event.title == "Demo")
         #expect(waiting.event.location == "Room 4")
-        #expect(waiting.sync == .pending)
+        #expect(waiting.sync == .failed)
         #expect(harness.fake.event(id)?.location == nil)
     }
 
@@ -106,6 +107,7 @@ struct SendTests {
         #expect(harness.fake.event(id) != nil)
         #expect(try await harness.agenda().map(\.sync) == [.pending])
 
+        harness.clock.advance(60)
         try await harness.moneta.syncNow()
 
         #expect(try await harness.agenda().map(\.sync) == [.synced])

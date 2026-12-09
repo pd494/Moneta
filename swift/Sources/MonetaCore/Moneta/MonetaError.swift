@@ -11,6 +11,7 @@ public enum MonetaError: Error, Sendable, Hashable {
     case specialKindNeedsPrimaryCalendar(EventKind.Name)
     case tooManyGuests(Int)
     case unsupported(UnsupportedFeature)
+    case noFailedOp(OutboxItem.ID)
     case provider(String)
     case storage(String)
 }

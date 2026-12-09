@@ -28,6 +28,32 @@ struct RemoteEventRow: StoredRecord {
         cancelled = false
         body = event
     }
+
+    init(cancelled key: OccurrenceKey, in calendar: CalendarID) {
+        let start = switch key.originalStart {
+        case .day(let day): day.description
+        case .instant(let instant): instant.ISO8601Format()
+        }
+        id = "\(key.series)@\(start)"
+        remoteId = id
+        account = calendar.account
+        self.calendar = calendar.remote
+        seriesId = key.series.rawValue
+        startUtc = nil
+        seriesEndUtc = nil
+        todoId = nil
+        cancelled = true
+        body = nil
+    }
+}
+
+struct CursorRow: StoredRecord {
+    static let databaseTableName = "sync_cursor"
+
+    let account: AccountID
+    let calendar: String
+    let token: String
+    let pulledAt: Date
 }
 
 struct CalendarRow: StoredRecord {
@@ -61,6 +87,15 @@ extension StoreReader {
     func remoteEvents(_ ids: [EventID]) throws -> [Event] {
         try RemoteEventRow.fetchAll(db, keys: ids.map(\.rawValue)).compactMap(\.body)
     }
+
+    func cursor(of calendar: CalendarID) throws -> SyncCursor? {
+        try CursorRow.fetchOne(db, key: ["account": calendar.account.rawValue, "calendar": calendar.remote])
+            .map { SyncCursor(rawValue: $0.token) }
+    }
+
+    func lastPulls() throws -> [CalendarID: Date] {
+        try Dictionary(CursorRow.fetchAll(db).map { (CalendarID(account: $0.account, remote: $0.calendar), $0.pulledAt) }) { $1 }
+    }
 }
 
 extension SyncTransaction {
@@ -69,5 +104,25 @@ extension SyncTransaction {
         for calendar in calendars {
             try CalendarRow(calendar).insert(db)
         }
+    }
+
+    func apply(_ changes: EventChanges, to calendar: CalendarID, pulledAt: Date) throws {
+        if changes.isFullResync {
+            try RemoteEventRow
+                .filter(Column("account") == calendar.account.rawValue && Column("calendar") == calendar.remote)
+                .deleteAll(db)
+        }
+        for change in changes.changes {
+            switch change {
+            case .upsert(let event, let remoteID):
+                try RemoteEventRow(event, remoteID: remoteID).upsert(db)
+            case .removal(let id):
+                try RemoteEventRow.filter(Column("id") == id.rawValue || Column("series_id") == id.rawValue).deleteAll(db)
+            case .cancelledOccurrence(let key):
+                try RemoteEventRow(cancelled: key, in: calendar).upsert(db)
+            }
+        }
+        try CursorRow(account: calendar.account, calendar: calendar.remote, token: changes.cursor.rawValue, pulledAt: pulledAt)
+            .upsert(db)
     }
 }

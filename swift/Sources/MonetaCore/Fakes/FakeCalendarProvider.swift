@@ -1,13 +1,27 @@
 import Foundation
 import Synchronization
 
-final class FakeCalendarProvider: CalendarProvider {
-    enum Fault: Sendable { case transient, rejected, crashAfterApply }
+public enum FakeFault: Sendable, Hashable {
+    case transient
+    case throttled(retryAfter: TimeInterval)
+    case rejected
+    case crashAfterApply
+}
 
+final class FakeCalendarProvider: CalendarProvider {
     struct Stored: Codable {
         var event: Event
         var version: Int
         var isDeleted: Bool
+
+        var change: EventChanges.Change {
+            switch (isDeleted, event.role) {
+            case (true, .exception(let series, let originalStart)):
+                .cancelledOccurrence(OccurrenceKey(series: series, originalStart: originalStart))
+            case (true, _): .removal(event.id)
+            case (false, _): .upsert(event, remoteID: event.id.rawValue)
+            }
+        }
     }
 
     struct State: Codable {
@@ -24,7 +38,8 @@ final class FakeCalendarProvider: CalendarProvider {
 
     var account: AccountID { Self.account }
     private let state: Mutex<State>
-    private let faults = Mutex<[Fault]>([])
+    private let faults = Mutex<[FakeFault]>([])
+    private let requests = Mutex<[ProviderOp]>([])
     private let file: URL?
 
     init(file: URL?, calendars: [CalendarEntry] = [FakeCalendarProvider.primary]) throws(MonetaError) {
@@ -38,12 +53,29 @@ final class FakeCalendarProvider: CalendarProvider {
         state = Mutex(saved ?? State(calendars: calendars))
     }
 
-    func failNext(_ fault: Fault) {
-        faults.withLock { $0.append(fault) }
+    var performed: [ProviderOp] { requests.withLock { $0 } }
+
+    func failNext(_ fault: FakeFault, times: Int = 1) {
+        faults.withLock { $0 += repeatElement(fault, count: times) }
     }
 
     func expireCursors() {
-        mutate { $0.cursorFloor = $0.version }
+        mutate { state in
+            state.version += 1
+            state.cursorFloor = state.version
+        }
+    }
+
+    func cancelRemotely(_ key: OccurrenceKey) {
+        mutate { state in
+            guard let series = state.events[key.series]?.event else { return }
+            state.version += 1
+            let exception = Event(
+                id: .generate(), calendar: series.calendar, role: .exception(of: series.id, originalStart: key.originalStart),
+                title: series.title, time: series.time
+            )
+            state.events[exception.id] = Stored(event: exception, version: state.version, isDeleted: true)
+        }
     }
 
     func event(_ id: EventID) -> Event? {
@@ -69,17 +101,20 @@ final class FakeCalendarProvider: CalendarProvider {
             let since = cursor.flatMap { Int($0.rawValue) }
             if let since, since < state.cursorFloor { throw .cursorExpired }
             let changes = state.events.values
-                .filter { $0.event.calendar == calendar && $0.version > (since ?? -1) && !(since == nil && $0.isDeleted) }
+                .filter { $0.event.calendar == calendar && $0.version > (since ?? -1) }
                 .sorted { $0.version < $1.version }
-                .map { $0.isDeleted ? EventChanges.Change.removal($0.event.id) : .upsert($0.event, remoteID: $0.event.id.rawValue) }
+                .map(\.change)
+                .filter { change in if since == nil, case .removal = change { false } else { true } }
             return EventChanges(changes: changes, cursor: SyncCursor(rawValue: String(state.version)), isFullResync: since == nil)
         }
     }
 
     func perform(_ op: ProviderOp) async throws(ProviderError) -> ProviderOutcome {
+        requests.withLock { $0.append(op) }
         let fault = faults.withLock { $0.isEmpty ? nil : $0.removeFirst() }
         switch fault {
         case .transient: throw .transient("Injected transient fault")
+        case .throttled(let seconds): throw .transient("Injected throttle", retryAfter: seconds)
         case .rejected: throw .rejected("Injected permanent fault")
         case .crashAfterApply, nil: break
         }

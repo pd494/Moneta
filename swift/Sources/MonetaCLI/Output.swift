@@ -25,6 +25,35 @@ struct Output {
         print(([line(occurrence)] + details.compactMap { $0 }).joined(separator: "\n"))
     }
 
+    func sync(_ report: SyncReport, _ status: SyncStatus?) {
+        guard let status else { return }
+        let pulls = status.lastPull.sorted { $0.key.remote < $1.key.remote }
+        if json {
+            return emit(SyncJSON(
+                sent: report.sent, pulled: report.pulled, pending: status.pending, backingOff: status.backingOff,
+                failed: status.failed, lastPull: Dictionary(pulls.map { ($0.key.remote, $0.value.ISO8601Format()) }) { $1 }
+            ))
+        }
+        print("sent \(report.sent)  pulled \(report.pulled)")
+        print("pending \(status.pending)  backing off \(status.backingOff)  failed \(status.failed)")
+        for (calendar, date) in pulls { print("last pull  \(calendar.remote)  \(format(date, "EEE MMM d HH:mm:ss"))") }
+    }
+
+    func outbox(_ items: [OutboxItem]) {
+        if json { return emit(items.map(OutboxJSON.init)) }
+        print(items.isEmpty ? "The outbox is empty." : items.map(line).joined(separator: "\n"))
+    }
+
+    private func line(_ item: OutboxItem) -> String {
+        let delivery = switch item.delivery {
+        case .pending: "pending"
+        case .backingOff(let until): "backing off until \(format(until, "HH:mm:ss"))"
+        case .failed: "failed"
+        }
+        let parts = ["op \(item.id)", item.lane, "\(item.action) \(item.event)", delivery, "attempts \(item.attempts)"]
+        return (parts + [item.lastError].compactMap { $0 }).joined(separator: "  ")
+    }
+
     private func line(_ occurrence: Occurrence) -> String {
         [occurrence.event.id.description, when(occurrence.time), occurrence.event.title,
          "[\(occurrence.calendar.name)]", occurrence.sync.rawValue].joined(separator: "  ")
@@ -52,6 +81,40 @@ struct Output {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         print(String(decoding: (try? encoder.encode(value)) ?? Data(), as: UTF8.self))
+    }
+}
+
+private struct SyncJSON: Encodable {
+    let sent: Int
+    let pulled: Int
+    let pending: Int
+    let backingOff: Int
+    let failed: Int
+    let lastPull: [String: String]
+}
+
+private struct OutboxJSON: Encodable {
+    let op: String
+    let lane: String
+    let action: String
+    let event: String
+    let state: String
+    let nextAttempt: String?
+    let attempts: Int
+    let lastError: String?
+
+    init(_ item: OutboxItem) {
+        op = item.id.description
+        lane = item.lane
+        action = item.action.rawValue
+        event = item.event.description
+        attempts = item.attempts
+        lastError = item.lastError
+        (state, nextAttempt) = switch item.delivery {
+        case .pending: ("pending", nil)
+        case .backingOff(let until): ("backingOff", until.ISO8601Format())
+        case .failed: ("failed", nil)
+        }
     }
 }
 

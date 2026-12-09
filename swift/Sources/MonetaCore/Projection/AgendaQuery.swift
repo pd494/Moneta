@@ -2,7 +2,7 @@ import Foundation
 
 extension StoreReader {
     func projectedEvents(_ ids: [EventID]) throws -> [EventID: ProjectedEvent] {
-        let folded = try Projection.fold(remote: remoteEvents(ids), pending: pendingOps())
+        let folded = try Projection.fold(remote: remoteEvents(ids), outbox: outbox())
         return folded.filter { ids.contains($0.key) }
     }
 
@@ -12,9 +12,9 @@ extension StoreReader {
     }
 
     func agenda(in range: DateInterval, zone: TimeZone) throws -> Agenda {
-        let pending = try pendingOps()
-        let remote = try remoteEvents(overlapping: range, or: pending.map(\.address.event))
-        let visible = Projection.fold(remote: remote, pending: pending).values.filter {
+        let outbox = try outbox()
+        let remote = try remoteEvents(overlapping: range, or: outbox.map(\.op.address.event))
+        let visible = Projection.fold(remote: remote, outbox: outbox).values.filter {
             let span = $0.event.time.interval(in: zone)
             return span.start < range.end && span.end > range.start
         }

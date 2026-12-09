@@ -92,6 +92,10 @@ final class Store: Sendable {
                 t.column("undo", .jsonText).notNull()
             }
         }
+        migrator.registerMigration("v2") { db in
+            try db.alter(table: "outbox") { $0.add(column: "last_error", .text) }
+            try db.alter(table: "sync_cursor") { $0.add(column: "pulled_at", .datetime).notNull().defaults(to: Date.distantPast) }
+        }
         return migrator
     }
 }

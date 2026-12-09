@@ -14,6 +14,14 @@ enum ProviderOp: Sendable, Hashable, Codable {
         case .patch(let address, _, _), .delete(let address, _): address
         }
     }
+
+    var action: OutboxItem.Action {
+        switch self {
+        case .insert: .insert
+        case .patch: .patch
+        case .delete: .delete
+        }
+    }
 }
 
 struct Lane: Sendable, Hashable {

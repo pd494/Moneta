@@ -1,3 +1,5 @@
+import Foundation
+
 protocol CalendarProvider: Sendable {
     var account: AccountID { get }
     func calendars() async throws(ProviderError) -> [CalendarEntry]
@@ -31,6 +33,16 @@ enum ProviderError: Error, Sendable, Equatable {
     case notFound
     case gone
     case cursorExpired
-    case transient(String)
+    case transient(String, retryAfter: TimeInterval? = nil)
     case rejected(String)
+
+    var message: String {
+        switch self {
+        case .alreadyExists: "The event already exists."
+        case .notFound: "The event does not exist."
+        case .gone: "The event was deleted."
+        case .cursorExpired: "The sync cursor expired."
+        case .transient(let message, _), .rejected(let message): message
+        }
+    }
 }

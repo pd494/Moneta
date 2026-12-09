@@ -13,6 +13,28 @@ struct OutboxEntry: StoredRecord, Sendable {
     var state: State
     var attempts: Int
     var nextAttemptAt: Date?
+    var lastError: String?
+
+    var delivery: OutboxItem.Delivery {
+        switch (state, nextAttemptAt) {
+        case (.failed, _): .failed
+        case (.ready, let next?): .backingOff(until: next)
+        case (.ready, nil): .pending
+        }
+    }
+
+    func isDue(at now: Date) -> Bool {
+        state == .ready && (nextAttemptAt ?? now) <= now
+    }
+
+    var item: OutboxItem? {
+        seq.map {
+            OutboxItem(
+                id: OutboxItem.ID(seq: $0), lane: lane.rawValue, action: op.action, event: op.address.event,
+                delivery: delivery, attempts: attempts, lastError: lastError
+            )
+        }
+    }
 }
 
 struct ReceiptRow: StoredRecord {
@@ -30,8 +52,14 @@ extension StoreReader {
         try OutboxEntry.order(Column("seq")).fetchAll(db)
     }
 
-    func pendingOps() throws -> [ProviderOp] {
-        try outbox().filter { $0.state == .ready }.map(\.op)
+    func status() throws -> SyncStatus {
+        let deliveries = try outbox().map(\.delivery)
+        return try SyncStatus(
+            pending: deliveries.count { $0 == .pending },
+            backingOff: deliveries.count { if case .backingOff = $0 { true } else { false } },
+            failed: deliveries.count { $0 == .failed },
+            lastPull: lastPulls()
+        )
     }
 
     func undo(of receipt: ReceiptID) throws -> StoredUndo? {
@@ -59,6 +87,27 @@ extension SendTransaction {
             try ReceiptRow(id: receipt, lane: plan.lane, undo: undo).insert(db)
         }
     }
+
+    func retry(_ op: OutboxItem.ID) throws {
+        try failedPlan(containing: op).updateAll(
+            db,
+            Column("state").set(to: OutboxEntry.State.ready.rawValue),
+            Column("attempts").set(to: 0),
+            Column("next_attempt_at").set(to: nil),
+            Column("last_error").set(to: nil)
+        )
+    }
+
+    func drop(_ op: OutboxItem.ID) throws {
+        try failedPlan(containing: op).deleteAll(db)
+    }
+
+    private func failedPlan(containing op: OutboxItem.ID) throws -> QueryInterfaceRequest<OutboxEntry> {
+        guard let entry = try OutboxEntry.fetchOne(db, key: op.seq), entry.state == .failed else {
+            throw MonetaError.noFailedOp(op)
+        }
+        return OutboxEntry.filter(Column("receipt") == entry.receipt.rawValue && Column("state") == OutboxEntry.State.failed.rawValue)
+    }
 }
 
 extension SyncTransaction {
@@ -70,13 +119,16 @@ extension SyncTransaction {
         }
     }
 
-    func recordAttempt(_ entry: OutboxEntry) throws {
-        try OutboxEntry.filter(key: entry.seq).updateAll(db, Column("attempts") += 1)
+    func backOff(_ entry: OutboxEntry, until next: Date, reason: String) throws {
+        try OutboxEntry.filter(key: entry.seq).updateAll(
+            db, Column("attempts") += 1, Column("next_attempt_at").set(to: next), Column("last_error").set(to: reason)
+        )
     }
 
-    func fail(_ entry: OutboxEntry) throws {
+    func fail(_ entry: OutboxEntry, reason: String) throws {
+        try OutboxEntry.filter(key: entry.seq).updateAll(db, Column("attempts") += 1)
         try OutboxEntry
             .filter(Column("receipt") == entry.receipt.rawValue && Column("seq") >= entry.seq)
-            .updateAll(db, Column("state").set(to: OutboxEntry.State.failed.rawValue))
+            .updateAll(db, Column("state").set(to: OutboxEntry.State.failed.rawValue), Column("last_error").set(to: reason))
     }
 }

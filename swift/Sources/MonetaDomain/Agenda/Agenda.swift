@@ -29,4 +29,5 @@ public struct Occurrence: Sendable, Hashable, Identifiable {
 public enum SyncMark: String, Sendable, Hashable, Codable {
     case synced
     case pending
+    case failed
 }
