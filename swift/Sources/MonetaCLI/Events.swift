@@ -7,7 +7,7 @@ struct Events: AsyncParsableCommand {
         abstract: "Create, list, show, edit, delete and undo events.",
         subcommands: [
             Create.self, List.self, Show.self, Edit.self, Respond.self, Join.self, Delete.self, Undo.self,
-            Move.self, Copy.self, Duplicate.self,
+            Move.self, Copy.self, Duplicate.self, Import.self, Export.self,
         ]
     )
 

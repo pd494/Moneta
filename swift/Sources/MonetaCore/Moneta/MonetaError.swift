@@ -2,6 +2,7 @@ import Foundation
 
 public enum MonetaError: Error, Sendable, Hashable {
     case eventNotFound(EventID)
+    case eventAlreadyExists(EventID)
     case calendarNotFound(CalendarID)
     case receiptNotFound(ReceiptID)
     case calendarIsReadOnly(CalendarID)
@@ -34,6 +35,7 @@ public enum MonetaError: Error, Sendable, Hashable {
 extension MonetaError: LocalizedError {
     public var errorDescription: String? {
         switch self {
+        case .eventAlreadyExists(let id): "An event with the id \(id) already exists."
         case .signedOut: "Run moneta auth login first."
         case .accountNeedsReauth(let id): "Account \(id) needs to sign in again."
         case .accountNotFound(let id): "No account has the id \(id)."

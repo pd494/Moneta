@@ -23,8 +23,9 @@ enum Planner {
     private static func create(_ draft: EventDraft, in snapshot: PlanningSnapshot, ids: IDSource) throws(MonetaError) -> Plan {
         guard draft.recurrence == nil else { throw .unsupported(.recurringEvents) }
         guard draft.kind.canBeCreated else { throw .kindCannotBeCreated(draft.kind.name) }
+        if let id = draft.id, snapshot.events[id] != nil { throw .eventAlreadyExists(id) }
         let event = Event(
-            id: ids.event(),
+            id: draft.id ?? ids.event(),
             calendar: draft.calendar,
             title: draft.title,
             time: draft.time,

@@ -28,6 +28,7 @@ extension Command {
         switch self {
         case .event(.edit(.event(let id), _, _)), .event(.delete(.event(let id), _)), .event(.respond(.event(let id), _)),
              .event(.move(let id, _, _)), .event(.duplicate(let id, _)): [id]
+        case .event(.create(let draft)): draft.id.map { [$0] } ?? []
         case .event, .calendar, .todo, .undo: []
         }
     }

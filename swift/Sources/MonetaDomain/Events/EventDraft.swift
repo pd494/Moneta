@@ -1,4 +1,5 @@
 public struct EventDraft: Sendable, Hashable {
+    public var id: EventID?
     public var calendar: CalendarID
     public var title: String
     public var time: EventTime
