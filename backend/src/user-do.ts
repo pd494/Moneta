@@ -2,18 +2,23 @@ import { DurableObject, RpcTarget } from "cloudflare:workers";
 import type { Env } from "./worker";
 import { Records, RECORD_MIGRATION_STATEMENTS } from "./records";
 import { Sockets } from "./sockets";
+import { providerApps, Vault, VAULT_MIGRATION_STATEMENTS } from "./vault";
 import {
   formatSessionToken,
   newSessionSecret,
   parseSessionToken,
   parseStoredUser,
+  type AccountId,
+  type AccountKind,
   type Identity,
   type MeResponse,
+  type MintResult,
   type PatchAck,
   type RecordPatch,
   type Seq,
   type SocketMessage,
   type UserKey,
+  type UserProfile,
 } from "./protocol";
 
 export const UNAUTHORIZED_MESSAGE = "unauthorized";
@@ -41,6 +46,7 @@ export const MIGRATIONS: readonly Migration[] = [
     ],
   },
   { version: 2, statements: RECORD_MIGRATION_STATEMENTS },
+  { version: 4, statements: VAULT_MIGRATION_STATEMENTS },
 ];
 
 export function runMigrations(storage: DurableObjectStorage, migrations: readonly Migration[] = MIGRATIONS): number[] {
@@ -65,12 +71,21 @@ export class UserDO extends DurableObject<Env> {
   private readonly sql: SqlStorage;
   private readonly records: Records;
   private readonly sockets: Sockets;
+  private readonly vault: Vault;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.records = new Records(ctx.storage);
     this.sockets = new Sockets(ctx);
+    this.vault = new Vault({
+      storage: ctx.storage,
+      userKey: () => this.storedProfile().userKey,
+      apps: providerApps(env),
+      vaultKey: env.VAULT_KEY,
+      fetcher: (input, init) => fetch(input, init),
+      onNeedsReauth: (accountId) => this.sockets.broadcast({ type: "accountNeedsReauth", accountId }),
+    });
     ctx.blockConcurrencyWhile(async () => {
       runMigrations(ctx.storage);
     });
@@ -88,7 +103,7 @@ export class UserDO extends DurableObject<Env> {
   async authenticate(secret: string): Promise<AuthedUser> {
     const profile = await this.profileFor(secret);
     if (profile === null) throw new Error(UNAUTHORIZED_MESSAGE);
-    return new AuthedUser(profile, this.records, this.sockets);
+    return new AuthedUser(profile, this.records, this.sockets, this.vault);
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -105,10 +120,17 @@ export class UserDO extends DurableObject<Env> {
     this.sockets.rejectMessage(socket);
   }
 
-  private async profileFor(secret: string): Promise<MeResponse | null> {
+  storeGrant(kind: AccountKind, email: string, refreshToken: string): Promise<AccountId> {
+    return this.vault.store(kind, email, refreshToken);
+  }
+
+  private async profileFor(secret: string): Promise<UserProfile | null> {
     const secretHash = await hashSecret(secret);
     const session = this.sql.exec("SELECT id FROM sessions WHERE secret_hash = ?", secretHash).toArray();
-    if (session.length === 0) return null;
+    return session.length === 0 ? null : this.storedProfile();
+  }
+
+  private storedProfile(): UserProfile {
     const row = this.sql.exec<{ user_key: string; identity: string }>("SELECT user_key, identity FROM user WHERE id = 1").one();
     const stored = parseStoredUser(row);
     if (!stored.ok) throw new Error(stored.error);
@@ -118,15 +140,24 @@ export class UserDO extends DurableObject<Env> {
 
 export class AuthedUser extends RpcTarget {
   constructor(
-    private readonly profile: MeResponse,
+    private readonly profile: UserProfile,
     private readonly records: Records,
     private readonly sockets: Sockets,
+    private readonly vault: Vault,
   ) {
     super();
   }
 
   me(): MeResponse {
-    return this.profile;
+    return { ...this.profile, accounts: this.vault.list() };
+  }
+
+  mintToken(account: AccountId): Promise<MintResult> {
+    return this.vault.mint(account);
+  }
+
+  removeAccount(account: AccountId): void {
+    this.vault.remove(account);
   }
 
   applyPatches(patches: RecordPatch[]): PatchAck[] {

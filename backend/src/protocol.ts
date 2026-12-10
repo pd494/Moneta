@@ -7,6 +7,9 @@ export type Identity = Brand<`${IdentityProvider}:${string}`, "Identity">;
 
 export type PatchId = Brand<string, "PatchId">;
 export type Seq = Brand<number, "Seq">;
+export type AccountKind = "google" | "microsoft" | "github" | "linear";
+export type MintableKind = "google" | "microsoft";
+export type AccountStatus = "active" | "needsReauth";
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type RecordKind = "todo" | "list" | "todoOccurrence" | "settings";
 
@@ -51,9 +54,33 @@ export interface ClientConfig {
   providers: { google: { calendarApi: string }; microsoft: { graphApi: string } };
 }
 
-export interface MeResponse {
+export interface UserProfile {
   userKey: UserKey;
   identity: Identity;
+}
+
+export interface AccountSummary {
+  id: AccountId;
+  kind: AccountKind;
+  email: string;
+  status: AccountStatus;
+}
+
+export interface MeResponse extends UserProfile {
+  accounts: AccountSummary[];
+}
+
+export interface AccessToken {
+  accessToken: string;
+  expiresAt: number;
+}
+
+export type MintResult = { ok: true; token: AccessToken } | { ok: false; reason: "notFound" | "notMintable" | "needsReauth" | "providerUnavailable" };
+
+export interface GrantRequest {
+  kind: AccountKind;
+  email: string;
+  refreshToken: string;
 }
 
 const SESSION_SECRET_BYTES = 32;
@@ -66,6 +93,11 @@ const OCCURRENCE_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}:(\d{4}-\d{2}-\d{2})$/;
 const SETTINGS_ID = "user";
 const SINCE_PATTERN = /^\d{1,15}$/;
 const DEV_IDENTITY_PATTERN = /^dev:[A-Za-z0-9._-]{1,64}$/;
+const ACCOUNT_ID_PATTERN = /^[0-9a-f]{32}$/;
+const EMAIL_PATTERN = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
+const MAX_REFRESH_TOKEN_LENGTH = 4096;
+const ACCOUNT_KINDS: readonly AccountKind[] = ["google", "microsoft", "github", "linear"];
+const ACCOUNT_STATUSES: readonly AccountStatus[] = ["active", "needsReauth"];
 
 export function userKeyFromDigest(digest: ArrayBuffer): UserKey {
   const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -93,7 +125,7 @@ export function parseSocketToken(authorization: string | null, tokenParameter: s
   return parseSessionToken(authorization);
 }
 
-export function parseStoredUser(row: { user_key: string; identity: string }): ParseResult<MeResponse> {
+export function parseStoredUser(row: { user_key: string; identity: string }): ParseResult<UserProfile> {
   if (!USER_KEY_PATTERN.test(row.user_key)) return { ok: false, error: "stored user key is malformed" };
   if (!DEV_IDENTITY_PATTERN.test(row.identity)) return { ok: false, error: "stored identity is malformed" };
   return { ok: true, value: { userKey: row.user_key as UserKey, identity: row.identity as Identity } };
@@ -108,6 +140,34 @@ export function parseDevSessionRequest(body: unknown): ParseResult<Identity> {
     return { ok: false, error: "identity must look like dev:<name>" };
   }
   return { ok: true, value: identity as Identity };
+}
+
+export function isAccountKind(value: unknown): value is AccountKind {
+  return ACCOUNT_KINDS.some((kind) => kind === value);
+}
+
+export function isAccountStatus(value: unknown): value is AccountStatus {
+  return ACCOUNT_STATUSES.some((status) => status === value);
+}
+
+export function isMintable(kind: AccountKind): kind is MintableKind {
+  return kind === "google" || kind === "microsoft";
+}
+
+export function parseAccountId(raw: string): ParseResult<AccountId> {
+  if (!ACCOUNT_ID_PATTERN.test(raw)) return { ok: false, error: "malformed account id" };
+  return { ok: true, value: raw as AccountId };
+}
+
+export function parseGrantRequest(body: unknown): ParseResult<GrantRequest> {
+  if (!isJsonObject(body)) return { ok: false, error: "body must be an object" };
+  const { kind, email, refreshToken } = body;
+  if (!isAccountKind(kind)) return { ok: false, error: "kind is unknown" };
+  if (typeof email !== "string" || !EMAIL_PATTERN.test(email)) return { ok: false, error: "email is malformed" };
+  if (typeof refreshToken !== "string" || refreshToken.length === 0 || refreshToken.length > MAX_REFRESH_TOKEN_LENGTH) {
+    return { ok: false, error: "refreshToken is malformed" };
+  }
+  return { ok: true, value: { kind, email, refreshToken } };
 }
 
 function isRecordKind(value: unknown): value is RecordKind {
