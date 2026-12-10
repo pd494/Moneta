@@ -2,7 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import { Jobs, type JobHandlers } from "../src/jobs";
-import type { ChannelId } from "../src/protocol";
+import type { ChannelId, DeviceToken } from "../src/protocol";
 import { TOMBSTONE_RETENTION_MS } from "../src/records";
 
 const id = (value: string) => value as ChannelId;
@@ -107,6 +107,38 @@ describe("jobs table", () => {
   });
 });
 
+describe("jobs rescheduled while they run", () => {
+  it("keeps a job that is scheduled again while its handler runs", async () => {
+    const stub = env.USER.getByName("jobs-rescheduled-during-run");
+    const rows = await runInDurableObject(stub, async (_instance, state) => {
+      const subject: Jobs = new Jobs(
+        state.storage,
+        handlers({
+          pushDevice: async (payload) => {
+            await subject.schedule("pushDevice", T + 20_000, payload);
+            return null;
+          },
+        }),
+      );
+      await subject.schedule("pushDevice", T, { token: "t1" as DeviceToken, type: "records" });
+      await subject.runDue(T + 1_000);
+      return jobRows(state.storage, "pushDevice");
+    });
+    expect(rows.map((row) => [row.id, row.run_at])).toEqual([["pushDevice:t1", T]]);
+  });
+
+  it("still deletes a finished job that nothing rescheduled", async () => {
+    const stub = env.USER.getByName("jobs-finished-plain");
+    const rows = await runInDurableObject(stub, async (_instance, state) => {
+      const subject = new Jobs(state.storage, handlers());
+      await subject.schedule("pushDevice", T, { token: "t2" as DeviceToken, type: "records" });
+      await subject.runDue(T + 1_000);
+      return jobRows(state.storage, "pushDevice");
+    });
+    expect(rows).toEqual([]);
+  });
+});
+
 describe("tombstone garbage collection", () => {
   async function signIn(identity: string): Promise<string> {
     const response = await exports.default.fetch(`${BASE}/dev/session`, { method: "POST", body: JSON.stringify({ identity }) });
@@ -158,6 +190,26 @@ describe("tombstone garbage collection", () => {
     expect(after.gc).toHaveLength(1);
     expect(after.gc[0]?.run_at).toBeGreaterThan(Date.now() + DAY - 60_000);
     expect(after.alarm).toBe(after.gc[0]?.run_at);
+  });
+
+  it("forgets applied patches older than the retention window and keeps newer ones", async () => {
+    const session = await signIn("dev:gc-patches");
+    const stub = env.USER.getByName(session.slice("mt_".length).split(".")[0] ?? "");
+    await call(session, "/records/patches", {
+      patches: [
+        { patchId: "old", kind: "todo", id: "a", set: { title: "a" } },
+        { patchId: "new", kind: "todo", id: "b", set: { title: "b" } },
+      ],
+    });
+    await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec("UPDATE applied_patches SET applied_at = ? WHERE patch_id = 'old'", Date.now() - TOMBSTONE_RETENTION_MS - DAY);
+      state.storage.sql.exec("UPDATE jobs SET run_at = 1 WHERE kind = 'gcTombstones'");
+    });
+
+    await runDurableObjectAlarm(stub);
+
+    const patches = await runInDurableObject(stub, (_instance, state) => state.storage.sql.exec<{ patch_id: string }>("SELECT patch_id FROM applied_patches").toArray());
+    expect(patches.map((row) => row.patch_id)).toEqual(["new"]);
   });
 
   it("leaves the floor alone when no tombstone is old enough", async () => {

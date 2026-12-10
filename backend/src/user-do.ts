@@ -75,9 +75,19 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   { version: 9, statements: DEVICE_MIGRATION_STATEMENTS },
   { version: 10, statements: ["DROP TABLE issue_links"] },
+  { version: 11, statements: ["ALTER TABLE jobs ADD COLUMN version INTEGER NOT NULL DEFAULT 0"] },
+  {
+    version: 12,
+    statements: ["ALTER TABLE applied_patches ADD COLUMN applied_at INTEGER NOT NULL DEFAULT 0", "UPDATE applied_patches SET applied_at = unixepoch() * 1000"],
+  },
+  {
+    version: 13,
+    statements: ["ALTER TABLE sessions ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0", "UPDATE sessions SET last_used_at = unixepoch() * 1000"],
+  },
 ];
 
-const TOMBSTONE_GC_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SESSION_IDLE_MS = 90 * DAY_MS;
 const POLICY_VIOLATION = 1008;
 
 export function runMigrations(storage: DurableObjectStorage, migrations: readonly Migration[] = MIGRATIONS): number[] {
@@ -124,7 +134,8 @@ export class UserDO extends DurableObject<Env> {
       pushDevice: (job) => this.push.deliver(job),
       gcTombstones: async () => {
         this.records.collectTombstones(Date.now());
-        return Date.now() + TOMBSTONE_GC_INTERVAL_MS;
+        this.deleteSessions("last_used_at < ?", Date.now() - SESSION_IDLE_MS);
+        return Date.now() + DAY_MS;
       },
     });
     this.channels = new Channels({
@@ -154,7 +165,7 @@ export class UserDO extends DurableObject<Env> {
     });
     ctx.blockConcurrencyWhile(async () => {
       runMigrations(ctx.storage);
-      await this.jobs.schedule("gcTombstones", Date.now() + TOMBSTONE_GC_INTERVAL_MS, {});
+      await this.jobs.schedule("gcTombstones", Date.now() + DAY_MS, {});
     });
   }
 
@@ -167,21 +178,22 @@ export class UserDO extends DurableObject<Env> {
     const secretHash = await hashSecret(secret);
     const now = Date.now();
     this.sql.exec("INSERT OR IGNORE INTO user (id, user_key, identity, created_at) VALUES (1, ?, ?, ?)", userKey, identity, now);
-    this.sql.exec("INSERT INTO sessions (id, secret_hash, created_at) VALUES (?, ?, ?)", crypto.randomUUID(), secretHash, now);
+    this.sql.exec("INSERT INTO sessions (id, secret_hash, created_at, last_used_at) VALUES (?, ?, ?, ?)", crypto.randomUUID(), secretHash, now, now);
     return formatSessionToken({ userKey, secret });
   }
 
   async authenticate(secret: string): Promise<AuthedUser> {
-    const profile = await this.profileFor(secret);
-    if (profile === null) throw new Error(UNAUTHORIZED_MESSAGE);
-    return new AuthedUser(profile, this.records, (patches) => this.commit(patches), this.vault, this.linkTickets, this.channels, this.graphSubscriptions, this.push);
+    const session = await this.profileFor(secret);
+    if (session === null) throw new Error(UNAUTHORIZED_MESSAGE);
+    return new AuthedUser(session.profile, this.records, (patches) => this.commit(patches), this.vault, this.linkTickets, this.channels, this.graphSubscriptions, this.push, () => this.endSession(secret));
   }
 
   override async fetch(request: Request): Promise<Response> {
     const token = parseSessionToken(request.headers.get("authorization"));
-    if (!token.ok || (await this.profileFor(token.value.secret)) === null) return Response.json({ error: "invalid session" }, { status: 401 });
+    const session = token.ok ? await this.profileFor(token.value.secret) : null;
+    if (session === null) return Response.json({ error: "invalid session" }, { status: 401 });
     const { 0: client, 1: server } = new WebSocketPair();
-    this.ctx.acceptWebSocket(server);
+    this.ctx.acceptWebSocket(server, [session.id]);
     server.send(JSON.stringify({ type: "hello", seq: this.records.currentSeq() }));
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -230,10 +242,27 @@ export class UserDO extends DurableObject<Env> {
     return acks;
   }
 
-  private async profileFor(secret: string): Promise<UserProfile | null> {
+  private async endSession(secret: string): Promise<void> {
+    this.deleteSessions("secret_hash = ?", await hashSecret(secret));
+  }
+
+  private deleteSessions(condition: string, value: SqlStorageValue): void {
+    for (const { id } of this.sql.exec<{ id: string }>(`DELETE FROM sessions WHERE ${condition} RETURNING id`, value)) {
+      for (const socket of this.ctx.getWebSockets(id)) socket.close(POLICY_VIOLATION, "session ended");
+    }
+  }
+
+  private async profileFor(secret: string): Promise<{ id: string; profile: UserProfile } | null> {
     const secretHash = await hashSecret(secret);
-    const session = this.sql.exec("SELECT id FROM sessions WHERE secret_hash = ?", secretHash).toArray();
-    return session.length === 0 ? null : this.storedProfile();
+    const session = this.sql.exec<{ id: string; last_used_at: number }>("SELECT id, last_used_at FROM sessions WHERE secret_hash = ?", secretHash).toArray()[0];
+    if (session === undefined) return null;
+    const now = Date.now();
+    if (now - session.last_used_at > SESSION_IDLE_MS) {
+      this.deleteSessions("secret_hash = ?", secretHash);
+      return null;
+    }
+    if (now - session.last_used_at > DAY_MS) this.sql.exec("UPDATE sessions SET last_used_at = ? WHERE secret_hash = ?", now, secretHash);
+    return { id: session.id, profile: this.storedProfile() };
   }
 
   private storedProfile(): UserProfile {
@@ -254,8 +283,13 @@ export class AuthedUser extends RpcTarget {
     private readonly channels: Channels,
     private readonly graphSubscriptions: GraphSubscriptions,
     private readonly push: Push,
+    private readonly endSession: () => Promise<void>,
   ) {
     super();
+  }
+
+  signOut(): Promise<void> {
+    return this.endSession();
   }
 
   me(): MeResponse {
@@ -270,10 +304,10 @@ export class AuthedUser extends RpcTarget {
     return this.vault.mint(account);
   }
 
-  async removeAccount(account: AccountId): Promise<void> {
-    await this.channels.stopAll(account);
-    await this.graphSubscriptions.stopAll(account);
-    this.vault.remove(account);
+  async removeAccount(account: AccountId): Promise<boolean> {
+    const stopped = (await this.channels.stopAll(account)) && (await this.graphSubscriptions.stopAll(account));
+    if (stopped) this.vault.remove(account);
+    return stopped;
   }
 
   async watch(account: AccountId, calendars: RemoteCalendarId[]): Promise<WatchResult> {

@@ -40,6 +40,16 @@ function makeJobDue(user: Setup, channelId: string): Promise<void> {
   });
 }
 
+const setAccountStatus = (user: Setup, status: string) =>
+  runInDurableObject(env.USER.getByName(user.userKey), (_instance, state) => {
+    state.storage.sql.exec("UPDATE accounts SET status = ?", status);
+  });
+
+const forgetToken = (user: Setup) =>
+  runInDurableObject(env.USER.getByName(user.userKey), (_instance, state) => {
+    state.storage.sql.exec("UPDATE accounts SET access_token = NULL, access_expires_at = NULL");
+  });
+
 function postHook(headers: Record<string, string>): Promise<Response> {
   return exports.default.fetch(`${ORIGIN}/v1/hooks/google`, { method: "POST", headers });
 }
@@ -237,6 +247,37 @@ describe("channel renewal", () => {
     expect(nextRenewal.run_at).toBe(renewed.expires_at - RENEW_BEFORE_EXPIRY_MS);
   });
 
+  it("stops renewing and forgets the channel when the account needs reauth, and a later watch starts again", async () => {
+    stubProviders();
+    const user = await watched();
+    const target = (await ownChannels(user)).find((channel) => channel.kind === "events")!;
+    await setAccountStatus(user, "needsReauth");
+    await makeJobDue(user, target.id);
+
+    await runDurableObjectAlarm(env.USER.getByName(user.userKey));
+
+    expect((await ownChannels(user)).map((channel) => channel.id)).not.toContain(target.id);
+    expect((await renewalJobs(user)).map((job) => job.id)).not.toContain(`renewChannel:${target.id}`);
+
+    await setAccountStatus(user, "active");
+    expect((await watch(user, ["primary"])).status).toBe(200);
+    expect((await ownChannels(user)).filter((channel) => channel.kind === "events")).toHaveLength(1);
+  });
+
+  it("stops renewing and stops the old channel when Google cannot push for the calendar any more", async () => {
+    const remote = stubProviders();
+    const user = await watched();
+    const target = (await ownChannels(user)).find((channel) => channel.kind === "events")!;
+    await makeJobDue(user, target.id);
+    remote.failNext(400, "/events/watch", { error: { errors: [{ reason: "pushNotSupportedForRequestedResource" }] } });
+
+    await runDurableObjectAlarm(env.USER.getByName(user.userKey));
+
+    expect((await ownChannels(user)).map((channel) => channel.id)).not.toContain(target.id);
+    expect((await renewalJobs(user)).map((job) => job.id)).not.toContain(`renewChannel:${target.id}`);
+    expect(remote.channels.has(target.id)).toBe(false);
+  });
+
   it("keeps the old channel and retries later when the provider fails", async () => {
     const remote = stubProviders();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -273,6 +314,26 @@ describe("DELETE /v1/accounts/:id", () => {
     expect(await ownChannels(user)).toEqual([]);
     expect((await postHook(hookHeaders(channel, "exists"))).status).toBe(404);
     expect(((await (await authed(user.session, "/v1/me")).json()) as { accounts: unknown[] }).accounts).toEqual([]);
+  });
+
+  it("keeps the channels and the account when no token can be minted, so a retry can still stop them", async () => {
+    stubProviders();
+    const user = await watched();
+    await forgetToken(user);
+    vi.restoreAllMocks();
+    stubProviders({ tokenStatus: 503 });
+
+    const refused = await authed(user.session, `/v1/accounts/${user.accountId}`, "DELETE");
+
+    expect(refused.status).toBe(502);
+    expect(await ownChannels(user)).toHaveLength(2);
+    expect(((await (await authed(user.session, "/v1/me")).json()) as { accounts: unknown[] }).accounts).toHaveLength(1);
+
+    vi.restoreAllMocks();
+    const recovered = stubProviders();
+    expect((await authed(user.session, `/v1/accounts/${user.accountId}`, "DELETE")).status).toBe(204);
+    expect(recovered.sent.filter((call) => call.path.endsWith("/channels/stop"))).toHaveLength(2);
+    expect(await ownChannels(user)).toEqual([]);
   });
 
   it("still removes an account that has no channels", async () => {

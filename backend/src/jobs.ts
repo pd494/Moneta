@@ -17,6 +17,7 @@ interface JobRow {
   kind: string;
   payload: string;
   attempts: number;
+  version: number;
   [column: string]: SqlStorageValue;
 }
 
@@ -81,7 +82,7 @@ export class Jobs {
   async schedule<K extends JobKind>(kind: K, runAt: number, payload: JobPayloads[K]): Promise<void> {
     this.sql.exec(
       `INSERT INTO jobs (id, kind, run_at, payload, attempts) VALUES (?, ?, ?, ?, 0)
-       ON CONFLICT (id) DO UPDATE SET run_at = MIN(run_at, excluded.run_at), payload = excluded.payload`,
+       ON CONFLICT (id) DO UPDATE SET run_at = MIN(run_at, excluded.run_at), payload = excluded.payload, version = version + 1`,
       `${kind}:${keyOf[kind](payload)}`,
       kind,
       runAt,
@@ -91,7 +92,7 @@ export class Jobs {
   }
 
   async runDue(now: number): Promise<void> {
-    const due = this.sql.exec<JobRow>("SELECT id, kind, payload, attempts FROM jobs WHERE run_at <= ? ORDER BY run_at, id", now).toArray();
+    const due = this.sql.exec<JobRow>("SELECT id, kind, payload, attempts, version FROM jobs WHERE run_at <= ? ORDER BY run_at, id", now).toArray();
     for (const row of due) await this.run(row, now);
     await this.arm();
   }
@@ -104,7 +105,7 @@ export class Jobs {
     }
     try {
       const nextRunAt = await dispatch(this.handlers, job);
-      if (nextRunAt === null) this.sql.exec("DELETE FROM jobs WHERE id = ?", row.id);
+      if (nextRunAt === null) this.sql.exec("DELETE FROM jobs WHERE id = ? AND version = ?", row.id, row.version);
       else this.sql.exec("UPDATE jobs SET run_at = ?, attempts = 0 WHERE id = ?", nextRunAt, row.id);
     } catch (error) {
       console.error(`job ${row.id} failed`, error);

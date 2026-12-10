@@ -89,7 +89,7 @@ export class GraphSubscriptions {
       const held = new Set<string>(existing.map((subscription) => subscription.calendar));
       for (const calendar of calendars.filter((candidate) => !held.has(candidate))) {
         const created = await this.createRemote(calendar, minted.token.accessToken);
-        if (created === undefined) return { ok: false, reason: "providerUnavailable" };
+        if (created === undefined || created === "gone") return { ok: false, reason: "providerUnavailable" };
         await this.adopt({ ...created, accountId: account, calendar });
       }
       return { ok: true, calendars: [...calendars] };
@@ -115,7 +115,7 @@ export class GraphSubscriptions {
       const old = this.find(subscriptionId);
       if (old === undefined) return null;
       const minted = await this.options.mint(old.accountId);
-      if (!minted.ok && minted.reason === "notFound") {
+      if (!minted.ok && minted.reason !== "providerUnavailable") {
         this.forget(old.id);
         return null;
       }
@@ -123,6 +123,10 @@ export class GraphSubscriptions {
       const response = await this.send("PATCH", `/subscriptions/${old.id}`, minted.token.accessToken, { expirationDateTime: expiryFromNow() });
       if (response?.status === 404) {
         const created = await this.createRemote(old.calendar, minted.token.accessToken);
+        if (created === "gone") {
+          this.forget(old.id);
+          return null;
+        }
         if (created === undefined) throw new Error(`provider refused to recreate subscription ${subscriptionId}`);
         await this.adopt({ ...created, accountId: old.accountId, calendar: old.calendar }, old.id);
         this.options.broadcast({ type: "calendarsDirty", accountId: old.accountId, calendars: [old.calendar] });
@@ -135,13 +139,15 @@ export class GraphSubscriptions {
     });
   }
 
-  stopAll(account: AccountId): Promise<void> {
+  stopAll(account: AccountId): Promise<boolean> {
     return this.serially(async () => {
       const subscriptions = this.forAccount(account);
-      if (subscriptions.length === 0) return;
+      if (subscriptions.length === 0) return true;
       const minted = await this.options.mint(account);
+      if (!minted.ok && minted.reason === "providerUnavailable") return false;
       for (const subscription of subscriptions) this.forget(subscription.id);
       if (minted.ok) await Promise.all(subscriptions.map((subscription) => this.send("DELETE", `/subscriptions/${subscription.id}`, minted.token.accessToken)));
+      return true;
     });
   }
 
@@ -178,15 +184,16 @@ export class GraphSubscriptions {
     await this.options.jobs.schedule("renewSubscription", subscription.expiresAt - RENEW_BEFORE_EXPIRY_MS, { subscriptionId: subscription.id });
   }
 
-  private async createRemote(calendar: RemoteCalendarId, accessToken: string): Promise<WatchedSubscription | undefined> {
+  private async createRemote(calendar: RemoteCalendarId, accessToken: string): Promise<WatchedSubscription | "gone" | undefined> {
     const response = await this.send("POST", "/subscriptions", accessToken, {
       changeType: "created,updated,deleted",
       notificationUrl: this.options.hookUrl,
       lifecycleNotificationUrl: this.options.hookUrl,
-      resource: `me/calendars/${calendar}/events`,
+      resource: `me/calendars/${encodeURIComponent(calendar)}/events`,
       expirationDateTime: expiryFromNow(),
       clientState: await signClientState(this.options.routingKey, this.options.userKey()),
     });
+    if (response?.status === 404) return "gone";
     if (response === undefined || !response.ok) return undefined;
     const watched = parseWatchedSubscription(await response.json().catch(() => undefined));
     return watched.ok ? watched.value : undefined;

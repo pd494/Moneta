@@ -62,6 +62,7 @@ const pushJobs = (user: User) =>
 const makePushDue = (user: User) =>
   runInDurableObject(env.USER.getByName(user.userKey), (_instance, state) => {
     state.storage.sql.exec("UPDATE jobs SET run_at = 1 WHERE kind = 'pushDevice'");
+    state.storage.sql.exec("UPDATE devices SET last_pushed_at = 0");
   });
 
 describe("device registration", () => {
@@ -142,6 +143,23 @@ describe("background pushes", () => {
     await makePushDue(user);
     await runJobs(user);
     expect(recordedPushes(remote, token)).toHaveLength(2);
+  });
+
+  it("sends one push when a change arrives while that push is in flight", async () => {
+    const remote = stubProviders({ delayMs: 50 });
+    const user = await signIn();
+    const token = await register(user);
+
+    await announce(user);
+    const running = runJobs(user);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await announce(user);
+    await running;
+    await runJobs(user);
+
+    expect(recordedPushes(remote, token)).toHaveLength(1);
+    const [pending] = await pushJobs(user);
+    expect(pending?.run_at).toBeGreaterThan(Date.now() + PUSH_INTERVAL_MS - 5_000);
   });
 
   it.each([410, 400])("deletes the device when APNs answers %i", async (status) => {

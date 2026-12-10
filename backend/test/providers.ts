@@ -110,7 +110,7 @@ export function stubProviders(options: { delayMs?: number; tokenStatus?: number 
     if (options.delayMs !== undefined) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
     if (new URLSearchParams(text).get("grant_type") === "refresh_token") return answerToken(url, new URLSearchParams(text));
     let response: Response;
-    if (failure !== null && url.href.includes(failure.urlPart)) {
+    if (failure !== null && `${request.method} ${url.href}`.includes(failure.urlPart)) {
       response = Response.json(failure.reply, { status: failure.status });
       failure = null;
     } else {

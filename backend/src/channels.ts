@@ -136,26 +136,33 @@ export class Channels {
       const old = this.find(channelId);
       if (old === undefined) return null;
       const minted = await this.options.mint(old.accountId);
-      if (!minted.ok && minted.reason === "notFound") {
+      if (!minted.ok && minted.reason !== "providerUnavailable") {
         this.forget(old.id);
         return null;
       }
       if (!minted.ok) throw new Error(`cannot mint a token to renew channel ${channelId}: ${minted.reason}`);
       const created = await this.createRemote(old.accountId, old.target, minted.token.accessToken);
-      if (typeof created !== "object") throw new Error(`provider refused to renew channel ${channelId}`);
+      if (created === "unwatchable") {
+        this.forget(old.id);
+        await this.stopRemote(old, minted.token.accessToken);
+        return null;
+      }
+      if (created === undefined) throw new Error(`provider refused to renew channel ${channelId}`);
       await this.adopt(created, old.id);
       await this.stopRemote(old, minted.token.accessToken);
       return null;
     });
   }
 
-  stopAll(account: AccountId): Promise<void> {
+  stopAll(account: AccountId): Promise<boolean> {
     return this.serially(async () => {
       const channels = this.forAccount(account);
-      if (channels.length === 0) return;
+      if (channels.length === 0) return true;
       const minted = await this.options.mint(account);
+      if (!minted.ok && minted.reason === "providerUnavailable") return false;
       for (const channel of channels) this.forget(channel.id);
       if (minted.ok) await Promise.all(channels.map((channel) => this.stopRemote(channel, minted.token.accessToken)));
+      return true;
     });
   }
 

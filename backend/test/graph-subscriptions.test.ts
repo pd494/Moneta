@@ -30,6 +30,16 @@ function makeJobDue(user: Setup, subscriptionId: string): Promise<void> {
   });
 }
 
+const setAccountStatus = (user: Setup, status: string) =>
+  runInDurableObject(env.USER.getByName(user.userKey), (_instance, state) => {
+    state.storage.sql.exec("UPDATE accounts SET status = ?", status);
+  });
+
+const forgetToken = (user: Setup) =>
+  runInDurableObject(env.USER.getByName(user.userKey), (_instance, state) => {
+    state.storage.sql.exec("UPDATE accounts SET access_token = NULL, access_expires_at = NULL");
+  });
+
 function watch(user: Setup, calendars: string[]): Promise<Response> {
   return authed(user.session, `/v1/accounts/${user.accountId}/watch`, "POST", { calendars });
 }
@@ -85,6 +95,14 @@ describe("POST /v1/accounts/:id/watch for a Microsoft account", () => {
       expect(row.expiresAt).toBeGreaterThan(before + SUBSCRIPTION_TTL_MS - 60_000);
     }
     expect((await renewalJobs(user)).map((job) => job.run_at).sort()).toEqual(own.map((row) => row.expires_at - RENEW_BEFORE_EXPIRY_MS).sort());
+  });
+
+  it("puts the calendar id in the resource path percent-encoded", async () => {
+    const remote = stubProviders();
+    const user = await setupAccount("microsoft", "graph");
+    const calendar = "AAMk/+a=b c";
+    expect((await watch(user, [calendar])).status).toBe(200);
+    expect([...remote.subscriptions.values()].map((subscription) => subscription.body["resource"])).toEqual([`me/calendars/${encodeURIComponent(calendar)}/events`]);
   });
 
   it("is idempotent", async () => {
@@ -177,6 +195,35 @@ describe("subscription renewal", () => {
     expect(job).toEqual({ id: `renewSubscription:${subscriptionId}`, run_at: renewed!.expires_at - RENEW_BEFORE_EXPIRY_MS });
   });
 
+  it("stops renewing and forgets the subscription when the account needs reauth, and a later watch starts again", async () => {
+    stubProviders();
+    const { user, subscriptionId } = await watched();
+    await setAccountStatus(user, "needsReauth");
+    await makeJobDue(user, subscriptionId);
+
+    await runDurableObjectAlarm(env.USER.getByName(user.userKey));
+
+    expect(await ownSubscriptions(user)).toEqual([]);
+    expect(await renewalJobs(user)).toEqual([]);
+
+    await setAccountStatus(user, "active");
+    expect((await watch(user, [CALENDAR])).status).toBe(200);
+    expect(await ownSubscriptions(user)).toHaveLength(1);
+  });
+
+  it("forgets the subscription when the calendar is gone and cannot be watched again", async () => {
+    const remote = stubProviders();
+    const { user, subscriptionId } = await watched();
+    remote.subscriptions.delete(subscriptionId);
+    remote.failNext(404, `POST ${env.GRAPH_API_BASE}/subscriptions`);
+    await makeJobDue(user, subscriptionId);
+
+    await runDurableObjectAlarm(env.USER.getByName(user.userKey));
+
+    expect(await ownSubscriptions(user)).toEqual([]);
+    expect(await renewalJobs(user)).toEqual([]);
+  });
+
   it("retries later when the provider fails", async () => {
     stubProviders();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -242,6 +289,24 @@ describe("DELETE /v1/accounts/:id", () => {
     const { user } = await watched();
     expect((await authed(user.session, `/v1/accounts/${user.accountId}`, "DELETE")).status).toBe(204);
     expect(remote.subscriptions.size).toBe(0);
+    expect(await ownSubscriptions(user)).toEqual([]);
+  });
+
+  it("keeps the subscriptions and the account when no token can be minted, so a retry can still delete them", async () => {
+    stubProviders();
+    const { user } = await watched();
+    await forgetToken(user);
+    vi.restoreAllMocks();
+    stubProviders({ tokenStatus: 503 });
+
+    expect((await authed(user.session, `/v1/accounts/${user.accountId}`, "DELETE")).status).toBe(502);
+    expect(await ownSubscriptions(user)).toHaveLength(1);
+    expect(((await (await authed(user.session, "/v1/me")).json()) as { accounts: unknown[] }).accounts).toHaveLength(1);
+
+    vi.restoreAllMocks();
+    const recovered = stubProviders();
+    expect((await authed(user.session, `/v1/accounts/${user.accountId}`, "DELETE")).status).toBe(204);
+    expect(recovered.sent.filter((call) => call.method === "DELETE")).toHaveLength(1);
     expect(await ownSubscriptions(user)).toEqual([]);
   });
 });

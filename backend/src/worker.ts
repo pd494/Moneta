@@ -68,6 +68,7 @@ type ParamRoute = (request: Request, env: Env, param: string) => Promise<Respons
 const routes = new Map<string, Route>([
   ["GET /v1/config", (_request, env) => Response.json({ providers: { google: { calendarApi: env.GOOGLE_CALENDAR_API_BASE }, microsoft: { graphApi: env.GRAPH_API_BASE } } })],
   ["GET /v1/me", (request, env) => asUser(request, env, async (user) => Response.json(await user.me()))],
+  ["DELETE /v1/session", signOut],
   ["POST /v1/records/patches", postPatches],
   ["GET /v1/records", getRecords],
   ["POST /v1/devices", postDevice],
@@ -193,11 +194,18 @@ function mintToken(request: Request, env: Env, rawId: string): Promise<Response>
   });
 }
 
+function signOut(request: Request, env: Env): Promise<Response> {
+  return asUser(request, env, async (user) => {
+    await user.signOut();
+    return new Response(null, { status: 204 });
+  });
+}
+
 function deleteAccount(request: Request, env: Env, rawId: string): Promise<Response> {
   const id = parseAccountId(rawId);
   return asUser(request, env, async (user) => {
     if (!id.ok) return rejectAfterAuthenticating(user, id.error);
-    await user.removeAccount(id.value);
+    if (!(await user.removeAccount(id.value))) return refusal("providerUnavailable");
     return new Response(null, { status: 204 });
   });
 }

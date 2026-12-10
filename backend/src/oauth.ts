@@ -125,7 +125,8 @@ export async function readState(env: Env, provider: AccountKind, raw: string | n
   const ciphertext = decodeBase64Url(payload.v);
   const iv = decodeBase64Url(payload.iv);
   if (intent === null || ciphertext === null || iv === null) return invalid;
-  const verifier = await decrypt(await importVaultKey(env.VAULT_KEY), payload.n, { ciphertext: ciphertext.buffer, iv: iv.buffer });
+  const verifier = await decrypt(await importVaultKey(env.VAULT_KEY), payload.n, { ciphertext: ciphertext.buffer, iv: iv.buffer }).catch(() => null);
+  if (verifier === null) return invalid;
   return { ok: true, value: { provider, intent, returnUrl: payload.r, verifier } };
 }
 

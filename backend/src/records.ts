@@ -161,6 +161,7 @@ export class Records {
     const cutoff = now - TOMBSTONE_RETENTION_MS;
     const expired = "FROM records WHERE deleted_at IS NOT NULL AND deleted_at < ?";
     this.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM applied_patches WHERE applied_at < ?", cutoff);
       const { highest } = this.sql.exec<{ highest: number | null }>(`SELECT MAX(seq) AS highest ${expired}`, cutoff).one();
       if (highest === null) return;
       this.sql.exec(`DELETE ${expired}`, cutoff);
@@ -174,7 +175,7 @@ export class Records {
 
     const existing = this.sql.exec<StoredRow>(`SELECT ${RECORD_COLUMNS} FROM records WHERE kind = ? AND id = ?`, patch.kind, patch.id).toArray()[0];
     const current = existing === undefined ? undefined : readRecord(existing);
-    if (current !== undefined && current.deletedAt !== null) return this.remember(patch.patchId, current.seq);
+    if (current !== undefined && current.deletedAt !== null) return this.remember(patch.patchId, current.seq, now);
 
     const seq = this.sql.exec<{ seq: number }>("UPDATE record_meta SET seq = seq + 1 WHERE id = 1 RETURNING seq").one().seq as Seq;
     const next = "delete" in patch ? { body: {}, deletedAt: now } : { body: { ...current?.body, ...patch.set }, deletedAt: null };
@@ -187,11 +188,11 @@ export class Records {
       seq,
       next.deletedAt,
     );
-    return this.remember(patch.patchId, seq);
+    return this.remember(patch.patchId, seq, now);
   }
 
-  private remember(patchId: PatchId, seq: Seq): Seq {
-    this.sql.exec("INSERT INTO applied_patches (patch_id, seq) VALUES (?, ?)", patchId, seq);
+  private remember(patchId: PatchId, seq: Seq, now: number): Seq {
+    this.sql.exec("INSERT INTO applied_patches (patch_id, seq, applied_at) VALUES (?, ?, ?)", patchId, seq, now);
     return seq;
   }
 }

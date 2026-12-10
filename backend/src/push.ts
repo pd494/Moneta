@@ -67,10 +67,10 @@ export class Push {
     }
   }
 
-  async deliver({ token, type }: JobPayloads["pushDevice"]): Promise<null> {
+  async deliver({ token, type }: JobPayloads["pushDevice"]): Promise<number | null> {
     const row = this.sql.exec<DeviceRow>("SELECT * FROM devices WHERE token = ?", token).toArray()[0];
     if (row === undefined) return null;
-    this.sql.exec("UPDATE devices SET last_pushed_at = ? WHERE token = ?", Date.now(), token);
+    if (Date.now() < row.last_pushed_at + PUSH_INTERVAL_MS) return row.last_pushed_at + PUSH_INTERVAL_MS;
     const response = await fetch(`${this.options.bases[row.environment]}/3/device/${token}`, {
       method: "POST",
       headers: {
@@ -82,8 +82,9 @@ export class Push {
       },
       body: JSON.stringify({ aps: { "content-available": 1 }, type }),
     });
-    if (response.ok) return null;
     if (response.status === 429 || response.status >= 500) throw new Error(`apns answered ${response.status}`);
+    this.sql.exec("UPDATE devices SET last_pushed_at = ? WHERE token = ?", Date.now(), token);
+    if (response.ok) return null;
     if (await isDeadToken(response)) this.unregister(token);
     else console.error(`apns refused a push with ${response.status}`, await response.text());
     return null;

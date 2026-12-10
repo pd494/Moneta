@@ -1,6 +1,7 @@
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeBase64Url } from "../src/base64url";
+import { authorizationUrl } from "../src/oauth";
 
 const ORIGIN = "https://moneta.test";
 const RETURN_URL = "http://127.0.0.1:9999/cb";
@@ -261,6 +262,13 @@ describe("state protection", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const state = await freshState();
     vi.setSystemTime(Date.now() + 11 * MINUTE);
+    expect((await callbackWith(state)).status).toBe(400);
+  });
+
+  it("rejects a signed state whose verifier cannot be decrypted", async () => {
+    const otherKey = btoa("a-different-vault-key-32-bytes!!");
+    const url = await authorizationUrl({ ...env, VAULT_KEY: otherKey }, ORIGIN, "google", { intent: { tag: "signin" }, returnUrl: RETURN_URL, loginHint: null });
+    const state = new URL(url).searchParams.get("state") ?? "";
     expect((await callbackWith(state)).status).toBe(400);
   });
 
