@@ -16,11 +16,9 @@ import {
   parseProviderIdentity,
   parseSince,
   parseSessionToken,
-  parseSocketToken,
   parseStartRequest,
   type AccountKind,
   parseWatchRequest,
-  type ClientConfig,
   type GraphNotification,
   type UserKey,
 } from "./protocol";
@@ -68,7 +66,7 @@ type Route = (request: Request, env: Env) => Promise<Response> | Response;
 type ParamRoute = (request: Request, env: Env, param: string) => Promise<Response> | Response;
 
 const routes = new Map<string, Route>([
-  ["GET /v1/config", (_request, env) => Response.json(clientConfig(env))],
+  ["GET /v1/config", (_request, env) => Response.json({ providers: { google: { calendarApi: env.GOOGLE_CALENDAR_API_BASE }, microsoft: { graphApi: env.GRAPH_API_BASE } } })],
   ["GET /v1/me", (request, env) => asUser(request, env, async (user) => Response.json(await user.me()))],
   ["POST /v1/records/patches", postPatches],
   ["GET /v1/records", getRecords],
@@ -108,13 +106,11 @@ function failure(error: string, status: number): Response {
   return Response.json({ error }, { status });
 }
 
-function clientConfig(env: Env): ClientConfig {
-  return {
-    providers: {
-      google: { calendarApi: env.GOOGLE_CALENDAR_API_BASE },
-      microsoft: { graphApi: env.GRAPH_API_BASE },
-    },
-  };
+function refusal(reason: "notFound" | "notCalendar" | "needsReauth" | "providerUnavailable"): Response {
+  if (reason === "needsReauth") return Response.json({ reason }, { status: 409 });
+  if (reason === "notFound") return failure("account not found", 404);
+  if (reason === "notCalendar") return failure("only google and microsoft accounts have calendar notifications", 400);
+  return failure("provider unavailable", 502);
 }
 
 async function asUser(
@@ -137,15 +133,12 @@ async function asUser(
 
 function openSocket(request: Request, env: Env): Promise<Response> | Response {
   if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return failure("websocket upgrade required", 426);
-  const token = parseSocketToken(request.headers.get("authorization"), new URL(request.url).searchParams.get("token"));
+  const parameter = new URL(request.url).searchParams.get("token");
+  const token = parseSessionToken(request.headers.get("authorization") ?? (parameter === null ? null : `Bearer ${parameter}`));
   if (!token.ok) return failure(token.error, 401);
   const headers = new Headers(request.headers);
   headers.set("authorization", `Bearer ${formatSessionToken(token.value)}`);
   return env.USER.getByName(token.value.userKey).fetch(new Request(request, { headers }));
-}
-
-function devToolsEnabled(env: Env): boolean {
-  return env.MONETA_ENV === "dev" || env.MONETA_ENV === "staging";
 }
 
 async function devSession(request: Request, env: Env): Promise<Response> {
@@ -181,7 +174,7 @@ async function rejectAfterAuthenticating(user: PendingUser, error: string): Prom
 }
 
 async function devAccount(request: Request, env: Env): Promise<Response> {
-  if (!devToolsEnabled(env)) return failure("dev accounts are disabled", 403);
+  if (env.MONETA_ENV !== "dev" && env.MONETA_ENV !== "staging") return failure("dev accounts are disabled", 403);
   const body: unknown = await request.json().catch(() => undefined);
   return asUser(request, env, async (user, stub) => {
     const grant = parseGrantRequest(body);
@@ -196,10 +189,7 @@ function mintToken(request: Request, env: Env, rawId: string): Promise<Response>
   return asUser(request, env, async (user) => {
     if (!id.ok) return rejectAfterAuthenticating(user, id.error);
     const result = await user.mintToken(id.value);
-    if (result.ok) return Response.json(result.token);
-    if (result.reason === "needsReauth") return Response.json({ reason: "needsReauth" }, { status: 409 });
-    if (result.reason === "notFound") return failure("account not found", 404);
-    return failure("provider unavailable", 502);
+    return result.ok ? Response.json(result.token) : refusal(result.reason);
   });
 }
 
@@ -219,11 +209,7 @@ function watchAccount(request: Request, env: Env, rawId: string): Promise<Respon
     if (!id.ok) return rejectAfterAuthenticating(user, id.error);
     if (!calendars.ok) return rejectAfterAuthenticating(user, calendars.error);
     const result = await user.watch(id.value, calendars.value);
-    if (result.ok) return Response.json({ calendars: result.calendars });
-    if (result.reason === "needsReauth") return Response.json({ reason: "needsReauth" }, { status: 409 });
-    if (result.reason === "notFound") return failure("account not found", 404);
-    if (result.reason === "notCalendar") return failure("only google and microsoft accounts have calendar notifications", 400);
-    return failure("provider unavailable", 502);
+    return result.ok ? Response.json({ calendars: result.calendars }) : refusal(result.reason);
   });
 }
 
@@ -320,9 +306,9 @@ async function oauthCallback(request: Request, env: Env, rawProvider: string): P
   if (code === null || code === "") return redirectWith(returnUrl, { param: "error", value: "invalid_request" });
   const exchange = await exchangeCode(env, origin, provider.value, code, verifier);
   if (!exchange.ok) return redirectWith(returnUrl, { param: "error", value: exchange.error });
-  const { account, grant } = exchange;
-  const completion = intent.tag === "signin" ? await completeSignIn(env, provider.value, account, grant) : await completeLink(env, intent.userKey, provider.value, account, grant);
-  return redirectWith(returnUrl, completion);
+  if (intent.tag === "signin") return redirectWith(returnUrl, await completeSignIn(env, provider.value, exchange.account, exchange.grant));
+  const account = await env.USER.getByName(intent.userKey).storeGrant(provider.value, exchange.account.email, exchange.grant);
+  return redirectWith(returnUrl, { param: "account", value: account });
 }
 
 async function completeSignIn(env: Env, provider: AccountKind, account: ProviderAccount, grant: string): Promise<Completion> {
@@ -333,8 +319,4 @@ async function completeSignIn(env: Env, provider: AccountKind, account: Provider
   const session = await stub.signIn(userKey, identity.value);
   await stub.storeGrant(provider, account.email, grant);
   return { param: "session", value: session };
-}
-
-async function completeLink(env: Env, userKey: UserKey, provider: AccountKind, account: ProviderAccount, grant: string): Promise<Completion> {
-  return { param: "account", value: await env.USER.getByName(userKey).storeGrant(provider, account.email, grant) };
 }

@@ -60,11 +60,14 @@ export async function signChannelToken(routingKey: string, userKey: UserKey, cha
   return `${userKey}.${toHex(await routingHmac(routingKey, `${userKey}:${channelId}`))}`;
 }
 
-export async function isGenuineChannelToken(routingKey: string, token: ChannelToken, channelId: ChannelId): Promise<boolean> {
-  const expected = toHex(await routingHmac(routingKey, `${token.userKey}:${channelId}`));
-  const given = new TextEncoder().encode(token.mac);
-  const wanted = new TextEncoder().encode(expected);
+export function sameText(givenText: string, wantedText: string): boolean {
+  const given = new TextEncoder().encode(givenText);
+  const wanted = new TextEncoder().encode(wantedText);
   return given.length === wanted.length && crypto.subtle.timingSafeEqual(given, wanted);
+}
+
+export async function isGenuineChannelToken(routingKey: string, token: ChannelToken, channelId: ChannelId): Promise<boolean> {
+  return sameText(`${token.userKey}.${token.mac}`, await signChannelToken(routingKey, token.userKey, channelId));
 }
 
 export function dirtyMessage(channel: Channel): SocketMessage {

@@ -68,10 +68,6 @@ function dispatch(handlers: JobHandlers, job: Scheduled): Promise<number | null>
   }
 }
 
-function retryDelay(attempts: number): number {
-  return Math.min(FIRST_RETRY_MS * 2 ** (attempts - 1), LONGEST_RETRY_MS);
-}
-
 export class Jobs {
   private readonly sql: SqlStorage;
 
@@ -112,7 +108,7 @@ export class Jobs {
       else this.sql.exec("UPDATE jobs SET run_at = ?, attempts = 0 WHERE id = ?", nextRunAt, row.id);
     } catch (error) {
       console.error(`job ${row.id} failed`, error);
-      this.sql.exec("UPDATE jobs SET run_at = ?, attempts = attempts + 1 WHERE id = ?", now + retryDelay(row.attempts + 1), row.id);
+      this.sql.exec("UPDATE jobs SET run_at = ?, attempts = attempts + 1 WHERE id = ?", now + Math.min(FIRST_RETRY_MS * 2 ** row.attempts, LONGEST_RETRY_MS), row.id);
     }
   }
 

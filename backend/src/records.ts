@@ -1,4 +1,5 @@
 import {
+  isJsonObject,
   parseStoredRecord,
   type ChangesResponse,
   type Json,
@@ -14,8 +15,6 @@ import {
 export type FieldCheck = (value: Json) => boolean;
 export type FieldSchema = Readonly<Record<string, FieldCheck>>;
 
-type JsonObject = { [key: string]: Json };
-
 const CIVIL_DAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const ORDER_KEY_PATTERN = /^[0-9A-Za-z]{1,64}$/;
 const REFERENCE_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
@@ -28,10 +27,6 @@ export function isCivilDay(value: string): boolean {
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-}
-
-function isObject(value: Json): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function integerBetween(min: number, max: number): FieldCheck {
@@ -54,9 +49,9 @@ function nullable(check: FieldCheck): FieldCheck {
   return (value) => value === null || check(value);
 }
 
-function exactObject(fields: Readonly<Record<string, FieldCheck>>): FieldCheck {
+function exactObject(fields: FieldSchema): FieldCheck {
   return (value) => {
-    if (!isObject(value)) return false;
+    if (!isJsonObject(value)) return false;
     const keys = Object.keys(value);
     return keys.length === Object.keys(fields).length && keys.every((key) => Object.hasOwn(fields, key) && fields[key]?.(value[key] ?? null) === true);
   };
@@ -93,7 +88,7 @@ const issueSource = nullable(
   }),
 );
 const workingHours: FieldCheck = (value) =>
-  isObject(value) &&
+  isJsonObject(value) &&
   Object.entries(value).every(
     ([weekday, ranges]) => WEEKDAYS.includes(weekday) && Array.isArray(ranges) && ranges.every(matching(CLOCK_RANGE_PATTERN)),
   );
@@ -146,11 +141,6 @@ export class Records {
     return this.storage.transactionSync(() => patches.map((patch) => ({ patchId: patch.patchId, seq: this.applyOne(patch, now) })));
   }
 
-  get(kind: RecordKind, id: string): StoredRecord | undefined {
-    const row = this.sql.exec<StoredRow>(`SELECT ${RECORD_COLUMNS} FROM records WHERE kind = ? AND id = ?`, kind, id).toArray()[0];
-    return row === undefined ? undefined : readRecord(row);
-  }
-
   currentSeq(): Seq {
     return this.sql.exec<{ seq: number }>("SELECT seq FROM record_meta WHERE id = 1").one().seq as Seq;
   }
@@ -186,7 +176,7 @@ export class Records {
     const current = existing === undefined ? undefined : readRecord(existing);
     if (current !== undefined && current.deletedAt !== null) return this.remember(patch.patchId, current.seq);
 
-    const seq = this.nextSeq();
+    const seq = this.sql.exec<{ seq: number }>("UPDATE record_meta SET seq = seq + 1 WHERE id = 1 RETURNING seq").one().seq as Seq;
     const next = "delete" in patch ? { body: {}, deletedAt: now } : { body: { ...current?.body, ...patch.set }, deletedAt: null };
     this.sql.exec(
       `INSERT INTO records (kind, id, body, seq, deleted_at) VALUES (?, ?, ?, ?, ?)
@@ -198,10 +188,6 @@ export class Records {
       next.deletedAt,
     );
     return this.remember(patch.patchId, seq);
-  }
-
-  private nextSeq(): Seq {
-    return this.sql.exec<{ seq: number }>("UPDATE record_meta SET seq = seq + 1 WHERE id = 1 RETURNING seq").one().seq as Seq;
   }
 
   private remember(patchId: PatchId, seq: Seq): Seq {

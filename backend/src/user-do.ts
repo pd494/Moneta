@@ -6,7 +6,6 @@ import { GraphSubscriptions, GRAPH_SUBSCRIPTION_MIGRATION_STATEMENTS } from "./g
 import { JOB_MIGRATION_STATEMENTS, Jobs } from "./jobs";
 import { DEVICE_MIGRATION_STATEMENTS, Push } from "./push";
 import { Records, RECORD_MIGRATION_STATEMENTS } from "./records";
-import { Sockets } from "./sockets";
 import { providerApps, Vault, VAULT_MIGRATION_STATEMENTS } from "./vault";
 import {
   formatSessionToken,
@@ -79,6 +78,7 @@ export const MIGRATIONS: readonly Migration[] = [
 ];
 
 const TOMBSTONE_GC_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const POLICY_VIOLATION = 1008;
 
 export function runMigrations(storage: DurableObjectStorage, migrations: readonly Migration[] = MIGRATIONS): number[] {
   const { sql } = storage;
@@ -97,7 +97,6 @@ export function runMigrations(storage: DurableObjectStorage, migrations: readonl
 export class UserDO extends DurableObject<Env> {
   private readonly sql: SqlStorage;
   private readonly records: Records;
-  private readonly sockets: Sockets;
   private readonly vault: Vault;
   private readonly linkTickets: LinkTickets;
   private readonly jobs: Jobs;
@@ -109,14 +108,15 @@ export class UserDO extends DurableObject<Env> {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.records = new Records(ctx.storage);
-    this.sockets = new Sockets(ctx);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    const userKey = (): UserKey => this.storedProfile().userKey;
     this.linkTickets = new LinkTickets(this.sql);
     this.vault = new Vault({
       storage: ctx.storage,
-      userKey: () => this.storedProfile().userKey,
+      userKey,
       apps: providerApps(env),
       vaultKey: env.VAULT_KEY,
-      onNeedsReauth: (accountId) => this.announce({ type: "accountNeedsReauth", accountId }),
+      onNeedsReauth: (accountId) => this.broadcast({ type: "accountNeedsReauth", accountId }),
     });
     this.jobs = new Jobs(ctx.storage, {
       renewChannel: ({ channelId }) => this.channels.renew(channelId),
@@ -130,7 +130,7 @@ export class UserDO extends DurableObject<Env> {
     this.channels = new Channels({
       storage: ctx.storage,
       jobs: this.jobs,
-      userKey: () => this.storedProfile().userKey,
+      userKey,
       routingKey: env.ROUTING_KEY,
       calendarApi: env.GOOGLE_CALENDAR_API_BASE,
       hookUrl: `${env.PUBLIC_BASE}/v1/hooks/google`,
@@ -139,12 +139,12 @@ export class UserDO extends DurableObject<Env> {
     this.graphSubscriptions = new GraphSubscriptions({
       storage: ctx.storage,
       jobs: this.jobs,
-      userKey: () => this.storedProfile().userKey,
+      userKey,
       routingKey: env.ROUTING_KEY,
       graphApi: env.GRAPH_API_BASE,
       hookUrl: `${env.PUBLIC_BASE}/v1/hooks/graph`,
       mint: (account) => this.vault.mint(account),
-      broadcast: (message) => this.announce(message),
+      broadcast: (message) => this.broadcast(message),
     });
     this.push = new Push({
       storage: ctx.storage,
@@ -180,21 +180,33 @@ export class UserDO extends DurableObject<Env> {
   override async fetch(request: Request): Promise<Response> {
     const token = parseSessionToken(request.headers.get("authorization"));
     if (!token.ok || (await this.profileFor(token.value.secret)) === null) return Response.json({ error: "invalid session" }, { status: 401 });
-    return this.sockets.accept(this.records.currentSeq());
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server);
+    server.send(JSON.stringify({ type: "hello", seq: this.records.currentSeq() }));
+    return new Response(null, { status: 101, webSocket: client });
   }
 
   broadcast(message: SocketMessage): void {
-    this.announce(message);
+    const sockets = this.ctx.getWebSockets();
+    if (sockets.length === 0) this.push.notify(message.type).catch((error: unknown) => console.error("scheduling pushes failed", error));
+    const payload = JSON.stringify(message);
+    for (const socket of sockets) {
+      try {
+        socket.send(payload);
+      } catch {
+        socket.close(POLICY_VIOLATION, "send failed");
+      }
+    }
   }
 
   override webSocketMessage(socket: WebSocket): void {
-    this.sockets.rejectMessage(socket);
+    socket.close(POLICY_VIOLATION, "clients send only pings");
   }
 
   receiveGoogleHook(channelId: ChannelId, state: "sync" | "changed"): boolean {
     const channel = this.channels.find(channelId);
     if (channel === undefined) return false;
-    if (state === "changed") this.announce(dirtyMessage(channel));
+    if (state === "changed") this.broadcast(dirtyMessage(channel));
     return true;
   }
 
@@ -214,13 +226,8 @@ export class UserDO extends DurableObject<Env> {
     const before = this.records.currentSeq();
     const acks = this.records.apply(patches, Date.now());
     const changes = this.records.changesAfter(before);
-    if (changes.records.length > 0) this.announce({ type: "records", ...changes });
+    if (changes.records.length > 0) this.broadcast({ type: "records", ...changes });
     return acks;
-  }
-
-  private announce(message: SocketMessage): void {
-    if (!this.sockets.hasOpen()) this.push.notify(message.type).catch((error: unknown) => console.error("scheduling pushes failed", error));
-    this.sockets.broadcast(message);
   }
 
   private async profileFor(secret: string): Promise<UserProfile | null> {

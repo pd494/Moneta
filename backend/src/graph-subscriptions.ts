@@ -1,4 +1,4 @@
-import { RENEW_BEFORE_EXPIRY_MS, routingHmac, toHex } from "./channels";
+import { RENEW_BEFORE_EXPIRY_MS, routingHmac, sameText, toHex } from "./channels";
 import type { Jobs } from "./jobs";
 import {
   parseWatchedSubscription,
@@ -35,9 +35,7 @@ export async function signClientState(routingKey: string, userKey: UserKey): Pro
 export async function userKeyOfGenuineClientState(routingKey: string, clientState: string): Promise<UserKey | undefined> {
   const userKey = CLIENT_STATE_PATTERN.exec(clientState)?.[1] as UserKey | undefined;
   if (userKey === undefined) return undefined;
-  const given = new TextEncoder().encode(clientState);
-  const wanted = new TextEncoder().encode(await signClientState(routingKey, userKey));
-  return given.length === wanted.length && crypto.subtle.timingSafeEqual(given, wanted) ? userKey : undefined;
+  return sameText(clientState, await signClientState(routingKey, userKey)) ? userKey : undefined;
 }
 
 interface Subscription {

@@ -96,10 +96,6 @@ export interface SessionToken {
   secret: string;
 }
 
-export interface ClientConfig {
-  providers: { google: { calendarApi: string }; microsoft: { graphApi: string } };
-}
-
 export interface UserProfile {
   userKey: UserKey;
   identity: Identity;
@@ -143,7 +139,7 @@ export interface GrantRequest {
 }
 
 const SESSION_SECRET_BYTES = 32;
-const USER_KEY_PATTERN = /^[0-9a-f]{64}$/;
+export const USER_KEY_PATTERN = /^[0-9a-f]{64}$/;
 const BEARER_TOKEN_PATTERN = /^Bearer mt_([0-9a-f]{64})\.([A-Za-z0-9_-]{43})$/;
 const MAX_PATCHES_PER_REQUEST = 200;
 const RECORD_KINDS: readonly RecordKind[] = ["todo", "list", "todoOccurrence", "settings"];
@@ -170,11 +166,6 @@ const MAX_CALENDAR_ID_LENGTH = 1024;
 const ACCOUNT_KINDS: readonly AccountKind[] = ["google", "microsoft", "github", "linear"];
 const ACCOUNT_STATUSES: readonly AccountStatus[] = ["active", "needsReauth"];
 
-export function userKeyFromDigest(digest: ArrayBuffer): UserKey {
-  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return hex as UserKey;
-}
-
 export function newSessionSecret(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(SESSION_SECRET_BYTES));
   return encodeBase64Url(bytes);
@@ -189,11 +180,6 @@ export function parseSessionToken(authorization: string | null): ParseResult<Ses
   const [, userKey, secret] = match ?? [];
   if (userKey === undefined || secret === undefined) return { ok: false, error: "malformed session token" };
   return { ok: true, value: { userKey: userKey as UserKey, secret } };
-}
-
-export function parseSocketToken(authorization: string | null, tokenParameter: string | null): ParseResult<SessionToken> {
-  if (authorization === null && tokenParameter !== null) return parseSessionToken(`Bearer ${tokenParameter}`);
-  return parseSessionToken(authorization);
 }
 
 export function parseStoredUser(row: { user_key: string; identity: string }): ParseResult<UserProfile> {
@@ -289,7 +275,7 @@ export function parseGrantRequest(body: unknown): ParseResult<GrantRequest> {
   if (!isJsonObject(body)) return { ok: false, error: "body must be an object" };
   const { kind, email, refreshToken } = body;
   if (!isAccountKind(kind)) return { ok: false, error: "kind is unknown" };
-  if (typeof email !== "string" || !EMAIL_PATTERN.test(email)) return { ok: false, error: "email is malformed" };
+  if (!isEmailAddress(email)) return { ok: false, error: "email is malformed" };
   if (typeof refreshToken !== "string" || refreshToken.length === 0 || refreshToken.length > MAX_REFRESH_TOKEN_LENGTH) {
     return { ok: false, error: "refreshToken is malformed" };
   }
@@ -300,7 +286,7 @@ function isRecordKind(value: unknown): value is RecordKind {
   return RECORD_KINDS.some((kind) => kind === value);
 }
 
-function isJsonObject(value: unknown): value is Record<string, Json> {
+export function isJsonObject(value: unknown): value is Record<string, Json> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

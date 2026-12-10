@@ -1,5 +1,5 @@
 import { ApnsAuth, type ApnsCredentials } from "./apns-auth";
-import type { Jobs } from "./jobs";
+import type { JobPayloads, Jobs } from "./jobs";
 import type { ApnsEnvironment, Device, DevicePlatform, DeviceToken } from "./protocol";
 
 export const DEVICE_MIGRATION_STATEMENTS: readonly string[] = [
@@ -19,11 +19,6 @@ export interface PushOptions {
   jobs: Jobs;
   credentials: ApnsCredentials;
   bases: Record<ApnsEnvironment, string>;
-}
-
-export interface PushJob {
-  token: DeviceToken;
-  type: string;
 }
 
 interface DeviceRow {
@@ -72,7 +67,7 @@ export class Push {
     }
   }
 
-  async deliver({ token, type }: PushJob): Promise<null> {
+  async deliver({ token, type }: JobPayloads["pushDevice"]): Promise<null> {
     const row = this.sql.exec<DeviceRow>("SELECT * FROM devices WHERE token = ?", token).toArray()[0];
     if (row === undefined) return null;
     this.sql.exec("UPDATE devices SET last_pushed_at = ? WHERE token = ?", Date.now(), token);

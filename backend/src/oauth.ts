@@ -1,21 +1,21 @@
 import { decodeBase64Url, encodeBase64Url } from "./base64url";
+import { routingHmac, toHex } from "./channels";
 import {
   isEmailAddress,
-  userKeyFromDigest,
+  USER_KEY_PATTERN,
   type AccountKind,
   type Identity,
   type ParseResult,
   type StartRequest,
   type UserKey,
 } from "./protocol";
-import { decrypt, encrypt, importVaultKey, providerApps, type Sealed } from "./vault";
+import { decrypt, encrypt, importVaultKey, providerApps } from "./vault";
 import type { Env } from "./worker";
 
 const STATE_LIFETIME_MS = 10 * 60 * 1000;
 const STATE_SIGNING_PREFIX = "oauth-state:";
 const VERIFIER_BYTES = 32;
 const NONCE_BYTES = 16;
-const USER_KEY_PATTERN = /^[0-9a-f]{64}$/;
 
 export type StateIntent = { tag: "signin" } | { tag: "link"; userKey: UserKey };
 
@@ -31,9 +31,7 @@ export interface ProviderAccount {
   subject: string | null;
 }
 
-export type ExchangeFailure = "exchange_failed" | "account_unreadable" | "no_refresh_token";
-
-export type Exchange = { ok: true; account: ProviderAccount; grant: string } | { ok: false; error: ExchangeFailure };
+export type Exchange = { ok: true; account: ProviderAccount; grant: string } | { ok: false; error: "exchange_failed" | "account_unreadable" | "no_refresh_token" };
 
 interface TokenSet {
   accessToken: string;
@@ -41,73 +39,41 @@ interface TokenSet {
   idToken: string | null;
 }
 
-interface Endpoints {
-  authorizeUrl: string;
-  tokenUrl: string;
-  clientId: string;
-  clientSecret: string;
-}
-
 interface ProviderSpec {
   scope: string;
   authorizeParams: Readonly<Record<string, string>>;
-  grantFrom(tokens: TokenSet): string | null;
   readAccount(env: Env, tokens: TokenSet): Promise<ProviderAccount | null>;
 }
-
-const refreshTokenOnly = (tokens: TokenSet): string | null => tokens.refreshToken;
 
 const providers: Readonly<Record<AccountKind, ProviderSpec>> = {
   google: {
     scope: "openid email https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly https://www.googleapis.com/auth/directory.readonly",
     authorizeParams: { access_type: "offline", prompt: "consent" },
-    grantFrom: refreshTokenOnly,
     readAccount: async (_env, tokens) => readIdTokenAccount(tokens, "sub", ["email"], (claims) => claims["email_verified"] !== false),
   },
   microsoft: {
     scope: "openid email offline_access Calendars.ReadWrite User.Read",
     authorizeParams: {},
-    grantFrom: refreshTokenOnly,
     readAccount: async (_env, tokens) => readIdTokenAccount(tokens, "oid", ["email", "preferred_username"], () => true),
   },
   github: {
     scope: "repo read:user user:email",
     authorizeParams: {},
-    grantFrom: refreshTokenOnly,
     readAccount: readGithubAccount,
   },
   linear: {
     scope: "read,write",
     authorizeParams: {},
-    grantFrom: refreshTokenOnly,
     readAccount: readLinearAccount,
   },
 };
-
-function endpointsFor(env: Env, provider: AccountKind): Endpoints {
-  const apps = providerApps(env);
-  switch (provider) {
-    case "google":
-      return { authorizeUrl: env.GOOGLE_AUTHORIZE_URL, ...apps.google };
-    case "microsoft":
-      return { authorizeUrl: env.MICROSOFT_AUTHORIZE_URL, ...apps.microsoft };
-    case "github":
-      return { authorizeUrl: env.GITHUB_AUTHORIZE_URL, tokenUrl: env.GITHUB_TOKEN_URL, clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET };
-    case "linear":
-      return { authorizeUrl: env.LINEAR_AUTHORIZE_URL, tokenUrl: env.LINEAR_TOKEN_URL, clientId: env.LINEAR_CLIENT_ID, clientSecret: env.LINEAR_CLIENT_SECRET };
-  }
-}
 
 function callbackUrl(origin: string, provider: AccountKind): string {
   return `${origin}/v1/oauth/${provider}/callback`;
 }
 
-async function routingKey(env: Env, usage: "sign" | "verify"): Promise<CryptoKey> {
-  return crypto.subtle.importKey("raw", new TextEncoder().encode(env.ROUTING_KEY), { name: "HMAC", hash: "SHA-256" }, false, [usage]);
-}
-
 export async function userKeyFor(identity: Identity, env: Env): Promise<UserKey> {
-  return userKeyFromDigest(await crypto.subtle.sign("HMAC", await routingKey(env, "sign"), new TextEncoder().encode(identity)));
+  return toHex(await routingHmac(env.ROUTING_KEY, identity)) as UserKey;
 }
 
 interface StatePayload {
@@ -133,8 +99,7 @@ async function sealState(env: Env, state: AuthorizationState): Promise<string> {
     e: Date.now() + STATE_LIFETIME_MS,
   };
   const body = encodeBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
-  const signature = await crypto.subtle.sign("HMAC", await routingKey(env, "sign"), new TextEncoder().encode(STATE_SIGNING_PREFIX + body));
-  return `${body}.${encodeBase64Url(signature)}`;
+  return `${body}.${encodeBase64Url(await routingHmac(env.ROUTING_KEY, STATE_SIGNING_PREFIX + body))}`;
 }
 
 function parseStatePayload(candidate: unknown): StatePayload | null {
@@ -151,34 +116,35 @@ export async function readState(env: Env, provider: AccountKind, raw: string | n
   const signatureBytes = signature === undefined ? null : decodeBase64Url(signature);
   const bodyBytes = body === undefined ? null : decodeBase64Url(body);
   if (body === undefined || rest.length > 0 || signatureBytes === null || bodyBytes === null) return invalid;
-  const signed = await crypto.subtle.verify("HMAC", await routingKey(env, "verify"), signatureBytes, new TextEncoder().encode(STATE_SIGNING_PREFIX + body));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.ROUTING_KEY), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  const signed = await crypto.subtle.verify("HMAC", key, signatureBytes, new TextEncoder().encode(STATE_SIGNING_PREFIX + body));
   if (!signed) return invalid;
   const payload = parseStatePayload(JSON.parse(new TextDecoder().decode(bodyBytes)));
   if (payload === null || payload.p !== provider || payload.e <= Date.now()) return invalid;
   const intent = payload.i === "signin" ? ({ tag: "signin" } as const) : USER_KEY_PATTERN.test(payload.i) ? ({ tag: "link", userKey: payload.i as UserKey } as const) : null;
-  const sealed = sealedFrom(payload);
-  if (intent === null || sealed === null) return invalid;
-  const verifier = await decrypt(await importVaultKey(env.VAULT_KEY), payload.n, sealed);
-  return { ok: true, value: { provider, intent, returnUrl: payload.r, verifier } };
-}
-
-function sealedFrom(payload: StatePayload): Sealed | null {
   const ciphertext = decodeBase64Url(payload.v);
   const iv = decodeBase64Url(payload.iv);
-  return ciphertext === null || iv === null ? null : { ciphertext: ciphertext.buffer, iv: iv.buffer };
+  if (intent === null || ciphertext === null || iv === null) return invalid;
+  const verifier = await decrypt(await importVaultKey(env.VAULT_KEY), payload.n, { ciphertext: ciphertext.buffer, iv: iv.buffer });
+  return { ok: true, value: { provider, intent, returnUrl: payload.r, verifier } };
 }
 
 export async function authorizationUrl(env: Env, origin: string, provider: AccountKind, start: StartRequest): Promise<string> {
   const spec = providers[provider];
-  const endpoints = endpointsFor(env, provider);
+  const authorizeUrls: Record<AccountKind, string> = {
+    google: env.GOOGLE_AUTHORIZE_URL,
+    microsoft: env.MICROSOFT_AUTHORIZE_URL,
+    github: env.GITHUB_AUTHORIZE_URL,
+    linear: env.LINEAR_AUTHORIZE_URL,
+  };
   const verifier = encodeBase64Url(crypto.getRandomValues(new Uint8Array(VERIFIER_BYTES)));
   const challenge = encodeBase64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
   const intent: StateIntent = start.intent.tag === "signin" ? { tag: "signin" } : { tag: "link", userKey: start.intent.ticket.userKey };
   const state = await sealState(env, { provider, intent, returnUrl: start.returnUrl, verifier });
-  const url = new URL(endpoints.authorizeUrl);
+  const url = new URL(authorizeUrls[provider]);
   const params: Record<string, string> = {
     response_type: "code",
-    client_id: endpoints.clientId,
+    client_id: providerApps(env)[provider].clientId,
     redirect_uri: callbackUrl(origin, provider),
     scope: spec.scope,
     state,
@@ -203,17 +169,17 @@ function parseTokenSet(payload: unknown): TokenSet | null {
 }
 
 async function requestTokens(env: Env, origin: string, provider: AccountKind, code: string, verifier: string): Promise<TokenSet | null> {
-  const endpoints = endpointsFor(env, provider);
+  const app = providerApps(env)[provider];
   const body = new URLSearchParams({
     grant_type: "authorization_code",
     code,
     redirect_uri: callbackUrl(origin, provider),
-    client_id: endpoints.clientId,
-    client_secret: endpoints.clientSecret,
+    client_id: app.clientId,
+    client_secret: app.clientSecret,
     code_verifier: verifier,
   });
   try {
-    const response = await fetch(endpoints.tokenUrl, { method: "POST", body, headers: { accept: "application/json" } });
+    const response = await fetch(app.tokenUrl, { method: "POST", body, headers: { accept: "application/json" } });
     return response.ok ? parseTokenSet(await response.json().catch(() => undefined)) : null;
   } catch {
     return null;
@@ -223,11 +189,9 @@ async function requestTokens(env: Env, origin: string, provider: AccountKind, co
 export async function exchangeCode(env: Env, origin: string, provider: AccountKind, code: string, verifier: string): Promise<Exchange> {
   const tokens = await requestTokens(env, origin, provider, code, verifier);
   if (tokens === null) return { ok: false, error: "exchange_failed" };
-  const spec = providers[provider];
-  const grant = spec.grantFrom(tokens);
-  if (grant === null) return { ok: false, error: "no_refresh_token" };
-  const account = await spec.readAccount(env, tokens).catch(() => null);
-  return account === null ? { ok: false, error: "account_unreadable" } : { ok: true, account, grant };
+  if (tokens.refreshToken === null) return { ok: false, error: "no_refresh_token" };
+  const account = await providers[provider].readAccount(env, tokens).catch(() => null);
+  return account === null ? { ok: false, error: "account_unreadable" } : { ok: true, account, grant: tokens.refreshToken };
 }
 
 function readIdTokenAccount(

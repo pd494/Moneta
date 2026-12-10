@@ -9,6 +9,7 @@ import {
   type MintResult,
   type UserKey,
 } from "./protocol";
+import { toHex } from "./channels";
 import type { Env } from "./worker";
 
 export const VAULT_MIGRATION_STATEMENTS: readonly string[] = [
@@ -38,24 +39,7 @@ export interface ProviderApp {
 
 export type ProviderApps = Readonly<Record<AccountKind, ProviderApp>>;
 
-export type VaultEnv = Pick<
-  Env,
-  | "VAULT_KEY"
-  | "GOOGLE_TOKEN_URL"
-  | "GOOGLE_CLIENT_ID"
-  | "GOOGLE_CLIENT_SECRET"
-  | "MICROSOFT_TOKEN_URL"
-  | "MICROSOFT_CLIENT_ID"
-  | "MICROSOFT_CLIENT_SECRET"
-  | "GITHUB_TOKEN_URL"
-  | "GITHUB_CLIENT_ID"
-  | "GITHUB_CLIENT_SECRET"
-  | "LINEAR_TOKEN_URL"
-  | "LINEAR_CLIENT_ID"
-  | "LINEAR_CLIENT_SECRET"
->;
-
-export function providerApps(env: VaultEnv): ProviderApps {
+export function providerApps(env: Env): ProviderApps {
   return {
     google: { tokenUrl: env.GOOGLE_TOKEN_URL, clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET },
     microsoft: { tokenUrl: env.MICROSOFT_TOKEN_URL, clientId: env.MICROSOFT_CLIENT_ID, clientSecret: env.MICROSOFT_CLIENT_SECRET },
@@ -89,7 +73,7 @@ export async function decrypt(key: CryptoKey, aad: string, sealed: Sealed): Prom
 
 export async function accountIdFor(kind: AccountKind, email: string): Promise<AccountId> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${kind}:${email.toLowerCase()}`));
-  return Array.from(new Uint8Array(digest).slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("") as AccountId;
+  return toHex(digest.slice(0, 16)) as AccountId;
 }
 
 interface StoredAccount {
@@ -141,8 +125,6 @@ function parseProviderReply(succeeded: boolean, payload: unknown): ProviderReply
   const rotatedRefreshToken = typeof refresh_token === "string" && refresh_token !== "" ? refresh_token : null;
   return { tag: "granted", accessToken: access_token, expiresInSeconds: expires_in, rotatedRefreshToken };
 }
-
-type Exchange = MintResult | "grantReplaced";
 
 export interface VaultOptions {
   storage: DurableObjectStorage;
@@ -206,14 +188,14 @@ export class Vault {
       const account = this.find(id);
       if (account === null) return { ok: false, reason: "notFound" };
       if (account.status === "needsReauth") return { ok: false, reason: "needsReauth" };
-      if (account.cached !== null && isReusable(account.cached)) return { ok: true, token: account.cached };
+      if (account.cached !== null && account.cached.expiresAt - Date.now() > REUSE_MARGIN_MS) return { ok: true, token: account.cached };
       const exchange = await this.exchange(account);
       if (exchange !== "grantReplaced") return exchange;
     }
   }
 
-  private async exchange(account: StoredAccount): Promise<Exchange> {
-    const refreshToken = await this.open(account.id, account.refresh);
+  private async exchange(account: StoredAccount): Promise<MintResult | "grantReplaced"> {
+    const refreshToken = await decrypt(await this.cryptoKey(), this.aad(account.id), account.refresh);
     const reply = await this.callProvider(this.options.apps[account.kind], refreshToken);
     if (reply.tag === "unavailable") return { ok: false, reason: "providerUnavailable" };
     if (reply.tag === "invalidGrant") {
@@ -292,12 +274,4 @@ export class Vault {
   private async seal(id: AccountId, plaintext: string): Promise<Sealed> {
     return encrypt(await this.cryptoKey(), this.aad(id), plaintext);
   }
-
-  private async open(id: AccountId, sealed: Sealed): Promise<string> {
-    return decrypt(await this.cryptoKey(), this.aad(id), sealed);
-  }
-}
-
-function isReusable(token: AccessToken): boolean {
-  return token.expiresAt - Date.now() > REUSE_MARGIN_MS;
 }
