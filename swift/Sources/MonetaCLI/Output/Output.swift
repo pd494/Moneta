@@ -126,3 +126,16 @@ extension Event {
         return lines
     }
 }
+
+extension FreeTimes {
+    func lines(in zone: TimeZone) -> [String] {
+        var lines: [String] = []
+        for slot in slots {
+            lines.append("free\t\(slot.start.formatted(in: zone))\t\(slot.end.formatted(in: zone))")
+        }
+        for (id, reason) in unknown.sorted(by: { $0.key < $1.key }) {
+            lines.append("unknown\t\(id)\t\(reason)")
+        }
+        return lines
+    }
+}

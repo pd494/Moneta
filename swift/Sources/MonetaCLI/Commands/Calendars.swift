@@ -173,21 +173,50 @@ struct Settings: AsyncParsableCommand {
     }
 }
 
-struct FreeBusyCommand: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "freebusy")
-    @OptionGroup var out: Output
-    @Argument var calendars: [String]
+struct Window: ParsableArguments {
     @Option(help: "A date or phrase, read in --time-zone. Defaults to now.") var from: String?
     @Option(help: "Defaults to 7 days after --from.") var to: String?
     @Option(help: "Defaults to your Google time zone setting.") var timeZone: TimeZone?
 
-    func run() async throws {
+    func resolve() async throws -> (zone: TimeZone, start: Date, end: Date) {
         let zone = try await moneta.timeZone(timeZone)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
         let start = try from.map { try date($0, in: zone) } ?? .now
-        let end = try to.map { try date($0, in: zone) } ?? calendar.date(byAdding: .day, value: 7, to: start)!
+        let end = try to.map { try date($0, in: zone) } ?? Calendar.gregorian(zone).adding(days: 7, to: start)
+        return (zone, start, end)
+    }
+}
+
+struct FreeBusyCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "freebusy")
+    @OptionGroup var out: Output
+    @Argument var calendars: [String]
+    @OptionGroup var window: Window
+
+    func run() async throws {
+        let (zone, start, end) = try await window.resolve()
         let busy = try await moneta.freeBusy(of: calendars, from: start, to: end)
         try out.emit(busy, busy.lines(in: zone))
+    }
+}
+
+struct FindTime: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "findtime", abstract: "List the times when every calendar is free, earliest first."
+    )
+    @OptionGroup var out: Output
+    @Argument(help: "Calendar ids or emails.") var calendars: [String]
+    @Option(help: "The meeting length in minutes.") var length: Int
+    @OptionGroup var window: Window
+    @Option(help: "Working hours in --time-zone, such as 08:30-18:00. An end before the start runs past midnight. Defaults to 09:00-17:00.") var hours: Hours?
+    @Option(help: "A day to use, such as mon. Repeat it for more days.") var days: [Weekday] = [.monday, .tuesday, .wednesday, .thursday, .friday]
+
+    func validate() throws {
+        if length <= 0 { throw ValidationError("The length must be more than 0 minutes.") }
+    }
+
+    func run() async throws {
+        let (zone, start, end) = try await window.resolve()
+        let times = try await moneta.findTime(of: calendars, from: start, to: end, length: length, hours: hours ?? .workday, days: Set(days), in: zone)
+        try out.emit(times, times.lines(in: zone))
     }
 }
