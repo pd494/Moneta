@@ -11,13 +11,15 @@ import { FAKE_GRAPH_MIGRATIONS, GraphStore } from "./graph-store";
 import { errorResponse as graphErrorResponse, unauthorized } from "./graph-wire";
 import { GoogleError, badRequest, bearerToken, errorResponse, isRecord } from "./google-wire";
 import { FAKE_ISSUE_MIGRATIONS, IssueStore, controlIssues } from "./issue-store";
+import { fakeLinear } from "./linear";
 
 export const FAKE_GOOGLE_CALENDAR_PATH = "/fake/google/calendar/v3/";
 export const FAKE_GRAPH_PATH = "/fake/graph/v1.0/";
 export const FAKE_GOOGLE_FAIL_NEXT_PATH = "/fake/google/_control/fail-next";
 export const FAKE_ISSUES_CONTROL_PATH = "/fake/issues/_control/update";
 const FAKE_GITHUB_PATH = "/fake/github/";
-export const FAKE_ISSUE_API_PATHS = [`${FAKE_GITHUB_PATH}search/`, `${FAKE_GITHUB_PATH}repos/`];
+const FAKE_LINEAR_PATH = "/fake/linear/graphql";
+export const FAKE_ISSUE_API_PATHS = [`${FAKE_GITHUB_PATH}search/`, `${FAKE_GITHUB_PATH}repos/`, FAKE_LINEAR_PATH];
 
 function accountEmail(token: string): string {
   return `${token.toLowerCase().replace(/[^a-z0-9]+/g, ".")}@fake.moneta.test`;
@@ -49,6 +51,7 @@ export class FakeProviderDO extends DurableObject<Env> {
     if (pathname === FAKE_ISSUES_CONTROL_PATH) return controlIssues(this.issues, await request.json().catch(() => undefined));
     if (pathname.startsWith(FAKE_GITHUB_PATH)) return fakeGithub(this.issues, request, pathname.slice(FAKE_GITHUB_PATH.length));
     if (pathname.startsWith(FAKE_GRAPH_PATH)) return this.fetchGraph(request, pathname.slice(FAKE_GRAPH_PATH.length));
+    if (pathname === FAKE_LINEAR_PATH) return fakeLinear(this.issues, request);
     if (pathname === FAKE_GOOGLE_FAIL_NEXT_PATH) return this.queueFailure(await request.json().catch(() => undefined));
     const token = bearerToken(request);
     if (token === undefined) return errorResponse(GoogleError.injected(401));

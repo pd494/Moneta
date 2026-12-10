@@ -31,7 +31,7 @@ export const ISSUE_MIGRATION_STATEMENTS: readonly string[] = [
 
 export const ISSUE_POLL_INTERVAL_MS = 10 * 60 * 1000;
 
-export type IssueFailure = "badRef" | "accountNotFound" | "notAnIssueAccount" | "needsReauth" | "issueNotFound" | "providerUnavailable" | "unsupportedProvider";
+export type IssueFailure = "badRef" | "accountNotFound" | "notAnIssueAccount" | "needsReauth" | "issueNotFound" | "providerUnavailable";
 export type IssueResult<T> = { ok: true; value: T } | { ok: false; reason: IssueFailure };
 
 type Session = Extract<BearerResult, { ok: true }> & { source: IssueSource };
@@ -82,7 +82,7 @@ export interface IssuesOptions {
   records: Records;
   jobs: Jobs;
   vault: Pick<Vault, "bearer">;
-  sources: Readonly<Partial<Record<IssueKind, IssueSource>>>;
+  sources: Readonly<Record<IssueKind, IssueSource>>;
   commit: (patches: RecordPatch[]) => PatchAck[];
 }
 
@@ -184,8 +184,7 @@ export class Issues {
   private async session(account: AccountId): Promise<IssueResult<Session>> {
     const bearer = await this.options.vault.bearer(account);
     if (!bearer.ok) return { ok: false, reason: bearerFailures[bearer.reason] };
-    const source = this.options.sources[bearer.kind];
-    return source === undefined ? { ok: false, reason: "unsupportedProvider" } : { ok: true, value: { ...bearer, source } };
+    return { ok: true, value: { ...bearer, source: this.options.sources[bearer.kind] } };
   }
 
   private failure(outcome: Outcome<never>, session: Session): IssueFailure {

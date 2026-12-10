@@ -33,7 +33,7 @@ async function authorizationCodeGrant(provider: AccountKind, form: FormData): Pr
     access_token: `${FAKE_ACCESS_TOKEN_PREFIX}${email}`,
     token_type: "Bearer",
     expires_in: ACCESS_TOKEN_SECONDS,
-    ...(provider === "github" ? {} : { refresh_token: `fake-refresh-${provider}-${crypto.randomUUID()}` }),
+    ...(provider === "github" || provider === "linear" ? {} : { refresh_token: `fake-refresh-${provider}-${crypto.randomUUID()}` }),
     ...idToken,
   });
 }

@@ -27,8 +27,8 @@ interface Call {
   status: number;
 }
 
-const FIRST = { github: "acme/widgets#1" } as const;
-const SECOND = { github: "acme/widgets#2" } as const;
+const FIRST = { github: "acme/widgets#1", linear: "ENG-41" } as const;
+const SECOND = { github: "acme/widgets#2", linear: "ENG-42" } as const;
 
 function recordFakeCalls(): Call[] {
   const calls: Call[] = [];
@@ -113,7 +113,7 @@ async function runJob(user: Setup, kind: "pollIssues" | "closeIssue"): Promise<v
 const enableCloseOnDone = (user: Setup) => patch(user, "user", { closeIssueOnDone: true }, "settings");
 
 describe("issue search", () => {
-  it.each(["github"] as const)("lists matching %s issues for the picker", async (provider) => {
+  it.each(["github", "linear"] as const)("lists matching %s issues for the picker", async (provider) => {
     const user = await setup(provider);
     recordFakeCalls();
     const response = await search(user, "dark");
@@ -129,13 +129,6 @@ describe("issue search", () => {
     expect(issues).toHaveLength(3);
   });
 
-  it("answers 400 for a provider without an adapter yet", async () => {
-    const user = await setup("linear");
-    recordFakeCalls();
-    expect((await search(user, "dark")).status).toBe(400);
-    expect((await importIssue(user, "ENG-42")).status).toBe(400);
-  });
-
   it("rejects an account that is not a GitHub or Linear account", async () => {
     const user = await setup("github");
     const google = await authed(user.session, "/v1/dev/accounts", "POST", { kind: "google", email: "g@example.com", refreshToken: "refresh" });
@@ -145,7 +138,7 @@ describe("issue search", () => {
 });
 
 describe("issue import", () => {
-  it.each(["github"] as const)("creates a todo with a source from a %s issue", async (provider) => {
+  it.each(["github", "linear"] as const)("creates a todo with a source from a %s issue", async (provider) => {
     const user = await setup(provider);
     recordFakeCalls();
     const todo = await imported(user, FIRST[provider]);
@@ -189,7 +182,7 @@ describe("issue import", () => {
 });
 
 describe("closing on completion", () => {
-  it.each(["github"] as const)("closes the %s issue when the todo becomes done", async (provider) => {
+  it.each(["github", "linear"] as const)("closes the %s issue when the todo becomes done", async (provider) => {
     const user = await setup(provider);
     recordFakeCalls();
     await enableCloseOnDone(user);
@@ -237,7 +230,7 @@ describe("closing on completion", () => {
 });
 
 describe("polling linked issues", () => {
-  it.each(["github"] as const)("picks up a title change, a close and a reopen on %s", async (provider) => {
+  it.each(["github", "linear"] as const)("picks up a title change, a close and a reopen on %s", async (provider) => {
     const user = await setup(provider);
     recordFakeCalls();
     const todo = await imported(user, FIRST[provider]);
@@ -308,16 +301,16 @@ describe("revoked tokens", () => {
   });
 
   it("marks the account for reauth when the poll is rejected, and does not call the provider again", async () => {
-    const user = await setup("github");
+    const user = await setup("linear");
     const calls = recordFakeCalls();
-    await imported(user, "acme/widgets#1");
-    await authed(user.session, "/v1/dev/accounts", "POST", { kind: "github", email: user.email, refreshToken: "revoked-token" });
+    await imported(user, "ENG-41");
+    await authed(user.session, "/v1/dev/accounts", "POST", { kind: "linear", email: user.email, refreshToken: "revoked-token" });
     const me = async () => ((await (await authed(user.session, "/v1/me")).json()) as { accounts: { status: string }[] }).accounts[0]?.status;
     await runJob(user, "pollIssues");
     expect(await me()).toBe("needsReauth");
     const before = calls.length;
     await runJob(user, "pollIssues");
     expect(calls.length).toBe(before);
-    expect((await importIssue(user, "acme/widgets#2")).status).toBe(409);
+    expect((await importIssue(user, "ENG-42")).status).toBe(409);
   });
 });

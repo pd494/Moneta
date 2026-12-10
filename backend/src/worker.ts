@@ -31,7 +31,7 @@ import type { IssueFailure } from "./issues";
 import type { FakeProviderDO } from "./fake/fake-provider-do";
 import { UNAUTHORIZED_MESSAGE, type UserDO } from "./user-do";
 import { routeFakeIssues } from "./fake/fake-issues-route";
-import { fakeAuthorize, fakeGithubEmails, fakeLinearGraphql } from "./fake/oauth-provider";
+import { fakeAuthorize, fakeGithubEmails } from "./fake/oauth-provider";
 import { fakeTokenEndpoint } from "./fake/token-endpoint";
 
 export { FakeProviderDO } from "./fake/fake-provider-do";
@@ -75,7 +75,6 @@ const routes = new Map<string, Route>([
   ["GET /v1/me", (request, env) => asUser(request, env, async (user) => Response.json(await user.me()))],
   ["POST /v1/records/patches", postPatches],
   ["GET /v1/records", getRecords],
-  ["POST /fake/linear/graphql", (request, env) => fakeProvider(env, () => fakeLinearGraphql(request))],
   ["GET /v1/issues/search", searchIssues],
   ["POST /v1/issues/import", importIssue],
   ["GET /v1/socket", openSocket],
@@ -248,8 +247,6 @@ function issueFailure(reason: IssueFailure): Response {
       return Response.json({ reason: "needsReauth" }, { status: 409 });
     case "issueNotFound":
       return failure("issue not found", 404);
-    case "unsupportedProvider":
-      return failure("this provider is not supported yet", 400);
     case "providerUnavailable":
       return failure("provider unavailable", 502);
   }

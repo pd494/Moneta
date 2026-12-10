@@ -28,9 +28,3 @@ export function fakeGithubEmails(request: Request): Response {
     { email, primary: true, verified: true },
   ]);
 }
-
-export function fakeLinearGraphql(request: Request): Response {
-  const email = fakeAccountEmail(request);
-  if (email === null) return Response.json({ errors: [{ message: "Authentication required" }] }, { status: 401 });
-  return Response.json({ data: { viewer: { email } } });
-}

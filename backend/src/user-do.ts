@@ -6,6 +6,7 @@ import { GraphSubscriptions, GRAPH_SUBSCRIPTION_MIGRATION_STATEMENTS } from "./g
 import { JOB_MIGRATION_STATEMENTS, Jobs } from "./jobs";
 import { githubIssues } from "./github-issues";
 import { ISSUE_MIGRATION_STATEMENTS, Issues, type IssueResult } from "./issues";
+import { linearIssues } from "./linear-issues";
 import { Records, RECORD_MIGRATION_STATEMENTS } from "./records";
 import { Sockets } from "./sockets";
 import { providerApps, Vault, VAULT_MIGRATION_STATEMENTS } from "./vault";
@@ -145,7 +146,7 @@ export class UserDO extends DurableObject<Env> {
       records: this.records,
       jobs: this.jobs,
       vault: this.vault,
-      sources: { github: githubIssues(env.GITHUB_API_BASE, fetcher) },
+      sources: { github: githubIssues(env.GITHUB_API_BASE, fetcher), linear: linearIssues(env.LINEAR_API_URL, fetcher) },
       commit: (patches) => this.commit(patches),
     });
     ctx.blockConcurrencyWhile(async () => {

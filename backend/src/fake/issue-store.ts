@@ -1,6 +1,6 @@
 import type { Migration } from "../user-do";
 
-export type FakeProvider = "github";
+export type FakeProvider = "github" | "linear";
 export type FakeIssueState = "open" | "closed";
 
 export interface FakeIssue {
@@ -28,6 +28,15 @@ export const FAKE_ISSUE_MIGRATIONS: readonly Migration[] = [
          ('github', 'acme/widgets#1', 'Fix login redirect', 'open', 1),
          ('github', 'acme/widgets#2', 'Add dark mode', 'open', 1),
          ('github', 'acme/widgets#3', 'Update the docs', 'closed', 1)`,
+    ],
+  },
+  {
+    version: 5,
+    statements: [
+      `INSERT INTO issues (provider, ref, title, state, version) VALUES
+         ('linear', 'ENG-41', 'Fix login redirect', 'open', 1),
+         ('linear', 'ENG-42', 'Add dark mode', 'open', 1),
+         ('linear', 'ENG-43', 'Update the docs', 'closed', 1)`,
     ],
   },
 ];
@@ -60,7 +69,7 @@ export class IssueStore {
 export function controlIssues(store: IssueStore, body: unknown): Response {
   const { provider, ref, title, state } = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
   const stateValid = state === undefined || state === "open" || state === "closed";
-  if (provider !== "github" || typeof ref !== "string" || !stateValid || (title !== undefined && typeof title !== "string")) {
+  if ((provider !== "github" && provider !== "linear") || typeof ref !== "string" || !stateValid || (title !== undefined && typeof title !== "string")) {
     return Response.json({ error: "provider, ref and optionally title and state are required" }, { status: 400 });
   }
   const updated = store.update(provider, ref, { ...(title === undefined ? {} : { title }), ...(state === undefined ? {} : { state }) });
