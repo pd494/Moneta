@@ -34,11 +34,8 @@ async function signIn(): Promise<Session> {
   return { token: session, userKey: session.slice("mt_".length, "mt_".length + 64) };
 }
 
-async function connect(session: Session, via: "header" | "query" = "header"): Promise<Connection> {
-  const response =
-    via === "header"
-      ? await exports.default.fetch(`${BASE}/socket`, { headers: { upgrade: "websocket", authorization: `Bearer ${session.token}` } })
-      : await exports.default.fetch(`${BASE}/socket?token=${session.token}`, { headers: { upgrade: "websocket" } });
+async function connect(session: Session): Promise<Connection> {
+  const response = await exports.default.fetch(`${BASE}/socket`, { headers: { upgrade: "websocket", authorization: `Bearer ${session.token}` } });
   const socket = response.webSocket;
   if (socket === null) throw new Error(`upgrade failed with status ${response.status}`);
   const received: unknown[] = [];
@@ -85,12 +82,6 @@ describe("socket handshake", () => {
     second.close();
   });
 
-  it("accepts the session token as a query parameter", async () => {
-    const connection = await connect(await signIn(), "query");
-    expect(await connection.next()).toEqual({ type: "hello", seq: 0 });
-    connection.close();
-  });
-
   it("rejects an upgrade without a valid session", async () => {
     const session = await signIn();
     const upgrade = { upgrade: "websocket" };
@@ -112,7 +103,7 @@ describe("socket handshake", () => {
 describe("live records", () => {
   it("pushes a records message to every open socket after a patch", async () => {
     const session = await signIn();
-    const [first, second] = [await connect(session), await connect(session, "query")];
+    const [first, second] = [await connect(session), await connect(session)];
     await first.next();
     await second.next();
 

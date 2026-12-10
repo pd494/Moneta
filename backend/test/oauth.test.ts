@@ -1,4 +1,5 @@
 import { env, exports } from "cloudflare:workers";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeBase64Url } from "../src/base64url";
 import { authorizationUrl } from "../src/oauth";
@@ -77,11 +78,20 @@ async function signInRedirect(provider: string, email: string): Promise<URL> {
   return locationOf(await send(callback.href));
 }
 
-async function signIn(provider: string, email: string): Promise<string> {
-  const final = await signInRedirect(provider, email);
-  const session = final.searchParams.get("session");
+function exchange(code: string): Promise<Response> {
+  return send(`${ORIGIN}/v1/session`, { method: "POST", body: JSON.stringify({ code }) });
+}
+
+async function sessionFor(final: URL): Promise<string> {
+  const response = await exchange(final.searchParams.get("code") ?? "");
+  expect(response.status).toBe(200);
+  const { session } = (await response.json()) as { session: string };
   expect(session).toMatch(/^mt_[0-9a-f]{64}\./);
-  return session ?? "";
+  return session;
+}
+
+async function signIn(provider: string, email: string): Promise<string> {
+  return sessionFor(await signInRedirect(provider, email));
 }
 
 function authed(session: string, path: string, init: RequestInit = {}): Promise<Response> {
@@ -104,6 +114,24 @@ async function linkAccount(session: string, provider: string, email: string): Pr
   const callback = authorize(locationOf(start));
   return locationOf(await send(callback.href));
 }
+
+function confirm(session: string, final: URL, code = final.searchParams.get("code") ?? ""): Promise<Response> {
+  return authed(session, `/v1/accounts/${final.searchParams.get("account")}/confirm`, { method: "POST", body: JSON.stringify({ code }) });
+}
+
+async function linkAndConfirm(session: string, provider: string, email: string): Promise<URL> {
+  const final = await linkAccount(session, provider, email);
+  expect((await confirm(session, final)).status).toBe(204);
+  return final;
+}
+
+function inUserObject<T>(session: string, run: (sql: SqlStorage) => T): Promise<T> {
+  const userKey = session.slice("mt_".length).split(".")[0] ?? "";
+  return runInDurableObject(env.USER.getByName(userKey), (_instance, state) => run(state.storage.sql));
+}
+
+const ivs = (sql: SqlStorage, table: string) =>
+  sql.exec<{ refresh_iv: ArrayBuffer }>(`SELECT refresh_iv FROM ${table} ORDER BY id`).toArray().map((row) => Array.from(new Uint8Array(row.refresh_iv)).join(","));
 
 beforeEach(() => {
   stubProviders();
@@ -174,7 +202,8 @@ describe("signing in", () => {
     const final = locationOf(await send(callback.href));
 
     expect(`${final.origin}${final.pathname}`).toBe(RETURN_URL);
-    const session = final.searchParams.get("session") ?? "";
+    expect(final.searchParams.has("session")).toBe(false);
+    const session = await sessionFor(final);
     const me = await meOf(session);
     expect(me.identity).toMatch(/^google:[0-9a-f]+$/);
     expect(me.accounts).toMatchObject([{ kind: "google", email: "alice@example.test", status: "active" }]);
@@ -215,7 +244,7 @@ describe("signing in", () => {
     const state = locationOf(start).searchParams.get("state") ?? "";
     const denied = locationOf(await send(`${ORIGIN}/v1/oauth/google/callback?error=access_denied&state=${state}`));
     expect(denied.searchParams.get("error")).toBe("access_denied");
-    expect(denied.searchParams.has("session")).toBe(false);
+    expect(denied.searchParams.has("code")).toBe(false);
   });
 
   it("reports a failed code exchange through the return URL", async () => {
@@ -223,6 +252,52 @@ describe("signing in", () => {
     const state = locationOf(start).searchParams.get("state") ?? "";
     const failed = locationOf(await send(`${ORIGIN}/v1/oauth/google/callback?code=not-a-fake-code&state=${state}`));
     expect(failed.searchParams.get("error")).toBe("exchange_failed");
+  });
+});
+
+describe("sign-in codes", () => {
+  it("puts a one-time code and no session in the return URL", async () => {
+    const final = await signInRedirect("google", "cody@example.test");
+    expect(final.searchParams.get("code")).toMatch(/^[0-9a-f]{64}\.[A-Za-z0-9_-]{43}$/);
+    expect(final.search).not.toContain("mt_");
+  });
+
+  it("exchanges a code for a session once", async () => {
+    const final = await signInRedirect("google", "dora@example.test");
+    const code = final.searchParams.get("code") ?? "";
+    expect((await exchange(code)).status).toBe(200);
+    expect((await exchange(code)).status).toBe(401);
+  });
+
+  it("refuses a code after sixty seconds", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const final = await signInRedirect("google", "eli@example.test");
+    vi.setSystemTime(Date.now() + 61_000);
+    expect((await exchange(final.searchParams.get("code") ?? "")).status).toBe(401);
+  });
+
+  it("accepts a code within sixty seconds", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const final = await signInRedirect("google", "fay@example.test");
+    vi.setSystemTime(Date.now() + 59_000);
+    expect((await exchange(final.searchParams.get("code") ?? "")).status).toBe(200);
+  });
+
+  it("stores only a hash of the code", async () => {
+    const final = await signInRedirect("google", "gus@example.test");
+    const secret = (final.searchParams.get("code") ?? "").split(".")[1] ?? "";
+    const session = await sessionFor(await signInRedirect("google", "gus@example.test"));
+    const stored = await inUserObject(session, (sql) => JSON.stringify(sql.exec("SELECT * FROM link_tickets").toArray()));
+    expect(stored).not.toContain(secret);
+  });
+
+  it("refuses codes that are malformed, forged or from a user that does not exist", async () => {
+    const final = await signInRedirect("google", "hal@example.test");
+    const [userKey = ""] = (final.searchParams.get("code") ?? "").split(".");
+    expect((await exchange("nope")).status).toBe(400);
+    expect((await send(`${ORIGIN}/v1/session`, { method: "POST", body: "not json" })).status).toBe(400);
+    expect((await exchange(`${userKey}.${"A".repeat(43)}`)).status).toBe(401);
+    expect((await exchange(`${"0".repeat(64)}.${"A".repeat(43)}`)).status).toBe(401);
   });
 });
 
@@ -289,20 +364,21 @@ describe("linking accounts", () => {
   it.each([
     ["github", "erin-dev@example.test"],
     ["linear", "erin-work@example.test"],
-  ])("adds a %s account to the signed-in user", async (provider, email) => {
+  ])("adds a %s account to the signed-in user after the user confirms it", async (provider, email) => {
     const session = await signIn("google", `erin-${provider}@example.test`);
-    const final = await linkAccount(session, provider, email);
+    const final = await linkAndConfirm(session, provider, email);
 
     expect(final.searchParams.get("error")).toBeNull();
     const accountId = final.searchParams.get("account");
     const me = await meOf(session);
     expect(me.accounts).toContainEqual({ id: accountId, kind: provider, email, status: "active" });
     expect(me.accounts).toHaveLength(2);
+    expect((await authed(session, `/v1/accounts/${accountId}/token`, { method: "POST" })).status).toBe(200);
   });
 
   it("adds a second Google account to the signed-in user", async () => {
     const session = await signIn("google", "frank@example.test");
-    await linkAccount(session, "google", "frank-other@example.test");
+    await linkAndConfirm(session, "google", "frank-other@example.test");
     expect((await meOf(session)).accounts.map((account) => account.email).sort()).toEqual(["frank-other@example.test", "frank@example.test"]);
   });
 
@@ -331,5 +407,131 @@ describe("linking accounts", () => {
     const forged = startUrl("github", { intent: "link", return: RETURN_URL, ticket: `${"0".repeat(64)}.${"A".repeat(43)}` });
     expect((await send(forged)).status).toBe(401);
     expect((await send(startUrl("github", { intent: "link", return: RETURN_URL, ticket: "nope" }))).status).toBe(400);
+  });
+});
+
+describe("confirming a linked account", () => {
+  it("keeps the account out of the list and the vault until the user confirms", async () => {
+    const session = await signIn("google", "ada@example.test");
+    const final = await linkAccount(session, "github", "ada-dev@example.test");
+
+    expect(final.searchParams.get("code")).toMatch(/^[0-9a-f]{64}\.[A-Za-z0-9_-]{43}$/);
+    expect((await meOf(session)).accounts).toHaveLength(1);
+    expect((await authed(session, `/v1/accounts/${final.searchParams.get("account")}/token`, { method: "POST" })).status).toBe(404);
+    expect((await confirm(session, final)).status).toBe(204);
+    expect((await meOf(session)).accounts).toHaveLength(2);
+  });
+
+  it("does not let a ticket holder capture a grant that another person approves", async () => {
+    const attacker = await signIn("google", "mallory@example.test");
+    const ticketUrl = await linkTicketUrl(attacker, "github");
+    const victimStart = await send(`${ticketUrl}&login_hint=victim@example.test`);
+    const victimReturn = locationOf(await send(authorize(locationOf(victimStart)).href));
+    const victimAccount = victimReturn.searchParams.get("account") ?? "";
+    const victimCode = victimReturn.searchParams.get("code") ?? "";
+
+    const stolen = await authed(attacker, `/v1/accounts/${victimAccount}/token`, { method: "POST" });
+    expect(stolen.status).toBe(404);
+    expect((await meOf(attacker)).accounts.map((account) => account.id)).not.toContain(victimAccount);
+
+    const guess = await authed(attacker, `/v1/accounts/${victimAccount}/confirm`, { method: "POST", body: JSON.stringify({ code: `${"0".repeat(64)}.${"A".repeat(43)}` }) });
+    expect(guess.status).toBe(403);
+    expect((await authed(attacker, `/v1/accounts/${victimAccount}/token`, { method: "POST" })).status).toBe(404);
+
+    const bystander = await signIn("google", "bystander@example.test");
+    expect((await authed(bystander, `/v1/accounts/${victimAccount}/confirm`, { method: "POST", body: JSON.stringify({ code: victimCode }) })).status).toBe(403);
+  });
+
+  it("cancels the first code when a second grant is held for the same account", async () => {
+    const session = await signIn("google", "gus@example.test");
+    const first = await linkAccount(session, "github", "gus-dev@example.test");
+    const second = await linkAccount(session, "github", "gus-dev@example.test");
+    expect(second.searchParams.get("account")).toBe(first.searchParams.get("account"));
+    expect((await confirm(session, first)).status).toBe(403);
+    expect((await meOf(session)).accounts).toHaveLength(1);
+    expect((await confirm(session, second)).status).toBe(204);
+  });
+
+  it("lets exactly one of two grants held at the same time be confirmed", async () => {
+    const session = await signIn("google", "ivy@example.test");
+    const userKey = session.slice("mt_".length).split(".")[0] ?? "";
+    const held = await runInDurableObject(env.USER.getByName(userKey), (instance) =>
+      Promise.all([instance.holdGrant("github", "ivy-dev@example.test", "one"), instance.holdGrant("github", "ivy-dev@example.test", "two")]),
+    );
+    const statuses: number[] = [];
+    for (const { id, code } of held) {
+      const response = await authed(session, `/v1/accounts/${id}/confirm`, { method: "POST", body: JSON.stringify({ code }) });
+      statuses.push(response.status);
+    }
+    expect(statuses.sort()).toEqual([204, 403]);
+  });
+
+  it("drops pending accounts older than ten minutes when it holds another", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const session = await signIn("google", "hal@example.test");
+    await linkAccount(session, "github", "hal-one@example.test");
+    vi.setSystemTime(Date.now() + 11 * MINUTE);
+    await linkAccount(session, "github", "hal-two@example.test");
+    const pending = await inUserObject(session, (sql) => sql.exec("SELECT id FROM pending_accounts").toArray().length);
+    expect(pending).toBe(1);
+  });
+
+  it("answers 401 without a session", async () => {
+    const session = await signIn("google", "bea@example.test");
+    const final = await linkAccount(session, "github", "bea-dev@example.test");
+    const anonymous = await send(`${ORIGIN}/v1/accounts/${final.searchParams.get("account")}/confirm`, { method: "POST", body: JSON.stringify({ code: final.searchParams.get("code") }) });
+    expect(anonymous.status).toBe(401);
+  });
+
+  it("accepts a code once", async () => {
+    const session = await signIn("google", "cam@example.test");
+    const final = await linkAccount(session, "github", "cam-dev@example.test");
+    expect((await confirm(session, final)).status).toBe(204);
+    expect((await confirm(session, final)).status).toBe(403);
+  });
+
+  it("refuses a code for another account and a malformed code", async () => {
+    const session = await signIn("google", "dee@example.test");
+    const first = await linkAccount(session, "github", "dee-one@example.test");
+    const second = await linkAccount(session, "github", "dee-two@example.test");
+    const crossed = await authed(session, `/v1/accounts/${second.searchParams.get("account")}/confirm`, { method: "POST", body: JSON.stringify({ code: first.searchParams.get("code") }) });
+    expect(crossed.status).toBe(403);
+    expect((await confirm(session, second, "nope")).status).toBe(400);
+    expect((await confirm(session, second)).status).toBe(204);
+  });
+
+  it("refuses a code after sixty seconds", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const session = await signIn("google", "eve@example.test");
+    const final = await linkAccount(session, "github", "eve-dev@example.test");
+    vi.setSystemTime(Date.now() + 61_000);
+    expect((await confirm(session, final)).status).toBe(403);
+    expect((await meOf(session)).accounts).toHaveLength(1);
+  });
+
+  it("keeps the old grant of an active account until the relink is confirmed", async () => {
+    const session = await signIn("google", "fox@example.test");
+    await linkAndConfirm(session, "github", "fox-dev@example.test");
+    const before = await inUserObject(session, (sql) => ivs(sql, "accounts"));
+
+    const relink = await linkAccount(session, "github", "fox-dev@example.test");
+    expect(await inUserObject(session, (sql) => ivs(sql, "accounts"))).toEqual(before);
+    expect((await meOf(session)).accounts).toHaveLength(2);
+
+    expect((await confirm(session, relink)).status).toBe(204);
+    expect(await inUserObject(session, (sql) => ivs(sql, "accounts"))).not.toEqual(before);
+    expect((await meOf(session)).accounts).toHaveLength(2);
+  });
+
+  it("deletes pending accounts after ten minutes in the daily cleanup", async () => {
+    const session = await signIn("google", "gil@example.test");
+    await linkAccount(session, "github", "gil-old@example.test");
+    await inUserObject(session, (sql) => sql.exec("UPDATE pending_accounts SET created_at = ?", Date.now() - 11 * MINUTE));
+    await linkAccount(session, "github", "gil-new@example.test");
+    await inUserObject(session, (sql) => sql.exec("UPDATE jobs SET run_at = 1 WHERE kind = 'gcTombstones'"));
+    const userKey = session.slice("mt_".length).split(".")[0] ?? "";
+    await runDurableObjectAlarm(env.USER.getByName(userKey));
+    const remaining = await inUserObject(session, (sql) => sql.exec<{ email: string }>("SELECT email FROM pending_accounts").toArray().map((row) => row.email));
+    expect(remaining).toEqual(["gil-new@example.test"]);
   });
 });

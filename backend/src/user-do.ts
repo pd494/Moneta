@@ -1,6 +1,6 @@
 import { DurableObject, RpcTarget } from "cloudflare:workers";
 import type { Env } from "./worker";
-import { LinkTickets, LINK_TICKET_MIGRATION_STATEMENTS, hashSecret } from "./link-tickets";
+import { CODE_LIFETIME_MS, LinkTickets, LINK_TICKET_MIGRATION_STATEMENTS, hashSecret } from "./link-tickets";
 import { Channels, CHANNEL_MIGRATION_STATEMENTS, dirtyMessage } from "./channels";
 import { GraphSubscriptions, GRAPH_SUBSCRIPTION_MIGRATION_STATEMENTS } from "./graph-subscriptions";
 import { JOB_MIGRATION_STATEMENTS, Jobs } from "./jobs";
@@ -8,6 +8,7 @@ import { DEVICE_MIGRATION_STATEMENTS, Push } from "./push";
 import { Records, RECORD_MIGRATION_STATEMENTS } from "./records";
 import { providerApps, Vault, VAULT_MIGRATION_STATEMENTS } from "./vault";
 import {
+  formatLinkTicket,
   formatSessionToken,
   newSessionSecret,
   parseSessionToken,
@@ -84,6 +85,20 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 13,
     statements: ["ALTER TABLE sessions ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0", "UPDATE sessions SET last_used_at = unixepoch() * 1000"],
   },
+  {
+    version: 14,
+    statements: [
+      `CREATE TABLE pending_accounts (
+         id TEXT PRIMARY KEY,
+         kind TEXT NOT NULL,
+         email TEXT NOT NULL,
+         refresh_ciphertext BLOB NOT NULL,
+         refresh_iv BLOB NOT NULL,
+         created_at INTEGER NOT NULL
+       )`,
+    ],
+  },
+  { version: 15, statements: ["ALTER TABLE pending_accounts ADD COLUMN code_hash BLOB"] },
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -134,6 +149,7 @@ export class UserDO extends DurableObject<Env> {
       pushDevice: (job) => this.push.deliver(job),
       gcTombstones: async () => {
         this.records.collectTombstones(Date.now());
+        this.vault.discardExpiredPending(Date.now());
         this.deleteSessions("last_used_at < ?", Date.now() - SESSION_IDLE_MS);
         return Date.now() + DAY_MS;
       },
@@ -163,29 +179,37 @@ export class UserDO extends DurableObject<Env> {
       credentials: { teamId: env.APNS_TEAM_ID, keyId: env.APNS_KEY_ID, privateKey: env.APNS_KEY },
       bases: { production: env.APNS_BASE, sandbox: env.APNS_SANDBOX_BASE },
     });
-    ctx.blockConcurrencyWhile(async () => {
-      runMigrations(ctx.storage);
-      await this.jobs.schedule("gcTombstones", Date.now() + DAY_MS, {});
-    });
+    if (this.hasUserTable()) runMigrations(ctx.storage);
   }
 
   override async alarm(): Promise<void> {
-    await this.jobs.runDue(Date.now());
+    if (await this.hasUser()) await this.jobs.runDue(Date.now());
   }
 
   async signIn(userKey: UserKey, identity: Identity): Promise<string> {
+    await this.register(userKey, identity);
+    return this.startSession();
+  }
+
+  async signInCode(userKey: UserKey, identity: Identity): Promise<string> {
+    await this.register(userKey, identity);
+    return this.issueCode("signin");
+  }
+
+  async openSession(secret: string): Promise<string | null> {
+    return (await this.hasUser()) && (await this.linkTickets.redeem(secret, "signin")) ? this.startSession() : null;
+  }
+
+  async holdGrant(kind: AccountKind, email: string, refreshToken: string): Promise<{ id: AccountId; code: string }> {
     const secret = newSessionSecret();
-    const secretHash = await hashSecret(secret);
-    const now = Date.now();
-    this.sql.exec("INSERT OR IGNORE INTO user (id, user_key, identity, created_at) VALUES (1, ?, ?, ?)", userKey, identity, now);
-    this.sql.exec("INSERT INTO sessions (id, secret_hash, created_at, last_used_at) VALUES (?, ?, ?, ?)", crypto.randomUUID(), secretHash, now, now);
-    return formatSessionToken({ userKey, secret });
+    const id = await this.vault.hold(kind, email, refreshToken, await hashSecret(secret));
+    return { id, code: formatLinkTicket({ userKey: this.storedProfile().userKey, secret }) };
   }
 
   async authenticate(secret: string): Promise<AuthedUser> {
     const session = await this.profileFor(secret);
     if (session === null) throw new Error(UNAUTHORIZED_MESSAGE);
-    return new AuthedUser(session.profile, this.records, (patches) => this.commit(patches), this.vault, this.linkTickets, this.channels, this.graphSubscriptions, this.push, () => this.endSession(secret));
+    return new AuthedUser(session.profile, this.records, (patches) => this.commit(patches), this.vault, this.linkTickets, this.channels, this.graphSubscriptions, this.push, () => this.endSession(secret), () => this.deleteSessions("1"));
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -230,13 +254,44 @@ export class UserDO extends DurableObject<Env> {
     return this.vault.store(kind, email, refreshToken);
   }
 
-  redeemLinkTicket(secret: string, provider: AccountKind): Promise<boolean> {
-    return this.linkTickets.redeem(secret, provider);
+  async redeemLinkTicket(secret: string, provider: AccountKind): Promise<boolean> {
+    return (await this.hasUser()) && this.linkTickets.redeem(secret, provider);
   }
 
-  private commit(patches: RecordPatch[]): PatchAck[] {
+  private async register(userKey: UserKey, identity: Identity): Promise<void> {
+    runMigrations(this.ctx.storage);
+    this.sql.exec("INSERT OR IGNORE INTO user (id, user_key, identity, created_at) VALUES (1, ?, ?, ?)", userKey, identity, Date.now());
+    await this.jobs.schedule("gcTombstones", Date.now() + DAY_MS, {});
+  }
+
+  private async startSession(): Promise<string> {
+    const secret = newSessionSecret();
+    const now = Date.now();
+    this.sql.exec("INSERT INTO sessions (id, secret_hash, created_at, last_used_at) VALUES (?, ?, ?, ?)", crypto.randomUUID(), await hashSecret(secret), now, now);
+    return formatSessionToken({ userKey: this.storedProfile().userKey, secret });
+  }
+
+  private async issueCode(purpose: string): Promise<string> {
+    const secret = await this.linkTickets.issue(purpose, CODE_LIFETIME_MS);
+    return formatLinkTicket({ userKey: this.storedProfile().userKey, secret });
+  }
+
+  private hasUserTable(): boolean {
+    return this.sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'user'").toArray().length > 0;
+  }
+
+  private async hasUser(): Promise<boolean> {
+    if (!this.hasUserTable()) return false;
+    if (this.sql.exec("SELECT 1 FROM user").toArray().length > 0) return true;
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    return false;
+  }
+
+  private commit(patches: RecordPatch[]): PatchAck[] | null {
     const before = this.records.currentSeq();
     const acks = this.records.apply(patches, Date.now());
+    if (acks === null) return null;
     const changes = this.records.changesAfter(before);
     if (changes.records.length > 0) this.broadcast({ type: "records", ...changes });
     return acks;
@@ -246,13 +301,14 @@ export class UserDO extends DurableObject<Env> {
     this.deleteSessions("secret_hash = ?", await hashSecret(secret));
   }
 
-  private deleteSessions(condition: string, value: SqlStorageValue): void {
-    for (const { id } of this.sql.exec<{ id: string }>(`DELETE FROM sessions WHERE ${condition} RETURNING id`, value)) {
+  private deleteSessions(condition: string, ...values: SqlStorageValue[]): void {
+    for (const { id } of this.sql.exec<{ id: string }>(`DELETE FROM sessions WHERE ${condition} RETURNING id`, ...values)) {
       for (const socket of this.ctx.getWebSockets(id)) socket.close(POLICY_VIOLATION, "session ended");
     }
   }
 
   private async profileFor(secret: string): Promise<{ id: string; profile: UserProfile } | null> {
+    if (!(await this.hasUser())) return null;
     const secretHash = await hashSecret(secret);
     const session = this.sql.exec<{ id: string; last_used_at: number }>("SELECT id, last_used_at FROM sessions WHERE secret_hash = ?", secretHash).toArray()[0];
     if (session === undefined) return null;
@@ -277,13 +333,14 @@ export class AuthedUser extends RpcTarget {
   constructor(
     private readonly profile: UserProfile,
     private readonly records: Records,
-    private readonly commit: (patches: RecordPatch[]) => PatchAck[],
+    private readonly commit: (patches: RecordPatch[]) => PatchAck[] | null,
     private readonly vault: Vault,
     private readonly linkTickets: LinkTickets,
     private readonly channels: Channels,
     private readonly graphSubscriptions: GraphSubscriptions,
     private readonly push: Push,
     private readonly endSession: () => Promise<void>,
+    private readonly endAllSessions: () => void,
   ) {
     super();
   }
@@ -292,12 +349,20 @@ export class AuthedUser extends RpcTarget {
     return this.endSession();
   }
 
+  signOutEverywhere(): void {
+    this.endAllSessions();
+  }
+
   me(): MeResponse {
     return { ...this.profile, accounts: this.vault.list() };
   }
 
   async issueLinkTicket(provider: AccountKind): Promise<LinkTicket> {
     return { userKey: this.profile.userKey, secret: await this.linkTickets.issue(provider) };
+  }
+
+  async confirmAccount(account: AccountId, secret: string): Promise<boolean> {
+    return this.vault.confirm(account, await hashSecret(secret));
   }
 
   mintToken(account: AccountId): Promise<MintResult> {
@@ -318,13 +383,12 @@ export class AuthedUser extends RpcTarget {
     return { ok: false, reason: "notCalendar" };
   }
 
-  applyPatches(patches: RecordPatch[]): PatchAck[] {
+  applyPatches(patches: RecordPatch[]): PatchAck[] | null {
     return this.commit(patches);
   }
 
-  registerDevice(device: Device): Device {
-    this.push.register(device);
-    return device;
+  registerDevice(device: Device): Device | null {
+    return this.push.register(device) ? device : null;
   }
 
   removeDevice(token: DeviceToken): void {
@@ -335,7 +399,7 @@ export class AuthedUser extends RpcTarget {
     return this.push.list();
   }
 
-  changesSince(since: Seq): string {
-    return JSON.stringify(this.records.since(since));
+  changesSince(since: Seq, live: boolean): string {
+    return JSON.stringify(this.records.since(since, live));
   }
 }

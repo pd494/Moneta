@@ -34,6 +34,7 @@
         "APNS_SANDBOX_BASE": "https://api.sandbox.push.apple.com",
         "APNS_TEAM_ID": "DEVTEAM001",
         "APNS_KEY_ID": "DEVKEY0001",
+        "APNS_BUNDLE_IDS": "com.pd494.moneta",
         "APNS_KEY": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQge8QLmdi6UyRQfy6h\nEkA8Y3njfu+OX4gn6kz0227L8LChRANCAAQHq3PCu43x1VuTDcX+4WOY4ZdLozIq\n0aoT3NsvLoYIDcRCWpukmrWvBOkwChVSuqjtMY8YqPCCpLBIREZpagl4\n-----END PRIVATE KEY-----\n"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
@@ -59,7 +60,8 @@
         "APNS_BASE": "https://api.push.apple.com",
         "APNS_SANDBOX_BASE": "https://api.sandbox.push.apple.com",
         "APNS_TEAM_ID": "DEVTEAM001",
-        "APNS_KEY_ID": "DEVKEY0001"
+        "APNS_KEY_ID": "DEVKEY0001",
+        "APNS_BUNDLE_IDS": "com.pd494.moneta"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [
@@ -81,6 +83,7 @@
         "LINEAR_API_URL": "https://api.linear.app/graphql",
         "APNS_BASE": "https://api.push.apple.com",
         "APNS_SANDBOX_BASE": "https://api.sandbox.push.apple.com",
+        "APNS_BUNDLE_IDS": "com.pd494.moneta",
         "PUBLIC_BASE": "https://REPLACE-ME-production-public-base.invalid",
         "GOOGLE_TOKEN_URL": "https://oauth2.googleapis.com/token",
         "MICROSOFT_TOKEN_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/token",

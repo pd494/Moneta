@@ -1,6 +1,7 @@
 import {
   isAccountKind,
   isAccountStatus,
+  newSessionSecret,
   type AccessToken,
   type AccountId,
   type AccountKind,
@@ -10,6 +11,7 @@ import {
   type UserKey,
 } from "./protocol";
 import { toHex } from "./channels";
+import { CODE_LIFETIME_MS, hashSecret } from "./link-tickets";
 import type { Env } from "./worker";
 
 export const VAULT_MIGRATION_STATEMENTS: readonly string[] = [
@@ -28,6 +30,7 @@ export const VAULT_MIGRATION_STATEMENTS: readonly string[] = [
 ];
 
 const REUSE_MARGIN_MS = 5 * 60 * 1000;
+const PENDING_LIFETIME_MS = 10 * 60 * 1000;
 const IV_BYTES = 12;
 const KEY_BYTES = 32;
 
@@ -140,27 +143,56 @@ export class Vault {
 
   constructor(private readonly options: VaultOptions) {}
 
-  async store(kind: AccountKind, email: string, refreshToken: string): Promise<AccountId> {
+  async hold(kind: AccountKind, email: string, refreshToken: string, codeHash: ArrayBuffer): Promise<AccountId> {
     const id = await accountIdFor(kind, email);
     const sealed = await this.seal(id, refreshToken);
+    this.discardExpiredPending(Date.now());
     this.options.storage.sql.exec(
-      `INSERT INTO accounts (id, kind, email, status, refresh_ciphertext, refresh_iv, created_at)
-       VALUES (?, ?, ?, 'active', ?, ?, ?)
-       ON CONFLICT (id) DO UPDATE SET
-         email = excluded.email,
-         status = 'active',
-         refresh_ciphertext = excluded.refresh_ciphertext,
-         refresh_iv = excluded.refresh_iv,
-         access_token = NULL,
-         access_expires_at = NULL`,
+      "INSERT OR REPLACE INTO pending_accounts (id, kind, email, refresh_ciphertext, refresh_iv, created_at, code_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
       id,
       kind,
       email,
       sealed.ciphertext,
       sealed.iv,
       Date.now(),
+      codeHash,
     );
     return id;
+  }
+
+  confirm(id: AccountId, codeHash: ArrayBuffer): boolean {
+    const { sql } = this.options.storage;
+    const moved = sql
+      .exec(
+        `INSERT INTO accounts (id, kind, email, status, refresh_ciphertext, refresh_iv, created_at)
+         SELECT id, kind, email, 'active', refresh_ciphertext, refresh_iv, ? FROM pending_accounts WHERE id = ? AND code_hash = ? AND created_at > ?
+         ON CONFLICT (id) DO UPDATE SET
+           email = excluded.email,
+           status = 'active',
+           refresh_ciphertext = excluded.refresh_ciphertext,
+           refresh_iv = excluded.refresh_iv,
+           access_token = NULL,
+           access_expires_at = NULL
+         RETURNING id`,
+        Date.now(),
+        id,
+        codeHash,
+        Date.now() - CODE_LIFETIME_MS,
+      )
+      .toArray();
+    if (moved.length === 1) sql.exec("DELETE FROM pending_accounts WHERE id = ?", id);
+    return moved.length === 1;
+  }
+
+  async store(kind: AccountKind, email: string, refreshToken: string): Promise<AccountId> {
+    const codeHash = await hashSecret(newSessionSecret());
+    const id = await this.hold(kind, email, refreshToken, codeHash);
+    this.confirm(id, codeHash);
+    return id;
+  }
+
+  discardExpiredPending(now: number): void {
+    this.options.storage.sql.exec("DELETE FROM pending_accounts WHERE created_at < ?", now - PENDING_LIFETIME_MS);
   }
 
   list(): AccountSummary[] {

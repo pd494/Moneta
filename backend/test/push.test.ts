@@ -6,7 +6,7 @@ import { PUSH_INTERVAL_MS } from "../src/push";
 import { stubProviders, type Providers } from "./providers";
 
 const ORIGIN = "https://moneta.test";
-const BUNDLE_ID = "app.moneta.ios";
+const BUNDLE_ID = "com.pd494.moneta";
 const SILENT = { aps: { "content-available": 1 }, type: "resync" };
 
 interface User {

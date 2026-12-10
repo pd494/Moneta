@@ -7,6 +7,7 @@ import patchRequestFixture from "../../protocol/fixtures/records/patch-request.j
 import resyncFixture from "../../protocol/fixtures/records/resync-response.json";
 import { parsePatches } from "../src/protocol";
 import { Records } from "../src/records";
+import { runMigrations } from "../src/user-do";
 
 const BASE = "https://moneta.test/v1";
 
@@ -25,6 +26,7 @@ interface Patch {
 
 interface Changes {
   seq: number;
+  more: boolean;
   records: { kind: string; id: string; body: Record<string, unknown>; seq: number; deletedAt: number | null }[];
 }
 
@@ -199,11 +201,11 @@ describe("pulling changes", () => {
   it("returns an empty list when the client is current", async () => {
     const session = await signIn();
     await acks(session, [todo("a", { title: "one" })]);
-    expect(await changesSince(session, 1)).toEqual({ seq: 1, records: [] });
+    expect(await changesSince(session, 1)).toEqual({ seq: 1, records: [], more: false });
   });
 
   it("answers an empty account with seq 0", async () => {
-    expect(await changesSince(await signIn(), 0)).toEqual({ seq: 0, records: [] });
+    expect(await changesSince(await signIn(), 0)).toEqual({ seq: 0, records: [], more: false });
   });
 
   it("returns the full current snapshot for since=0 whatever the tombstone floor", async () => {
@@ -216,6 +218,45 @@ describe("pulling changes", () => {
     expect(records.map((record) => record.id)).toEqual(["t-1", "t-2", "t-3"]);
   });
 
+  it("pages a long list of changes with a more flag and a cursor", async () => {
+    const session = await signIn();
+    await runInDurableObject(env.USER.getByName(session.userKey), (_instance, state) => {
+      state.storage.sql.exec(
+        `INSERT INTO records (kind, id, body, seq, deleted_at)
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 250)
+         SELECT 'todo', 'bulk-' || i, '{}', i, NULL FROM n`,
+      );
+      state.storage.sql.exec("UPDATE record_meta SET seq = 250 WHERE id = 1");
+    });
+
+    const first = await changesSince(session, 0);
+    expect([first.records.length, first.seq, first.more]).toEqual([100, 100, true]);
+    const second = await changesSince(session, first.seq);
+    expect([second.records.length, second.seq, second.more]).toEqual([100, 200, true]);
+    const third = await changesSince(session, second.seq);
+    expect([third.records.length, third.seq, third.more]).toEqual([50, 250, false]);
+    expect(third.records[0]?.id).toBe("bulk-201");
+  });
+
+  it("leaves deleted records out of a live read", async () => {
+    const session = await signIn();
+    await acks(session, [todo("l-1", { title: "one" }, "a"), todo("l-2", { title: "two" }, "b")]);
+    await acks(session, [{ patchId: "l-3", kind: "todo", id: "a", delete: true }]);
+
+    const live = (await (await getChanges(session, "since=0&live=1")).json()) as Changes;
+    expect(live.records.map((record) => record.id)).toEqual(["b"]);
+    const all = (await (await getChanges(session, "since=0")).json()) as Changes;
+    expect(all.records.map((record) => record.id).sort()).toEqual(["a", "b"]);
+  });
+
+  it("never asks a live read for a resync", async () => {
+    const session = await signIn();
+    await acks(session, [todo("v-1", { title: "one" }, "a"), todo("v-2", { title: "two" }, "b"), todo("v-3", { title: "three" }, "c")]);
+    await raiseTombstoneFloor(session, 3);
+    const live = (await (await getChanges(session, "since=1&live=1")).json()) as Changes;
+    expect(live.records.map((record) => record.id)).toEqual(["b", "c"]);
+  });
+
   it("asks for a resync only when since is above 0 and below the tombstone floor", async () => {
     const session = await signIn();
     await acks(session, [todo("a", { title: "one" }, "t-1"), todo("b", { title: "two" }, "t-2"), todo("c", { title: "three" }, "t-3")]);
@@ -223,7 +264,7 @@ describe("pulling changes", () => {
 
     expect(await changesSince(session, 1)).toEqual({ resync: true });
     expect(await changesSince(session, 2)).toEqual({ resync: true });
-    expect(await changesSince(session, 3)).toEqual({ seq: 3, records: [] });
+    expect(await changesSince(session, 3)).toEqual({ seq: 3, records: [], more: false });
   });
 
   it.each(["since=-1", "since=abc", "since=1.5", "since="])("rejects %s with 400", async (query) => {
@@ -260,7 +301,7 @@ describe("rejecting bad patches", () => {
     const session = await signIn();
     const response = await postPatches(session, [todo("a", { title: "valid" }), todo("b", { colour: "red" })]);
     expect(response.status).toBe(400);
-    expect(await changesSince(session, 0)).toEqual({ seq: 0, records: [] });
+    expect(await changesSince(session, 0)).toEqual({ seq: 0, records: [], more: false });
   });
 });
 
@@ -283,7 +324,7 @@ describe("authentication", () => {
   it("keeps each user's records separate", async () => {
     const [alice, bob] = [await signIn(), await signIn()];
     await acks(alice, [todo("a", { title: "alice only" })]);
-    expect(await changesSince(bob, 0)).toEqual({ seq: 0, records: [] });
+    expect(await changesSince(bob, 0)).toEqual({ seq: 0, records: [], more: false });
   });
 });
 
@@ -308,6 +349,7 @@ describe("contract fixtures", () => {
     const decoded = parsePatches(patchRequestFixture);
     if (!decoded.ok) throw new Error(decoded.error);
     const changes = await runInDurableObject(stub, (_instance, state) => {
+      runMigrations(state.storage);
       const records = new Records(state.storage);
       records.apply(decoded.value, 1700000000000);
       return records.since(0 as never);

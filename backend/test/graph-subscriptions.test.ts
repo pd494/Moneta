@@ -147,6 +147,14 @@ describe("POST /v1/hooks/graph notifications", () => {
     socket.close();
   });
 
+  it("refuses more than 1000 notifications before it checks any clientState", async () => {
+    stubProviders();
+    const { user, subscriptionId } = await watched();
+    const one = await notification(user, subscriptionId);
+    expect((await postHook({ value: Array.from({ length: 1000 }, () => one) })).status).toBe(202);
+    expect((await postHook({ value: Array.from({ length: 1001 }, () => one) })).status).toBe(400);
+  });
+
   it("rejects a forged or malformed clientState and stays silent", async () => {
     stubProviders();
     const { user, subscriptionId } = await watched();

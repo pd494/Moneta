@@ -13,6 +13,7 @@ export const DEVICE_MIGRATION_STATEMENTS: readonly string[] = [
 ];
 
 export const PUSH_INTERVAL_MS = 15_000;
+const MAX_DEVICES = 10;
 
 export interface PushOptions {
   storage: DurableObjectStorage;
@@ -41,7 +42,9 @@ export class Push {
     this.auth = new ApnsAuth(options.credentials, Date.now);
   }
 
-  register(device: Device): void {
+  register(device: Device): boolean {
+    const { others } = this.sql.exec<{ others: number }>("SELECT COUNT(*) AS others FROM devices WHERE token != ?", device.token).one();
+    if (others >= MAX_DEVICES) return false;
     this.sql.exec(
       `INSERT INTO devices (token, platform, environment, bundle_id) VALUES (?, ?, ?, ?)
        ON CONFLICT (token) DO UPDATE SET platform = excluded.platform, environment = excluded.environment, bundle_id = excluded.bundle_id`,
@@ -50,6 +53,7 @@ export class Push {
       device.environment,
       device.bundleId,
     );
+    return true;
   }
 
   unregister(token: DeviceToken): void {

@@ -32,7 +32,7 @@ export interface PatchAck {
 }
 
 export type RecordChanges = { seq: Seq; records: StoredRecord[] };
-export type ChangesResponse = RecordChanges | { resync: true };
+export type ChangesResponse = (RecordChanges & { more: boolean }) | { resync: true };
 
 export type AccountId = Brand<string, "AccountId">;
 export type RemoteCalendarId = Brand<string, "RemoteCalendarId">;
@@ -241,6 +241,11 @@ function parseLinkTicket(raw: string | null): ParseResult<LinkTicket> {
   const [, userKey, secret] = (raw === null ? null : LINK_TICKET_PATTERN.exec(raw)) ?? [];
   if (userKey === undefined || secret === undefined) return { ok: false, error: "malformed link ticket" };
   return { ok: true, value: { userKey: userKey as UserKey, secret } };
+}
+
+export function parseCodeRequest(body: unknown): ParseResult<LinkTicket> {
+  const code = parseLinkTicket(isJsonObject(body) && typeof body["code"] === "string" ? body["code"] : null);
+  return code.ok ? code : { ok: false, error: "malformed code" };
 }
 
 export function parseStartRequest(provider: AccountKind, params: URLSearchParams): ParseResult<StartRequest> {

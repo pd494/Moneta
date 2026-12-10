@@ -20,6 +20,12 @@ const ORDER_KEY_PATTERN = /^[0-9A-Za-z]{1,64}$/;
 const REFERENCE_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 const CLOCK_RANGE_PATTERN = /^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/;
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const MAX_RECORDS = 50_000;
+const MAX_RANGES_PER_DAY = 10;
+const PAGE_SIZE = 100;
+const MAX_APPLIED_PATCHES = 10_000;
+
+class RecordLimit extends Error {}
 
 export function isCivilDay(value: string): boolean {
   const match = CIVIL_DAY_PATTERN.exec(value);
@@ -90,7 +96,7 @@ const issueSource = nullable(
 const workingHours: FieldCheck = (value) =>
   isJsonObject(value) &&
   Object.entries(value).every(
-    ([weekday, ranges]) => WEEKDAYS.includes(weekday) && Array.isArray(ranges) && ranges.every(matching(CLOCK_RANGE_PATTERN)),
+    ([weekday, ranges]) => WEEKDAYS.includes(weekday) && Array.isArray(ranges) && ranges.length <= MAX_RANGES_PER_DAY && ranges.every(matching(CLOCK_RANGE_PATTERN)),
   );
 
 export const recordSchemas: Readonly<Record<RecordKind, FieldSchema>> = {
@@ -137,8 +143,22 @@ export class Records {
     this.sql = storage.sql;
   }
 
-  apply(patches: readonly RecordPatch[], now: number): PatchAck[] {
-    return this.storage.transactionSync(() => patches.map((patch) => ({ patchId: patch.patchId, seq: this.applyOne(patch, now) })));
+  apply(patches: readonly RecordPatch[], now: number): PatchAck[] | null {
+    try {
+      return this.storage.transactionSync(() => {
+        const acks = patches.map((patch) => ({ patchId: patch.patchId, seq: this.applyOne(patch, now) }));
+        if (this.count() > MAX_RECORDS) throw new RecordLimit();
+        this.sql.exec("DELETE FROM applied_patches WHERE rowid <= (SELECT MAX(rowid) FROM applied_patches) - ?", MAX_APPLIED_PATCHES);
+        return acks;
+      });
+    } catch (error) {
+      if (error instanceof RecordLimit) return null;
+      throw error;
+    }
+  }
+
+  private count(): number {
+    return this.sql.exec<{ total: number }>("SELECT COUNT(*) AS total FROM records").one().total;
   }
 
   currentSeq(): Seq {
@@ -146,15 +166,21 @@ export class Records {
   }
 
   changesAfter(since: Seq): RecordChanges {
-    const seq = this.currentSeq();
-    const rows = this.sql.exec<StoredRow>(`SELECT ${RECORD_COLUMNS} FROM records WHERE seq > ? ORDER BY seq`, since).toArray();
-    return { seq, records: rows.map(readRecord) };
+    return { seq: this.currentSeq(), records: this.rowsAfter(since, -1).map(readRecord) };
   }
 
-  since(since: Seq): ChangesResponse {
+  private rowsAfter(since: Seq, limit: number, live = false): StoredRow[] {
+    const alive = live ? " AND deleted_at IS NULL" : "";
+    return this.sql.exec<StoredRow>(`SELECT ${RECORD_COLUMNS} FROM records WHERE seq > ?${alive} ORDER BY seq LIMIT ?`, since, limit).toArray();
+  }
+
+  since(since: Seq, live = false): ChangesResponse {
     const { tombstone_floor: floor } = this.sql.exec<{ tombstone_floor: number }>("SELECT tombstone_floor FROM record_meta WHERE id = 1").one();
-    if (since > 0 && since < floor) return { resync: true };
-    return this.changesAfter(since);
+    if (!live && since > 0 && since < floor) return { resync: true };
+    const rows = this.rowsAfter(since, PAGE_SIZE + 1, live);
+    const page = rows.slice(0, PAGE_SIZE);
+    const more = rows.length > PAGE_SIZE;
+    return { seq: more ? (page[PAGE_SIZE - 1]?.seq as Seq) : this.currentSeq(), records: page.map(readRecord), more };
   }
 
   collectTombstones(now: number): void {

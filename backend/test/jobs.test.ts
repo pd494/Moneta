@@ -2,6 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import { Jobs, type JobHandlers } from "../src/jobs";
+import { runMigrations } from "../src/user-do";
 import type { ChannelId, DeviceToken } from "../src/protocol";
 import { TOMBSTONE_RETENTION_MS } from "../src/records";
 
@@ -29,6 +30,7 @@ describe("jobs table", () => {
   it("keeps one job per kind and key and lets the earliest run time win", async () => {
     const stub = env.USER.getByName("jobs-idempotent");
     const result = await runInDurableObject(stub, async (_instance, state) => {
+      runMigrations(state.storage);
       const jobs = new Jobs(state.storage, handlers());
       await jobs.schedule("renewChannel", T + 9_000, { channelId: id("c1") });
       await jobs.schedule("renewChannel", T + 5_000, { channelId: id("c1") });
@@ -58,6 +60,7 @@ describe("jobs table", () => {
         }),
       );
     const result = await runInDurableObject(stub, async (_instance, state) => {
+      runMigrations(state.storage);
       const subject = jobs(state.storage);
       await subject.schedule("renewChannel", T + 1_000, { channelId: id("again") });
       await subject.schedule("renewChannel", T + 2_000, { channelId: id("once") });
@@ -77,6 +80,7 @@ describe("jobs table", () => {
     const stub = env.USER.getByName("jobs-backoff");
     let failing = true;
     const result = await runInDurableObject(stub, async (_instance, state) => {
+      runMigrations(state.storage);
       const subject = new Jobs(
         state.storage,
         handlers({
@@ -111,6 +115,7 @@ describe("jobs rescheduled while they run", () => {
   it("keeps a job that is scheduled again while its handler runs", async () => {
     const stub = env.USER.getByName("jobs-rescheduled-during-run");
     const rows = await runInDurableObject(stub, async (_instance, state) => {
+      runMigrations(state.storage);
       const subject: Jobs = new Jobs(
         state.storage,
         handlers({
@@ -130,6 +135,7 @@ describe("jobs rescheduled while they run", () => {
   it("still deletes a finished job that nothing rescheduled", async () => {
     const stub = env.USER.getByName("jobs-finished-plain");
     const rows = await runInDurableObject(stub, async (_instance, state) => {
+      runMigrations(state.storage);
       const subject = new Jobs(state.storage, handlers());
       await subject.schedule("pushDevice", T, { token: "t2" as DeviceToken, type: "records" });
       await subject.runDue(T + 1_000);

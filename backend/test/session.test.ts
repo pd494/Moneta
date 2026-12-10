@@ -152,9 +152,9 @@ function lastUsedOf(token: string): Promise<number[]> {
   );
 }
 
-function signOut(authorization: string | null) {
+function signOut(authorization: string | null, path = "session") {
   const headers = authorization === null ? {} : { authorization };
-  return exports.default.fetch("https://moneta.test/v1/session", { method: "DELETE", headers });
+  return exports.default.fetch(`https://moneta.test/v1/${path}`, { method: "DELETE", headers });
 }
 
 function expireOldest(token: string): Promise<void> {
@@ -184,6 +184,35 @@ describe("DELETE /v1/session", () => {
     expect((await signOut(null)).status).toBe(401);
     expect((await signOut(`Bearer ${token}`)).status).toBe(204);
     expect((await signOut(`Bearer ${token}`)).status).toBe(401);
+  });
+});
+
+describe("DELETE /v1/sessions", () => {
+  it("ends every session of the user and leaves other users alone", async () => {
+    const [first, second, other] = [await signIn("dev:sign-out-all"), await signIn("dev:sign-out-all"), await signIn("dev:sign-out-all-other")];
+
+    expect((await signOut(`Bearer ${first}`, "sessions")).status).toBe(204);
+
+    expect((await me(`Bearer ${first}`)).status).toBe(401);
+    expect((await me(`Bearer ${second}`)).status).toBe(401);
+    expect((await me(`Bearer ${other}`)).status).toBe(200);
+  });
+
+  it("answers 401 without a session", async () => {
+    expect((await signOut(null, "sessions")).status).toBe(401);
+    expect((await signOut(`Bearer ${strangerToken()}`, "sessions")).status).toBe(401);
+  });
+
+  it("closes the sockets of every session", async () => {
+    const [first, second] = [await signIn("dev:sign-out-all-sockets"), await signIn("dev:sign-out-all-sockets")];
+    const sockets = [await openSocket(first), await openSocket(second)];
+
+    expect((await signOut(`Bearer ${first}`, "sessions")).status).toBe(204);
+    const patch = { patchId: "p-1", kind: "todo", id: "t-1", set: { title: "one" } };
+    const third = await signIn("dev:sign-out-all-sockets");
+    expect((await authed(third, "/v1/records/patches", "POST", { patches: [patch] })).status).toBe(200);
+
+    for (const socket of sockets) await expectSilence(socket);
   });
 });
 
@@ -224,7 +253,7 @@ describe("session expiry", () => {
     const token = await signIn("dev:expiry-legacy");
     const lastUsed = await runInDurableObject(sessionStub(token), (_instance, state) => {
       state.storage.sql.exec("ALTER TABLE sessions DROP COLUMN last_used_at");
-      state.storage.sql.exec("DELETE FROM schema_migrations WHERE version = ?", MIGRATIONS[MIGRATIONS.length - 1]!.version);
+      state.storage.sql.exec("DELETE FROM schema_migrations WHERE version = ?", 13);
       runMigrations(state.storage);
       return state.storage.sql.exec<{ last_used_at: number }>("SELECT last_used_at FROM sessions").one().last_used_at;
     });
@@ -263,5 +292,89 @@ describe("open sockets of ended sessions", () => {
     expect(await kept.next()).toMatchObject({ type: "records" });
     await expectSilence(ended);
     kept.close();
+  });
+});
+
+function strangerKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+const strangerToken = (userKey = strangerKey()) => `mt_${userKey}.${"A".repeat(43)}`;
+
+async function leftovers(userKey: string) {
+  return runInDurableObject(env.USER.getByName(userKey), async (_instance, state) => ({
+    tables: state.storage.sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").toArray().map((row) => row.name),
+    alarm: await state.storage.getAlarm(),
+  }));
+}
+
+const nothing = { tables: [], alarm: null };
+
+function leaveJunk(userKey: string): Promise<void> {
+  return runInDurableObject(env.USER.getByName(userKey), async (_instance, state) => {
+    runMigrations(state.storage);
+    state.storage.sql.exec("INSERT INTO jobs (id, kind, run_at, payload, attempts) VALUES ('gcTombstones:', 'gcTombstones', ?, '{}', 0)", Date.now() + DAY);
+    await state.storage.setAlarm(Date.now() + DAY);
+  });
+}
+
+describe("requests for users that do not exist", () => {
+  it("answers 401 and creates no storage and no alarm", async () => {
+    const userKey = strangerKey();
+    expect((await me(`Bearer ${strangerToken(userKey)}`)).status).toBe(401);
+    expect(await leftovers(userKey)).toEqual(nothing);
+  });
+
+  it("answers 401 again from the same object", async () => {
+    const userKey = strangerKey();
+    expect((await me(`Bearer ${strangerToken(userKey)}`)).status).toBe(401);
+    expect((await me(`Bearer ${strangerToken(userKey)}`)).status).toBe(401);
+  });
+
+  it("refuses a socket upgrade and creates no storage", async () => {
+    const userKey = strangerKey();
+    const response = await exports.default.fetch("https://moneta.test/v1/socket", { headers: { upgrade: "websocket", authorization: `Bearer ${strangerToken(userKey)}` } });
+    expect(response.status).toBe(401);
+    expect(await leftovers(userKey)).toEqual(nothing);
+  });
+
+  it("refuses a link ticket and creates no storage", async () => {
+    const userKey = strangerKey();
+    const ticket = `${userKey}.${"A".repeat(43)}`;
+    const query = new URLSearchParams({ intent: "link", ticket, return: "http://127.0.0.1:9999/cb" });
+    expect((await exports.default.fetch(`https://moneta.test/v1/oauth/github/start?${query}`, { redirect: "manual" })).status).toBe(401);
+    expect(await leftovers(userKey)).toEqual(nothing);
+  });
+
+  it("refuses a sign-in code and creates no storage", async () => {
+    const userKey = strangerKey();
+    const response = await exports.default.fetch("https://moneta.test/v1/session", { method: "POST", body: JSON.stringify({ code: `${userKey}.${"A".repeat(43)}` }) });
+    expect(response.status).toBe(401);
+    expect(await leftovers(userKey)).toEqual(nothing);
+  });
+
+  it("wipes the storage and the alarm of an object left by an earlier version", async () => {
+    const userKey = strangerKey();
+    await leaveJunk(userKey);
+    expect((await leftovers(userKey)).alarm).not.toBeNull();
+    expect((await me(`Bearer ${strangerToken(userKey)}`)).status).toBe(401);
+    expect(await leftovers(userKey)).toEqual(nothing);
+  });
+
+  it("wipes the storage and the alarm of such an object when its alarm fires", async () => {
+    const userKey = strangerKey();
+    await leaveJunk(userKey);
+    await runDurableObjectAlarm(env.USER.getByName(userKey));
+    expect(await leftovers(userKey)).toEqual(nothing);
+  });
+
+  it("keeps the storage of a real user", async () => {
+    const token = await signIn("dev:real-user");
+    const userKey = (token.split(".")[0] ?? "").slice("mt_".length);
+    expect((await me(`Bearer ${strangerToken(userKey)}`)).status).toBe(401);
+    const state = await leftovers(userKey);
+    expect(state.tables).toContain("user");
+    expect(state.alarm).not.toBeNull();
+    expect((await me(`Bearer ${token}`)).status).toBe(200);
   });
 });
