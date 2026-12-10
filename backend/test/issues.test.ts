@@ -58,8 +58,8 @@ async function setup(kind: Provider, grant?: string): Promise<Setup> {
   const signedIn = await exports.default.fetch(`${ORIGIN}/v1/dev/session`, { method: "POST", body: JSON.stringify({ identity: `dev:issues-${counter}` }) });
   const { session } = (await signedIn.json()) as { session: string };
   const email = `issues-${counter}@example.com`;
-  const token = grant ?? `fake-access:${email}`;
-  const linked = await authed(session, "/v1/dev/accounts", "POST", { kind, email, refreshToken: token });
+  const token = `fake-access:${email}`;
+  const linked = await authed(session, "/v1/dev/accounts", "POST", { kind, email, refreshToken: grant ?? `fake-refresh-${kind}~${email}` });
   const { id: accountId } = (await linked.json()) as { id: string };
   return { session, userKey: session.slice("mt_".length).split(".")[0] ?? "", accountId, email, token };
 }

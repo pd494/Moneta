@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { runMigrations } from "../user-do";
+import { outboundFetch } from "../outbound";
 import type { Env } from "../worker";
 import { fakeGithub } from "./github";
 import { FAKE_APNS_MIGRATIONS, FAKE_APNS_PATH, FakeApns } from "./apns";
@@ -43,7 +44,8 @@ export class FakeProviderDO extends DurableObject<Env> {
     this.apns = new FakeApns(ctx.storage.sql);
     this.api = new GoogleCalendarApi(this.store, this.channels);
     const graphStore = new GraphStore(ctx.storage);
-    this.graph = new GraphApi(graphStore, new FakeSubscriptions(graphStore), `${env.PUBLIC_BASE}${FAKE_GRAPH_PATH.slice(0, -1)}`);
+    const fetcher = outboundFetch(env);
+    this.graph = new GraphApi(graphStore, new FakeSubscriptions(graphStore, fetcher), `${env.PUBLIC_BASE}${FAKE_GRAPH_PATH.slice(0, -1)}`, fetcher);
     ctx.blockConcurrencyWhile(async () => {
       runMigrations(ctx.storage, [...FAKE_GOOGLE_MIGRATIONS, ...FAKE_GRAPH_MIGRATIONS, ...FAKE_ISSUE_MIGRATIONS, ...FAKE_APNS_MIGRATIONS]);
     });
@@ -82,7 +84,7 @@ export class FakeProviderDO extends DurableObject<Env> {
   }
 
   private deliver(pings: Ping[]): void {
-    this.ctx.waitUntil(Promise.allSettled(pings.map(({ address, headers }) => fetch(address, { method: "POST", headers }))));
+    this.ctx.waitUntil(Promise.allSettled(pings.map(({ address, headers }) => outboundFetch(this.env)(address, { method: "POST", headers }))));
   }
 
   private queueFailure(body: unknown): Response {

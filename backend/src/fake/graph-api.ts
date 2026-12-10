@@ -107,6 +107,7 @@ export class GraphApi {
     private readonly store: GraphStore,
     private readonly subscriptions: FakeSubscriptions,
     private readonly apiBase: string,
+    private readonly fetcher: typeof fetch,
   ) {
     const events = "me/calendars/:calendarId/events";
     this.routes = [
@@ -161,7 +162,7 @@ export class GraphApi {
     this.touches = [];
     const notifications: Notification[] = this.subscriptions.notificationsFor(touched);
     return Promise.allSettled(
-      notifications.map(({ address, body }) => fetch(address, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })),
+      notifications.map(({ address, body }) => this.fetcher(address, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })),
     );
   }
 

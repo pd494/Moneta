@@ -30,18 +30,21 @@ function checkedExpiry(raw: unknown): number {
   return expiresAt;
 }
 
-async function completeHandshake(address: string): Promise<void> {
+async function completeHandshake(fetcher: typeof fetch, address: string): Promise<void> {
   const token = crypto.randomUUID();
   const url = new URL(address);
   url.searchParams.set("validationToken", token);
-  const reply = await fetch(url, { method: "POST", headers: { "content-type": "text/plain" } }).catch(() => undefined);
+  const reply = await fetcher(url, { method: "POST", headers: { "content-type": "text/plain" } }).catch(() => undefined);
   if (reply === undefined || reply.status !== 200 || (await reply.text()) !== token) {
     throw invalidRequest("Subscription validation request failed. Notification endpoint must respond with 200 OK to validation request.", "ValidationError");
   }
 }
 
 export class FakeSubscriptions {
-  constructor(private readonly store: GraphStore) {}
+  constructor(
+    private readonly store: GraphStore,
+    private readonly fetcher: typeof fetch,
+  ) {}
 
   async create(input: JsonObject, calendarId: string): Promise<JsonObject> {
     const { changeType, notificationUrl, clientState, resource, lifecycleNotificationUrl } = input;
@@ -52,7 +55,7 @@ export class FakeSubscriptions {
       throw invalidRequest(`clientState must be at most ${MAX_CLIENT_STATE_LENGTH} characters.`, "ValidationError");
     }
     const expiresAt = checkedExpiry(input["expirationDateTime"]);
-    await completeHandshake(notificationUrl);
+    await completeHandshake(this.fetcher, notificationUrl);
     const id = crypto.randomUUID();
     const body: JsonObject = {
       "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#subscriptions/$entity",

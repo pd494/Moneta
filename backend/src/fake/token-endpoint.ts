@@ -1,10 +1,11 @@
 import { encodeBase64Url } from "../base64url";
-import { isEmailAddress, isAccountKind, type AccountKind } from "../protocol";
+import { isEmailAddress, isAccountKind, isIssueKind, type AccountKind } from "../protocol";
 
 const ACCESS_TOKEN_SECONDS = 3600;
 const DEAD_REFRESH_TOKEN_PREFIX = "dead";
 export const FAKE_CODE_PREFIX = "fake-";
 export const FAKE_ACCESS_TOKEN_PREFIX = "fake-access:";
+export const FAKE_REFRESH_TOKEN_PREFIX = "fake-refresh-";
 
 function oauthError(error: string, status: number): Response {
   return Response.json({ error }, { status });
@@ -33,16 +34,29 @@ async function authorizationCodeGrant(provider: AccountKind, form: FormData): Pr
     access_token: `${FAKE_ACCESS_TOKEN_PREFIX}${email}`,
     token_type: "Bearer",
     expires_in: ACCESS_TOKEN_SECONDS,
-    ...(provider === "github" || provider === "linear" ? {} : { refresh_token: `fake-refresh-${provider}-${crypto.randomUUID()}` }),
+    refresh_token: isIssueKind(provider) ? issueRefreshToken(provider, email) : `fake-refresh-${provider}-${crypto.randomUUID()}`,
     ...idToken,
   });
 }
 
+function issueRefreshToken(provider: AccountKind, email: string): string {
+  return `${FAKE_REFRESH_TOKEN_PREFIX}${provider}~${email}`;
+}
+
 function refreshTokenGrant(provider: AccountKind, form: FormData): Response {
-  if (provider !== "google" && provider !== "microsoft") return oauthError("unsupported_grant_type", 400);
   const refreshToken = form.get("refresh_token");
   if (typeof refreshToken !== "string" || refreshToken === "") return oauthError("invalid_request", 400);
   if (refreshToken.startsWith(DEAD_REFRESH_TOKEN_PREFIX)) return oauthError("invalid_grant", 400);
+  if (isIssueKind(provider)) {
+    const email = refreshToken.split("~")[1];
+    if (!refreshToken.startsWith(issueRefreshToken(provider, "")) || !isEmailAddress(email)) return oauthError("invalid_grant", 400);
+    return Response.json({
+      access_token: `${FAKE_ACCESS_TOKEN_PREFIX}${email}`,
+      token_type: "Bearer",
+      expires_in: ACCESS_TOKEN_SECONDS,
+      refresh_token: issueRefreshToken(provider, email),
+    });
+  }
   return Response.json({
     access_token: `fake-access-${provider}-${crypto.randomUUID()}`,
     token_type: "Bearer",

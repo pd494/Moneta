@@ -57,6 +57,7 @@ const bearerFailures: Record<Extract<BearerResult, { ok: false }>["reason"], Iss
   notFound: "accountNotFound",
   needsReauth: "needsReauth",
   notBearer: "notAnIssueAccount",
+  providerUnavailable: "providerUnavailable",
 };
 
 function readSource(record: StoredRecord | undefined): Source | undefined {

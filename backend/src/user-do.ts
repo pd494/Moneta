@@ -7,6 +7,7 @@ import { JOB_MIGRATION_STATEMENTS, Jobs } from "./jobs";
 import { githubIssues } from "./github-issues";
 import { ISSUE_MIGRATION_STATEMENTS, Issues, type IssueResult } from "./issues";
 import { linearIssues } from "./linear-issues";
+import { outboundFetch } from "./outbound";
 import { DEVICE_MIGRATION_STATEMENTS, Push } from "./push";
 import { Records, RECORD_MIGRATION_STATEMENTS } from "./records";
 import { Sockets } from "./sockets";
@@ -103,6 +104,7 @@ export class UserDO extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    const fetcher = outboundFetch(env);
     this.records = new Records(ctx.storage);
     this.sockets = new Sockets(ctx);
     this.linkTickets = new LinkTickets(this.sql);
@@ -111,7 +113,7 @@ export class UserDO extends DurableObject<Env> {
       userKey: () => this.storedProfile().userKey,
       apps: providerApps(env),
       vaultKey: env.VAULT_KEY,
-      fetcher: (input, init) => fetch(input, init),
+      fetcher,
       onNeedsReauth: (accountId) => this.announce({ type: "accountNeedsReauth", accountId }),
     });
     this.jobs = new Jobs(ctx.storage, {
@@ -133,7 +135,7 @@ export class UserDO extends DurableObject<Env> {
       calendarApi: env.GOOGLE_CALENDAR_API_BASE,
       hookUrl: `${env.PUBLIC_BASE}/v1/hooks/google`,
       mint: (account) => this.vault.mint(account),
-      fetcher: (input, init) => fetch(input, init),
+      fetcher,
     });
     this.graphSubscriptions = new GraphSubscriptions({
       storage: ctx.storage,
@@ -144,9 +146,8 @@ export class UserDO extends DurableObject<Env> {
       hookUrl: `${env.PUBLIC_BASE}/v1/hooks/graph`,
       mint: (account) => this.vault.mint(account),
       broadcast: (message) => this.announce(message),
-      fetcher: (input, init) => fetch(input, init),
+      fetcher,
     });
-    const fetcher: typeof fetch = (input, init) => fetch(input, init);
     this.issues = new Issues({
       storage: ctx.storage,
       records: this.records,

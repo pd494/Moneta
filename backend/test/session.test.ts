@@ -98,22 +98,13 @@ describe("GET /v1/me", () => {
 });
 
 describe("POST /v1/dev/session", () => {
-  it.each(["production", "unknown"])("is refused when MONETA_ENV is %s", async (deployment) => {
+  it.each(["staging", "production", "unknown"])("is refused when MONETA_ENV is %s", async (deployment) => {
     const locked = { ...env, MONETA_ENV: deployment } as unknown as typeof env;
     const response = await worker.fetch(
       new Request("https://moneta.test/v1/dev/session", { method: "POST", body: JSON.stringify({ identity: "dev:alice" }) }),
       locked,
     );
     expect(response.status).toBe(403);
-  });
-
-  it("is allowed in staging", async () => {
-    const staging = { ...env, MONETA_ENV: "staging" } as typeof env;
-    const response = await worker.fetch(
-      new Request("https://moneta.test/v1/dev/session", { method: "POST", body: JSON.stringify({ identity: "dev:alice" }) }),
-      staging,
-    );
-    expect(response.status).toBe(200);
   });
 
   it.each(["not json", JSON.stringify({}), JSON.stringify({ identity: "google:123" }), JSON.stringify({ identity: "dev:" })])(

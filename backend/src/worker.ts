@@ -41,6 +41,7 @@ export { UserDO } from "./user-do";
 
 export interface Env {
   USER: DurableObjectNamespace<UserDO>;
+  SELF?: Fetcher;
   FAKE_PROVIDER?: DurableObjectNamespace<FakeProviderDO>;
   MONETA_ENV: "dev" | "staging" | "production";
   ROUTING_KEY: string;
@@ -166,7 +167,7 @@ function devToolsEnabled(env: Env): boolean {
 }
 
 async function devSession(request: Request, env: Env): Promise<Response> {
-  if (!devToolsEnabled(env)) return failure("dev sessions are disabled", 403);
+  if (env.MONETA_ENV !== "dev") return failure("dev sessions are disabled", 403);
   const body: unknown = await request.json().catch(() => undefined);
   const identity = parseDevSessionRequest(body);
   if (!identity.ok) return failure(identity.error, 400);

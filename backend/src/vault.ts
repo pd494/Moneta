@@ -8,7 +8,6 @@ import {
   type AccountStatus,
   type AccountSummary,
   type IssueKind,
-  type MintableKind,
   type MintResult,
   type UserKey,
 } from "./protocol";
@@ -39,7 +38,7 @@ export interface ProviderApp {
   clientSecret: string;
 }
 
-export type ProviderApps = Readonly<Record<MintableKind, ProviderApp>>;
+export type ProviderApps = Readonly<Record<AccountKind, ProviderApp>>;
 
 export type VaultEnv = Pick<
   Env,
@@ -50,12 +49,20 @@ export type VaultEnv = Pick<
   | "MICROSOFT_TOKEN_URL"
   | "MICROSOFT_CLIENT_ID"
   | "MICROSOFT_CLIENT_SECRET"
+  | "GITHUB_TOKEN_URL"
+  | "GITHUB_CLIENT_ID"
+  | "GITHUB_CLIENT_SECRET"
+  | "LINEAR_TOKEN_URL"
+  | "LINEAR_CLIENT_ID"
+  | "LINEAR_CLIENT_SECRET"
 >;
 
 export function providerApps(env: VaultEnv): ProviderApps {
   return {
     google: { tokenUrl: env.GOOGLE_TOKEN_URL, clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET },
     microsoft: { tokenUrl: env.MICROSOFT_TOKEN_URL, clientId: env.MICROSOFT_CLIENT_ID, clientSecret: env.MICROSOFT_CLIENT_SECRET },
+    github: { tokenUrl: env.GITHUB_TOKEN_URL, clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET },
+    linear: { tokenUrl: env.LINEAR_TOKEN_URL, clientId: env.LINEAR_CLIENT_ID, clientSecret: env.LINEAR_CLIENT_SECRET },
   };
 }
 
@@ -129,7 +136,8 @@ type ProviderReply =
 function parseProviderReply(succeeded: boolean, payload: unknown): ProviderReply {
   if (typeof payload !== "object" || payload === null) return { tag: "unavailable" };
   const { access_token, expires_in, refresh_token, error } = payload as Record<string, unknown>;
-  if (!succeeded) return error === "invalid_grant" ? { tag: "invalidGrant" } : { tag: "unavailable" };
+  if (error === "invalid_grant" || error === "bad_refresh_token") return { tag: "invalidGrant" };
+  if (!succeeded) return { tag: "unavailable" };
   if (typeof access_token !== "string" || access_token === "") return { tag: "unavailable" };
   if (typeof expires_in !== "number" || !Number.isFinite(expires_in) || expires_in <= 0) return { tag: "unavailable" };
   const rotatedRefreshToken = typeof refresh_token === "string" && refresh_token !== "" ? refresh_token : null;
@@ -140,7 +148,7 @@ type Exchange = MintResult | "grantReplaced";
 
 export type BearerResult =
   | { ok: true; kind: IssueKind; token: string; reject: () => void }
-  | { ok: false; reason: "notFound" | "needsReauth" | "notBearer" };
+  | { ok: false; reason: "notFound" | "needsReauth" | "notBearer" | "providerUnavailable" };
 
 export interface VaultOptions {
   storage: DurableObjectStorage;
@@ -193,6 +201,12 @@ export class Vault {
   }
 
   mint(id: AccountId): Promise<MintResult> {
+    const account = this.find(id);
+    if (account !== null && !isMintable(account.kind)) return Promise.resolve({ ok: false, reason: "notMintable" });
+    return this.fresh(id);
+  }
+
+  private fresh(id: AccountId): Promise<MintResult> {
     const running = this.inflight.get(id);
     if (running !== undefined) return running;
     const started = this.settle(id).finally(() => this.inflight.delete(id));
@@ -204,8 +218,9 @@ export class Vault {
     const account = this.find(id);
     if (account === null) return { ok: false, reason: "notFound" };
     if (isMintable(account.kind)) return { ok: false, reason: "notBearer" };
-    if (account.status === "needsReauth") return { ok: false, reason: "needsReauth" };
-    const token = await this.open(account.id, account.refresh);
+    const minted = await this.fresh(id);
+    if (!minted.ok) return { ok: false, reason: minted.reason === "providerUnavailable" ? "providerUnavailable" : "needsReauth" };
+    const token = minted.token.accessToken;
     const reject = () => {
       if (this.markNeedsReauth(account)) this.options.onNeedsReauth(account.id);
     };
@@ -216,7 +231,6 @@ export class Vault {
     for (;;) {
       const account = this.find(id);
       if (account === null) return { ok: false, reason: "notFound" };
-      if (!isMintable(account.kind)) return { ok: false, reason: "notMintable" };
       if (account.status === "needsReauth") return { ok: false, reason: "needsReauth" };
       if (account.cached !== null && isReusable(account.cached)) return { ok: true, token: account.cached };
       const exchange = await this.exchange(account, account.kind);
@@ -224,7 +238,7 @@ export class Vault {
     }
   }
 
-  private async exchange(account: StoredAccount, kind: MintableKind): Promise<Exchange> {
+  private async exchange(account: StoredAccount, kind: AccountKind): Promise<Exchange> {
     const refreshToken = await this.open(account.id, account.refresh);
     const reply = await this.callProvider(this.options.apps[kind], refreshToken);
     if (reply.tag === "unavailable") return { ok: false, reason: "providerUnavailable" };
@@ -246,7 +260,7 @@ export class Vault {
       client_secret: app.clientSecret,
     });
     try {
-      const response = await this.options.fetcher(app.tokenUrl, { method: "POST", body });
+      const response = await this.options.fetcher(app.tokenUrl, { method: "POST", body, headers: { accept: "application/json" } });
       const payload: unknown = await response.json().catch(() => undefined);
       return parseProviderReply(response.ok, payload);
     } catch {

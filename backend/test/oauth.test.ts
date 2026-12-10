@@ -129,7 +129,7 @@ describe("starting an authorization", () => {
     expect(authorizeUrl.pathname).toBe("/fake/oauth/google/authorize");
     expect(searchParams.get("code_challenge_method")).toBe("S256");
     expect(searchParams.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(searchParams.get("scope")).toBe("openid email https://www.googleapis.com/auth/calendar");
+    expect(searchParams.get("scope")).toBe("openid email https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly https://www.googleapis.com/auth/directory.readonly");
     expect(searchParams.get("access_type")).toBe("offline");
     expect(searchParams.get("prompt")).toBe("consent");
     expect(searchParams.get("redirect_uri")).toBe(`${ORIGIN}/v1/oauth/google/callback`);
