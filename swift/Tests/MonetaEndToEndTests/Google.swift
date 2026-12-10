@@ -30,6 +30,20 @@ func rejects<T>(_ status: Int, _ reason: String? = nil, _ run: () async throws -
     }
 }
 
+func mint(_ kind: String) async throws -> String {
+    let environment = ProcessInfo.processInfo.environment
+    let backend = try #require(environment["MONETA_BACKEND"].flatMap { URL(string: $0) })
+    let session = try #require(Moneta.storedSession(file: environment["MONETA_SESSION_FILE"]))
+    let me = try await request("GET", backend.appending(path: "v1/me"), bearer: session).object
+    var account: String?
+    for entry in me["accounts"] as? [Object] ?? [] where entry["kind"] as? String == kind {
+        account = entry["id"] as? String
+        break
+    }
+    let minted = try await request("POST", backend.appending(path: "v1/accounts/\(try #require(account))/token"), bearer: session).object
+    return try #require(minted["accessToken"] as? String)
+}
+
 struct Google {
     let moneta: Moneta
     let token: String
@@ -40,14 +54,7 @@ struct Google {
         let environment = ProcessInfo.processInfo.environment
         backend = try #require(environment["MONETA_BACKEND"].flatMap { URL(string: $0) })
         session = try #require(Moneta.storedSession(file: environment["MONETA_SESSION_FILE"]))
-        let me = try await request("GET", backend.appending(path: "v1/me"), bearer: session).object
-        var account: String?
-        for entry in me["accounts"] as? [Object] ?? [] where entry["kind"] as? String == "google" {
-            account = entry["id"] as? String
-            break
-        }
-        let minted = try await request("POST", backend.appending(path: "v1/accounts/\(try #require(account))/token"), bearer: session).object
-        token = try #require(minted["accessToken"] as? String)
+        token = try await mint("google")
         moneta = Moneta(backend: backend)
     }
 

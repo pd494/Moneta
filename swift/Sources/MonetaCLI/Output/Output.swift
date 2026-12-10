@@ -51,6 +51,10 @@ extension Contact {
     var line: String { [email, name ?? "-", photo?.absoluteString ?? "-"].joined(separator: "\t") }
 }
 
+extension Issue {
+    var line: String { [id, kind.rawValue, state, assignee ?? "-", url.absoluteString, title].joined(separator: "\t") }
+}
+
 extension Account {
     var line: String { [id, kind.rawValue, email, status].joined(separator: "\t") }
 }

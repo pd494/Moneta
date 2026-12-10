@@ -4,8 +4,7 @@ package actor Moneta {
     let backend: URL
     let sessionFile: String?
     var session: String?
-    var googleAccount: String?
-    var googleToken: (value: String, expires: Date)?
+    var tokens: [AccountKind: (value: String, expires: Date)] = [:]
     var contactsWarm = false
 
     package init(backend: URL, sessionFile: String? = ProcessInfo.processInfo.environment["MONETA_SESSION_FILE"]) {
@@ -18,20 +17,17 @@ package actor Moneta {
         _ method: String, _ path: String, query: [String: String] = [:], body: JSON? = nil,
         base: String = "https://www.googleapis.com/calendar/v3/", as type: T.Type
     ) async throws -> T {
-        if googleAccount == nil { googleAccount = try await accounts().first { $0.kind == .google }?.id }
-        guard let account = googleAccount else { throw HTTPError(404, "no Google account is linked") }
-        let bearer: String
-        if let cached = googleToken, cached.expires > .now.addingTimeInterval(60) {
-            bearer = cached.value
-        } else {
-            let minted = try await backendSend("POST", "v1/accounts/\(account)/token", as: Minted.self)
-            googleToken = (minted.accessToken, Date(timeIntervalSince1970: minted.expiresAt / 1000))
-            bearer = minted.accessToken
+        try await send(method, URL(string: base + path)!, query: query, bearer: accessToken(for: .google), provider: "Google", body: body, as: type)
+    }
+
+    func accessToken(for kind: AccountKind) async throws -> String {
+        if let cached = tokens[kind], cached.expires > .now.addingTimeInterval(60) { return cached.value }
+        guard let account = try await accounts().first(where: { $0.kind == kind }) else {
+            throw HTTPError(404, "no \(kind.rawValue) account is linked")
         }
-        var url = URLComponents(string: base + path)!
-        if !query.isEmpty { url.queryItems = (url.queryItems ?? []) + query.map { URLQueryItem(name: $0, value: $1) } }
-        url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        return try await send(method, url.url!, bearer: bearer, body: body, as: type)
+        let minted = try await backendSend("POST", "v1/accounts/\(account.id)/token", as: Minted.self)
+        tokens[kind] = (minted.accessToken, Date(timeIntervalSince1970: minted.expiresAt / 1000))
+        return minted.accessToken
     }
 
     func google(_ method: String, _ path: String, query: [String: String] = [:], body: JSON? = nil) async throws {

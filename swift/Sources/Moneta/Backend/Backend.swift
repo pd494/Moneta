@@ -91,8 +91,7 @@ extension Moneta {
 
     func store(_ token: String?) throws {
         session = token
-        googleToken = nil
-        googleAccount = nil
+        tokens = [:]
         if let file = sessionFile {
             try? FileManager.default.removeItem(atPath: file)
             guard let token else { return }
