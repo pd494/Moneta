@@ -1,4 +1,4 @@
-import type { ChannelId, SubscriptionId } from "./protocol";
+import type { ChannelId, DeviceToken, SubscriptionId } from "./protocol";
 
 export interface JobPayloads {
   renewChannel: { channelId: ChannelId };
@@ -6,6 +6,7 @@ export interface JobPayloads {
   gcTombstones: Record<string, never>;
   pollIssues: Record<string, never>;
   closeIssue: { todoId: string };
+  pushDevice: { token: DeviceToken; type: string };
 }
 
 export type JobKind = keyof JobPayloads;
@@ -41,6 +42,7 @@ const keyOf: { [K in JobKind]: (payload: JobPayloads[K]) => string } = {
   gcTombstones: () => "",
   pollIssues: () => "",
   closeIssue: (payload) => payload.todoId,
+  pushDevice: (payload) => payload.token,
 };
 
 function parseScheduled(row: JobRow): Scheduled | undefined {
@@ -54,6 +56,9 @@ function parseScheduled(row: JobRow): Scheduled | undefined {
   if (row.kind === "renewSubscription" && typeof subscriptionId === "string") return { kind: row.kind, payload: { subscriptionId: subscriptionId as SubscriptionId } };
   const todoId = "todoId" in payload ? payload.todoId : undefined;
   if (row.kind === "closeIssue" && typeof todoId === "string") return { kind: row.kind, payload: { todoId } };
+  const token = "token" in payload ? payload.token : undefined;
+  const type = "type" in payload ? payload.type : undefined;
+  if (row.kind === "pushDevice" && typeof token === "string" && typeof type === "string") return { kind: row.kind, payload: { token: token as DeviceToken, type } };
   return undefined;
 }
 
@@ -69,6 +74,8 @@ function dispatch(handlers: JobHandlers, job: Scheduled): Promise<number | null>
       return handlers.pollIssues(job.payload);
     case "closeIssue":
       return handlers.closeIssue(job.payload);
+    case "pushDevice":
+      return handlers.pushDevice(job.payload);
   }
 }
 

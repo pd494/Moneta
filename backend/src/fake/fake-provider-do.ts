@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { runMigrations } from "../user-do";
 import type { Env } from "../worker";
 import { fakeGithub } from "./github";
+import { FAKE_APNS_MIGRATIONS, FAKE_APNS_PATH, FakeApns } from "./apns";
 import { GoogleCalendarApi } from "./google-api";
 import { FakeChannels, type Ping } from "./google-channels";
 import { CalendarStore, FAKE_GOOGLE_MIGRATIONS } from "./google-store";
@@ -31,6 +32,7 @@ export class FakeProviderDO extends DurableObject<Env> {
   private readonly channels: FakeChannels;
   private readonly graph: GraphApi;
   private readonly issues: IssueStore;
+  private readonly apns: FakeApns;
   private readonly queuedFailures: number[] = [];
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -38,16 +40,18 @@ export class FakeProviderDO extends DurableObject<Env> {
     this.store = new CalendarStore(ctx.storage);
     this.channels = new FakeChannels(ctx.storage.sql);
     this.issues = new IssueStore(ctx.storage.sql);
+    this.apns = new FakeApns(ctx.storage.sql);
     this.api = new GoogleCalendarApi(this.store, this.channels);
     const graphStore = new GraphStore(ctx.storage);
     this.graph = new GraphApi(graphStore, new FakeSubscriptions(graphStore), `${env.PUBLIC_BASE}${FAKE_GRAPH_PATH.slice(0, -1)}`);
     ctx.blockConcurrencyWhile(async () => {
-      runMigrations(ctx.storage, [...FAKE_GOOGLE_MIGRATIONS, ...FAKE_GRAPH_MIGRATIONS, ...FAKE_ISSUE_MIGRATIONS]);
+      runMigrations(ctx.storage, [...FAKE_GOOGLE_MIGRATIONS, ...FAKE_GRAPH_MIGRATIONS, ...FAKE_ISSUE_MIGRATIONS, ...FAKE_APNS_MIGRATIONS]);
     });
   }
 
   override async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
+    if (pathname.startsWith(FAKE_APNS_PATH)) return this.apns.handle(request);
     if (pathname === FAKE_ISSUES_CONTROL_PATH) return controlIssues(this.issues, await request.json().catch(() => undefined));
     if (pathname.startsWith(FAKE_GITHUB_PATH)) return fakeGithub(this.issues, request, pathname.slice(FAKE_GITHUB_PATH.length));
     if (pathname.startsWith(FAKE_GRAPH_PATH)) return this.fetchGraph(request, pathname.slice(FAKE_GRAPH_PATH.length));

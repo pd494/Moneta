@@ -6,6 +6,8 @@ import {
   parseAccountId,
   parseAccountKind,
   parseDevSessionRequest,
+  parseDevice,
+  parseDeviceToken,
   parseGoogleHook,
   parseGraphNotifications,
   parseGrantRequest,
@@ -64,6 +66,11 @@ export interface Env {
   LINEAR_CLIENT_ID: string;
   LINEAR_CLIENT_SECRET: string;
   LINEAR_API_URL: string;
+  APNS_BASE: string;
+  APNS_SANDBOX_BASE: string;
+  APNS_TEAM_ID: string;
+  APNS_KEY_ID: string;
+  APNS_KEY: string;
 }
 
 type PendingUser = ReturnType<DurableObjectStub<UserDO>["authenticate"]>;
@@ -77,6 +84,8 @@ const routes = new Map<string, Route>([
   ["GET /v1/records", getRecords],
   ["GET /v1/issues/search", searchIssues],
   ["POST /v1/issues/import", importIssue],
+  ["POST /v1/devices", postDevice],
+  ["GET /v1/devices", (request, env) => asUser(request, env, async (user) => Response.json({ devices: await user.listDevices() }))],
   ["GET /v1/socket", openSocket],
   ["POST /v1/hooks/google", postGoogleHook],
   ["POST /v1/hooks/graph", postGraphHook],
@@ -88,6 +97,7 @@ const routes = new Map<string, Route>([
 const paramRoutes: readonly { method: string; pattern: RegExp; handle: ParamRoute }[] = [
   { method: "POST", pattern: /^\/v1\/accounts\/([^/]+)\/token$/, handle: mintToken },
   { method: "POST", pattern: /^\/v1\/accounts\/([^/]+)\/watch$/, handle: watchAccount },
+  { method: "DELETE", pattern: /^\/v1\/devices\/([^/]+)$/, handle: deleteDevice },
   { method: "DELETE", pattern: /^\/v1\/accounts\/([^/]+)$/, handle: deleteAccount },
   { method: "GET", pattern: /^\/v1\/oauth\/([^/]+)\/start$/, handle: oauthStart },
   { method: "POST", pattern: /^\/v1\/oauth\/([^/]+)\/link-ticket$/, handle: oauthLinkTicket },
@@ -232,6 +242,24 @@ function watchAccount(request: Request, env: Env, rawId: string): Promise<Respon
     if (result.reason === "notFound") return failure("account not found", 404);
     if (result.reason === "notCalendar") return failure("only google and microsoft accounts have calendar notifications", 400);
     return failure("provider unavailable", 502);
+  });
+}
+
+async function postDevice(request: Request, env: Env): Promise<Response> {
+  const body: unknown = await request.json().catch(() => undefined);
+  return asUser(request, env, async (user) => {
+    const device = parseDevice(body);
+    if (!device.ok) return rejectAfterAuthenticating(user, device.error);
+    return Response.json({ device: await user.registerDevice(device.value) });
+  });
+}
+
+function deleteDevice(request: Request, env: Env, rawToken: string): Promise<Response> {
+  const token = parseDeviceToken(rawToken);
+  return asUser(request, env, async (user) => {
+    if (!token.ok) return rejectAfterAuthenticating(user, token.error);
+    await user.removeDevice(token.value);
+    return new Response(null, { status: 204 });
   });
 }
 

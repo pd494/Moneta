@@ -16,6 +16,10 @@ export class Sockets {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  hasOpen(): boolean {
+    return this.state.getWebSockets().length > 0;
+  }
+
   broadcast(message: SocketMessage): void {
     const payload = encode(message);
     for (const socket of this.state.getWebSockets()) {

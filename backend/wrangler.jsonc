@@ -29,7 +29,12 @@
         "LINEAR_TOKEN_URL": "http://localhost:8787/fake/oauth/linear/token",
         "LINEAR_CLIENT_ID": "dev-linear-client",
         "LINEAR_CLIENT_SECRET": "dev-linear-secret",
-        "LINEAR_API_URL": "http://localhost:8787/fake/linear/graphql"
+        "LINEAR_API_URL": "http://localhost:8787/fake/linear/graphql",
+        "APNS_BASE": "http://localhost:8787/fake/apns",
+        "APNS_SANDBOX_BASE": "http://localhost:8787/fake/apns",
+        "APNS_TEAM_ID": "DEVTEAM001",
+        "APNS_KEY_ID": "DEVKEY0001",
+        "APNS_KEY": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQge8QLmdi6UyRQfy6h\nEkA8Y3njfu+OX4gn6kz0227L8LChRANCAAQHq3PCu43x1VuTDcX+4WOY4ZdLozIq\n0aoT3NsvLoYIDcRCWpukmrWvBOkwChVSuqjtMY8YqPCCpLBIREZpagl4\n-----END PRIVATE KEY-----\n"
       },
       "durable_objects": {
         "bindings": [
@@ -53,6 +58,8 @@
         "LINEAR_AUTHORIZE_URL": "https://linear.app/oauth/authorize",
         "LINEAR_TOKEN_URL": "https://api.linear.app/oauth/token",
         "LINEAR_API_URL": "https://api.linear.app/graphql",
+        "APNS_BASE": "https://api.push.apple.com",
+        "APNS_SANDBOX_BASE": "https://api.sandbox.push.apple.com",
         "PUBLIC_BASE": "https://moneta-staging.workers.dev",
         "GOOGLE_TOKEN_URL": "https://oauth2.googleapis.com/token",
         "MICROSOFT_TOKEN_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
@@ -81,6 +88,8 @@
         "LINEAR_AUTHORIZE_URL": "https://linear.app/oauth/authorize",
         "LINEAR_TOKEN_URL": "https://api.linear.app/oauth/token",
         "LINEAR_API_URL": "https://api.linear.app/graphql",
+        "APNS_BASE": "https://api.push.apple.com",
+        "APNS_SANDBOX_BASE": "https://api.sandbox.push.apple.com",
         "PUBLIC_BASE": "https://api.moneta.app",
         "GOOGLE_TOKEN_URL": "https://oauth2.googleapis.com/token",
         "MICROSOFT_TOKEN_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/token",

@@ -39,6 +39,16 @@ export type ChangesResponse = RecordChanges | { resync: true };
 export type AccountId = Brand<string, "AccountId">;
 export type RemoteCalendarId = Brand<string, "RemoteCalendarId">;
 export type ChannelId = Brand<string, "ChannelId">;
+export type DeviceToken = Brand<string, "DeviceToken">;
+export type DevicePlatform = "ios" | "macos";
+export type ApnsEnvironment = "sandbox" | "production";
+
+export interface Device {
+  token: DeviceToken;
+  platform: DevicePlatform;
+  environment: ApnsEnvironment;
+  bundleId: string;
+}
 export type SubscriptionId = Brand<string, "SubscriptionId">;
 
 export type ChannelTarget = { kind: "list" } | { kind: "events"; calendar: RemoteCalendarId };
@@ -180,6 +190,8 @@ const USER_KEY_PATTERN = /^[0-9a-f]{64}$/;
 const BEARER_TOKEN_PATTERN = /^Bearer mt_([0-9a-f]{64})\.([A-Za-z0-9_-]{43})$/;
 const MAX_PATCHES_PER_REQUEST = 200;
 const RECORD_KINDS: readonly RecordKind[] = ["todo", "list", "todoOccurrence", "settings"];
+const DEVICE_TOKEN_PATTERN = /^[0-9a-f]{32,200}$/;
+const BUNDLE_ID_PATTERN = /^[A-Za-z0-9.-]{1,155}$/;
 const RECORD_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 const OCCURRENCE_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}:(\d{4}-\d{2}-\d{2})$/;
 const SETTINGS_ID = "user";
@@ -485,4 +497,21 @@ export function parseIssueImport(body: unknown): ParseResult<IssueImportRequest>
   if (typeof body["ref"] !== "string") return { ok: false, error: "ref is required" };
   if (typeof listId !== "string" || !RECORD_ID_PATTERN.test(listId)) return { ok: false, error: "listId is malformed" };
   return { ok: true, value: { account: account.value, ref: body["ref"], listId } };
+}
+
+export function parseDeviceToken(raw: string): ParseResult<DeviceToken> {
+  const token = raw.toLowerCase();
+  if (!DEVICE_TOKEN_PATTERN.test(token)) return { ok: false, error: "token must be 32 to 200 hex characters" };
+  return { ok: true, value: token as DeviceToken };
+}
+
+export function parseDevice(body: unknown): ParseResult<Device> {
+  if (!isJsonObject(body)) return { ok: false, error: "body must be an object" };
+  const { platform, environment, bundleId } = body;
+  const token = parseDeviceToken(typeof body["token"] === "string" ? body["token"] : "");
+  if (!token.ok) return token;
+  if (platform !== "ios" && platform !== "macos") return { ok: false, error: "platform must be ios or macos" };
+  if (environment !== "sandbox" && environment !== "production") return { ok: false, error: "environment must be sandbox or production" };
+  if (typeof bundleId !== "string" || !BUNDLE_ID_PATTERN.test(bundleId)) return { ok: false, error: "bundleId is malformed" };
+  return { ok: true, value: { token: token.value, platform, environment, bundleId } };
 }

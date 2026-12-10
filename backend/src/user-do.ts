@@ -7,6 +7,7 @@ import { JOB_MIGRATION_STATEMENTS, Jobs } from "./jobs";
 import { githubIssues } from "./github-issues";
 import { ISSUE_MIGRATION_STATEMENTS, Issues, type IssueResult } from "./issues";
 import { linearIssues } from "./linear-issues";
+import { DEVICE_MIGRATION_STATEMENTS, Push } from "./push";
 import { Records, RECORD_MIGRATION_STATEMENTS } from "./records";
 import { Sockets } from "./sockets";
 import { providerApps, Vault, VAULT_MIGRATION_STATEMENTS } from "./vault";
@@ -25,6 +26,8 @@ import {
   type MeResponse,
   type MintResult,
   type ChannelId,
+  type Device,
+  type DeviceToken,
   type GraphNotification,
   type PatchAck,
   type RecordPatch,
@@ -66,6 +69,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 6, statements: [...JOB_MIGRATION_STATEMENTS, ...CHANNEL_MIGRATION_STATEMENTS] },
   { version: 7, statements: GRAPH_SUBSCRIPTION_MIGRATION_STATEMENTS },
   { version: 8, statements: ISSUE_MIGRATION_STATEMENTS },
+  { version: 9, statements: DEVICE_MIGRATION_STATEMENTS },
 ];
 
 const TOMBSTONE_GC_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -94,6 +98,7 @@ export class UserDO extends DurableObject<Env> {
   private readonly channels: Channels;
   private readonly graphSubscriptions: GraphSubscriptions;
   private readonly issues: Issues;
+  private readonly push: Push;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -107,13 +112,14 @@ export class UserDO extends DurableObject<Env> {
       apps: providerApps(env),
       vaultKey: env.VAULT_KEY,
       fetcher: (input, init) => fetch(input, init),
-      onNeedsReauth: (accountId) => this.sockets.broadcast({ type: "accountNeedsReauth", accountId }),
+      onNeedsReauth: (accountId) => this.announce({ type: "accountNeedsReauth", accountId }),
     });
     this.jobs = new Jobs(ctx.storage, {
       renewChannel: ({ channelId }) => this.channels.renew(channelId),
       renewSubscription: ({ subscriptionId }) => this.graphSubscriptions.renew(subscriptionId),
       pollIssues: () => this.issues.poll(),
       closeIssue: ({ todoId }) => this.issues.closeUpstream(todoId),
+      pushDevice: (job) => this.push.deliver(job),
       gcTombstones: async () => {
         this.records.collectTombstones(Date.now());
         return Date.now() + TOMBSTONE_GC_INTERVAL_MS;
@@ -137,7 +143,7 @@ export class UserDO extends DurableObject<Env> {
       graphApi: env.GRAPH_API_BASE,
       hookUrl: `${env.PUBLIC_BASE}/v1/hooks/graph`,
       mint: (account) => this.vault.mint(account),
-      broadcast: (message) => this.sockets.broadcast(message),
+      broadcast: (message) => this.announce(message),
       fetcher: (input, init) => fetch(input, init),
     });
     const fetcher: typeof fetch = (input, init) => fetch(input, init);
@@ -148,6 +154,13 @@ export class UserDO extends DurableObject<Env> {
       vault: this.vault,
       sources: { github: githubIssues(env.GITHUB_API_BASE, fetcher), linear: linearIssues(env.LINEAR_API_URL, fetcher) },
       commit: (patches) => this.commit(patches),
+    });
+    this.push = new Push({
+      storage: ctx.storage,
+      jobs: this.jobs,
+      credentials: { teamId: env.APNS_TEAM_ID, keyId: env.APNS_KEY_ID, privateKey: env.APNS_KEY },
+      bases: { production: env.APNS_BASE, sandbox: env.APNS_SANDBOX_BASE },
+      fetcher,
     });
     ctx.blockConcurrencyWhile(async () => {
       runMigrations(ctx.storage);
@@ -171,7 +184,7 @@ export class UserDO extends DurableObject<Env> {
   async authenticate(secret: string): Promise<AuthedUser> {
     const profile = await this.profileFor(secret);
     if (profile === null) throw new Error(UNAUTHORIZED_MESSAGE);
-    return new AuthedUser(profile, this.records, (patches) => this.commit(patches), this.vault, this.linkTickets, this.channels, this.graphSubscriptions, this.issues);
+    return new AuthedUser(profile, this.records, (patches) => this.commit(patches), this.vault, this.linkTickets, this.channels, this.graphSubscriptions, this.issues, this.push);
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -181,7 +194,7 @@ export class UserDO extends DurableObject<Env> {
   }
 
   broadcast(message: SocketMessage): void {
-    this.sockets.broadcast(message);
+    this.announce(message);
   }
 
   override webSocketMessage(socket: WebSocket): void {
@@ -191,7 +204,7 @@ export class UserDO extends DurableObject<Env> {
   receiveGoogleHook(channelId: ChannelId, state: "sync" | "changed"): boolean {
     const channel = this.channels.find(channelId);
     if (channel === undefined) return false;
-    if (state === "changed") this.sockets.broadcast(dirtyMessage(channel));
+    if (state === "changed") this.announce(dirtyMessage(channel));
     return true;
   }
 
@@ -211,8 +224,13 @@ export class UserDO extends DurableObject<Env> {
     const before = this.records.currentSeq();
     const acks = this.records.apply(patches, Date.now());
     const changes = this.records.changesAfter(before);
-    if (changes.records.length > 0) this.sockets.broadcast({ type: "records", ...changes });
+    if (changes.records.length > 0) this.announce({ type: "records", ...changes });
     return acks;
+  }
+
+  private announce(message: SocketMessage): void {
+    if (!this.sockets.hasOpen()) this.push.notify(message.type).catch((error: unknown) => console.error("scheduling pushes failed", error));
+    this.sockets.broadcast(message);
   }
 
   private async profileFor(secret: string): Promise<UserProfile | null> {
@@ -239,6 +257,7 @@ export class AuthedUser extends RpcTarget {
     private readonly channels: Channels,
     private readonly graphSubscriptions: GraphSubscriptions,
     private readonly issues: Issues,
+    private readonly push: Push,
   ) {
     super();
   }
@@ -273,6 +292,19 @@ export class AuthedUser extends RpcTarget {
     const acks = this.commit(patches);
     await this.issues.todosCompleted(patches);
     return acks;
+  }
+
+  registerDevice(device: Device): Device {
+    this.push.register(device);
+    return device;
+  }
+
+  removeDevice(token: DeviceToken): void {
+    this.push.unregister(token);
+  }
+
+  listDevices(): Device[] {
+    return this.push.list();
   }
 
   searchIssues(request: IssueSearchRequest): Promise<IssueResult<IssueSnapshot[]>> {
