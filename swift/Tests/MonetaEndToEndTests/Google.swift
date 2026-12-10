@@ -65,7 +65,13 @@ struct Google {
     }
 
     func items(_ path: String) async throws -> [Object] {
-        try await get(path)["items"] as? [Object] ?? []
+        var items: [Object] = []
+        var page = try await get(path)
+        while true {
+            items += page["items"] as? [Object] ?? []
+            guard let token = page["nextPageToken"] as? String else { return items }
+            page = try await get(path + (path.contains("?") ? "&" : "?") + "pageToken=" + token)
+        }
     }
 
     func get(_ path: String, base: String = "https://www.googleapis.com/calendar/v3/") async throws -> Object {

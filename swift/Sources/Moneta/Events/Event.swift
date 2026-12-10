@@ -79,4 +79,8 @@ extension Calendar {
     package func adding(days: Int, to date: Date) -> Date {
         self.date(byAdding: .day, value: days, to: date)!
     }
+
+    func days(from start: Date, to end: Date) -> Int {
+        dateComponents([.day], from: startOfDay(for: start), to: startOfDay(for: end)).day!
+    }
 }

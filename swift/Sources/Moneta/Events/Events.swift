@@ -12,6 +12,15 @@ package struct EventEdit {
     package var startZone: TimeZone?
     package var endZone: TimeZone?
     package var calendar: String?
+    package var recurrence: [String]?
+    package var every: Int?
+    package var days: [String]?
+    package var until: Date?
+    package var count: Int?
+    package var anchor: Date?
+    package var excluding: [Date] = []
+
+    package var repeats: Bool { recurrence != nil || every != nil || days != nil || until != nil || count != nil }
 
     package init() {}
 }
@@ -67,14 +76,26 @@ extension Moneta {
         }
     }
 
-    package func editEvent(_ id: String, in calendar: String, _ edit: EventEdit) async throws -> Event {
-        let current = try await event(id, in: calendar)
-        if current.status == "cancelled" { throw HTTPError(410, "the event was deleted", reason: "deleted") }
-        return try await patch(current, in: calendar, edit)
+    package func editEvent(_ id: String, in calendar: String, scope: Scope = .this, _ edit: EventEdit) async throws -> Event {
+        let instance = try await live(id, in: calendar)
+        if scope == .this {
+            if edit.repeats, instance.recurringEventId != nil {
+                throw HTTPError(400, "a repeat change on one occurrence needs scope following or all", reason: "invalid")
+            }
+            return try await patch(instance, in: calendar, edit)
+        }
+        if scope == .following, let edited = try await editFollowing(instance, in: calendar, edit) { return edited }
+        let series = try await event(instance.recurringEventId ?? id, in: calendar)
+        return try await applyToSeries(edit, dragged: instance, onto: series, in: calendar)
     }
 
-    package func deleteEvent(_ id: String, in calendar: String) async throws {
-        try await google("DELETE", "calendars/\(segment(calendar))/events/\(segment(id))", query: ["sendUpdates": "none"])
+    package func deleteEvent(_ id: String, in calendar: String, scope: Scope = .this) async throws {
+        let instance = try await live(id, in: calendar)
+        if scope == .following, let tail = try await split(instance, in: calendar) {
+            return try await setRecurrence(tail.old, of: tail.series, in: calendar)
+        }
+        let target = scope == .this ? id : instance.recurringEventId ?? id
+        try await google("DELETE", "calendars/\(segment(calendar))/events/\(segment(target))", query: ["sendUpdates": "none"])
     }
 
     package func importEvents(_ text: String, into calendar: String) async throws -> [Event] {
@@ -91,7 +112,13 @@ extension Moneta {
         return imported
     }
 
-    private func patch(_ event: Event, in calendar: String, _ edit: EventEdit) async throws -> Event {
+    private func live(_ id: String, in calendar: String) async throws -> Event {
+        let event = try await event(id, in: calendar)
+        if event.status == "cancelled" { throw HTTPError(410, "the event was deleted", reason: "deleted") }
+        return event
+    }
+
+    func patch(_ event: Event, in calendar: String, _ edit: EventEdit) async throws -> Event {
         var event = event
         let body = try await fields(of: edit, current: event)
         if !body.isEmpty {
@@ -104,7 +131,7 @@ extension Moneta {
         return event
     }
 
-    private func call(
+    func call(
         _ method: String, _ calendar: String, _ path: String = "", query: [String: String] = [:], body: JSON? = nil, write: Bool = false
     ) async throws -> Event {
         var query = query
@@ -120,12 +147,13 @@ extension Moneta {
         for (key, value) in [("location", edit.location), ("description", edit.description)] {
             if let value { fields[key] = value.isEmpty ? .null : .string(value) }
         }
-        if current == nil || edit.start != nil || edit.end != nil || edit.length != nil || edit.allDay != nil || edit.startZone != nil || edit.endZone != nil {
+        if current == nil || edit.start != nil || edit.end != nil || edit.length != nil || edit.allDay != nil || edit.startZone != nil || edit.endZone != nil || edit.repeats {
             async let zone = timeZone()
             async let length = google("GET", "users/me/settings/defaultEventLength", as: Setting.self)
             let times = try times(of: edit, current: current, userZone: await zone, defaultLength: Int(await length.value)!)
             fields["start"] = times.start
             fields["end"] = times.end
+            if let recurrence = times.recurrence { fields["recurrence"] = try JSON(recurrence) }
             if current?.start.isDay == true, edit.allDay == false {
                 fields["reminders"] = ["useDefault": .bool(true), "overrides": .null]
             }
@@ -134,7 +162,7 @@ extension Moneta {
     }
 }
 
-func times(of edit: EventEdit, current: Event?, userZone: TimeZone, defaultLength: Int) throws -> (start: JSON, end: JSON) {
+func times(of edit: EventEdit, current: Event?, userZone: TimeZone, defaultLength: Int) throws -> (start: JSON, end: JSON, recurrence: [String]?) {
     let startZone = edit.startZone ?? current?.start.zone ?? userZone
     let storedEndZone = current?.end.zone.flatMap { ["UTC", "Etc/GMT", "GMT"].contains($0.identifier) ? nil : $0 }
     let endZone = edit.endZone ?? storedEndZone ?? startZone
@@ -154,7 +182,7 @@ func times(of edit: EventEdit, current: Event?, userZone: TimeZone, defaultLengt
         end = start + TimeInterval(length * 60)
     } else if let oldStart, let oldEnd {
         if wasAllDay && allDay {
-            end = calendar.adding(days: calendar.dateComponents([.day], from: oldStart, to: oldEnd).day!, to: start)
+            end = calendar.adding(days: calendar.days(from: oldStart, to: oldEnd), to: start)
         } else if wasAllDay {
             end = start + TimeInterval(defaultLength * 60)
         } else {
@@ -164,6 +192,17 @@ func times(of edit: EventEdit, current: Event?, userZone: TimeZone, defaultLengt
         end = allDay ? start : start + TimeInterval(defaultLength * 60)
     }
 
+    var recurrence: [String]?
+    let rules = current?.recurrence ?? []
+    if edit.repeats || !rules.isEmpty {
+        let oldZone = current?.start.zone ?? userZone
+        let old = Placement(start: current?.start.instant(in: oldZone) ?? start, zone: oldZone, allDay: wasAllDay)
+        let planned = try editRules(rules, from: old, to: Placement(start: start, zone: startZone, allDay: allDay), edit)
+        end = Calendar.gregorian(endZone).adding(days: Calendar.gregorian(startZone).days(from: start, to: planned.start), to: end)
+        start = planned.start
+        if planned.lines != rules { recurrence = planned.lines }
+    }
+
     if allDay {
         start = calendar.startOfDay(for: start)
         let lastDay = calendar.startOfDay(for: end - 1)
@@ -171,10 +210,11 @@ func times(of edit: EventEdit, current: Event?, userZone: TimeZone, defaultLengt
         let day = Date.ISO8601FormatStyle(timeZone: calendar.timeZone).year().month().day()
         return (
             ["date": .string(start.formatted(day)), "dateTime": .null, "timeZone": .null],
-            ["date": .string(end.formatted(day)), "dateTime": .null, "timeZone": .null]
+            ["date": .string(end.formatted(day)), "dateTime": .null, "timeZone": .null],
+            recurrence
         )
     }
-    return (moment(start, in: startZone), moment(end, in: endZone))
+    return (moment(start, in: startZone), moment(end, in: endZone), recurrence)
 }
 
 private func moment(_ date: Date, in zone: TimeZone) -> JSON {
