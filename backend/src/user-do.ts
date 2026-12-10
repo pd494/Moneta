@@ -4,6 +4,8 @@ import { LinkTickets, LINK_TICKET_MIGRATION_STATEMENTS, hashSecret } from "./lin
 import { Channels, CHANNEL_MIGRATION_STATEMENTS, dirtyMessage } from "./channels";
 import { GraphSubscriptions, GRAPH_SUBSCRIPTION_MIGRATION_STATEMENTS } from "./graph-subscriptions";
 import { JOB_MIGRATION_STATEMENTS, Jobs } from "./jobs";
+import { githubIssues } from "./github-issues";
+import { ISSUE_MIGRATION_STATEMENTS, Issues, type IssueResult } from "./issues";
 import { Records, RECORD_MIGRATION_STATEMENTS } from "./records";
 import { Sockets } from "./sockets";
 import { providerApps, Vault, VAULT_MIGRATION_STATEMENTS } from "./vault";
@@ -16,6 +18,9 @@ import {
   type AccountKind,
   type LinkTicket,
   type Identity,
+  type IssueImportRequest,
+  type IssueSearchRequest,
+  type IssueSnapshot,
   type MeResponse,
   type MintResult,
   type ChannelId,
@@ -59,6 +64,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 5, statements: LINK_TICKET_MIGRATION_STATEMENTS },
   { version: 6, statements: [...JOB_MIGRATION_STATEMENTS, ...CHANNEL_MIGRATION_STATEMENTS] },
   { version: 7, statements: GRAPH_SUBSCRIPTION_MIGRATION_STATEMENTS },
+  { version: 8, statements: ISSUE_MIGRATION_STATEMENTS },
 ];
 
 const TOMBSTONE_GC_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -86,6 +92,7 @@ export class UserDO extends DurableObject<Env> {
   private readonly jobs: Jobs;
   private readonly channels: Channels;
   private readonly graphSubscriptions: GraphSubscriptions;
+  private readonly issues: Issues;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -104,6 +111,8 @@ export class UserDO extends DurableObject<Env> {
     this.jobs = new Jobs(ctx.storage, {
       renewChannel: ({ channelId }) => this.channels.renew(channelId),
       renewSubscription: ({ subscriptionId }) => this.graphSubscriptions.renew(subscriptionId),
+      pollIssues: () => this.issues.poll(),
+      closeIssue: ({ todoId }) => this.issues.closeUpstream(todoId),
       gcTombstones: async () => {
         this.records.collectTombstones(Date.now());
         return Date.now() + TOMBSTONE_GC_INTERVAL_MS;
@@ -130,6 +139,15 @@ export class UserDO extends DurableObject<Env> {
       broadcast: (message) => this.sockets.broadcast(message),
       fetcher: (input, init) => fetch(input, init),
     });
+    const fetcher: typeof fetch = (input, init) => fetch(input, init);
+    this.issues = new Issues({
+      storage: ctx.storage,
+      records: this.records,
+      jobs: this.jobs,
+      vault: this.vault,
+      sources: { github: githubIssues(env.GITHUB_API_BASE, fetcher) },
+      commit: (patches) => this.commit(patches),
+    });
     ctx.blockConcurrencyWhile(async () => {
       runMigrations(ctx.storage);
       await this.jobs.schedule("gcTombstones", Date.now() + TOMBSTONE_GC_INTERVAL_MS, {});
@@ -152,7 +170,7 @@ export class UserDO extends DurableObject<Env> {
   async authenticate(secret: string): Promise<AuthedUser> {
     const profile = await this.profileFor(secret);
     if (profile === null) throw new Error(UNAUTHORIZED_MESSAGE);
-    return new AuthedUser(profile, this.records, this.sockets, this.vault, this.linkTickets, this.channels, this.graphSubscriptions);
+    return new AuthedUser(profile, this.records, (patches) => this.commit(patches), this.vault, this.linkTickets, this.channels, this.graphSubscriptions, this.issues);
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -188,6 +206,14 @@ export class UserDO extends DurableObject<Env> {
     return this.linkTickets.redeem(secret, provider);
   }
 
+  private commit(patches: RecordPatch[]): PatchAck[] {
+    const before = this.records.currentSeq();
+    const acks = this.records.apply(patches, Date.now());
+    const changes = this.records.changesAfter(before);
+    if (changes.records.length > 0) this.sockets.broadcast({ type: "records", ...changes });
+    return acks;
+  }
+
   private async profileFor(secret: string): Promise<UserProfile | null> {
     const secretHash = await hashSecret(secret);
     const session = this.sql.exec("SELECT id FROM sessions WHERE secret_hash = ?", secretHash).toArray();
@@ -206,11 +232,12 @@ export class AuthedUser extends RpcTarget {
   constructor(
     private readonly profile: UserProfile,
     private readonly records: Records,
-    private readonly sockets: Sockets,
+    private readonly commit: (patches: RecordPatch[]) => PatchAck[],
     private readonly vault: Vault,
     private readonly linkTickets: LinkTickets,
     private readonly channels: Channels,
     private readonly graphSubscriptions: GraphSubscriptions,
+    private readonly issues: Issues,
   ) {
     super();
   }
@@ -241,12 +268,19 @@ export class AuthedUser extends RpcTarget {
     return { ok: false, reason: "notCalendar" };
   }
 
-  applyPatches(patches: RecordPatch[]): PatchAck[] {
-    const before = this.records.currentSeq();
-    const acks = this.records.apply(patches, Date.now());
-    const changes = this.records.changesAfter(before);
-    if (changes.records.length > 0) this.sockets.broadcast({ type: "records", ...changes });
+  async applyPatches(patches: RecordPatch[]): Promise<PatchAck[]> {
+    const acks = this.commit(patches);
+    await this.issues.todosCompleted(patches);
     return acks;
+  }
+
+  searchIssues(request: IssueSearchRequest): Promise<IssueResult<IssueSnapshot[]>> {
+    return this.issues.search(request);
+  }
+
+  async importIssue(request: IssueImportRequest): Promise<IssueResult<string>> {
+    const imported = await this.issues.import(request);
+    return imported.ok ? { ok: true, value: JSON.stringify(imported.value) } : imported;
   }
 
   changesSince(since: Seq): string {

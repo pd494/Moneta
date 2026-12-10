@@ -7,6 +7,7 @@ import {
   type AccountKind,
   type AccountStatus,
   type AccountSummary,
+  type IssueKind,
   type MintableKind,
   type MintResult,
   type UserKey,
@@ -137,6 +138,10 @@ function parseProviderReply(succeeded: boolean, payload: unknown): ProviderReply
 
 type Exchange = MintResult | "grantReplaced";
 
+export type BearerResult =
+  | { ok: true; kind: IssueKind; token: string; reject: () => void }
+  | { ok: false; reason: "notFound" | "needsReauth" | "notBearer" };
+
 export interface VaultOptions {
   storage: DurableObjectStorage;
   userKey: () => UserKey;
@@ -193,6 +198,18 @@ export class Vault {
     const started = this.settle(id).finally(() => this.inflight.delete(id));
     this.inflight.set(id, started);
     return started;
+  }
+
+  async bearer(id: AccountId): Promise<BearerResult> {
+    const account = this.find(id);
+    if (account === null) return { ok: false, reason: "notFound" };
+    if (isMintable(account.kind)) return { ok: false, reason: "notBearer" };
+    if (account.status === "needsReauth") return { ok: false, reason: "needsReauth" };
+    const token = await this.open(account.id, account.refresh);
+    const reject = () => {
+      if (this.markNeedsReauth(account)) this.options.onNeedsReauth(account.id);
+    };
+    return { ok: true, kind: account.kind, token, reject };
   }
 
   private async settle(id: AccountId): Promise<MintResult> {

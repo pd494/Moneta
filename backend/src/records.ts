@@ -83,7 +83,16 @@ const repeat = nullable(
     exactObject({ kind: oneOf("afterCompletion"), days: integerBetween(1, 3650) }),
   ),
 );
-const issueSource = nullable(exactObject({ provider: oneOf("github", "linear"), url: text(2048), state: oneOf("open", "closed") }));
+const issueSource = nullable(
+  exactObject({
+    provider: oneOf("github", "linear"),
+    ref: text(256),
+    url: text(2048),
+    title: text(500),
+    state: oneOf("open", "closed"),
+    closeOnDone: isBoolean,
+  }),
+);
 const workingHours: FieldCheck = (value) =>
   isObject(value) &&
   Object.entries(value).every(
@@ -134,6 +143,11 @@ export class Records {
 
   apply(patches: readonly RecordPatch[], now: number): PatchAck[] {
     return this.storage.transactionSync(() => patches.map((patch) => ({ patchId: patch.patchId, seq: this.applyOne(patch, now) })));
+  }
+
+  get(kind: RecordKind, id: string): StoredRecord | undefined {
+    const row = this.sql.exec<StoredRow>(`SELECT ${RECORD_COLUMNS} FROM records WHERE kind = ? AND id = ?`, kind, id).toArray()[0];
+    return row === undefined ? undefined : readRecord(row);
   }
 
   currentSeq(): Seq {

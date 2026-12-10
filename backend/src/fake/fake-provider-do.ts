@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { runMigrations } from "../user-do";
 import type { Env } from "../worker";
+import { fakeGithub } from "./github";
 import { GoogleCalendarApi } from "./google-api";
 import { FakeChannels, type Ping } from "./google-channels";
 import { CalendarStore, FAKE_GOOGLE_MIGRATIONS } from "./google-store";
@@ -9,10 +10,14 @@ import { FakeSubscriptions } from "./graph-subscriptions";
 import { FAKE_GRAPH_MIGRATIONS, GraphStore } from "./graph-store";
 import { errorResponse as graphErrorResponse, unauthorized } from "./graph-wire";
 import { GoogleError, badRequest, bearerToken, errorResponse, isRecord } from "./google-wire";
+import { FAKE_ISSUE_MIGRATIONS, IssueStore, controlIssues } from "./issue-store";
 
 export const FAKE_GOOGLE_CALENDAR_PATH = "/fake/google/calendar/v3/";
 export const FAKE_GRAPH_PATH = "/fake/graph/v1.0/";
 export const FAKE_GOOGLE_FAIL_NEXT_PATH = "/fake/google/_control/fail-next";
+export const FAKE_ISSUES_CONTROL_PATH = "/fake/issues/_control/update";
+const FAKE_GITHUB_PATH = "/fake/github/";
+export const FAKE_ISSUE_API_PATHS = [`${FAKE_GITHUB_PATH}search/`, `${FAKE_GITHUB_PATH}repos/`];
 
 function accountEmail(token: string): string {
   return `${token.toLowerCase().replace(/[^a-z0-9]+/g, ".")}@fake.moneta.test`;
@@ -23,22 +28,26 @@ export class FakeProviderDO extends DurableObject<Env> {
   private readonly store: CalendarStore;
   private readonly channels: FakeChannels;
   private readonly graph: GraphApi;
+  private readonly issues: IssueStore;
   private readonly queuedFailures: number[] = [];
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.store = new CalendarStore(ctx.storage);
     this.channels = new FakeChannels(ctx.storage.sql);
+    this.issues = new IssueStore(ctx.storage.sql);
     this.api = new GoogleCalendarApi(this.store, this.channels);
     const graphStore = new GraphStore(ctx.storage);
     this.graph = new GraphApi(graphStore, new FakeSubscriptions(graphStore), `${env.PUBLIC_BASE}${FAKE_GRAPH_PATH.slice(0, -1)}`);
     ctx.blockConcurrencyWhile(async () => {
-      runMigrations(ctx.storage, [...FAKE_GOOGLE_MIGRATIONS, ...FAKE_GRAPH_MIGRATIONS]);
+      runMigrations(ctx.storage, [...FAKE_GOOGLE_MIGRATIONS, ...FAKE_GRAPH_MIGRATIONS, ...FAKE_ISSUE_MIGRATIONS]);
     });
   }
 
   override async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
+    if (pathname === FAKE_ISSUES_CONTROL_PATH) return controlIssues(this.issues, await request.json().catch(() => undefined));
+    if (pathname.startsWith(FAKE_GITHUB_PATH)) return fakeGithub(this.issues, request, pathname.slice(FAKE_GITHUB_PATH.length));
     if (pathname.startsWith(FAKE_GRAPH_PATH)) return this.fetchGraph(request, pathname.slice(FAKE_GRAPH_PATH.length));
     if (pathname === FAKE_GOOGLE_FAIL_NEXT_PATH) return this.queueFailure(await request.json().catch(() => undefined));
     const token = bearerToken(request);

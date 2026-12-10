@@ -1,7 +1,7 @@
 import { isAccountKind, isEmailAddress } from "../protocol";
 import { FAKE_ACCESS_TOKEN_PREFIX, FAKE_CODE_PREFIX } from "./token-endpoint";
 
-function emailOf(request: Request): string | null {
+export function fakeAccountEmail(request: Request): string | null {
   const header = request.headers.get("authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
   const email = token.startsWith(FAKE_ACCESS_TOKEN_PREFIX) ? token.slice(FAKE_ACCESS_TOKEN_PREFIX.length) : null;
@@ -21,7 +21,7 @@ export function fakeAuthorize(provider: string, request: Request): Response {
 }
 
 export function fakeGithubEmails(request: Request): Response {
-  const email = emailOf(request);
+  const email = fakeAccountEmail(request);
   if (email === null) return Response.json({ message: "Bad credentials" }, { status: 401 });
   return Response.json([
     { email: `noreply-${email}`, primary: false, verified: false },
@@ -30,7 +30,7 @@ export function fakeGithubEmails(request: Request): Response {
 }
 
 export function fakeLinearGraphql(request: Request): Response {
-  const email = emailOf(request);
+  const email = fakeAccountEmail(request);
   if (email === null) return Response.json({ errors: [{ message: "Authentication required" }] }, { status: 401 });
   return Response.json({ data: { viewer: { email } } });
 }
