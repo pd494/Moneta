@@ -3,6 +3,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SocketMessage } from "../src/protocol";
 import { PUSH_INTERVAL_MS } from "../src/push";
+import { stubProviders, type Providers } from "./providers";
 
 const ORIGIN = "https://moneta.test";
 const BUNDLE_ID = "app.moneta.ios";
@@ -13,21 +14,9 @@ interface User {
   userKey: string;
 }
 
-interface RecordedPush {
-  token: string;
-  topic: string;
-  priority: string;
-  payload: unknown;
-  authorization: string;
-}
-
 let counter = 0;
 
 afterEach(() => vi.restoreAllMocks());
-
-function routeLocalFetches(): void {
-  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => exports.default.fetch(new Request(input, init)));
-}
 
 async function signIn(): Promise<User> {
   counter += 1;
@@ -57,14 +46,7 @@ async function listDevices(user: User): Promise<unknown[]> {
   return ((await (await authed(user, "/v1/devices")).json()) as { devices: unknown[] }).devices;
 }
 
-async function recordedPushes(token: string): Promise<RecordedPush[]> {
-  const response = await exports.default.fetch(`${ORIGIN}/fake/apns/_control/pushes`);
-  return ((await response.json()) as { pushes: RecordedPush[] }).pushes.filter((push) => push.token === token);
-}
-
-function failNext(token: string, status: number): Promise<Response> {
-  return exports.default.fetch(`${ORIGIN}/fake/apns/_control/fail`, { method: "POST", body: JSON.stringify({ token, status }) });
-}
+const recordedPushes = (remote: Providers, token: string) => remote.pushes.filter((push) => push.token === token);
 
 function announce(user: User, message: object = { type: "resync" }): Promise<void> {
   return env.USER.getByName(user.userKey).broadcast(message as SocketMessage);
@@ -114,7 +96,7 @@ describe("device registration", () => {
 
 describe("background pushes", () => {
   it("sends one background push without event data when a broadcast finds no open socket", async () => {
-    routeLocalFetches();
+    const remote = stubProviders();
     const user = await signIn();
     const token = await register(user);
 
@@ -122,14 +104,14 @@ describe("background pushes", () => {
     await announce(user);
     await runJobs(user);
 
-    const [push, ...others] = await recordedPushes(token);
+    const [push, ...others] = recordedPushes(remote, token);
     expect(others).toEqual([]);
     expect(push).toMatchObject({ topic: BUNDLE_ID, priority: "5", payload: SILENT });
     expect(push?.authorization).toMatch(/^bearer [\w-]+\.[\w-]+\.[\w-]+$/);
   });
 
   it("sends nothing while the user has an open socket", async () => {
-    routeLocalFetches();
+    const remote = stubProviders();
     const user = await signIn();
     const token = await register(user);
     const response = await exports.default.fetch(`${ORIGIN}/v1/socket`, { headers: { upgrade: "websocket", authorization: `Bearer ${user.session}` } });
@@ -138,13 +120,13 @@ describe("background pushes", () => {
     await announce(user);
     await runJobs(user);
 
-    expect(await recordedPushes(token)).toEqual([]);
+    expect(recordedPushes(remote, token)).toEqual([]);
     expect(await pushJobs(user)).toEqual([]);
     response.webSocket?.close(1000);
   });
 
   it("sends at most one push per device in 15 seconds", async () => {
-    routeLocalFetches();
+    const remote = stubProviders();
     const user = await signIn();
     const token = await register(user);
 
@@ -156,18 +138,18 @@ describe("background pushes", () => {
     await runJobs(user);
 
     expect(pending?.run_at).toBeGreaterThan(Date.now() + PUSH_INTERVAL_MS - 5_000);
-    expect(await recordedPushes(token)).toHaveLength(1);
+    expect(recordedPushes(remote, token)).toHaveLength(1);
     await makePushDue(user);
     await runJobs(user);
-    expect(await recordedPushes(token)).toHaveLength(2);
+    expect(recordedPushes(remote, token)).toHaveLength(2);
   });
 
   it.each([410, 400])("deletes the device when APNs answers %i", async (status) => {
-    routeLocalFetches();
+    const remote = stubProviders();
     const user = await signIn();
     const token = await register(user);
     const kept = await register(user);
-    await failNext(token, status);
+    remote.failNext(status, token);
 
     await announce(user);
     await runJobs(user);
@@ -176,21 +158,21 @@ describe("background pushes", () => {
   });
 
   it("retries later when APNs answers 503 and keeps the device", async () => {
-    routeLocalFetches();
+    const remote = stubProviders();
     const user = await signIn();
     const token = await register(user);
-    await failNext(token, 503);
+    remote.failNext(503, token);
 
     await announce(user);
     await runJobs(user);
     const [retry] = await pushJobs(user);
     expect(retry).toMatchObject({ attempts: 1 });
     expect(retry?.run_at).toBeGreaterThan(Date.now());
-    expect(await recordedPushes(token)).toEqual([]);
+    expect(recordedPushes(remote, token)).toEqual([]);
 
     await makePushDue(user);
     await runJobs(user);
-    expect(await recordedPushes(token)).toHaveLength(1);
+    expect(recordedPushes(remote, token)).toHaveLength(1);
     expect(await listDevices(user)).toHaveLength(1);
   });
 });

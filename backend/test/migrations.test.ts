@@ -14,6 +14,12 @@ describe("migration runner", () => {
     expect(versions).toEqual(MIGRATIONS.map((migration) => migration.version));
   });
 
+  it("has dropped the issue links table", async () => {
+    const stub = env.USER.getByName("migrations-issue-links");
+    const tables = await runInDurableObject(stub, (_instance, state) => state.storage.sql.exec("SELECT name FROM sqlite_master WHERE name = 'issue_links'").toArray());
+    expect(tables).toEqual([]);
+  });
+
   it("applies nothing on a second run", async () => {
     const stub = env.USER.getByName("migrations-twice");
     const secondRun = await runInDurableObject(stub, (_instance, state) => runMigrations(state.storage));

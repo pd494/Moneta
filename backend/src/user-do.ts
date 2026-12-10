@@ -4,10 +4,6 @@ import { LinkTickets, LINK_TICKET_MIGRATION_STATEMENTS, hashSecret } from "./lin
 import { Channels, CHANNEL_MIGRATION_STATEMENTS, dirtyMessage } from "./channels";
 import { GraphSubscriptions, GRAPH_SUBSCRIPTION_MIGRATION_STATEMENTS } from "./graph-subscriptions";
 import { JOB_MIGRATION_STATEMENTS, Jobs } from "./jobs";
-import { githubIssues } from "./github-issues";
-import { ISSUE_MIGRATION_STATEMENTS, Issues, type IssueResult } from "./issues";
-import { linearIssues } from "./linear-issues";
-import { outboundFetch } from "./outbound";
 import { DEVICE_MIGRATION_STATEMENTS, Push } from "./push";
 import { Records, RECORD_MIGRATION_STATEMENTS } from "./records";
 import { Sockets } from "./sockets";
@@ -21,9 +17,6 @@ import {
   type AccountKind,
   type LinkTicket,
   type Identity,
-  type IssueImportRequest,
-  type IssueSearchRequest,
-  type IssueSnapshot,
   type MeResponse,
   type MintResult,
   type ChannelId,
@@ -69,8 +62,20 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 5, statements: LINK_TICKET_MIGRATION_STATEMENTS },
   { version: 6, statements: [...JOB_MIGRATION_STATEMENTS, ...CHANNEL_MIGRATION_STATEMENTS] },
   { version: 7, statements: GRAPH_SUBSCRIPTION_MIGRATION_STATEMENTS },
-  { version: 8, statements: ISSUE_MIGRATION_STATEMENTS },
+  {
+    version: 8,
+    statements: [
+      `CREATE TABLE issue_links (
+         todo_id TEXT PRIMARY KEY,
+         account_id TEXT NOT NULL,
+         ref TEXT NOT NULL,
+         etag TEXT,
+         UNIQUE (account_id, ref)
+       )`,
+    ],
+  },
   { version: 9, statements: DEVICE_MIGRATION_STATEMENTS },
+  { version: 10, statements: ["DROP TABLE issue_links"] },
 ];
 
 const TOMBSTONE_GC_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -98,13 +103,11 @@ export class UserDO extends DurableObject<Env> {
   private readonly jobs: Jobs;
   private readonly channels: Channels;
   private readonly graphSubscriptions: GraphSubscriptions;
-  private readonly issues: Issues;
   private readonly push: Push;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
-    const fetcher = outboundFetch(env);
     this.records = new Records(ctx.storage);
     this.sockets = new Sockets(ctx);
     this.linkTickets = new LinkTickets(this.sql);
@@ -113,14 +116,11 @@ export class UserDO extends DurableObject<Env> {
       userKey: () => this.storedProfile().userKey,
       apps: providerApps(env),
       vaultKey: env.VAULT_KEY,
-      fetcher,
       onNeedsReauth: (accountId) => this.announce({ type: "accountNeedsReauth", accountId }),
     });
     this.jobs = new Jobs(ctx.storage, {
       renewChannel: ({ channelId }) => this.channels.renew(channelId),
       renewSubscription: ({ subscriptionId }) => this.graphSubscriptions.renew(subscriptionId),
-      pollIssues: () => this.issues.poll(),
-      closeIssue: ({ todoId }) => this.issues.closeUpstream(todoId),
       pushDevice: (job) => this.push.deliver(job),
       gcTombstones: async () => {
         this.records.collectTombstones(Date.now());
@@ -135,7 +135,6 @@ export class UserDO extends DurableObject<Env> {
       calendarApi: env.GOOGLE_CALENDAR_API_BASE,
       hookUrl: `${env.PUBLIC_BASE}/v1/hooks/google`,
       mint: (account) => this.vault.mint(account),
-      fetcher,
     });
     this.graphSubscriptions = new GraphSubscriptions({
       storage: ctx.storage,
@@ -146,22 +145,12 @@ export class UserDO extends DurableObject<Env> {
       hookUrl: `${env.PUBLIC_BASE}/v1/hooks/graph`,
       mint: (account) => this.vault.mint(account),
       broadcast: (message) => this.announce(message),
-      fetcher,
-    });
-    this.issues = new Issues({
-      storage: ctx.storage,
-      records: this.records,
-      jobs: this.jobs,
-      vault: this.vault,
-      sources: { github: githubIssues(env.GITHUB_API_BASE, fetcher), linear: linearIssues(env.LINEAR_API_URL, fetcher) },
-      commit: (patches) => this.commit(patches),
     });
     this.push = new Push({
       storage: ctx.storage,
       jobs: this.jobs,
       credentials: { teamId: env.APNS_TEAM_ID, keyId: env.APNS_KEY_ID, privateKey: env.APNS_KEY },
       bases: { production: env.APNS_BASE, sandbox: env.APNS_SANDBOX_BASE },
-      fetcher,
     });
     ctx.blockConcurrencyWhile(async () => {
       runMigrations(ctx.storage);
@@ -185,7 +174,7 @@ export class UserDO extends DurableObject<Env> {
   async authenticate(secret: string): Promise<AuthedUser> {
     const profile = await this.profileFor(secret);
     if (profile === null) throw new Error(UNAUTHORIZED_MESSAGE);
-    return new AuthedUser(profile, this.records, (patches) => this.commit(patches), this.vault, this.linkTickets, this.channels, this.graphSubscriptions, this.issues, this.push);
+    return new AuthedUser(profile, this.records, (patches) => this.commit(patches), this.vault, this.linkTickets, this.channels, this.graphSubscriptions, this.push);
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -257,7 +246,6 @@ export class AuthedUser extends RpcTarget {
     private readonly linkTickets: LinkTickets,
     private readonly channels: Channels,
     private readonly graphSubscriptions: GraphSubscriptions,
-    private readonly issues: Issues,
     private readonly push: Push,
   ) {
     super();
@@ -289,10 +277,8 @@ export class AuthedUser extends RpcTarget {
     return { ok: false, reason: "notCalendar" };
   }
 
-  async applyPatches(patches: RecordPatch[]): Promise<PatchAck[]> {
-    const acks = this.commit(patches);
-    await this.issues.todosCompleted(patches);
-    return acks;
+  applyPatches(patches: RecordPatch[]): PatchAck[] {
+    return this.commit(patches);
   }
 
   registerDevice(device: Device): Device {
@@ -306,15 +292,6 @@ export class AuthedUser extends RpcTarget {
 
   listDevices(): Device[] {
     return this.push.list();
-  }
-
-  searchIssues(request: IssueSearchRequest): Promise<IssueResult<IssueSnapshot[]>> {
-    return this.issues.search(request);
-  }
-
-  async importIssue(request: IssueImportRequest): Promise<IssueResult<string>> {
-    const imported = await this.issues.import(request);
-    return imported.ok ? { ok: true, value: JSON.stringify(imported.value) } : imported;
   }
 
   changesSince(since: Seq): string {

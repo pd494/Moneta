@@ -89,7 +89,6 @@ export interface ChannelsOptions {
   calendarApi: string;
   hookUrl: string;
   mint: (account: AccountId) => Promise<MintResult>;
-  fetcher: typeof fetch;
 }
 
 export class Channels {
@@ -108,7 +107,7 @@ export class Channels {
   watch(account: AccountId, calendars: readonly RemoteCalendarId[]): Promise<WatchResult> {
     return this.serially(async () => {
       const minted = await this.options.mint(account);
-      if (!minted.ok) return { ok: false, reason: minted.reason === "notMintable" ? "notCalendar" : minted.reason };
+      if (!minted.ok) return minted;
       const wanted: ChannelTarget[] = [{ kind: "list" }, ...calendars.map((calendar): ChannelTarget => ({ kind: "events", calendar }))];
       const wantedKeys = new Set(wanted.map(targetKey));
       const existing = this.forAccount(account);
@@ -131,7 +130,7 @@ export class Channels {
       const old = this.find(channelId);
       if (old === undefined) return null;
       const minted = await this.options.mint(old.accountId);
-      if (!minted.ok && (minted.reason === "notFound" || minted.reason === "notMintable")) {
+      if (!minted.ok && minted.reason === "notFound") {
         this.forget(old.id);
         return null;
       }
@@ -205,7 +204,7 @@ export class Channels {
 
   private async post(path: string, accessToken: string, body: unknown): Promise<Response | undefined> {
     try {
-      return await this.options.fetcher(`${this.options.calendarApi}${path}`, {
+      return await fetch(`${this.options.calendarApi}${path}`, {
         method: "POST",
         headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
         body: JSON.stringify(body),

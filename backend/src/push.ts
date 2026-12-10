@@ -19,7 +19,6 @@ export interface PushOptions {
   jobs: Jobs;
   credentials: ApnsCredentials;
   bases: Record<ApnsEnvironment, string>;
-  fetcher: typeof fetch;
 }
 
 export interface PushJob {
@@ -77,7 +76,7 @@ export class Push {
     const row = this.sql.exec<DeviceRow>("SELECT * FROM devices WHERE token = ?", token).toArray()[0];
     if (row === undefined) return null;
     this.sql.exec("UPDATE devices SET last_pushed_at = ? WHERE token = ?", Date.now(), token);
-    const response = await this.options.fetcher(`${this.options.bases[row.environment]}/3/device/${token}`, {
+    const response = await fetch(`${this.options.bases[row.environment]}/3/device/${token}`, {
       method: "POST",
       headers: {
         authorization: `bearer ${await this.auth.token()}`,

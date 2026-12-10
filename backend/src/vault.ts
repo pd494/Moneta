@@ -1,13 +1,11 @@
 import {
   isAccountKind,
   isAccountStatus,
-  isMintable,
   type AccessToken,
   type AccountId,
   type AccountKind,
   type AccountStatus,
   type AccountSummary,
-  type IssueKind,
   type MintResult,
   type UserKey,
 } from "./protocol";
@@ -146,16 +144,11 @@ function parseProviderReply(succeeded: boolean, payload: unknown): ProviderReply
 
 type Exchange = MintResult | "grantReplaced";
 
-export type BearerResult =
-  | { ok: true; kind: IssueKind; token: string; reject: () => void }
-  | { ok: false; reason: "notFound" | "needsReauth" | "notBearer" | "providerUnavailable" };
-
 export interface VaultOptions {
   storage: DurableObjectStorage;
   userKey: () => UserKey;
   apps: ProviderApps;
   vaultKey: string;
-  fetcher: typeof fetch;
   onNeedsReauth: (account: AccountId) => void;
 }
 
@@ -201,30 +194,11 @@ export class Vault {
   }
 
   mint(id: AccountId): Promise<MintResult> {
-    const account = this.find(id);
-    if (account !== null && !isMintable(account.kind)) return Promise.resolve({ ok: false, reason: "notMintable" });
-    return this.fresh(id);
-  }
-
-  private fresh(id: AccountId): Promise<MintResult> {
     const running = this.inflight.get(id);
     if (running !== undefined) return running;
     const started = this.settle(id).finally(() => this.inflight.delete(id));
     this.inflight.set(id, started);
     return started;
-  }
-
-  async bearer(id: AccountId): Promise<BearerResult> {
-    const account = this.find(id);
-    if (account === null) return { ok: false, reason: "notFound" };
-    if (isMintable(account.kind)) return { ok: false, reason: "notBearer" };
-    const minted = await this.fresh(id);
-    if (!minted.ok) return { ok: false, reason: minted.reason === "providerUnavailable" ? "providerUnavailable" : "needsReauth" };
-    const token = minted.token.accessToken;
-    const reject = () => {
-      if (this.markNeedsReauth(account)) this.options.onNeedsReauth(account.id);
-    };
-    return { ok: true, kind: account.kind, token, reject };
   }
 
   private async settle(id: AccountId): Promise<MintResult> {
@@ -233,14 +207,14 @@ export class Vault {
       if (account === null) return { ok: false, reason: "notFound" };
       if (account.status === "needsReauth") return { ok: false, reason: "needsReauth" };
       if (account.cached !== null && isReusable(account.cached)) return { ok: true, token: account.cached };
-      const exchange = await this.exchange(account, account.kind);
+      const exchange = await this.exchange(account);
       if (exchange !== "grantReplaced") return exchange;
     }
   }
 
-  private async exchange(account: StoredAccount, kind: AccountKind): Promise<Exchange> {
+  private async exchange(account: StoredAccount): Promise<Exchange> {
     const refreshToken = await this.open(account.id, account.refresh);
-    const reply = await this.callProvider(this.options.apps[kind], refreshToken);
+    const reply = await this.callProvider(this.options.apps[account.kind], refreshToken);
     if (reply.tag === "unavailable") return { ok: false, reason: "providerUnavailable" };
     if (reply.tag === "invalidGrant") {
       if (!this.markNeedsReauth(account)) return "grantReplaced";
@@ -260,7 +234,7 @@ export class Vault {
       client_secret: app.clientSecret,
     });
     try {
-      const response = await this.options.fetcher(app.tokenUrl, { method: "POST", body, headers: { accept: "application/json" } });
+      const response = await fetch(app.tokenUrl, { method: "POST", body, headers: { accept: "application/json" } });
       const payload: unknown = await response.json().catch(() => undefined);
       return parseProviderReply(response.ok, payload);
     } catch {

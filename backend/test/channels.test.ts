@@ -3,30 +3,10 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RENEW_BEFORE_EXPIRY_MS, signChannelToken } from "../src/channels";
 import type { ChannelId, UserKey } from "../src/protocol";
+import { stubProviders } from "./providers";
+import { ORIGIN, authed, expectSilence, openSocket, setupAccount, type Setup } from "./support";
 
-const ORIGIN = "https://moneta.test";
-const HOOK = "http://localhost:8787/v1/hooks/google";
 const WEEK = 7 * 24 * 60 * 60 * 1000;
-
-interface Call {
-  method: string;
-  path: string;
-  status: number;
-}
-
-interface Setup {
-  session: string;
-  userKey: string;
-  accountId: string;
-  accessToken: string;
-}
-
-type WatchedRow = {
-  id: string;
-  resource_id: string;
-  target: string;
-  token: string;
-};
 
 type OwnChannel = {
   id: string;
@@ -36,68 +16,17 @@ type OwnChannel = {
   expires_at: number;
 };
 
-interface Socket {
-  next(): Promise<unknown>;
-  queued(): unknown[];
-  close(): void;
-}
-
-function routeLocalFetches(): Call[] {
-  const calls: Call[] = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const request = new Request(input, init);
-    const response = await exports.default.fetch(request);
-    calls.push({ method: request.method, path: new URL(request.url).pathname, status: response.status });
-    return response;
-  });
-  return calls;
-}
-
 afterEach(() => vi.restoreAllMocks());
 
-function authed(session: string, path: string, method = "GET", body?: unknown): Promise<Response> {
-  return exports.default.fetch(`${ORIGIN}${path}`, {
-    method,
-    headers: { authorization: `Bearer ${session}` },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-}
-
-let counter = 0;
-
-async function setup(kind: "google" | "github" = "google"): Promise<Setup> {
-  counter += 1;
-  const identity = `dev:channels-${counter}`;
-  const signedIn = await exports.default.fetch(`${ORIGIN}/v1/dev/session`, { method: "POST", body: JSON.stringify({ identity }) });
-  const { session } = (await signedIn.json()) as { session: string };
-  const email = `channels-${counter}@example.com`;
-  const linked = await authed(session, "/v1/dev/accounts", "POST", { kind, email, refreshToken: "refresh-1" });
-  const { id: accountId } = (await linked.json()) as { id: string };
-  const minted = await authed(session, `/v1/accounts/${accountId}/token`, "POST");
-  const { accessToken } = (await minted.json()) as { accessToken: string };
-  return { session, userKey: session.slice("mt_".length).split(".")[0] ?? "", accountId, accessToken };
-}
+const setup = (kind: "google" | "github" = "google") => setupAccount(kind, "channels");
 
 function watch(user: Setup, calendars: string[]): Promise<Response> {
   return authed(user.session, `/v1/accounts/${user.accountId}/watch`, "POST", { calendars });
 }
 
-function fake(user: Setup, method: string, path: string, body?: unknown): Promise<Response> {
-  return exports.default.fetch(`${ORIGIN}/fake/google/calendar/v3${path}`, {
-    method,
-    headers: { authorization: `Bearer ${user.accessToken}` },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-}
-
 const ownChannels = (user: Setup) =>
   runInDurableObject(env.USER.getByName(user.userKey), (_instance, state) =>
     state.storage.sql.exec<OwnChannel>("SELECT id, kind, calendar, resource_id, expires_at FROM channels ORDER BY kind, calendar").toArray(),
-  );
-
-const fakeChannels = (user: Setup) =>
-  runInDurableObject(env.FAKE_PROVIDER!.getByName(user.accessToken), (_instance, state) =>
-    state.storage.sql.exec<WatchedRow>("SELECT id, resource_id, target, token FROM channels ORDER BY target").toArray(),
   );
 
 const renewalJobs = (user: Setup) =>
@@ -115,59 +44,26 @@ function postHook(headers: Record<string, string>): Promise<Response> {
   return exports.default.fetch(`${ORIGIN}/v1/hooks/google`, { method: "POST", headers });
 }
 
-function hookHeaders(channel: { id: string; resource_id: string; token: string }, state: "sync" | "exists"): Record<string, string> {
+function hookHeaders(channel: { id: string; resourceId: string; token: string }, state: "sync" | "exists"): Record<string, string> {
   return {
     "x-goog-channel-id": channel.id,
     "x-goog-channel-token": channel.token,
-    "x-goog-resource-id": channel.resource_id,
+    "x-goog-resource-id": channel.resourceId,
     "x-goog-resource-state": state,
   };
 }
 
-async function openSocket(user: Setup): Promise<Socket> {
-  const response = await exports.default.fetch(`${ORIGIN}/v1/socket`, { headers: { upgrade: "websocket", authorization: `Bearer ${user.session}` } });
-  const socket = response.webSocket;
-  if (socket === null) throw new Error(`upgrade failed with status ${response.status}`);
-  const received: unknown[] = [];
-  const waiting: ((message: unknown) => void)[] = [];
-  socket.addEventListener("message", (event) => {
-    const message: unknown = JSON.parse(String(event.data));
-    const waiter = waiting.shift();
-    if (waiter === undefined) received.push(message);
-    else waiter(message);
-  });
-  socket.accept();
-  const connection: Socket = {
-    next: () => {
-      const message = received.shift();
-      return message === undefined ? new Promise((resolve) => waiting.push(resolve)) : Promise.resolve(message);
-    },
-    queued: () => [...received],
-    close: () => socket.close(1000),
-  };
-  expect(await connection.next()).toMatchObject({ type: "hello" });
-  return connection;
-}
-
-async function expectSilence(socket: Socket): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  expect(socket.queued()).toEqual([]);
-}
-
-async function primaryId(user: Setup): Promise<string> {
-  const calendar = (await (await fake(user, "GET", "/calendars/primary")).json()) as { id: string };
-  return calendar.id;
-}
-
-async function watched(calendars = ["primary"]): Promise<Setup> {
+async function watched(): Promise<Setup> {
   const user = await setup();
-  expect((await watch(user, calendars)).status).toBe(200);
+  expect((await watch(user, ["primary"])).status).toBe(200);
   return user;
 }
 
+const remoteChannel = (remote: ReturnType<typeof stubProviders>, target: string) => [...remote.channels.values()].find((channel) => channel.target === target)!;
+
 describe("POST /v1/accounts/:id/watch", () => {
   it("creates a calendarList channel and one events channel per calendar at the provider", async () => {
-    routeLocalFetches();
+    const remote = stubProviders();
     const user = await setup();
     const response = await watch(user, ["primary"]);
     expect(response.status).toBe(200);
@@ -178,38 +74,37 @@ describe("POST /v1/accounts/:id/watch", () => {
       ["events", "primary"],
       ["list", null],
     ]);
-    const remote = await fakeChannels(user);
-    expect(remote.map((channel) => channel.target)).toEqual([`events:${await primaryId(user)}`, "list"]);
-    expect(new Set(remote.map((channel) => channel.id))).toEqual(new Set(own.map((channel) => channel.id)));
-    for (const channel of remote) expect(channel.token.startsWith(`${user.userKey}.`)).toBe(true);
+    const channels = [...remote.channels.values()];
+    expect(channels.map((channel) => channel.target).sort()).toEqual(["events:primary", "list"]);
+    expect(new Set(channels.map((channel) => channel.id))).toEqual(new Set(own.map((channel) => channel.id)));
+    for (const channel of channels) expect(channel.token.startsWith(`${user.userKey}.`)).toBe(true);
     for (const channel of own) expect(channel.expires_at).toBeGreaterThan(Date.now() + WEEK - 60_000);
     expect((await renewalJobs(user)).map((job) => job.run_at).sort()).toEqual(own.map((channel) => channel.expires_at - RENEW_BEFORE_EXPIRY_MS).sort());
   });
 
   it("is idempotent and keeps the channels it already has", async () => {
-    routeLocalFetches();
+    const remote = stubProviders();
     const user = await watched();
     const first = await ownChannels(user);
     expect((await watch(user, ["primary"])).status).toBe(200);
     expect(await ownChannels(user)).toEqual(first);
-    expect(await fakeChannels(user)).toHaveLength(2);
+    expect(remote.channels.size).toBe(2);
     expect(await renewalJobs(user)).toHaveLength(2);
   });
 
   it("stops the events channel of a calendar that is no longer listed", async () => {
-    routeLocalFetches();
+    const remote = stubProviders();
     const user = await setup();
-    const created = (await (await fake(user, "POST", "/calendars", { summary: "Team" })).json()) as { id: string };
-    await watch(user, ["primary", created.id]);
-    expect(await fakeChannels(user)).toHaveLength(3);
+    await watch(user, ["primary", "team"]);
+    expect(remote.channels.size).toBe(3);
 
     await watch(user, ["primary"]);
-    expect((await fakeChannels(user)).map((channel) => channel.target)).toEqual([`events:${await primaryId(user)}`, "list"]);
+    expect([...remote.channels.values()].map((channel) => channel.target).sort()).toEqual(["events:primary", "list"]);
     expect(await ownChannels(user)).toHaveLength(2);
   });
 
   it("rejects bad requests with clear statuses", async () => {
-    routeLocalFetches();
+    stubProviders();
     const user = await setup();
     const github = await setup("github");
     expect((await watch(github, [])).status).toBe(400);
@@ -220,13 +115,9 @@ describe("POST /v1/accounts/:id/watch", () => {
   });
 
   it("answers 502 and creates no channel row when the provider refuses, then succeeds on retry", async () => {
-    routeLocalFetches();
+    const remote = stubProviders();
     const user = await setup();
-    await exports.default.fetch(`${ORIGIN}/fake/google/_control/fail-next`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${user.accessToken}` },
-      body: JSON.stringify({ status: 503 }),
-    });
+    remote.failNext(503);
     expect((await watch(user, ["primary"])).status).toBe(502);
     expect(await ownChannels(user)).toEqual([]);
     expect((await watch(user, ["primary"])).status).toBe(200);
@@ -236,51 +127,42 @@ describe("POST /v1/accounts/:id/watch", () => {
 
 describe("POST /v1/hooks/google", () => {
   it("broadcasts calendarsDirty for the calendar when the provider pings a watched events channel", async () => {
-    const calls = routeLocalFetches();
+    const remote = stubProviders();
     const user = await watched();
-    const socket = await openSocket(user);
+    const socket = await openSocket(user.session);
 
-    const inserted = await fake(user, "POST", "/calendars/primary/events", {
-      id: "pingevent1",
-      summary: "Lunch",
-      start: { dateTime: "2026-12-14T09:00:00Z" },
-      end: { dateTime: "2026-12-14T10:00:00Z" },
-    });
-    expect(inserted.status).toBe(200);
+    expect((await postHook(hookHeaders(remoteChannel(remote, "events:primary"), "exists"))).status).toBe(200);
 
     expect(await socket.next()).toEqual({ type: "calendarsDirty", accountId: user.accountId, calendars: ["primary"] });
-    expect(calls.some((call) => call.path === "/v1/hooks/google" && call.status === 200)).toBe(true);
     socket.close();
   });
 
   it("broadcasts calendarsDirty with list when the calendar list changes", async () => {
-    routeLocalFetches();
+    const remote = stubProviders();
     const user = await watched();
-    const socket = await openSocket(user);
-    await fake(user, "POST", "/calendars", { summary: "Another" });
+    const socket = await openSocket(user.session);
+    expect((await postHook(hookHeaders(remoteChannel(remote, "list"), "exists"))).status).toBe(200);
     expect(await socket.next()).toEqual({ type: "calendarsDirty", accountId: user.accountId, calendars: "list" });
     socket.close();
   });
 
   it("answers 200 and stays silent for the sync message", async () => {
-    routeLocalFetches();
+    const remote = stubProviders();
     const user = await watched();
-    const [channel] = await fakeChannels(user);
-    const socket = await openSocket(user);
+    const channel = remoteChannel(remote, "list");
+    const socket = await openSocket(user.session);
 
-    expect((await postHook(hookHeaders(channel!, "sync"))).status).toBe(200);
+    expect((await postHook(hookHeaders(channel, "sync"))).status).toBe(200);
     await expectSilence(socket);
-    expect((await postHook(hookHeaders(channel!, "exists"))).status).toBe(200);
-    expect(await socket.next()).toMatchObject({ type: "calendarsDirty" });
     socket.close();
   });
 
   it("answers 404 and stays silent for bad tokens and unknown channels", async () => {
-    routeLocalFetches();
+    const remote = stubProviders();
     const user = await watched();
-    const [channel] = await fakeChannels(user);
-    const socket = await openSocket(user);
-    const valid = hookHeaders(channel!, "exists");
+    const channel = remoteChannel(remote, "list");
+    const socket = await openSocket(user.session);
+    const valid = hookHeaders(channel, "exists");
     const forgedMac = `${user.userKey}.${"0".repeat(64)}`;
     const unknownId = crypto.randomUUID();
     const signedForUnknown = await signChannelToken(env.ROUTING_KEY, user.userKey as UserKey, unknownId as ChannelId);
@@ -300,17 +182,17 @@ describe("POST /v1/hooks/google", () => {
 
 describe("channel renewal", () => {
   it("creates the new channel first, then stops the old one", async () => {
-    const calls = routeLocalFetches();
+    const remote = stubProviders();
     const user = await watched();
     const before = await ownChannels(user);
     const old = before.find((channel) => channel.kind === "events")!;
-    const oldToken = (await fakeChannels(user)).find((channel) => channel.id === old.id)!;
+    const oldChannel = remote.channels.get(old.id)!;
     await makeJobDue(user, old.id);
-    const start = calls.length;
+    const start = remote.sent.length;
 
     expect(await runDurableObjectAlarm(env.USER.getByName(user.userKey))).toBe(true);
 
-    const renewal = calls.slice(start).filter((call) => call.path.endsWith("/events/watch") || call.path.endsWith("/channels/stop"));
+    const renewal = remote.sent.slice(start).filter((call) => call.path.endsWith("/events/watch") || call.path.endsWith("/channels/stop"));
     expect(renewal.map((call) => (call.path.endsWith("/channels/stop") ? "stop" : "watch"))).toEqual(["watch", "stop"]);
     expect(renewal.map((call) => call.status)).toEqual([200, 204]);
 
@@ -318,8 +200,8 @@ describe("channel renewal", () => {
     const renewed = after.find((channel) => channel.kind === "events")!;
     expect(renewed.id).not.toBe(old.id);
     expect(after.find((channel) => channel.kind === "list")).toEqual(before.find((channel) => channel.kind === "list"));
-    expect((await fakeChannels(user)).map((channel) => channel.id).sort()).toEqual(after.map((channel) => channel.id).sort());
-    expect((await postHook(hookHeaders(oldToken, "exists"))).status).toBe(404);
+    expect([...remote.channels.keys()].sort()).toEqual(after.map((channel) => channel.id).sort());
+    expect((await postHook(hookHeaders(oldChannel, "exists"))).status).toBe(404);
 
     const jobs = await renewalJobs(user);
     expect(jobs.map((job) => job.id)).toContain(`renewChannel:${renewed.id}`);
@@ -329,17 +211,13 @@ describe("channel renewal", () => {
   });
 
   it("keeps the old channel and retries later when the provider fails", async () => {
-    routeLocalFetches();
+    const remote = stubProviders();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const user = await watched();
     const before = await ownChannels(user);
     const target = before.find((channel) => channel.kind === "events")!;
     await makeJobDue(user, target.id);
-    await exports.default.fetch(`${ORIGIN}/fake/google/_control/fail-next`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${user.accessToken}` },
-      body: JSON.stringify({ status: 503 }),
-    });
+    remote.failNext(503);
 
     await runDurableObjectAlarm(env.USER.getByName(user.userKey));
 
@@ -356,22 +234,22 @@ describe("channel renewal", () => {
 
 describe("DELETE /v1/accounts/:id", () => {
   it("stops the account's channels at the provider and forgets them", async () => {
-    routeLocalFetches();
+    const remote = stubProviders();
     const user = await watched();
-    const [channel] = await fakeChannels(user);
-    expect(await fakeChannels(user)).toHaveLength(2);
+    const channel = remoteChannel(remote, "list");
+    expect(remote.channels.size).toBe(2);
 
     const removed = await authed(user.session, `/v1/accounts/${user.accountId}`, "DELETE");
     expect(removed.status).toBe(204);
 
-    expect(await fakeChannels(user)).toEqual([]);
+    expect(remote.channels.size).toBe(0);
     expect(await ownChannels(user)).toEqual([]);
-    expect((await postHook(hookHeaders(channel!, "exists"))).status).toBe(404);
+    expect((await postHook(hookHeaders(channel, "exists"))).status).toBe(404);
     expect(((await (await authed(user.session, "/v1/me")).json()) as { accounts: unknown[] }).accounts).toEqual([]);
   });
 
   it("still removes an account that has no channels", async () => {
-    routeLocalFetches();
+    stubProviders();
     const user = await setup();
     expect((await authed(user.session, `/v1/accounts/${user.accountId}`, "DELETE")).status).toBe(204);
     expect((await authed(user.session, `/v1/accounts/${user.accountId}`, "DELETE")).status).toBe(204);

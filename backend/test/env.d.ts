@@ -5,7 +5,7 @@ declare global {
     interface Env extends WorkerEnv {}
     interface GlobalProps {
       mainModule: typeof import("../src/worker");
-      durableNamespaces: "UserDO" | "FakeProviderDO";
+      durableNamespaces: "UserDO";
     }
   }
 }

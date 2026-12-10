@@ -9,9 +9,7 @@ export type Identity = Brand<`${IdentityProvider}:${string}`, "Identity">;
 export type PatchId = Brand<string, "PatchId">;
 export type Seq = Brand<number, "Seq">;
 export type AccountKind = "google" | "microsoft" | "github" | "linear";
-export type MintableKind = "google" | "microsoft";
-export type SignInKind = MintableKind;
-export type IssueKind = "github" | "linear";
+export type SignInKind = "google" | "microsoft";
 export type AccountStatus = "active" | "needsReauth";
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type RecordKind = "todo" | "list" | "todoOccurrence" | "settings";
@@ -91,47 +89,6 @@ export type SocketMessage =
   | { type: "resync" }
   | { type: "accountNeedsReauth"; accountId: AccountId };
 
-export type IssueRef = Brand<string, "IssueRef">;
-export type IssueState = "open" | "closed";
-
-export interface IssueSnapshot {
-  ref: IssueRef;
-  url: string;
-  title: string;
-  state: IssueState;
-}
-
-export type Outcome<T> = { tag: "ok"; value: T } | { tag: "unauthorized" } | { tag: "notFound" } | { tag: "unavailable" };
-
-export interface RefreshTarget {
-  ref: IssueRef;
-  etag: string | null;
-}
-
-export interface Refreshed {
-  ref: IssueRef;
-  etag: string | null;
-  snapshot: IssueSnapshot;
-}
-
-export interface IssueSource {
-  search(token: string, query: string): Promise<Outcome<IssueSnapshot[]>>;
-  find(token: string, ref: IssueRef): Promise<Outcome<IssueSnapshot>>;
-  refresh(token: string, targets: readonly RefreshTarget[]): Promise<Outcome<Refreshed[]>>;
-  close(token: string, ref: IssueRef): Promise<Outcome<null>>;
-}
-
-export interface IssueSearchRequest {
-  account: AccountId;
-  query: string;
-}
-
-export interface IssueImportRequest {
-  account: AccountId;
-  ref: string;
-  listId: string;
-}
-
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
 export interface SessionToken {
@@ -164,7 +121,7 @@ export interface AccessToken {
   expiresAt: number;
 }
 
-export type MintResult = { ok: true; token: AccessToken } | { ok: false; reason: "notFound" | "notMintable" | "needsReauth" | "providerUnavailable" };
+export type MintResult = { ok: true; token: AccessToken } | { ok: false; reason: "notFound" | "needsReauth" | "providerUnavailable" };
 
 export interface LinkTicket {
   userKey: UserKey;
@@ -209,11 +166,6 @@ const CHANNEL_ID_PATTERN = /^[A-Za-z0-9_+/=-]{1,64}$/;
 const SUBSCRIPTION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const LIFECYCLE_EVENTS: readonly GraphEvent[] = ["reauthorizationRequired", "subscriptionRemoved", "missed"];
 const MAX_WATCHED_CALENDARS = 200;
-const MAX_ISSUE_QUERY_LENGTH = 256;
-export const MAX_ISSUE_TITLE_LENGTH = 500;
-const DEFAULT_IMPORT_LIST = "inbox";
-const GITHUB_REF_PATTERN = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}#[1-9]\d{0,9}$/;
-const LINEAR_REF_PATTERN = /^[A-Za-z][A-Za-z0-9]{0,14}-[1-9]\d{0,9}$/;
 const MAX_CALENDAR_ID_LENGTH = 1024;
 const ACCOUNT_KINDS: readonly AccountKind[] = ["google", "microsoft", "github", "linear"];
 const ACCOUNT_STATUSES: readonly AccountStatus[] = ["active", "needsReauth"];
@@ -274,16 +226,8 @@ export function isAccountStatus(value: unknown): value is AccountStatus {
   return ACCOUNT_STATUSES.some((status) => status === value);
 }
 
-export function isMintable(kind: AccountKind): kind is MintableKind {
-  return kind === "google" || kind === "microsoft";
-}
-
-export function isIssueKind(kind: AccountKind): kind is IssueKind {
-  return kind === "github" || kind === "linear";
-}
-
 export function isSignInKind(kind: AccountKind): kind is SignInKind {
-  return isMintable(kind);
+  return kind === "google" || kind === "microsoft";
 }
 
 export function isEmailAddress(value: unknown): value is string {
@@ -472,31 +416,6 @@ export function parseWatchedSubscription(payload: unknown): ParseResult<WatchedS
   if (typeof id !== "string" || !SUBSCRIPTION_ID_PATTERN.test(id)) return { ok: false, error: "subscription reply has no id" };
   if (Number.isNaN(expiresAt)) return { ok: false, error: "subscription reply has no expirationDateTime" };
   return { ok: true, value: { id: id as SubscriptionId, expiresAt } };
-}
-
-export function parseIssueRef(kind: IssueKind, raw: string): ParseResult<IssueRef> {
-  if (kind === "github") {
-    return GITHUB_REF_PATTERN.test(raw) ? { ok: true, value: raw.toLowerCase() as IssueRef } : { ok: false, error: "ref must look like owner/repo#123" };
-  }
-  return LINEAR_REF_PATTERN.test(raw) ? { ok: true, value: raw.toUpperCase() as IssueRef } : { ok: false, error: "ref must look like ENG-42" };
-}
-
-export function parseIssueSearch(params: URLSearchParams): ParseResult<IssueSearchRequest> {
-  const account = parseAccountId(params.get("account") ?? "");
-  const query = params.get("q") ?? "";
-  if (!account.ok) return account;
-  if (query.length > MAX_ISSUE_QUERY_LENGTH) return { ok: false, error: `q must be at most ${MAX_ISSUE_QUERY_LENGTH} characters` };
-  return { ok: true, value: { account: account.value, query } };
-}
-
-export function parseIssueImport(body: unknown): ParseResult<IssueImportRequest> {
-  if (!isJsonObject(body)) return { ok: false, error: "body must be an object" };
-  const account = parseAccountId(typeof body["account"] === "string" ? body["account"] : "");
-  const listId = body["listId"] ?? DEFAULT_IMPORT_LIST;
-  if (!account.ok) return account;
-  if (typeof body["ref"] !== "string") return { ok: false, error: "ref is required" };
-  if (typeof listId !== "string" || !RECORD_ID_PATTERN.test(listId)) return { ok: false, error: "listId is malformed" };
-  return { ok: true, value: { account: account.value, ref: body["ref"], listId } };
 }
 
 export function parseDeviceToken(raw: string): ParseResult<DeviceToken> {

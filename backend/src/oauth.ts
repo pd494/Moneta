@@ -1,4 +1,3 @@
-import { outboundFetch } from "./outbound";
 import { decodeBase64Url, encodeBase64Url } from "./base64url";
 import {
   isEmailAddress,
@@ -214,7 +213,7 @@ async function requestTokens(env: Env, origin: string, provider: AccountKind, co
     code_verifier: verifier,
   });
   try {
-    const response = await outboundFetch(env)(endpoints.tokenUrl, { method: "POST", body, headers: { accept: "application/json" } });
+    const response = await fetch(endpoints.tokenUrl, { method: "POST", body, headers: { accept: "application/json" } });
     return response.ok ? parseTokenSet(await response.json().catch(() => undefined)) : null;
   } catch {
     return null;
@@ -248,7 +247,7 @@ function readIdTokenAccount(
 }
 
 async function readGithubAccount(env: Env, tokens: TokenSet): Promise<ProviderAccount | null> {
-  const response = await outboundFetch(env)(`${env.GITHUB_API_BASE}/user/emails`, {
+  const response = await fetch(`${env.GITHUB_API_BASE}/user/emails`, {
     headers: { authorization: `Bearer ${tokens.accessToken}`, accept: "application/vnd.github+json", "user-agent": "moneta" },
   });
   const entries: unknown = response.ok ? await response.json() : null;
@@ -259,7 +258,7 @@ async function readGithubAccount(env: Env, tokens: TokenSet): Promise<ProviderAc
 }
 
 async function readLinearAccount(env: Env, tokens: TokenSet): Promise<ProviderAccount | null> {
-  const response = await outboundFetch(env)(env.LINEAR_API_URL, {
+  const response = await fetch(env.LINEAR_API_URL, {
     method: "POST",
     headers: { authorization: `Bearer ${tokens.accessToken}`, "content-type": "application/json" },
     body: JSON.stringify({ query: "query { viewer { email } }" }),

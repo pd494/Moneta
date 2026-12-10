@@ -90,7 +90,6 @@ const issueSource = nullable(
     url: text(2048),
     title: text(500),
     state: oneOf("open", "closed"),
-    closeOnDone: isBoolean,
   }),
 );
 const workingHours: FieldCheck = (value) =>
@@ -118,7 +117,6 @@ export const recordSchemas: Readonly<Record<RecordKind, FieldSchema>> = {
     defaultLengthMinutes: integerBetween(5, 1440),
     weekStart: integerBetween(0, 6),
     workingHours,
-    closeIssueOnDone: isBoolean,
   },
 };
 

@@ -68,7 +68,6 @@ export interface GraphSubscriptionsOptions {
   hookUrl: string;
   mint: (account: AccountId) => Promise<MintResult>;
   broadcast: (message: SocketMessage) => void;
-  fetcher: typeof fetch;
 }
 
 export class GraphSubscriptions {
@@ -82,7 +81,7 @@ export class GraphSubscriptions {
   watch(account: AccountId, calendars: readonly RemoteCalendarId[]): Promise<WatchResult> {
     return this.serially(async () => {
       const minted = await this.options.mint(account);
-      if (!minted.ok) return { ok: false, reason: minted.reason === "notMintable" ? "notCalendar" : minted.reason };
+      if (!minted.ok) return minted;
       const existing = this.forAccount(account);
       const wanted = new Set<string>(calendars);
       for (const stale of existing.filter((subscription) => !wanted.has(subscription.calendar))) {
@@ -118,7 +117,7 @@ export class GraphSubscriptions {
       const old = this.find(subscriptionId);
       if (old === undefined) return null;
       const minted = await this.options.mint(old.accountId);
-      if (!minted.ok && (minted.reason === "notFound" || minted.reason === "notMintable")) {
+      if (!minted.ok && minted.reason === "notFound") {
         this.forget(old.id);
         return null;
       }
@@ -197,7 +196,7 @@ export class GraphSubscriptions {
 
   private async send(method: string, path: string, accessToken: string, body?: unknown): Promise<Response | undefined> {
     try {
-      return await this.options.fetcher(`${this.options.graphApi}${path}`, {
+      return await fetch(`${this.options.graphApi}${path}`, {
         method,
         headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),

@@ -1,5 +1,6 @@
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { encodeBase64Url } from "../src/base64url";
 
 const ORIGIN = "https://moneta.test";
 const RETURN_URL = "http://127.0.0.1:9999/cb";
@@ -26,20 +27,31 @@ function send(url: string | Request, init: RequestInit = {}): Promise<Response> 
   return exports.default.fetch(url, { redirect: "manual", ...init });
 }
 
-function routeFakeProviders(): TokenRequest[] {
+const hex = (text: string) => Array.from(new TextEncoder().encode(text), (byte) => byte.toString(16).padStart(2, "0")).join("");
+const jwt = (claims: object) => `e30.${encodeBase64Url(new TextEncoder().encode(JSON.stringify(claims)))}.`;
+
+function stubProviders(): TokenRequest[] {
   const tokenRequests: TokenRequest[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = new Request(input, init);
-    const { pathname } = new URL(request.url);
-    if (pathname.endsWith("/token")) tokenRequests.push({ provider: pathname.split("/")[3] ?? "", form: new URLSearchParams(await request.clone().text()) });
-    return send(request);
+    const { host, pathname } = new URL(request.url);
+    if (host === "api.github.com") return Response.json([{ email: bearerEmail(request), primary: true, verified: true }]);
+    if (host === "api.linear.app" && pathname === "/graphql") return Response.json({ data: { viewer: { email: bearerEmail(request) } } });
+    const form = new URLSearchParams(await request.text());
+    const provider = host.split(".")[host.startsWith("login") ? 1 : 0] ?? "";
+    tokenRequests.push({ provider, form });
+    if (form.get("grant_type") === "refresh_token") return Response.json({ access_token: "access-1", expires_in: 3600 });
+    const code = form.get("code") ?? "";
+    if (!code.startsWith("fake-")) return Response.json({ error: "invalid_grant" }, { status: 400 });
+    const email = code.slice("fake-".length);
+    const claims = { email, email_verified: true, sub: hex(email), oid: hex(email) };
+    return Response.json({ access_token: `access:${email}`, refresh_token: `refresh-${email}`, expires_in: 3600, id_token: jwt(claims) });
   });
   return tokenRequests;
 }
 
-function onTestOrigin(location: string): string {
-  const url = new URL(location);
-  return `${ORIGIN}${url.pathname}${url.search}`;
+function bearerEmail(request: Request): string {
+  return (request.headers.get("authorization") ?? "").replace("Bearer access:", "");
 }
 
 function startUrl(provider: string, params: Record<string, string>): string {
@@ -51,19 +63,22 @@ function locationOf(response: Response): URL {
   return new URL(response.headers.get("location") ?? "");
 }
 
-async function authorize(startLocation: string): Promise<URL> {
-  const authorizeResponse = await send(onTestOrigin(startLocation));
-  return locationOf(authorizeResponse);
+function authorize(authorizeUrl: URL): URL {
+  const callback = new URL(authorizeUrl.searchParams.get("redirect_uri") ?? "");
+  callback.searchParams.set("code", `fake-${authorizeUrl.searchParams.get("login_hint")}`);
+  callback.searchParams.set("state", authorizeUrl.searchParams.get("state") ?? "");
+  return callback;
 }
 
 async function signInRedirect(provider: string, email: string): Promise<URL> {
   const start = await send(startUrl(provider, { intent: "signin", return: RETURN_URL, login_hint: email }));
-  const callback = await authorize(locationOf(start).href);
+  const callback = authorize(locationOf(start));
   return locationOf(await send(callback.href));
 }
 
 async function signIn(provider: string, email: string): Promise<string> {
-  const session = (await signInRedirect(provider, email)).searchParams.get("session");
+  const final = await signInRedirect(provider, email);
+  const session = final.searchParams.get("session");
   expect(session).toMatch(/^mt_[0-9a-f]{64}\./);
   return session ?? "";
 }
@@ -85,12 +100,12 @@ async function linkTicketUrl(session: string, provider: string): Promise<string>
 async function linkAccount(session: string, provider: string, email: string): Promise<URL> {
   const url = await linkTicketUrl(session, provider);
   const start = await send(`${url}&login_hint=${encodeURIComponent(email)}`);
-  const callback = await authorize(locationOf(start).href);
+  const callback = authorize(locationOf(start));
   return locationOf(await send(callback.href));
 }
 
 beforeEach(() => {
-  routeFakeProviders();
+  stubProviders();
 });
 
 afterEach(() => {
@@ -126,7 +141,7 @@ describe("starting an authorization", () => {
   it("redirects Google to the authorize URL with PKCE, offline access and the calendar scope", async () => {
     const authorizeUrl = locationOf(await send(startUrl("google", { intent: "signin", return: RETURN_URL })));
     const { searchParams } = authorizeUrl;
-    expect(authorizeUrl.pathname).toBe("/fake/oauth/google/authorize");
+    expect(`${authorizeUrl.origin}${authorizeUrl.pathname}`).toBe("https://accounts.google.com/o/oauth2/v2/auth");
     expect(searchParams.get("code_challenge_method")).toBe("S256");
     expect(searchParams.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(searchParams.get("scope")).toBe("openid email https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly https://www.googleapis.com/auth/directory.readonly");
@@ -151,10 +166,10 @@ describe("starting an authorization", () => {
 
 describe("signing in", () => {
   it("creates a user with a working session and the signed-in Google account", async () => {
-    const tokenRequests = routeFakeProviders();
+    const tokenRequests = stubProviders();
     const start = await send(startUrl("google", { intent: "signin", return: RETURN_URL, login_hint: "alice@example.test" }));
     const challenge = locationOf(start).searchParams.get("code_challenge");
-    const callback = await authorize(locationOf(start).href);
+    const callback = authorize(locationOf(start));
     const final = locationOf(await send(callback.href));
 
     expect(`${final.origin}${final.pathname}`).toBe(RETURN_URL);
@@ -308,12 +323,5 @@ describe("linking accounts", () => {
     const forged = startUrl("github", { intent: "link", return: RETURN_URL, ticket: `${"0".repeat(64)}.${"A".repeat(43)}` });
     expect((await send(forged)).status).toBe(401);
     expect((await send(startUrl("github", { intent: "link", return: RETURN_URL, ticket: "nope" }))).status).toBe(400);
-  });
-});
-
-describe("fake authorize endpoint", () => {
-  it("rejects an authorize redirect to a foreign origin", async () => {
-    const params = new URLSearchParams({ redirect_uri: "https://evil.example/v1/oauth/google/callback", state: "x" });
-    expect((await send(`${ORIGIN}/fake/oauth/google/authorize?${params}`)).status).toBe(400);
   });
 });

@@ -11,8 +11,6 @@ import {
   parseGoogleHook,
   parseGraphNotifications,
   parseGrantRequest,
-  parseIssueImport,
-  parseIssueSearch,
   parseLinkTicketRequest,
   parsePatches,
   parseProviderIdentity,
@@ -28,21 +26,12 @@ import {
 } from "./protocol";
 import { isGenuineChannelToken } from "./channels";
 import { userKeyOfGenuineClientState } from "./graph-subscriptions";
-import { routeFakeProvider } from "./fake/fake-provider-route";
-import type { IssueFailure } from "./issues";
-import type { FakeProviderDO } from "./fake/fake-provider-do";
 import { UNAUTHORIZED_MESSAGE, type UserDO } from "./user-do";
-import { routeFakeIssues } from "./fake/fake-issues-route";
-import { fakeAuthorize, fakeGithubEmails } from "./fake/oauth-provider";
-import { fakeTokenEndpoint } from "./fake/token-endpoint";
 
-export { FakeProviderDO } from "./fake/fake-provider-do";
 export { UserDO } from "./user-do";
 
 export interface Env {
   USER: DurableObjectNamespace<UserDO>;
-  SELF?: Fetcher;
-  FAKE_PROVIDER?: DurableObjectNamespace<FakeProviderDO>;
   MONETA_ENV: "dev" | "staging" | "production";
   ROUTING_KEY: string;
   PUBLIC_BASE: string;
@@ -83,8 +72,6 @@ const routes = new Map<string, Route>([
   ["GET /v1/me", (request, env) => asUser(request, env, async (user) => Response.json(await user.me()))],
   ["POST /v1/records/patches", postPatches],
   ["GET /v1/records", getRecords],
-  ["GET /v1/issues/search", searchIssues],
-  ["POST /v1/issues/import", importIssue],
   ["POST /v1/devices", postDevice],
   ["GET /v1/devices", (request, env) => asUser(request, env, async (user) => Response.json({ devices: await user.listDevices() }))],
   ["GET /v1/socket", openSocket],
@@ -92,7 +79,6 @@ const routes = new Map<string, Route>([
   ["POST /v1/hooks/graph", postGraphHook],
   ["POST /v1/dev/session", devSession],
   ["POST /v1/dev/accounts", devAccount],
-  ["GET /fake/github/user/emails", (request, env) => fakeProvider(env, () => fakeGithubEmails(request))],
 ]);
 
 const paramRoutes: readonly { method: string; pattern: RegExp; handle: ParamRoute }[] = [
@@ -103,15 +89,11 @@ const paramRoutes: readonly { method: string; pattern: RegExp; handle: ParamRout
   { method: "GET", pattern: /^\/v1\/oauth\/([^/]+)\/start$/, handle: oauthStart },
   { method: "POST", pattern: /^\/v1\/oauth\/([^/]+)\/link-ticket$/, handle: oauthLinkTicket },
   { method: "GET", pattern: /^\/v1\/oauth\/([^/]+)\/callback$/, handle: oauthCallback },
-  { method: "GET", pattern: /^\/fake\/oauth\/([^/]+)\/authorize$/, handle: (request, env, provider) => fakeProvider(env, () => fakeAuthorize(provider, request)) },
-  { method: "POST", pattern: /^\/fake\/oauth\/([^/]+)\/token$/, handle: fakeToken },
 ];
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url);
-    const fake = routeFakeProvider(request, env, pathname) ?? routeFakeIssues(request, env, pathname);
-    if (fake !== undefined) return fake;
     const route = routes.get(`${request.method} ${pathname}`);
     if (route !== undefined) return route(request, env);
     for (const { method, pattern, handle } of paramRoutes) {
@@ -217,7 +199,6 @@ function mintToken(request: Request, env: Env, rawId: string): Promise<Response>
     if (result.ok) return Response.json(result.token);
     if (result.reason === "needsReauth") return Response.json({ reason: "needsReauth" }, { status: 409 });
     if (result.reason === "notFound") return failure("account not found", 404);
-    if (result.reason === "notMintable") return failure("tokens for this account never leave the server", 403);
     return failure("provider unavailable", 502);
   });
 }
@@ -264,42 +245,6 @@ function deleteDevice(request: Request, env: Env, rawToken: string): Promise<Res
   });
 }
 
-function issueFailure(reason: IssueFailure): Response {
-  switch (reason) {
-    case "badRef":
-      return failure("ref is malformed for this provider", 400);
-    case "accountNotFound":
-      return failure("account not found", 404);
-    case "notAnIssueAccount":
-      return failure("account is not a GitHub or Linear account", 400);
-    case "needsReauth":
-      return Response.json({ reason: "needsReauth" }, { status: 409 });
-    case "issueNotFound":
-      return failure("issue not found", 404);
-    case "providerUnavailable":
-      return failure("provider unavailable", 502);
-  }
-}
-
-function searchIssues(request: Request, env: Env): Promise<Response> {
-  const search = parseIssueSearch(new URL(request.url).searchParams);
-  return asUser(request, env, async (user) => {
-    if (!search.ok) return rejectAfterAuthenticating(user, search.error);
-    const result = await user.searchIssues(search.value);
-    return result.ok ? Response.json({ issues: result.value }) : issueFailure(result.reason);
-  });
-}
-
-async function importIssue(request: Request, env: Env): Promise<Response> {
-  const body: unknown = await request.json().catch(() => undefined);
-  return asUser(request, env, async (user) => {
-    const parsed = parseIssueImport(body);
-    if (!parsed.ok) return rejectAfterAuthenticating(user, parsed.error);
-    const result = await user.importIssue(parsed.value);
-    return result.ok ? new Response(result.value, { headers: { "content-type": "application/json" } }) : issueFailure(result.reason);
-  });
-}
-
 async function postGoogleHook(request: Request, env: Env): Promise<Response> {
   const hook = parseGoogleHook(request.headers);
   if (!hook.ok || !(await isGenuineChannelToken(env.ROUTING_KEY, hook.value.token, hook.value.channelId))) return failure("unknown channel", 404);
@@ -322,15 +267,6 @@ async function postGraphHook(request: Request, env: Env): Promise<Response> {
   if (byUser.size === 0) return failure("unknown clientState", 401);
   await Promise.all([...byUser].map(([userKey, notifications]) => env.USER.getByName(userKey).receiveGraphNotifications(notifications)));
   return new Response(null, { status: 202 });
-}
-
-function fakeProvider(env: Env, respond: () => Promise<Response> | Response): Promise<Response> | Response {
-  if (!devToolsEnabled(env)) return failure("fake providers are disabled", 403);
-  return respond();
-}
-
-function fakeToken(request: Request, env: Env, provider: string): Promise<Response> | Response {
-  return fakeProvider(env, () => fakeTokenEndpoint(provider, request));
 }
 
 type Completion = { param: "session" | "account" | "error"; value: string };

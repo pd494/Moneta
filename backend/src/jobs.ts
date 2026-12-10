@@ -4,8 +4,6 @@ export interface JobPayloads {
   renewChannel: { channelId: ChannelId };
   renewSubscription: { subscriptionId: SubscriptionId };
   gcTombstones: Record<string, never>;
-  pollIssues: Record<string, never>;
-  closeIssue: { todoId: string };
   pushDevice: { token: DeviceToken; type: string };
 }
 
@@ -40,8 +38,6 @@ const keyOf: { [K in JobKind]: (payload: JobPayloads[K]) => string } = {
   renewChannel: (payload) => payload.channelId,
   renewSubscription: (payload) => payload.subscriptionId,
   gcTombstones: () => "",
-  pollIssues: () => "",
-  closeIssue: (payload) => payload.todoId,
   pushDevice: (payload) => payload.token,
 };
 
@@ -49,13 +45,10 @@ function parseScheduled(row: JobRow): Scheduled | undefined {
   const payload: unknown = JSON.parse(row.payload);
   if (typeof payload !== "object" || payload === null) return undefined;
   if (row.kind === "gcTombstones") return { kind: row.kind, payload: {} };
-  if (row.kind === "pollIssues") return { kind: row.kind, payload: {} };
   const channelId = "channelId" in payload ? payload.channelId : undefined;
   if (row.kind === "renewChannel" && typeof channelId === "string") return { kind: row.kind, payload: { channelId: channelId as ChannelId } };
   const subscriptionId = "subscriptionId" in payload ? payload.subscriptionId : undefined;
   if (row.kind === "renewSubscription" && typeof subscriptionId === "string") return { kind: row.kind, payload: { subscriptionId: subscriptionId as SubscriptionId } };
-  const todoId = "todoId" in payload ? payload.todoId : undefined;
-  if (row.kind === "closeIssue" && typeof todoId === "string") return { kind: row.kind, payload: { todoId } };
   const token = "token" in payload ? payload.token : undefined;
   const type = "type" in payload ? payload.type : undefined;
   if (row.kind === "pushDevice" && typeof token === "string" && typeof type === "string") return { kind: row.kind, payload: { token: token as DeviceToken, type } };
@@ -70,10 +63,6 @@ function dispatch(handlers: JobHandlers, job: Scheduled): Promise<number | null>
       return handlers.renewSubscription(job.payload);
     case "gcTombstones":
       return handlers.gcTombstones(job.payload);
-    case "pollIssues":
-      return handlers.pollIssues(job.payload);
-    case "closeIssue":
-      return handlers.closeIssue(job.payload);
     case "pushDevice":
       return handlers.pushDevice(job.payload);
   }

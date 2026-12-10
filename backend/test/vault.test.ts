@@ -3,12 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/worker";
 import { decrypt, encrypt, importVaultKey } from "../src/vault";
-
-interface TokenCall {
-  provider: string;
-  refreshToken: string;
-  reply: { access_token?: string; refresh_token?: string; error?: string };
-}
+import { stubProviders } from "./providers";
 
 interface Account {
   id: string;
@@ -18,21 +13,6 @@ interface Account {
 }
 
 const MINUTE = 60 * 1000;
-
-function interceptTokenEndpoints(options: { delayMs?: number; failWith?: number } = {}): TokenCall[] {
-  const calls: TokenCall[] = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const request = new Request(input, init);
-    const provider = new URL(request.url).pathname.split("/")[3] ?? "";
-    const refreshToken = new URLSearchParams(await request.clone().text()).get("refresh_token") ?? "";
-    if (options.delayMs !== undefined) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
-    const response =
-      options.failWith === undefined ? await exports.default.fetch(request) : Response.json({ error: "server_error" }, { status: options.failWith });
-    calls.push({ provider, refreshToken, reply: await response.clone().json() });
-    return response;
-  });
-  return calls;
-}
 
 async function signIn(identity: string): Promise<string> {
   const response = await exports.default.fetch("https://moneta.test/v1/dev/session", { method: "POST", body: JSON.stringify({ identity }) });
@@ -108,7 +88,7 @@ describe("refresh token storage", () => {
 
 describe("POST /v1/accounts/:id/token", () => {
   it("reuses the cached access token while it has more than five minutes left", async () => {
-    const calls = interceptTokenEndpoints();
+    const calls = stubProviders().tokenRequests;
     const session = await signIn("dev:mint-cache");
     const id = await linkAccount(session, "google", "a@example.com", "refresh-1");
 
@@ -122,7 +102,7 @@ describe("POST /v1/accounts/:id/token", () => {
   });
 
   it("refreshes once the cached token has under five minutes left", async () => {
-    const calls = interceptTokenEndpoints();
+    const calls = stubProviders().tokenRequests;
     const session = await signIn("dev:mint-expiry");
     const id = await linkAccount(session, "google", "a@example.com", "refresh-1");
     const first = (await (await mint(session, id)).json()) as { accessToken: string };
@@ -136,7 +116,7 @@ describe("POST /v1/accounts/:id/token", () => {
   });
 
   it("shares one provider call between ten concurrent mints", async () => {
-    const calls = interceptTokenEndpoints({ delayMs: 100 });
+    const calls = stubProviders({ delayMs: 100 }).tokenRequests;
     const session = await signIn("dev:mint-single-flight");
     const id = await linkAccount(session, "microsoft", "a@example.com", "refresh-1");
 
@@ -148,7 +128,7 @@ describe("POST /v1/accounts/:id/token", () => {
   });
 
   it("persists a rotated Microsoft refresh token and uses it next time", async () => {
-    const calls = interceptTokenEndpoints();
+    const calls = stubProviders().tokenRequests;
     const session = await signIn("dev:mint-rotation");
     const id = await linkAccount(session, "microsoft", "a@example.com", "ms-refresh-1");
     await mint(session, id);
@@ -158,12 +138,12 @@ describe("POST /v1/accounts/:id/token", () => {
     await mint(session, id);
 
     const rotated = calls[0]?.reply.refresh_token;
-    expect(rotated).toMatch(/^fake-rotated-/);
+    expect(rotated).toMatch(/^rotated-/);
     expect(calls.map((call) => call.refreshToken)).toEqual(["ms-refresh-1", rotated]);
   });
 
   it("keeps the same Google refresh token when the provider does not rotate it", async () => {
-    const calls = interceptTokenEndpoints();
+    const calls = stubProviders().tokenRequests;
     const session = await signIn("dev:mint-no-rotation");
     const id = await linkAccount(session, "google", "a@example.com", "g-refresh-1");
     await mint(session, id);
@@ -175,7 +155,7 @@ describe("POST /v1/accounts/:id/token", () => {
   });
 
   it("marks the account needsReauth on invalid_grant and stops calling the provider", async () => {
-    const calls = interceptTokenEndpoints();
+    const calls = stubProviders().tokenRequests;
     const session = await signIn("dev:mint-dead");
     const id = await linkAccount(session, "google", "a@example.com", "dead-refresh");
 
@@ -193,7 +173,7 @@ describe("POST /v1/accounts/:id/token", () => {
   });
 
   it("tells open sockets which account needs reauth", async () => {
-    interceptTokenEndpoints();
+    stubProviders();
     const session = await signIn("dev:mint-dead-socket");
     const response = await exports.default.fetch("https://moneta.test/v1/socket", {
       headers: { upgrade: "websocket", authorization: `Bearer ${session}` },
@@ -217,27 +197,29 @@ describe("POST /v1/accounts/:id/token", () => {
   });
 
   it("answers 502 when the provider fails and recovers on the next mint", async () => {
-    interceptTokenEndpoints({ failWith: 503 });
+    stubProviders({ tokenStatus: 503 });
     const session = await signIn("dev:mint-outage");
     const id = await linkAccount(session, "google", "a@example.com", "refresh-1");
     expect((await mint(session, id)).status).toBe(502);
     expect((await accountsOf(session)).map((account) => account.status)).toEqual(["active"]);
 
     vi.restoreAllMocks();
-    interceptTokenEndpoints();
+    stubProviders();
     expect((await mint(session, id)).status).toBe(200);
   });
 
-  it.each(["github", "linear"])("answers 403 for %s and never calls a provider", async (kind) => {
-    const calls = interceptTokenEndpoints();
+  it.each(["github", "linear"])("mints for %s like any other kind", async (kind) => {
+    const calls = stubProviders().tokenRequests;
     const session = await signIn(`dev:mint-${kind}`);
     const id = await linkAccount(session, kind, "a@example.com", "refresh-1");
-    expect((await mint(session, id)).status).toBe(403);
-    expect(calls).toHaveLength(0);
+    const minted = await mint(session, id);
+    expect(minted.status).toBe(200);
+    expect(await minted.json()).toMatchObject({ accessToken: "access-1" });
+    expect(calls).toHaveLength(1);
   });
 
   it("answers 404 for an unknown account and for another user's account", async () => {
-    interceptTokenEndpoints();
+    stubProviders();
     const owner = await signIn("dev:mint-owner");
     const stranger = await signIn("dev:mint-stranger");
     const id = await linkAccount(owner, "google", "a@example.com", "refresh-1");
@@ -255,7 +237,7 @@ describe("POST /v1/accounts/:id/token", () => {
 
 describe("DELETE /v1/accounts/:id", () => {
   it("deletes the grant and is idempotent", async () => {
-    interceptTokenEndpoints();
+    stubProviders();
     const session = await signIn("dev:delete");
     const id = await linkAccount(session, "google", "a@example.com", "refresh-1");
 
@@ -268,7 +250,7 @@ describe("DELETE /v1/accounts/:id", () => {
 
 describe("GET /v1/me", () => {
   it("lists accounts without any token", async () => {
-    interceptTokenEndpoints();
+    stubProviders();
     const session = await signIn("dev:me-accounts");
     const google = await linkAccount(session, "google", "g@example.com", "refresh-secret-g");
     const github = await linkAccount(session, "github", "h@example.com", "refresh-secret-h");
@@ -280,25 +262,15 @@ describe("GET /v1/me", () => {
       { id: github, kind: "github", email: "h@example.com", status: "active" },
     ]);
     expect(body).not.toContain("refresh-secret");
-    expect(body).not.toContain("fake-access");
+    expect(body).not.toContain("access-");
   });
 });
 
 describe("dev-only routes", () => {
-  it.each([
-    ["/v1/dev/accounts", { kind: "google", email: "a@example.com", refreshToken: "x" }],
-    ["/fake/oauth/google/token", {}],
-  ])("%s is refused in production", async (path, body) => {
+  it("/v1/dev/accounts is refused in production", async () => {
     const locked = { ...env, MONETA_ENV: "production" } as typeof env;
-    const response = await worker.fetch(new Request(`https://moneta.test${path}`, { method: "POST", body: JSON.stringify(body) }), locked);
+    const body = JSON.stringify({ kind: "google", email: "a@example.com", refreshToken: "x" });
+    const response = await worker.fetch(new Request("https://moneta.test/v1/dev/accounts", { method: "POST", body }), locked);
     expect(response.status).toBe(403);
-  });
-
-  it.each([
-    ["no refresh token", new URLSearchParams({ grant_type: "refresh_token" })],
-    ["another grant type", new URLSearchParams({ grant_type: "authorization_code", refresh_token: "x" })],
-  ])("fake token endpoint rejects %s", async (_name, body) => {
-    const response = await exports.default.fetch("https://moneta.test/fake/oauth/google/token", { method: "POST", body });
-    expect(response.status).toBe(400);
   });
 });
