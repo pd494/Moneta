@@ -94,7 +94,7 @@ export class GraphSubscriptions {
         if (created === undefined) return { ok: false, reason: "providerUnavailable" };
         await this.adopt({ ...created, accountId: account, calendar });
       }
-      return { ok: true };
+      return { ok: true, calendars: [...calendars] };
     });
   }
 

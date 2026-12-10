@@ -80,7 +80,7 @@ export interface WatchedChannel {
   expiresAt: number;
 }
 
-export type WatchResult = { ok: true } | { ok: false; reason: "notFound" | "notCalendar" | "needsReauth" | "providerUnavailable" };
+export type WatchResult = { ok: true; calendars: RemoteCalendarId[] } | { ok: false; reason: "notFound" | "notCalendar" | "needsReauth" | "providerUnavailable" };
 
 export type SocketMessage =
   | { type: "hello"; seq: Seq }

@@ -34,7 +34,7 @@ export interface Providers {
   channels: Map<string, Channel>;
   subscriptions: Map<string, Subscription>;
   pushes: Push[];
-  failNext(status: number, urlPart?: string): void;
+  failNext(status: number, urlPart?: string, reply?: Record<string, unknown>): void;
 }
 
 export function stubProviders(options: { delayMs?: number; tokenStatus?: number } = {}): Providers {
@@ -44,11 +44,11 @@ export function stubProviders(options: { delayMs?: number; tokenStatus?: number 
     channels: new Map(),
     subscriptions: new Map(),
     pushes: [],
-    failNext: (status, urlPart = "") => {
-      failure = { status, urlPart };
+    failNext: (status, urlPart = "", reply = { reason: "BadDeviceToken" }) => {
+      failure = { status, urlPart, reply };
     },
   };
-  let failure: { status: number; urlPart: string } | null = null;
+  let failure: { status: number; urlPart: string; reply: Record<string, unknown> } | null = null;
   let issued = 0;
 
   function answerToken(url: URL, body: URLSearchParams): Response {
@@ -111,7 +111,7 @@ export function stubProviders(options: { delayMs?: number; tokenStatus?: number 
     if (new URLSearchParams(text).get("grant_type") === "refresh_token") return answerToken(url, new URLSearchParams(text));
     let response: Response;
     if (failure !== null && url.href.includes(failure.urlPart)) {
-      response = Response.json({ reason: "BadDeviceToken" }, { status: failure.status });
+      response = Response.json(failure.reply, { status: failure.status });
       failure = null;
     } else {
       response = answerApi(request, url, text === "" ? {} : JSON.parse(text));

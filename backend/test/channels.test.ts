@@ -123,6 +123,33 @@ describe("POST /v1/accounts/:id/watch", () => {
     expect((await watch(user, ["primary"])).status).toBe(200);
     expect(await ownChannels(user)).toHaveLength(2);
   });
+  it("watches the other calendars when Google cannot push for one, and tries it again on the next watch", async () => {
+    const remote = stubProviders();
+    const user = await setup();
+    const holidays = "en.usa#holiday@group.v.calendar.google.com";
+    const unsupported = { error: { errors: [{ domain: "calendar", reason: "pushNotSupportedForRequestedResource" }] } };
+    remote.failNext(400, encodeURIComponent(holidays), unsupported);
+    const reply = await watch(user, [holidays, "primary"]);
+    expect(reply.status).toBe(200);
+    expect(await reply.json()).toEqual({ calendars: ["primary"] });
+    expect((await ownChannels(user)).map((channel) => [channel.kind, channel.calendar])).toEqual([
+      ["events", "primary"],
+      ["list", null],
+    ]);
+    expect([...remote.channels.values()].map((channel) => channel.target).sort()).toEqual(["events:primary", "list"]);
+
+    remote.failNext(400, encodeURIComponent(holidays), unsupported);
+    expect((await watch(user, [holidays, "primary"])).status).toBe(200);
+    expect(await ownChannels(user)).toHaveLength(2);
+  });
+
+  it("answers 502 when Google refuses a calendar for another reason with a 400", async () => {
+    const remote = stubProviders();
+    const user = await setup();
+    remote.failNext(400, "primary", { error: { errors: [{ reason: "invalid" }] } });
+    expect((await watch(user, ["primary"])).status).toBe(502);
+    expect((await ownChannels(user)).map((channel) => channel.kind)).toEqual(["list"]);
+  });
 });
 
 describe("POST /v1/hooks/google", () => {

@@ -116,12 +116,15 @@ export class Channels {
         this.forget(channel.id);
         await this.stopRemote(channel, minted.token.accessToken);
       }
+      const watched: RemoteCalendarId[] = calendars.filter((calendar) => existingKeys.has(targetKey({ kind: "events", calendar })));
       for (const target of wanted.filter((candidate) => !existingKeys.has(targetKey(candidate)))) {
         const created = await this.createRemote(account, target, minted.token.accessToken);
+        if (created === "unwatchable") continue;
         if (created === undefined) return { ok: false, reason: "providerUnavailable" };
         await this.adopt(created);
+        if (target.kind === "events") watched.push(target.calendar);
       }
-      return { ok: true };
+      return { ok: true, calendars: watched };
     });
   }
 
@@ -136,7 +139,7 @@ export class Channels {
       }
       if (!minted.ok) throw new Error(`cannot mint a token to renew channel ${channelId}: ${minted.reason}`);
       const created = await this.createRemote(old.accountId, old.target, minted.token.accessToken);
-      if (created === undefined) throw new Error(`provider refused to renew channel ${channelId}`);
+      if (typeof created !== "object") throw new Error(`provider refused to renew channel ${channelId}`);
       await this.adopt(created, old.id);
       await this.stopRemote(old, minted.token.accessToken);
       return null;
@@ -183,7 +186,7 @@ export class Channels {
     await this.options.jobs.schedule("renewChannel", channel.expiresAt - RENEW_BEFORE_EXPIRY_MS, { channelId: channel.id });
   }
 
-  private async createRemote(account: AccountId, target: ChannelTarget, accessToken: string): Promise<Channel | undefined> {
+  private async createRemote(account: AccountId, target: ChannelTarget, accessToken: string): Promise<Channel | "unwatchable" | undefined> {
     const id = crypto.randomUUID() as ChannelId;
     const path = target.kind === "list" ? "/users/me/calendarList/watch" : `/calendars/${encodeURIComponent(target.calendar)}/events/watch`;
     const response = await this.post(path, accessToken, {
@@ -193,7 +196,8 @@ export class Channels {
       token: await signChannelToken(this.options.routingKey, this.options.userKey(), id),
       params: { ttl: String(CHANNEL_TTL_SECONDS) },
     });
-    if (response === undefined || !response.ok) return undefined;
+    if (response === undefined) return undefined;
+    if (!response.ok) return response.status === 400 && (await response.text()).includes("pushNotSupportedForRequestedResource") ? "unwatchable" : undefined;
     const watched = parseWatchedChannel(await response.json().catch(() => undefined));
     return watched.ok ? { id, accountId: account, target, ...watched.value } : undefined;
   }

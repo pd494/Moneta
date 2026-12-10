@@ -219,7 +219,7 @@ function watchAccount(request: Request, env: Env, rawId: string): Promise<Respon
     if (!id.ok) return rejectAfterAuthenticating(user, id.error);
     if (!calendars.ok) return rejectAfterAuthenticating(user, calendars.error);
     const result = await user.watch(id.value, calendars.value);
-    if (result.ok) return Response.json({ calendars: calendars.value });
+    if (result.ok) return Response.json({ calendars: result.calendars });
     if (result.reason === "needsReauth") return Response.json({ reason: "needsReauth" }, { status: 409 });
     if (result.reason === "notFound") return failure("account not found", 404);
     if (result.reason === "notCalendar") return failure("only google and microsoft accounts have calendar notifications", 400);
