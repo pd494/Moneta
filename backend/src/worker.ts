@@ -12,13 +12,17 @@ import {
   type Identity,
   type UserKey,
 } from "./protocol";
+import { routeFakeGoogle } from "./fake/fake-google-route";
+import type { FakeProviderDO } from "./fake/fake-provider-do";
 import { UNAUTHORIZED_MESSAGE, type UserDO } from "./user-do";
 import { fakeTokenEndpoint } from "./fake/token-endpoint";
 
+export { FakeProviderDO } from "./fake/fake-provider-do";
 export { UserDO } from "./user-do";
 
 export interface Env {
   USER: DurableObjectNamespace<UserDO>;
+  FAKE_PROVIDER?: DurableObjectNamespace<FakeProviderDO>;
   MONETA_ENV: "dev" | "staging" | "production";
   ROUTING_KEY: string;
   GOOGLE_CALENDAR_API_BASE: string;
@@ -55,6 +59,8 @@ const paramRoutes: readonly { method: string; pattern: RegExp; handle: ParamRout
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url);
+    const fake = routeFakeGoogle(request, env, pathname);
+    if (fake !== undefined) return fake;
     const route = routes.get(`${request.method} ${pathname}`);
     if (route !== undefined) return route(request, env);
     for (const { method, pattern, handle } of paramRoutes) {

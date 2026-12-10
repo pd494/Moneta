@@ -1,0 +1,46 @@
+import { DurableObject } from "cloudflare:workers";
+import { runMigrations } from "../user-do";
+import type { Env } from "../worker";
+import { GoogleCalendarApi } from "./google-api";
+import { CalendarStore, FAKE_GOOGLE_MIGRATIONS } from "./google-store";
+import { GoogleError, badRequest, bearerToken, errorResponse, isRecord } from "./google-wire";
+
+export const FAKE_GOOGLE_CALENDAR_PATH = "/fake/google/calendar/v3/";
+export const FAKE_GOOGLE_FAIL_NEXT_PATH = "/fake/google/_control/fail-next";
+
+function accountEmail(token: string): string {
+  return `${token.toLowerCase().replace(/[^a-z0-9]+/g, ".")}@fake.moneta.test`;
+}
+
+export class FakeProviderDO extends DurableObject<Env> {
+  private readonly api: GoogleCalendarApi;
+  private readonly queuedFailures: number[] = [];
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.api = new GoogleCalendarApi(new CalendarStore(ctx.storage));
+    ctx.blockConcurrencyWhile(async () => {
+      runMigrations(ctx.storage, FAKE_GOOGLE_MIGRATIONS);
+    });
+  }
+
+  override async fetch(request: Request): Promise<Response> {
+    const { pathname } = new URL(request.url);
+    if (pathname === FAKE_GOOGLE_FAIL_NEXT_PATH) return this.queueFailure(await request.json().catch(() => undefined));
+    const token = bearerToken(request);
+    if (token === undefined) return errorResponse(GoogleError.injected(401));
+    this.api.seed(accountEmail(token));
+    const failure = this.queuedFailures.shift();
+    if (failure !== undefined) return errorResponse(GoogleError.injected(failure));
+    return this.api.handle(request, pathname.slice(FAKE_GOOGLE_CALENDAR_PATH.length));
+  }
+
+  private queueFailure(body: unknown): Response {
+    const status = isRecord(body) ? body["status"] : undefined;
+    if (typeof status !== "number" || !Number.isInteger(status) || status < 400 || status > 599) {
+      return errorResponse(badRequest("status must be an integer from 400 to 599."));
+    }
+    this.queuedFailures.push(status);
+    return Response.json({ queued: status });
+  }
+}
