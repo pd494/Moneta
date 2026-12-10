@@ -78,7 +78,7 @@ struct Todos: AsyncParsableCommand {
         func run() async throws {
             var todo = try Todo(parsing: text, lists: try await moneta.todoLists())
             try await fields.apply(to: &todo)
-            if !out.json { print("parsed\t\(todo.line)") }
+            if !out.json { print(textLine("parsed\t\(todo.line)")) }
             let added = try await moneta.addTodo(todo)
             try out.emit(added, ["added\t\(added.line)"])
         }

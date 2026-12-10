@@ -1,13 +1,16 @@
 import Foundation
 
 private struct Changes: Decodable {
+    let seq: Int
     let records: [Stored]
+    let more: Bool
 }
 
 private struct Stored: Decodable {
     let kind: String
     let id: String
     let body: JSON
+    let seq: Int
     let deletedAt: Double?
 }
 
@@ -219,7 +222,16 @@ extension Moneta {
         decoder.dateDecodingStrategy = .millisecondsSince1970
         let encoder = JSONEncoder()
         var items: [T] = []
-        for stored in try await backendSend("GET", "v1/records", as: Changes.self).records where stored.kind == kind && stored.deletedAt == nil {
+        var latest: [String: Stored] = [:]
+        var since = 0
+        var more = true
+        while more {
+            let page = try await backendSend("GET", "v1/records", query: ["since": String(since), "live": "1"], as: Changes.self)
+            for stored in page.records { latest[stored.kind + "/" + stored.id] = stored }
+            since = page.seq
+            more = page.more
+        }
+        for stored in latest.values.sorted(by: { $0.seq < $1.seq }) where stored.kind == kind && stored.deletedAt == nil {
             guard case .object(var body) = stored.body else { continue }
             body["id"] = .string(stored.id)
             if let item = try? decoder.decode(T.self, from: encoder.encode(body)) { items.append(item) }

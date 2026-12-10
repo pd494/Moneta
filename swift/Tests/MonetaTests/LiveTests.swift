@@ -80,3 +80,16 @@ func answerPingsWithTodoNews(on connection: NWConnection) {
     await #expect(throws: HTTPError.self) { try await following.value }
     #expect(calls.withLock { $0 } == 2)
 }
+
+@Test func watchRefusesToSendTheBearerOverHTTPToARemoteHost() async throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "moneta-watch-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: file) }
+    let moneta = Moneta(backend: URL(string: "http://moneta.example.com")!, sessionFile: file)
+    try await moneta.store("secret")
+    do {
+        try await moneta.watch { _ in }
+        Issue.record("watch connected over http")
+    } catch {
+        #expect((error as? HTTPError)?.status == 400)
+    }
+}

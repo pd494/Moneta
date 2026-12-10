@@ -202,7 +202,7 @@ struct Events: AsyncParsableCommand {
         @Option var calendar: String
 
         func run() async throws {
-            print(try await moneta.meetLink(of: id, in: calendar))
+            print(textLine(try await moneta.meetLink(of: id, in: calendar)))
         }
     }
 

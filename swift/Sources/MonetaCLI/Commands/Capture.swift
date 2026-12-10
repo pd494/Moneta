@@ -23,7 +23,7 @@ struct CaptureCommand: AsyncParsableCommand, Zoned {
             try out.emit(capture, lines)
             return
         }
-        if !out.json { lines.forEach { print("parsed\t\($0)") } }
+        if !out.json { lines.forEach { print(textLine("parsed\t\($0)")) } }
         switch capture.kind {
         case .event:
             let event = try await moneta.createEvent(in: calendar, capture.event)

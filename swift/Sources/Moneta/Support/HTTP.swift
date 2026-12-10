@@ -14,8 +14,26 @@ package struct HTTPError: LocalizedError {
     }
 
     package var errorDescription: String? {
-        "\(provider.map { $0 + ": " } ?? "")\(status) \(reason.map { $0 + ": " } ?? "")\(message)"
+        printable("\(provider.map { $0 + ": " } ?? "")\(status) \(reason.map { $0 + ": " } ?? "")\(message)")
     }
+}
+
+package func printable(_ text: String) -> String {
+    var scalars = String.UnicodeScalarView()
+    for scalar in text.unicodeScalars where scalar == "\t" || scalar == "\n" || (scalar.value > 0x1F && scalar.value != 0x7F && !(0x80...0x9F).contains(scalar.value)) {
+        scalars.append(scalar)
+    }
+    return String(scalars)
+}
+
+package func requireSecure(_ url: URL) throws {
+    guard url.scheme == "https" || ["localhost", "127.0.0.1"].contains(url.host()) else {
+        throw HTTPError(400, "refusing to send over http to \(url.host() ?? "an unknown host")")
+    }
+}
+
+package func sameOrigin(_ first: URL?, _ second: URL?) -> Bool {
+    first?.scheme == second?.scheme && first?.host() == second?.host() && first?.port == second?.port
 }
 
 private final class KeepBearer: NSObject, URLSessionTaskDelegate {
@@ -24,7 +42,7 @@ private final class KeepBearer: NSObject, URLSessionTaskDelegate {
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
         var request = request
-        if request.url?.host() == task.originalRequest?.url?.host() {
+        if sameOrigin(request.url, task.originalRequest?.url) {
             request.setValue(task.originalRequest?.value(forHTTPHeaderField: "Authorization"), forHTTPHeaderField: "Authorization")
         }
         completionHandler(request)
@@ -32,9 +50,10 @@ private final class KeepBearer: NSObject, URLSessionTaskDelegate {
 }
 
 package func send<T: Decodable>(
-    _ method: String, _ url: URL, query: [String: String] = [:], bearer: String, provider: String? = nil, body: JSON? = nil,
+    _ method: String, _ url: URL, query: [String: String] = [:], bearer: String?, provider: String? = nil, body: JSON? = nil,
     as type: T.Type
 ) async throws -> T {
+    try requireSecure(url)
     var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
     if !query.isEmpty {
         components.queryItems = (components.queryItems ?? []) + query.map { URLQueryItem(name: $0, value: $1) }
@@ -43,7 +62,7 @@ package func send<T: Decodable>(
     var request = URLRequest(url: components.url!)
     request.httpMethod = method
     request.cachePolicy = .reloadIgnoringLocalCacheData
-    request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+    if let bearer { request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
     request.setValue("moneta", forHTTPHeaderField: "User-Agent")
     if let body {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

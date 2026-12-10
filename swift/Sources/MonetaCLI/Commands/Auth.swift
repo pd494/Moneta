@@ -22,9 +22,10 @@ struct Auth: AsyncParsableCommand {
 
     struct Logout: AsyncParsableCommand {
         @OptionGroup var out: Output
+        @Flag(help: "End every session of this user.") var all = false
 
         func run() async throws {
-            try await moneta.signOut()
+            try await moneta.signOut(everywhere: all)
             try out.emit(["signedIn": false], ["signed out"])
         }
     }

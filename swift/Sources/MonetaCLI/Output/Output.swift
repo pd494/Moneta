@@ -9,18 +9,34 @@ struct Output: ParsableArguments {
 
     func emit<T: Encodable>(_ value: T, _ lines: [String]) throws {
         if !json {
-            for line in lines { print(line) }
+            for line in lines { print(textLine(line)) }
             return
         }
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        print(String(decoding: try encoder.encode(value), as: UTF8.self))
+        print(try jsonText(value))
     }
 }
 
-private func oneLine(_ text: String) -> String {
-    text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: "\\n").replacingOccurrences(of: "\t", with: "\\t")
+func jsonText<T: Encodable>(_ value: T) throws -> String {
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    var text = ""
+    for scalar in String(decoding: try encoder.encode(value), as: UTF8.self).unicodeScalars {
+        if (0x7F...0x9F).contains(scalar.value) {
+            text += "\\u00" + String(scalar.value, radix: 16)
+        } else {
+            text.unicodeScalars.append(scalar)
+        }
+    }
+    return text
+}
+
+func textLine(_ text: String) -> String {
+    printable(text).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: "\\n")
+}
+
+func oneLine(_ text: String) -> String {
+    textLine(text).replacingOccurrences(of: "\t", with: "\\t")
 }
 
 private func list(_ items: [String]) -> String {

@@ -18,25 +18,35 @@ struct TodosTests {
         try await staleSweep.value
     }
 
-    func stored() async throws -> [String: Object] {
-        let reply = try await request("GET", backend.appending(path: "v1/records"), bearer: session)
-        try #require(reply.status == 200)
+    func changes(since start: Int = 0) async throws -> (records: [String: Object], seq: Int) {
         var records: [String: Object] = [:]
-        for record in reply.object["records"] as? [Object] ?? [] {
-            records["\(record["kind"] as? String ?? "")/\(record["id"] as? String ?? "")"] = record
+        var since = start
+        var more = true
+        while more {
+            var query = [URLQueryItem(name: "since", value: String(since))]
+            if start == 0 { query.append(URLQueryItem(name: "live", value: "1")) }
+            let reply = try await request("GET", backend.appending(path: "v1/records").appending(queryItems: query), bearer: session)
+            try #require(reply.status == 200)
+            for record in reply.object["records"] as? [Object] ?? [] {
+                records["\(record["kind"] as? String ?? "")/\(record["id"] as? String ?? "")"] = record
+            }
+            since = try #require(reply.object["seq"] as? Int)
+            more = try #require(reply.object["more"] as? Bool)
         }
-        return records
+        return (records, since)
+    }
+
+    func stored() async throws -> [String: Object] {
+        try await changes().records
     }
 
     func body(_ kind: String, _ id: String) async throws -> Object {
-        let record = try #require(try await stored()["\(kind)/\(id)"])
-        try #require(record["deletedAt"] is NSNull)
-        return try #require(record["body"] as? Object)
+        try #require(try await stored()["\(kind)/\(id)"]?["body"] as? Object)
     }
 
     func storedOrder(in list: TodoList) async throws -> [String] {
         var members: [(id: String, orderKey: String)] = []
-        for (key, record) in try await stored() where key.hasPrefix("todo/") && record["deletedAt"] is NSNull {
+        for (key, record) in try await stored() where key.hasPrefix("todo/") {
             let body = try #require(record["body"] as? Object)
             if body["listId"] as? String == list.id {
                 members.append((try #require(record["id"] as? String), try #require(body["orderKey"] as? String)))
@@ -46,7 +56,7 @@ struct TodosTests {
     }
 
     func isDeleted(_ kind: String, _ id: String) async throws -> Bool {
-        try #require(try await stored()["\(kind)/\(id)"])["deletedAt"] is NSNumber
+        try await stored()["\(kind)/\(id)"] == nil
     }
 
     func inList(_ run: (TodoList) async throws -> Void) async throws {
@@ -327,7 +337,7 @@ struct TodosTests {
             await #expect(throws: HTTPError.self) { try await moneta.addTodoList(name: name) }
         }
         var names: [String] = []
-        for (key, record) in try await stored() where key.hasPrefix("list/") && record["deletedAt"] is NSNull {
+        for (key, record) in try await stored() where key.hasPrefix("list/") {
             names.append(((record["body"] as? Object)?["name"] as? String ?? "").trimmingCharacters(in: .whitespaces).lowercased())
         }
         #expect(!names.contains("") && !names.contains("inbox"))
@@ -594,9 +604,10 @@ struct TodosTests {
             throw error
         }
 
+        let before = try await changes().seq
         try await moneta.deleteTodoList(list.id)
 
-        let records = try await stored()
+        let records = try await changes(since: before).records
         let listDeletedAt = try #require(records["list/\(list.id)"]?["deletedAt"] as? Int)
         for id in ids {
             let todoDeletedAt = try #require(records["todo/\(id)"]?["deletedAt"] as? Int)

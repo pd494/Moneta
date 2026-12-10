@@ -3,7 +3,9 @@ import Foundation
 extension Moneta {
     package func watch(resyncEvery: Duration = .seconds(300), _ refresh: (JSON) async throws -> Void) async throws {
         guard let session else { throw HTTPError(401, "signed out: run moneta auth login") }
-        var request = URLRequest(url: backend.appending(path: "v1/socket"))
+        let url = backend.appending(path: "v1/socket")
+        try requireSecure(url)
+        var request = URLRequest(url: url)
         request.setValue("Bearer \(session)", forHTTPHeaderField: "Authorization")
         try await follow(request, resyncEvery: resyncEvery) { notice in
             let type = notice["type"]?.string

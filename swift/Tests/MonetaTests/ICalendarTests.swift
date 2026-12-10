@@ -146,3 +146,25 @@ let sample = """
     #expect(read[0]["recurrence"]?[1]?.string == "EXDATE;TZID=America/Los_Angeles:20270303T090000")
     #expect(read[1]["originalStartTime"]?["dateTime"]?.string == "2027-03-02T09:00:00")
 }
+
+@Test func exportDropsControlCharactersFromText() throws {
+    let json = """
+        [{"id":"a","summary":"x\\u001b[31m\\u009b\\u007fy","description":"d\\u0007\\r\\ne","location":"l\\u0000",
+        "start":{"date":"2027-07-04"},"end":{"date":"2027-07-05"}}]
+        """
+    let text = formatICalendar(try decode([Event].self, json))
+    #expect(text.contains("SUMMARY:x[31my\r\n"))
+    #expect(text.contains("DESCRIPTION:d\\ne\r\n"))
+    #expect(text.contains("LOCATION:l\r\n"))
+}
+
+@Test func exportDropsControlCharactersAndLineBreaksFromEveryLine() throws {
+    let json = """
+        [{"id":"a","iCalUID":"u\\u001b[2J\\nBEGIN:VEVENT\\u009b","recurrence":["RRULE:FREQ=DAILY\\u0007"],
+        "start":{"dateTime":"2027-07-04T09:00:00-07:00","timeZone":"America/Los_Angeles"},"end":{"dateTime":"2027-07-04T10:00:00-07:00","timeZone":"America/Los_Angeles"}}]
+        """
+    let text = formatICalendar(try decode([Event].self, json))
+    #expect(text.contains("UID:u[2JBEGIN:VEVENT\r\n"))
+    #expect(text.contains("RRULE:FREQ=DAILY\r\n"))
+    #expect(text.components(separatedBy: "BEGIN:VEVENT").count == 3)
+}

@@ -58,7 +58,7 @@ extension Moneta {
     }
 
     func githubIssue(_ repo: String, _ number: Int, open: Bool?) async throws -> Issue {
-        let path = "repos/\(repo)/issues/\(number)"
+        let path = "repos/\(repo.split(separator: "/").map { segment(String($0)) }.joined(separator: "/"))/issues/\(number)"
         let current = try await github("GET", path, as: GitHubIssue.self).issue
         guard let open, current.isOpen != open else { return current }
         return try await github("PATCH", path, body: ["state": .string(open ? "open" : "closed")], as: GitHubIssue.self).issue

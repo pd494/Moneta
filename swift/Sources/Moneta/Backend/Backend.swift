@@ -20,6 +20,10 @@ private struct Ticket: Decodable {
     let url: URL
 }
 
+private struct Session: Decodable {
+    let session: String
+}
+
 private var keychainItem: [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "moneta", kSecAttrAccount as String: "session"] }
 
 extension Moneta {
@@ -33,7 +37,8 @@ extension Moneta {
             url.queryItems = [URLQueryItem(name: "intent", value: "signin"), URLQueryItem(name: "return", value: returnURL)]
             return url.url!
         }
-        guard let token = reply["session"] else { throw HTTPError(400, "sign-in failed: \(reply["error"] ?? "no session returned")") }
+        guard let code = reply["code"] else { throw HTTPError(400, "sign-in failed: \(reply["error"] ?? "no code returned")") }
+        let token = try await send("POST", backend.appending(path: "v1/session"), bearer: nil, body: ["code": .string(code)], as: Session.self).session
         let accounts = try await send("GET", backend.appending(path: "v1/me"), bearer: token, as: Me.self).accounts
         try store(token)
         return accounts
@@ -43,23 +48,26 @@ extension Moneta {
         let reply = try await authorize(open: open) { returnURL in
             try await backendSend("POST", "v1/oauth/\(kind.rawValue)/link-ticket", body: ["return": .string(returnURL)], as: Ticket.self).url
         }
-        guard let id = reply["account"] else { throw HTTPError(400, "link failed: \(reply["error"] ?? "no account returned")") }
+        guard let id = reply["account"], let code = reply["code"] else { throw HTTPError(400, "link failed: \(reply["error"] ?? "no account returned")") }
+        _ = try await backendSend("POST", "v1/accounts/\(segment(id))/confirm", body: ["code": .string(code)], as: JSON?.self)
         guard let account = try await accounts().first(where: { $0.id == id }) else {
             throw HTTPError(404, "linked account \(id) is not in the account list")
         }
         return account
     }
 
-    package func signOut() async throws {
+    package func signOut(everywhere: Bool = false) async throws {
         do {
-            _ = try await backendSend("DELETE", "v1/session", as: JSON?.self)
+            _ = try await backendSend("DELETE", everywhere ? "v1/sessions" : "v1/session", as: JSON?.self)
         } catch let error as HTTPError where error.status == 401 {}
         try store(nil)
     }
 
-    func backendSend<T: Decodable>(_ method: String, _ path: String, body: JSON? = nil, as type: T.Type) async throws -> T {
+    func backendSend<T: Decodable>(
+        _ method: String, _ path: String, query: [String: String] = [:], body: JSON? = nil, as type: T.Type
+    ) async throws -> T {
         guard let session else { throw HTTPError(401, "signed out: run moneta auth login") }
-        return try await send(method, backend.appending(path: path), bearer: session, body: body, as: type)
+        return try await send(method, backend.appending(path: path), query: query, bearer: session, body: body, as: type)
     }
 
     private func authorize(open: @Sendable (URL) -> Void, start: (String) async throws -> URL) async throws -> [String: String] {
@@ -98,9 +106,10 @@ extension Moneta {
         if let file = sessionFile {
             try? FileManager.default.removeItem(atPath: file)
             guard let token else { return }
-            guard FileManager.default.createFile(atPath: file, contents: Data(token.utf8), attributes: [.posixPermissions: 0o600]) else {
-                throw HTTPError(500, "cannot write the session to \(file)")
-            }
+            let bytes = Array(token.utf8)
+            let descriptor = open(file, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+            defer { close(descriptor) }
+            guard descriptor >= 0, write(descriptor, bytes, bytes.count) == bytes.count else { throw HTTPError(500, "cannot write the session to \(file)") }
             return
         }
         SecItemDelete(keychainItem as CFDictionary)

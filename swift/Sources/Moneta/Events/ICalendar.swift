@@ -154,7 +154,7 @@ package func formatICalendar(_ events: [Event]) -> String {
         lines.append("END:VEVENT")
     }
     lines.append("END:VCALENDAR")
-    return lines.map(fold).joined()
+    return lines.map { fold(printable($0).replacingOccurrences(of: "\n", with: "")) }.joined()
 }
 
 private func property(_ name: String, _ time: Event.Time) -> String {
@@ -169,10 +169,10 @@ private func property(_ name: String, _ time: Event.Time) -> String {
 
 private func escape(_ text: String) -> String {
     var escaped = ""
-    for character in text {
+    for character in printable(text) {
         switch character {
         case "\\", ";", ",": escaped += "\\" + String(character)
-        case "\n", "\r\n", "\r": escaped += "\\n"
+        case "\n": escaped += "\\n"
         default: escaped.append(character)
         }
     }
