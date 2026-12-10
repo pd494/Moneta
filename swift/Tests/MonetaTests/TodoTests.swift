@@ -3,13 +3,15 @@ import Testing
 
 @testable import Moneta
 
-private let lists = [
+let lists = [
     TodoList(id: "inbox", name: "Inbox", orderKey: ""),
     TodoList(id: "w1", name: "Work", orderKey: "a"),
 ]
 
+private let local = Calendar.gregorian(systemZone)
+
 private func parse(_ text: String, now: Date = .now) -> Todo? {
-    try? Todo(parsing: text, lists: lists, now: now)
+    try? inZone(systemZone) { try Todo(parsing: text, lists: lists, now: now) }
 }
 
 private func newYorkTime(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 0, _ minute: Int = 0) -> Date {
@@ -17,16 +19,16 @@ private func newYorkTime(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 0,
 }
 
 private func today(at hour: Int, _ minute: Int, plusDays days: Int = 0) -> Date {
-    let day = Calendar.current.date(byAdding: .day, value: days, to: .now)!
-    return Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: day)!
+    let day = local.date(byAdding: .day, value: days, to: .now)!
+    return local.date(bySettingHour: hour, minute: minute, second: 0, of: day)!
 }
 
 private func daysFromToday(_ due: Due?) -> Int? {
-    due.map { Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: .now), to: $0.date).day! }
+    due.map { local.dateComponents([.day], from: local.startOfDay(for: .now), to: $0.date).day! }
 }
 
 private func parts(_ due: Due?) -> DateComponents? {
-    due.map { Calendar.current.dateComponents([.weekday, .hour, .minute], from: $0.date) }
+    due.map { local.dateComponents([.weekday, .hour, .minute], from: $0.date) }
 }
 
 @Test func captureReadsEveryField() throws {
@@ -41,12 +43,6 @@ private func parts(_ due: Due?) -> DateComponents? {
     #expect(parts(todo.due)?.minute == 0)
 }
 
-@Test func aTimeAloneIsTheTitle() throws {
-    let todo = try #require(parse("2pm"))
-    #expect(todo.title == "2pm")
-    #expect(todo.due == nil)
-}
-
 @Test func aTimeWithWordsIsADueTime() throws {
     let todo = try #require(parse("call mom 2pm"))
     #expect(todo.title == "call mom")
@@ -56,8 +52,8 @@ private func parts(_ due: Due?) -> DateComponents? {
 @Test func aDateWithoutATimeIsADueDay() throws {
     let todo = try #require(parse("write report friday"))
     guard case .day(let date) = todo.due else { Issue.record("due was \(String(describing: todo.due))"); return }
-    #expect(date == Calendar.current.startOfDay(for: date))
-    #expect(Calendar.current.component(.weekday, from: date) == 6)
+    #expect(date == local.startOfDay(for: date))
+    #expect(local.component(.weekday, from: date) == 6)
 }
 
 @Test func anUnknownListStaysInTheTitle() throws {
@@ -113,33 +109,51 @@ private func parts(_ due: Due?) -> DateComponents? {
     #expect(parse("@work every day") == nil)
 }
 
+@Test(arguments: ["2pm", "at 2pm", "tomorrow", "tomorrow 9am", "March 9 2037 at 2pm", "friday for 30m", "daily", "every week"])
+func aLineWithOnlyADateNeedsATitle(text: String) {
+    #expect { try Todo(parsing: text, lists: lists) } throws: { ($0 as? HTTPError)?.message == "the text needs a title" }
+}
+
 @Test func groupsFollowTheDueDay() throws {
     let now = Date.now
-    let calendar = Calendar.current
     func day(_ offset: Int) -> Due {
-        .day(calendar.startOfDay(for: calendar.date(byAdding: .day, value: offset, to: now)!))
+        .day(local.startOfDay(for: local.adding(days: offset, to: now)))
     }
     var todo = Todo(title: "x")
-    #expect(todo.group(on: now) == .noDate)
-    todo.due = .at(now)
-    #expect(todo.group(on: now) == .today)
-    todo.due = day(-1)
-    #expect(todo.group(on: now) == .yesterday)
-    todo.due = day(-2)
-    #expect(todo.group(on: now) == .earlier)
-    todo.due = day(-400)
-    #expect(todo.group(on: now) == .earlier)
-    todo.due = day(2)
-    #expect(todo.group(on: now) == .later)
-    todo.completedAt = now
-    #expect(todo.group(on: now) == .completed)
+    inZone(systemZone) {
+        #expect(todo.group(on: now) == .noDate)
+        todo.due = .at(now)
+        #expect(todo.group(on: now) == .today)
+        todo.due = day(-1)
+        #expect(todo.group(on: now) == .yesterday)
+        todo.due = day(-2)
+        #expect(todo.group(on: now) == .earlier)
+        todo.due = day(-400)
+        #expect(todo.group(on: now) == .earlier)
+        todo.due = day(2)
+        #expect(todo.group(on: now) == .later)
+        todo.completedAt = now
+        #expect(todo.group(on: now) == .completed)
+    }
 }
 
 @Test func aDueDayIsACivilDay() throws {
-    let day = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 8)))
-    let data = try JSONEncoder().encode(Due.day(day))
-    #expect(String(decoding: data, as: UTF8.self) == #"{"day":"2026-03-08"}"#)
-    #expect(try JSONDecoder().decode(Due.self, from: data).date == day)
+    let day = try #require(local.date(from: DateComponents(year: 2026, month: 3, day: 8)))
+    try inZone(systemZone) {
+        let data = try JSONEncoder().encode(Due.day(day))
+        #expect(String(decoding: data, as: UTF8.self) == #"{"day":"2026-03-08"}"#)
+        #expect(try JSONDecoder().decode(Due.self, from: data).date == day)
+    }
+}
+
+@Test func aDueOptionIsReadInTheZoneSetBeforeIt() throws {
+    let tokyo = TimeZone(identifier: "Asia/Tokyo")!
+    let time = try inZone(tokyo) { try Due(parsing: "Dec 1 2037 5pm") }
+    #expect(time.date == Calendar.gregorian(tokyo).date(from: DateComponents(year: 2037, month: 12, day: 1, hour: 17)))
+    let day = try inZone(newYork) { try Due(parsing: "Dec 2 2037") }
+    #expect(inZone(newYork) { day.text } == "2037-12-02")
+    #expect(throws: HTTPError.self) { try Due(parsing: "friday please") }
+    #expect(throws: HTTPError.self) { try Due(parsing: "someday") }
 }
 
 @Test func aDueTimeKeepsItsInstant() throws {
@@ -362,10 +376,10 @@ func repeatPhrasesAreCaptured(text: String, title: String, rule: String) throws 
 @Test func aRepeatingCaptureIsDueOnItsFirstOccurrenceFromToday() throws {
     let monday = try #require(parse("trash every monday"))
     guard case .day(let date) = monday.due else { Issue.record("due was \(String(describing: monday.due))"); return }
-    #expect(Calendar.current.component(.weekday, from: date) == 2)
+    #expect(local.component(.weekday, from: date) == 2)
     #expect((0...6).contains(daysFromToday(monday.due)!))
     let weekday = try #require(parse("standup every weekday"))
-    #expect((2...6).contains(Calendar.current.component(.weekday, from: weekday.due!.date)))
+    #expect((2...6).contains(local.component(.weekday, from: weekday.due!.date)))
     #expect((0...3).contains(daysFromToday(weekday.due)!))
     #expect(daysFromToday(try #require(parse("stretch daily")).due) == 0)
     #expect(daysFromToday(try #require(parse("water plants every 2 weeks")).due) == 0)
@@ -373,10 +387,10 @@ func repeatPhrasesAreCaptured(text: String, title: String, rule: String) throws 
 
 @Test func aMonthlyCaptureIsDueOnTheNextDayOfTheMonth() throws {
     func rent(on now: Date) throws -> Due? { try #require(parse("pay rent every month on the 1st", now: now)).due }
-    let dec9 = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: 15)))
-    let dec1 = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 15)))
-    let jan1 = try #require(Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: 1)))
-    let dec1Start = Calendar.current.startOfDay(for: dec1)
+    let dec9 = try #require(local.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: 15)))
+    let dec1 = try #require(local.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 15)))
+    let jan1 = try #require(local.date(from: DateComponents(year: 2027, month: 1, day: 1)))
+    let dec1Start = local.startOfDay(for: dec1)
     #expect(try rent(on: dec9)?.date == jan1)
     #expect(try rent(on: dec1)?.date == dec1Start)
 }
@@ -385,15 +399,15 @@ func repeatPhrasesAreCaptured(text: String, title: String, rule: String) throws 
     let rent = try #require(parse("pay rent every month on the 1st at 9am"))
     #expect(rent.title == "pay rent")
     let due = try #require(rent.due?.date)
-    #expect(Calendar.current.component(.day, from: due) == 1)
-    #expect(Calendar.current.component(.hour, from: due) == 9)
-    #expect(Calendar.current.component(.minute, from: due) == 0)
+    #expect(local.component(.day, from: due) == 1)
+    #expect(local.component(.hour, from: due) == 9)
+    #expect(local.component(.minute, from: due) == 0)
     #expect(due > .now)
     #expect(due < .now.addingTimeInterval(32 * 86400))
     let trash = try #require(parse("trash every monday at 9am"))
     #expect(trash.title == "trash")
-    #expect(Calendar.current.component(.weekday, from: trash.due!.date) == 2)
-    #expect(Calendar.current.component(.hour, from: trash.due!.date) == 9)
+    #expect(local.component(.weekday, from: trash.due!.date) == 2)
+    #expect(local.component(.hour, from: trash.due!.date) == 9)
     #expect(trash.due!.date > .now)
 }
 
@@ -432,7 +446,7 @@ func repeatPhrasesAreCaptured(text: String, title: String, rule: String) throws 
 }
 
 @Test func aMealWordStaysInTheTitle() throws {
-    let dinner = try #require(parse("dinner tonight 9pm"))
+    let dinner = try #require(parse("dinner tonight 9pm", now: today(at: 12, 0)))
     #expect(dinner.title == "dinner")
     #expect(dinner.due?.date == today(at: 21, 0))
     #expect(try #require(parse("book dinner tonight")).title == "book dinner")
@@ -452,7 +466,6 @@ func repeatPhrasesAreCaptured(text: String, title: String, rule: String) throws 
     #expect(try #require(parse("call mom at 2pm")).title == "call mom")
     #expect(try #require(parse("ship v2.0 on friday")).title == "ship v2.0")
     #expect(try #require(parse("report by friday")).title == "report")
-    #expect(try #require(parse("at 2pm")).title == "at 2pm")
 }
 
 @Test func aListNameCanHaveSpacesAndEmoji() throws {

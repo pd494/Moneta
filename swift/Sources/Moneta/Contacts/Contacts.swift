@@ -1,6 +1,7 @@
 import Foundation
 
 package struct Contact: Encodable {
+    package let person: String
     package let name: String?
     package let email: String
     package let photo: URL?
@@ -12,7 +13,12 @@ private struct Person: Decodable {
     }
 
     struct Email: Decodable {
+        struct Metadata: Decodable {
+            let primary: Bool?
+        }
+
         let value: String
+        let metadata: Metadata?
     }
 
     struct Photo: Decodable {
@@ -20,6 +26,7 @@ private struct Person: Decodable {
         let `default`: Bool?
     }
 
+    let resourceName: String
     let names: [Name]?
     let emailAddresses: [Email]?
     let photos: [Photo]?
@@ -59,8 +66,9 @@ extension Moneta {
             var photo = person.photos?.first { $0.default != true }?.url
             if let size = photoSize { photo = photo?.replacing(/=s\d+$/, with: "=s\(size)") }
             let url = photo.flatMap { URL(string: $0) }
-            for email in person.emailAddresses ?? [] where seen.insert(email.value.lowercased()).inserted {
-                contacts.append(Contact(name: person.names?.first?.displayName, email: email.value, photo: url))
+            let emails = (person.emailAddresses ?? []).sorted { $0.metadata?.primary == true && $1.metadata?.primary != true }
+            for email in emails where seen.insert(email.value.lowercased()).inserted {
+                contacts.append(Contact(person: person.resourceName, name: person.names?.first?.displayName, email: email.value, photo: url))
             }
         }
         return contacts

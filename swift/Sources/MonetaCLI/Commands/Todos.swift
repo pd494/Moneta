@@ -8,7 +8,7 @@ struct Todos: AsyncParsableCommand {
         subcommands: [List.self, Show.self, Add.self, Edit.self, Done.self, Undone.self, Schedule.self, Unschedule.self, Duplicate.self, Reorder.self, Delete.self]
     )
 
-    struct List: AsyncParsableCommand {
+    struct List: AsyncParsableCommand, Zoned {
         @OptionGroup var out: Output
         @Option(help: "A list name or id.") var list = "inbox"
         @Flag(help: "Show the todos due today in every list, instead of one list.") var today = false
@@ -28,7 +28,7 @@ struct Todos: AsyncParsableCommand {
         }
     }
 
-    struct Show: AsyncParsableCommand {
+    struct Show: AsyncParsableCommand, Zoned {
         static let configuration = CommandConfiguration(abstract: "Show a todo and its calendar blocks.")
         @OptionGroup var out: Output
         @Argument var id: String
@@ -69,7 +69,7 @@ struct Todos: AsyncParsableCommand {
         }
     }
 
-    struct Add: AsyncParsableCommand {
+    struct Add: AsyncParsableCommand, Zoned {
         static let configuration = CommandConfiguration(
             discussion: "Example: moneta todos add \"meeting with Sam thursday 2pm for 30m every week @work !high\"")
         @OptionGroup var out: Output
@@ -86,7 +86,7 @@ struct Todos: AsyncParsableCommand {
         }
     }
 
-    struct Edit: AsyncParsableCommand {
+    struct Edit: AsyncParsableCommand, Zoned {
         @OptionGroup var out: Output
         @OptionGroup var fields: TodoFields
         @Argument var id: String
@@ -116,7 +116,7 @@ struct Todos: AsyncParsableCommand {
         }
     }
 
-    struct Done: AsyncParsableCommand {
+    struct Done: AsyncParsableCommand, Zoned {
         @OptionGroup var out: Output
         @Argument(help: "A repeating todo moves to its next due date and stays open.") var id: String
 
@@ -126,7 +126,7 @@ struct Todos: AsyncParsableCommand {
         }
     }
 
-    struct Undone: AsyncParsableCommand {
+    struct Undone: AsyncParsableCommand, Zoned {
         @OptionGroup var out: Output
         @Argument var id: String
 
@@ -136,7 +136,7 @@ struct Todos: AsyncParsableCommand {
         }
     }
 
-    struct Duplicate: AsyncParsableCommand {
+    struct Duplicate: AsyncParsableCommand, Zoned {
         @OptionGroup var out: Output
         @Argument var id: String
 
@@ -187,8 +187,8 @@ struct BlockFields: ParsableArguments {
 struct TodoFields: ParsableArguments {
     @Option var notes: String?
     @Option(help: "A list name or id.") var list: String?
-    @Option(help: "A date or time, such as \"friday\" or \"tomorrow 5pm\".") var due: Due?
-    @Option(help: "A date or time.") var deadline: Due?
+    @Option(help: "A date or time, such as \"friday\" or \"tomorrow 5pm\".") var due: String?
+    @Option(help: "A date or time.") var deadline: String?
     @Option(help: "Minutes.") var estimate: Int?
     @Option(help: "low, medium or high.") var priority: Priority?
     @Option(help: "day, weekday, week, month or year.") var `repeat`: Repeat?
@@ -201,8 +201,8 @@ struct TodoFields: ParsableArguments {
             if id != todo.listId { todo.parentId = nil }
             todo.listId = id
         }
-        if let due { todo.due = due }
-        if let deadline { todo.deadline = deadline }
+        if let due { todo.due = try Due(parsing: due) }
+        if let deadline { todo.deadline = try Due(parsing: deadline) }
         if let estimate { todo.estimateMinutes = estimate }
         if let priority { todo.priority = priority }
         if let `repeat` { todo.repeat = `repeat` }
@@ -274,8 +274,6 @@ struct Lists: AsyncParsableCommand {
 }
 
 extension Priority: ExpressibleByArgument {}
-
-extension Due: ExpressibleByArgument {}
 
 extension Repeat: ExpressibleByArgument {}
 

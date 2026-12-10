@@ -6,8 +6,30 @@ import Moneta
 struct Root: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "moneta",
-        subcommands: [Auth.self, Accounts.self, Calendars.self, Colors.self, Settings.self, FreeBusyCommand.self, Events.self, Contacts.self, FindTime.self, Issues.self, Todos.self, Lists.self, Agenda.self]
+        subcommands: [Auth.self, Accounts.self, Calendars.self, Colors.self, Settings.self, FreeBusyCommand.self, Events.self, Contacts.self, FindTime.self, Issues.self, Todos.self, Lists.self, Agenda.self, CaptureCommand.self]
     )
+
+    static func main() async {
+        do {
+            var command = try parseAsRoot()
+            if let zoned = command as? any Zoned { NSTimeZone.default = try await moneta.timeZone(zoned.timeZone) }
+            if var command = command as? any AsyncParsableCommand {
+                try await command.run()
+            } else {
+                try command.run()
+            }
+        } catch {
+            exit(withError: error)
+        }
+    }
+}
+
+protocol Zoned: SendableMetatype {
+    var timeZone: TimeZone? { get }
+}
+
+extension Zoned {
+    var timeZone: TimeZone? { nil }
 }
 
 func date(_ text: String, in zone: TimeZone) throws -> Date {

@@ -13,7 +13,7 @@ package enum Due: Codable {
     }
 
     private static var dayStyle: Date.ISO8601FormatStyle {
-        Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
+        Date.ISO8601FormatStyle(timeZone: NSTimeZone.default).year().month().day()
     }
 
     package var date: Date {
@@ -25,12 +25,14 @@ package enum Due: Codable {
     package var text: String {
         switch self {
         case .day(let date): date.formatted(Self.dayStyle)
-        case .at(let date): date.formatted(in: .current)
+        case .at(let date): date.formatted(in: NSTimeZone.default)
         }
     }
 
-    package init?(argument text: String) {
-        guard let found = firstDate(in: text), found.range == text.startIndex..<text.endIndex else { return nil }
+    package init(parsing text: String) throws {
+        guard let found = firstDate(in: text), found.range == text.startIndex..<text.endIndex else {
+            throw HTTPError(400, "cannot read \"\(text)\" as a date")
+        }
         self = found.due
     }
 
@@ -102,7 +104,7 @@ package struct Repeat: Codable {
                 occurs = false
                 period = 0
             }
-            guard occurs, period % interval == 0 else { continue }
+            guard occurs, inclusive || period % interval == 0 else { continue }
             guard case .at(let time) = due else { return .day(day) }
             let clock = calendar.dateComponents([.hour, .minute], from: time)
             return .at(calendar.date(bySettingHour: clock.hour!, minute: clock.minute!, second: 0, of: day)!)
@@ -159,14 +161,14 @@ package struct Todo: Codable {
     package func group(on now: Date = .now) -> TodoGroup {
         if completedAt != nil { return .completed }
         guard let due else { return .noDate }
-        let calendar = Calendar.current
+        let calendar = Calendar.gregorian(NSTimeZone.default)
         if calendar.isDate(due.date, inSameDayAs: now) { return .today }
         if due.date > now { return .later }
         let yesterday = calendar.adding(days: -1, to: now)
         return calendar.isDate(due.date, inSameDayAs: yesterday) ? .yesterday : .earlier
     }
 
-    package init(parsing text: String, lists: [TodoList], now: Date = .now) throws {
+    package init(parsing text: String, lists: [TodoList], now: Date = .now, keepLongRange: Bool = false) throws {
         var rest = text
         var estimate: Int?
         if let match = rest.take(/\bfor ([1-9]\d{0,3}) ?(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\b/.ignoresCase()) {
@@ -174,22 +176,24 @@ package struct Todo: Codable {
             if minutes > maxEstimate { throw HTTPError(400, "an estimate is at most 24 hours") }
             estimate = minutes
         }
-        let repeating = takeRepeat(from: &rest)
         let list = takeList(from: &rest, in: lists)
         let priority = rest.take(/(?:^|\s)!(low|medium|high)(?=\s|$)/.ignoresCase()).flatMap { Priority(rawValue: $0.1.lowercased()) }
-        rest = rest.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let repeating = takeRepeat(from: &rest)
+        rest = rest.replacing(/(\b[a-z]+ )?\b(1[0-2]|[1-9])-(1[0-2]|[1-9])\b(?![\/\d])/.ignoresCase()) {
+            $0.1?.contains(/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/.ignoresCase()) == true ? String($0.0) : "\($0.1 ?? "")from \($0.2) to \($0.3)"
+        }
+        rest = rest.replacing(/(?:\bat )?\b(noon|midnight)\b/.ignoresCase()) { "at \($0.1)" }
+        rest = rest.replacing(/\bat (1[0-2]|[1-9])(:[0-5]\d)?(?![\w:]|\s*[ap]m\b)/.ignoresCase()) {
+            "at \($0.1)\($0.2 ?? "")" + (7..<12 ~= Int($0.1)! ? "am" : "pm")
+        }
         var due: Due?
         if let found = firstDate(in: rest, now: now) {
-            var before = rest[..<found.range.lowerBound].split(whereSeparator: \.isWhitespace)
-            if let last = before.last, ["at", "on", "by", "before", "until", "from"].contains(last.lowercased()) { before.removeLast() }
-            let after = rest[found.range.upperBound...].split(whereSeparator: \.isWhitespace)
-            if !before.isEmpty || !after.isEmpty {
-                rest = (before + after).joined(separator: " ")
-                due = found.due
-                estimate = estimate ?? found.minutes
-            }
+            rest.remove(found.range)
+            due = found.due
+            estimate = estimate ?? found.minutes.flatMap { keepLongRange || $0 <= maxEstimate ? $0 : nil }
         }
-        if rest.isEmpty { throw HTTPError(400, "the text has no title") }
+        rest = rest.split(whereSeparator: \.isWhitespace).joined(separator: " ").trimmingCharacters(in: .init(charactersIn: " ,.:;-"))
+        if rest.isEmpty { throw HTTPError(400, "the text needs a title") }
         if let repeating { due = try repeating.next(after: due, now: now, inclusive: true) }
         self.init(title: rest, listId: list?.id ?? "inbox")
         self.due = due
@@ -203,7 +207,7 @@ func newID() -> String {
     String(UUID().uuidString.lowercased().replacing("-", with: "").prefix(12))
 }
 
-private let maxEstimate = 1440
+let maxEstimate = 1440
 
 private let weekdayCodes = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]
 
@@ -211,11 +215,13 @@ private func takeRepeat(from text: inout String) -> Repeat? {
     if let match = text.take(/\bevery month on the ([1-9]|[12]\d|3[01])(?:st|nd|rd|th)\b/.ignoresCase()) {
         return Repeat(rule: "FREQ=MONTHLY;BYMONTHDAY=\(match.1)")
     }
-    if let match = text.take(/\bevery (weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/.ignoresCase()) {
-        let days = match.1.lowercased() == "weekday" ? "MO,TU,WE,TH,FR" : match.1.prefix(2).uppercased()
-        return Repeat(rule: "FREQ=WEEKLY;BYDAY=\(days)")
+    if let match = text.take(/\bevery (?:(other|[1-9]\d{0,2})(?: weeks? on)? )?((?:(?:weekday|(?:mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?)\b(?:,\s*and\s+|,\s*|\s+and\s+)?)+)/.ignoresCase()) {
+        let words = match.2.lowercased().split { !$0.isLetter }.filter { $0 != "and" }
+        let days = words.map { $0 == "weekday" ? "MO,TU,WE,TH,FR" : $0.prefix(2).uppercased() }
+        let interval = match.1.map { ";INTERVAL=" + ($0.lowercased() == "other" ? "2" : $0) } ?? ""
+        return Repeat(rule: "FREQ=WEEKLY" + interval + ";BYDAY=" + days.joined(separator: ","))
     }
-    if let match = text.take(/\b(?:every (?:(other|[1-9]\d{0,2}) )?(day|week|month|year)s?|(daily|weekly|monthly|yearly))\b/.ignoresCase()) {
+    if let match = text.take(/\b(?:every (?:(other|[1-9]\d{0,2}) )?(day|week|month|year)s?|(daily|weekly|monthly|yearly)\s*$)/.ignoresCase()) {
         let frequencies = [
             "day": "DAILY", "daily": "DAILY", "week": "WEEKLY", "weekly": "WEEKLY", "month": "MONTHLY", "monthly": "MONTHLY",
             "year": "YEARLY", "yearly": "YEARLY",
@@ -244,26 +250,53 @@ private func takeList(from text: inout String, in lists: [TodoList]) -> TodoList
 }
 
 private func firstDate(in text: String, now: Date = .now) -> (range: Range<String.Index>, due: Due, minutes: Int?)? {
+    let calendar = Calendar.gregorian(NSTimeZone.default)
+    if let match = text.firstMatch(of: /\bin ([1-9]\d{0,2}) (minutes?|mins?|hours?|hrs?)\b/.ignoresCase()) {
+        let minutes = Int(match.1)! * (match.2.lowercased().hasPrefix("h") ? 60 : 1)
+        let later = calendar.dateInterval(of: .minute, for: now.addingTimeInterval(TimeInterval(minutes * 60)))!.start
+        return (match.range, .at(later), nil)
+    }
     let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)
     guard let match = detector?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
         var date = match.date, var range = Range(match.range, in: text)
-    else { return nil }
+    else {
+        guard let match = text.firstMatch(of: /\bthis weekend\b|\bon the ([1-9]|[12]\d|3[01])(?:st|nd|rd|th)\b/.ignoresCase()) else { return nil }
+        let target = match.1.map { DateComponents(day: Int($0)!) } ?? DateComponents(weekday: 7)
+        return (match.range, .day(calendar.nextDate(after: calendar.startOfDay(for: now) - 1, matching: target, matchingPolicy: .strict)!), nil)
+    }
     if let meal = text[range].prefixMatch(of: /(breakfast|brunch|lunch|dinner|supper)\s+/.ignoresCase()) {
         range = meal.range.upperBound..<range.upperBound
     }
     let timed = match.value(forKey: "timeIsSignificant") as? Bool == true
-    let words = text[range].replacing(/am|pm|to|from|at/.ignoresCase(), with: "")
-    if timed, date < now, !words.contains(where: \.isLetter) {
-        date = Calendar.current.adding(days: 1, to: date)
+    let phrase = text[range]
+    if date < (timed ? now : calendar.startOfDay(for: now)), !phrase.contains(/\d{4}/) {
+        if phrase.contains(/jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d\/\d/.ignoresCase()) {
+            date = calendar.date(byAdding: .year, value: 1, to: date)!
+        } else if phrase.contains(/\d(?:st|nd|rd|th)\b/.ignoresCase()) {
+            date = calendar.date(byAdding: .month, value: 1, to: date)!
+        } else if timed, !phrase.replacing(/tonight|noon|midnight|am|pm|to|from|at/.ignoresCase(), with: "").contains(where: \.isLetter) {
+            date = calendar.adding(days: 1, to: date)
+        }
     }
-    guard timed else { return (range, .day(Calendar.current.startOfDay(for: date)), nil) }
-    return (range, .at(date), match.duration > 0 && match.duration <= Double(maxEstimate * 60) ? Int(match.duration / 60) : nil)
+    guard timed else {
+        let days = Int((match.duration / 86400).rounded()) + 1
+        return (range, .day(calendar.startOfDay(for: date)), match.duration > 0 ? days * 1440 : nil)
+    }
+    return (range, .at(date), match.duration > 0 ? Int(match.duration / 60) : nil)
 }
 
 extension String {
     fileprivate mutating func take<Output>(_ regex: Regex<Output>) -> Regex<Output>.Match? {
         guard let match = firstMatch(of: regex) else { return nil }
-        removeSubrange(match.range)
+        remove(match.range)
         return match
+    }
+
+    fileprivate mutating func remove(_ range: Range<String.Index>) {
+        var start = range.lowerBound
+        if let joining = self[..<start].firstMatch(of: /(?:\b(?:on|at|for|with|by|from|before|until)\s+)+$/.ignoresCase()) {
+            start = joining.range.lowerBound
+        }
+        removeSubrange(start..<range.upperBound)
     }
 }
