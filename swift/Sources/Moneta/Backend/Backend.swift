@@ -50,7 +50,10 @@ extension Moneta {
         return account
     }
 
-    package func signOut() throws {
+    package func signOut() async throws {
+        do {
+            _ = try await backendSend("DELETE", "v1/session", as: JSON?.self)
+        } catch let error as HTTPError where error.status == 401 {}
         try store(nil)
     }
 
