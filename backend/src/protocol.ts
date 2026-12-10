@@ -1,14 +1,16 @@
+import { encodeBase64Url } from "./base64url";
 import { isCivilDay, recordSchemas } from "./records";
 
 export type Brand<T, B extends string> = T & { readonly __brand: B };
 export type UserKey = Brand<string, "UserKey">;
-export type IdentityProvider = "dev";
+export type IdentityProvider = "dev" | "google" | "microsoft";
 export type Identity = Brand<`${IdentityProvider}:${string}`, "Identity">;
 
 export type PatchId = Brand<string, "PatchId">;
 export type Seq = Brand<number, "Seq">;
 export type AccountKind = "google" | "microsoft" | "github" | "linear";
 export type MintableKind = "google" | "microsoft";
+export type SignInKind = MintableKind;
 export type AccountStatus = "active" | "needsReauth";
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type RecordKind = "todo" | "list" | "todoOccurrence" | "settings";
@@ -77,6 +79,19 @@ export interface AccessToken {
 
 export type MintResult = { ok: true; token: AccessToken } | { ok: false; reason: "notFound" | "notMintable" | "needsReauth" | "providerUnavailable" };
 
+export interface LinkTicket {
+  userKey: UserKey;
+  secret: string;
+}
+
+export type StartIntent = { tag: "signin" } | { tag: "link"; ticket: LinkTicket };
+
+export interface StartRequest {
+  intent: StartIntent;
+  returnUrl: string;
+  loginHint: string | null;
+}
+
 export interface GrantRequest {
   kind: AccountKind;
   email: string;
@@ -93,6 +108,10 @@ const OCCURRENCE_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}:(\d{4}-\d{2}-\d{2})$/;
 const SETTINGS_ID = "user";
 const SINCE_PATTERN = /^\d{1,15}$/;
 const DEV_IDENTITY_PATTERN = /^dev:[A-Za-z0-9._-]{1,64}$/;
+const IDENTITY_PATTERN = /^(dev|google|microsoft):[A-Za-z0-9._-]{1,64}$/;
+const SUBJECT_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
+const LINK_TICKET_PATTERN = /^([0-9a-f]{64})\.([A-Za-z0-9_-]{43})$/;
+const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "localhost"];
 const ACCOUNT_ID_PATTERN = /^[0-9a-f]{32}$/;
 const EMAIL_PATTERN = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 const MAX_REFRESH_TOKEN_LENGTH = 4096;
@@ -106,7 +125,7 @@ export function userKeyFromDigest(digest: ArrayBuffer): UserKey {
 
 export function newSessionSecret(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(SESSION_SECRET_BYTES));
-  return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  return encodeBase64Url(bytes);
 }
 
 export function formatSessionToken(token: SessionToken): string {
@@ -127,7 +146,7 @@ export function parseSocketToken(authorization: string | null, tokenParameter: s
 
 export function parseStoredUser(row: { user_key: string; identity: string }): ParseResult<UserProfile> {
   if (!USER_KEY_PATTERN.test(row.user_key)) return { ok: false, error: "stored user key is malformed" };
-  if (!DEV_IDENTITY_PATTERN.test(row.identity)) return { ok: false, error: "stored identity is malformed" };
+  if (!IDENTITY_PATTERN.test(row.identity)) return { ok: false, error: "stored identity is malformed" };
   return { ok: true, value: { userKey: row.user_key as UserKey, identity: row.identity as Identity } };
 }
 
@@ -142,6 +161,11 @@ export function parseDevSessionRequest(body: unknown): ParseResult<Identity> {
   return { ok: true, value: identity as Identity };
 }
 
+export function parseProviderIdentity(provider: SignInKind, subject: string): ParseResult<Identity> {
+  if (!SUBJECT_PATTERN.test(subject)) return { ok: false, error: "provider subject is malformed" };
+  return { ok: true, value: `${provider}:${subject}` as Identity };
+}
+
 export function isAccountKind(value: unknown): value is AccountKind {
   return ACCOUNT_KINDS.some((kind) => kind === value);
 }
@@ -152,6 +176,60 @@ export function isAccountStatus(value: unknown): value is AccountStatus {
 
 export function isMintable(kind: AccountKind): kind is MintableKind {
   return kind === "google" || kind === "microsoft";
+}
+
+export function isSignInKind(kind: AccountKind): kind is SignInKind {
+  return isMintable(kind);
+}
+
+export function isEmailAddress(value: unknown): value is string {
+  return typeof value === "string" && EMAIL_PATTERN.test(value);
+}
+
+export function parseAccountKind(raw: string): ParseResult<AccountKind> {
+  return isAccountKind(raw) ? { ok: true, value: raw } : { ok: false, error: "unknown provider" };
+}
+
+export function parseReturnUrl(raw: string | null): ParseResult<string> {
+  const invalid: ParseResult<string> = { ok: false, error: "return must be a moneta:// or loopback http URL" };
+  const url = raw === null ? null : URL.parse(raw);
+  if (url === null || url.username !== "" || url.password !== "") return invalid;
+  const isApp = url.protocol === "moneta:" && url.host !== "";
+  const isLoopback = url.protocol === "http:" && LOOPBACK_HOSTS.includes(url.hostname) && url.port !== "";
+  return isApp || isLoopback ? { ok: true, value: url.href } : invalid;
+}
+
+export function formatLinkTicket(ticket: LinkTicket): string {
+  return `${ticket.userKey}.${ticket.secret}`;
+}
+
+function parseLinkTicket(raw: string | null): ParseResult<LinkTicket> {
+  const [, userKey, secret] = (raw === null ? null : LINK_TICKET_PATTERN.exec(raw)) ?? [];
+  if (userKey === undefined || secret === undefined) return { ok: false, error: "malformed link ticket" };
+  return { ok: true, value: { userKey: userKey as UserKey, secret } };
+}
+
+export function parseStartRequest(provider: AccountKind, params: URLSearchParams): ParseResult<StartRequest> {
+  const returnUrl = parseReturnUrl(params.get("return"));
+  if (!returnUrl.ok) return returnUrl;
+  const hint = params.get("login_hint");
+  if (hint !== null && !isEmailAddress(hint)) return { ok: false, error: "login_hint must be an email address" };
+  const base = { returnUrl: returnUrl.value, loginHint: hint };
+  const intent = params.get("intent");
+  if (intent === "signin") {
+    if (!isSignInKind(provider)) return { ok: false, error: `sign-in is not available for ${provider}` };
+    return { ok: true, value: { ...base, intent: { tag: "signin" } } };
+  }
+  if (intent === "link") {
+    const ticket = parseLinkTicket(params.get("ticket"));
+    return ticket.ok ? { ok: true, value: { ...base, intent: { tag: "link", ticket: ticket.value } } } : ticket;
+  }
+  return { ok: false, error: "intent must be signin or link" };
+}
+
+export function parseLinkTicketRequest(body: unknown): ParseResult<string> {
+  if (!isJsonObject(body)) return { ok: false, error: "body must be an object with a return URL" };
+  return parseReturnUrl(typeof body["return"] === "string" ? body["return"] : null);
 }
 
 export function parseAccountId(raw: string): ParseResult<AccountId> {

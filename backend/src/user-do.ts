@@ -1,5 +1,6 @@
 import { DurableObject, RpcTarget } from "cloudflare:workers";
 import type { Env } from "./worker";
+import { LinkTickets, LINK_TICKET_MIGRATION_STATEMENTS, hashSecret } from "./link-tickets";
 import { Records, RECORD_MIGRATION_STATEMENTS } from "./records";
 import { Sockets } from "./sockets";
 import { providerApps, Vault, VAULT_MIGRATION_STATEMENTS } from "./vault";
@@ -10,6 +11,7 @@ import {
   parseStoredUser,
   type AccountId,
   type AccountKind,
+  type LinkTicket,
   type Identity,
   type MeResponse,
   type MintResult,
@@ -47,6 +49,7 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   { version: 2, statements: RECORD_MIGRATION_STATEMENTS },
   { version: 4, statements: VAULT_MIGRATION_STATEMENTS },
+  { version: 5, statements: LINK_TICKET_MIGRATION_STATEMENTS },
 ];
 
 export function runMigrations(storage: DurableObjectStorage, migrations: readonly Migration[] = MIGRATIONS): number[] {
@@ -63,21 +66,19 @@ export function runMigrations(storage: DurableObjectStorage, migrations: readonl
   return pending.map((migration) => migration.version);
 }
 
-async function hashSecret(secret: string): Promise<ArrayBuffer> {
-  return crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
-}
-
 export class UserDO extends DurableObject<Env> {
   private readonly sql: SqlStorage;
   private readonly records: Records;
   private readonly sockets: Sockets;
   private readonly vault: Vault;
+  private readonly linkTickets: LinkTickets;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.records = new Records(ctx.storage);
     this.sockets = new Sockets(ctx);
+    this.linkTickets = new LinkTickets(this.sql);
     this.vault = new Vault({
       storage: ctx.storage,
       userKey: () => this.storedProfile().userKey,
@@ -103,7 +104,7 @@ export class UserDO extends DurableObject<Env> {
   async authenticate(secret: string): Promise<AuthedUser> {
     const profile = await this.profileFor(secret);
     if (profile === null) throw new Error(UNAUTHORIZED_MESSAGE);
-    return new AuthedUser(profile, this.records, this.sockets, this.vault);
+    return new AuthedUser(profile, this.records, this.sockets, this.vault, this.linkTickets);
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -122,6 +123,10 @@ export class UserDO extends DurableObject<Env> {
 
   storeGrant(kind: AccountKind, email: string, refreshToken: string): Promise<AccountId> {
     return this.vault.store(kind, email, refreshToken);
+  }
+
+  redeemLinkTicket(secret: string, provider: AccountKind): Promise<boolean> {
+    return this.linkTickets.redeem(secret, provider);
   }
 
   private async profileFor(secret: string): Promise<UserProfile | null> {
@@ -144,12 +149,17 @@ export class AuthedUser extends RpcTarget {
     private readonly records: Records,
     private readonly sockets: Sockets,
     private readonly vault: Vault,
+    private readonly linkTickets: LinkTickets,
   ) {
     super();
   }
 
   me(): MeResponse {
     return { ...this.profile, accounts: this.vault.list() };
+  }
+
+  async issueLinkTicket(provider: AccountKind): Promise<LinkTicket> {
+    return { userKey: this.profile.userKey, secret: await this.linkTickets.issue(provider) };
   }
 
   mintToken(account: AccountId): Promise<MintResult> {

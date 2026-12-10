@@ -9,14 +9,26 @@
         "MONETA_ENV": "dev",
         "ROUTING_KEY": "dev-routing-key-not-a-secret",
         "VAULT_KEY": "ZGV2LXZhdWx0LWtleS1ub3QtYS1zZWNyZXQtMzJieSE=",
+        "GOOGLE_AUTHORIZE_URL": "http://localhost:8787/fake/oauth/google/authorize",
         "GOOGLE_TOKEN_URL": "http://localhost:8787/fake/oauth/google/token",
         "GOOGLE_CLIENT_ID": "dev-google-client",
         "GOOGLE_CLIENT_SECRET": "dev-google-secret",
+        "MICROSOFT_AUTHORIZE_URL": "http://localhost:8787/fake/oauth/microsoft/authorize",
         "MICROSOFT_TOKEN_URL": "http://localhost:8787/fake/oauth/microsoft/token",
         "MICROSOFT_CLIENT_ID": "dev-microsoft-client",
         "MICROSOFT_CLIENT_SECRET": "dev-microsoft-secret",
         "GOOGLE_CALENDAR_API_BASE": "http://localhost:8787/fake/google/calendar/v3",
-        "GRAPH_API_BASE": "https://graph.microsoft.com/v1.0"
+        "GRAPH_API_BASE": "https://graph.microsoft.com/v1.0",
+        "GITHUB_AUTHORIZE_URL": "http://localhost:8787/fake/oauth/github/authorize",
+        "GITHUB_TOKEN_URL": "http://localhost:8787/fake/oauth/github/token",
+        "GITHUB_CLIENT_ID": "dev-github-client",
+        "GITHUB_CLIENT_SECRET": "dev-github-secret",
+        "GITHUB_API_BASE": "http://localhost:8787/fake/github",
+        "LINEAR_AUTHORIZE_URL": "http://localhost:8787/fake/oauth/linear/authorize",
+        "LINEAR_TOKEN_URL": "http://localhost:8787/fake/oauth/linear/token",
+        "LINEAR_CLIENT_ID": "dev-linear-client",
+        "LINEAR_CLIENT_SECRET": "dev-linear-secret",
+        "LINEAR_API_URL": "http://localhost:8787/fake/linear/graphql"
       },
       "durable_objects": {
         "bindings": [
@@ -32,6 +44,14 @@
     "staging": {
       "vars": {
         "MONETA_ENV": "staging",
+        "GOOGLE_AUTHORIZE_URL": "https://accounts.google.com/o/oauth2/v2/auth",
+        "MICROSOFT_AUTHORIZE_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+        "GITHUB_AUTHORIZE_URL": "https://github.com/login/oauth/authorize",
+        "GITHUB_TOKEN_URL": "https://github.com/login/oauth/access_token",
+        "GITHUB_API_BASE": "https://api.github.com",
+        "LINEAR_AUTHORIZE_URL": "https://linear.app/oauth/authorize",
+        "LINEAR_TOKEN_URL": "https://api.linear.app/oauth/token",
+        "LINEAR_API_URL": "https://api.linear.app/graphql",
         "GOOGLE_TOKEN_URL": "https://oauth2.googleapis.com/token",
         "MICROSOFT_TOKEN_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
         "GOOGLE_CALENDAR_API_BASE": "https://www.googleapis.com/calendar/v3",
@@ -51,6 +71,14 @@
     "production": {
       "vars": {
         "MONETA_ENV": "production",
+        "GOOGLE_AUTHORIZE_URL": "https://accounts.google.com/o/oauth2/v2/auth",
+        "MICROSOFT_AUTHORIZE_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+        "GITHUB_AUTHORIZE_URL": "https://github.com/login/oauth/authorize",
+        "GITHUB_TOKEN_URL": "https://github.com/login/oauth/access_token",
+        "GITHUB_API_BASE": "https://api.github.com",
+        "LINEAR_AUTHORIZE_URL": "https://linear.app/oauth/authorize",
+        "LINEAR_TOKEN_URL": "https://api.linear.app/oauth/token",
+        "LINEAR_API_URL": "https://api.linear.app/graphql",
         "GOOGLE_TOKEN_URL": "https://oauth2.googleapis.com/token",
         "MICROSOFT_TOKEN_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
         "GOOGLE_CALENDAR_API_BASE": "https://www.googleapis.com/calendar/v3",
