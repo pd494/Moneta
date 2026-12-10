@@ -128,7 +128,7 @@ extension Event.Time {
 
 extension Event {
     func line(in zone: TimeZone) -> String {
-        let title = oneLine(summary ?? "(no title)") + (status == "cancelled" ? " (cancelled)" : "")
+        let title = oneLine(summary ?? "(no title)") + (status == "cancelled" ? " (cancelled" + (recurringEventId.map { " series " + $0 } ?? "") + ")" : "")
         return "\(id)\t\(start.text(in: zone))\t\(end.text(in: zone))\t\(title)\(done ? "\tdone" : "")"
     }
 
@@ -157,7 +157,7 @@ extension Event {
             let comment = oneLine(guest.comment ?? "")
             lines.append(["guest", guest.email, guest.responseStatus?.rawValue ?? "-", list(flags), name.isEmpty ? "-" : name, comment].joined(separator: "\t"))
         }
-        if let hangoutLink { lines.append("meet\t\(hangoutLink)") }
+        if let videoLink { lines.append("video\t\(videoLink)") }
         for attachment in attachments ?? [] {
             let title = oneLine(attachment.title ?? "")
             lines.append("attachment\t\(attachment.fileUrl)\t\(title.isEmpty ? "-" : title)")

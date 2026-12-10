@@ -101,6 +101,15 @@ package struct Event: Codable {
         package var fileId: String?
     }
 
+    package struct Conference: Codable {
+        package struct EntryPoint: Codable {
+            package let entryPointType: String
+            package let uri: String?
+        }
+
+        package let entryPoints: [EntryPoint]?
+    }
+
     package struct Reminders: Codable {
         package var useDefault: Bool
         package var overrides: [Reminder]?
@@ -143,11 +152,13 @@ package struct Event: Codable {
     package let originalStartTime: Time?
     package let iCalUID: String?
     package let htmlLink: String?
+    package let organizer: Attendee?
     package let attendees: [Attendee]?
     package let guestsCanModify: Bool?
     package let guestsCanInviteOthers: Bool?
     package let guestsCanSeeOtherGuests: Bool?
     package let hangoutLink: String?
+    package let conferenceData: Conference?
     package let attachments: [Attachment]?
     package let reminders: Reminders?
     package let colorId: String?
@@ -159,6 +170,14 @@ package struct Event: Codable {
     package let workingLocationProperties: WorkingLocation?
     package let extendedProperties: [String: [String: String]]?
     package var calendar: String?
+
+    package var videoLink: String? {
+        hangoutLink ?? conferenceData?.entryPoints?.first { $0.entryPointType == "video" }?.uri
+    }
+
+    package var declined: Bool {
+        attendees?.contains { $0.me == true && $0.responseStatus == .declined } == true
+    }
 }
 
 extension DateComponents {

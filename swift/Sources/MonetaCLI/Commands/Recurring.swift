@@ -3,7 +3,7 @@ import Foundation
 import Moneta
 
 struct RepeatFields: ParsableArguments {
-    @Option(name: .customLong("repeat"), help: "Make a series: daily, weekdays, weekly, monthly, monthly-weekday, yearly, or an RRULE line such as RRULE:FREQ=WEEKLY;BYDAY=MO,WE. none stops it.")
+    @Option(name: .customLong("repeat"), help: "Make a series: daily, weekdays, weekly, monthly, monthly-weekday, monthly-last-weekday, yearly, or an RRULE line such as RRULE:FREQ=WEEKLY;BYDAY=MO,WE. none stops it.")
     var text: String?
     @Option(help: "Repeat every N days, weeks, months or years.") var every: Int?
     @Option(help: "Days of a weekly series, for example MO,WE.") var on: String?
@@ -23,6 +23,10 @@ struct RepeatFields: ParsableArguments {
         } else if text.hasPrefix("RRULE:") {
             edit.recurrence = [text]
         } else if let preset = RepeatPreset(rawValue: text) {
+            let calendar = Calendar.gregorian(zone)
+            if preset == .monthlyLastWeekday, calendar.component(.day, from: start) + 7 <= calendar.range(of: .day, in: .month, for: start)!.count {
+                throw ValidationError("monthly-last-weekday needs a start in the last 7 days of its month. Google offers \"last weekday\" only there.")
+            }
             edit.recurrence = [preset.rule(starting: start, in: zone)]
         } else {
             throw ValidationError("Unknown repeat \"\(text)\".")

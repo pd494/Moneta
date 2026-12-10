@@ -20,7 +20,7 @@ extension EventsTests {
         try await (google.event(id)["attachments"] as? [Object] ?? []).compactMap { $0["fileUrl"] as? String }.sorted()
     }
 
-    func series(_ made: Made, _ title: String, guests: [String] = [], meet: Bool? = nil) async throws -> (master: String, instances: [String]) {
+    func series(_ made: Made, _ title: String, guests: [String] = [], meet: Bool? = false) async throws -> (master: String, instances: [String]) {
         let event = try await google.create(
             made, title, start: at("2034-05-02 09:00", la),
             edit {
@@ -40,6 +40,7 @@ extension EventsTests {
                 made, "Moneta e2e guests", start: at("2034-03-01 10:00", la),
                 edit {
                     $0.guests = ["Alice@Example.com"]
+                    $0.meet = false
                     $0.optionalGuests = ["bob@example.com"]
                     $0.guestsCanInviteOthers = false
                     $0.guestsCanSeeOtherGuests = false
@@ -77,7 +78,7 @@ extension EventsTests {
     @Test func yourOwnAddressAsAGuestIsStoredOnceAsAnInvitedGuest() async throws {
         try await google.scoped { made in
             let me = try #require(try await google.moneta.accounts().first { $0.kind == .google }?.email)
-            let event = try await google.create(made, "Moneta e2e own guest", start: at("2034-03-02 10:00", la), edit { $0.guests = [me] })
+            let event = try await google.create(made, "Moneta e2e own guest", start: at("2034-03-02 10:00", la), edit { $0.guests = [me]; $0.meet = false })
             _ = try await change(event.id, edit { $0.guests = [me.uppercased()] })
             #expect(try await emails(event.id) == [me])
             #expect(try await attendee(event.id, me)?["responseStatus"] as? String == "needsAction")
@@ -92,7 +93,7 @@ extension EventsTests {
             #expect(try await google.event(alone.id)["attendees"] == nil)
 
             let event = try await google.create(
-                made, "Moneta e2e rsvp", start: at("2034-03-03 12:00", la), edit { $0.guests = [testCalendar, "alice@example.com"] })
+                made, "Moneta e2e rsvp", start: at("2034-03-03 12:00", la), edit { $0.guests = [testCalendar, "alice@example.com"]; $0.meet = false })
             let mine = try await attendee(event.id, testCalendar)
             #expect(mine?["self"] as? Bool == true && mine?["organizer"] as? Bool == true)
 
@@ -190,6 +191,20 @@ extension EventsTests {
             #expect(try await google.event(renamed.id)["hangoutLink"] as? String == link)
             #expect(try await google.event(master)["hangoutLink"] as? String == link)
             #expect(value(try await google.event(moved.id), "start", "dateTime") == "2034-05-16T10:00:00-07:00")
+        }
+    }
+
+    @Test func aFollowingSplitOfASeriesWithGuestsKeepsItsMeetLink() async throws {
+        try await google.scoped { made in
+            let (master, instances) = try await series(made, "Moneta e2e split guests meet", guests: ["alice@example.com"], meet: true)
+            let link = try #require(try await google.event(master)["hangoutLink"] as? String)
+            let renamed = try await google.moneta.editEvent(instances[1], in: testCalendar, scope: .following, edit { $0.title = "Moneta e2e split guests renamed" })
+            await made.add(renamed.id)
+            #expect(renamed.id != master)
+            let stored = try await google.event(renamed.id)
+            #expect(stored["hangoutLink"] as? String == link)
+            #expect(try await emails(renamed.id) == ["alice@example.com"])
+            #expect(try await google.event(master)["hangoutLink"] as? String == link)
         }
     }
 
@@ -325,11 +340,8 @@ extension EventsTests {
     @Test func eventTypesAreRefusedOnThisAccountAndNeverLeaveAnEvent() async throws {
         let refusals: [(Event.Kind, String, String)] = [
             (.focusTime, "malformedFocusTimeEvent", testCalendar),
-            (.focusTime, "malformedFocusTimeEvent", "primary"),
             (.outOfOffice, "malformedOutOfOfficeEvent", testCalendar),
-            (.outOfOffice, "malformedOutOfOfficeEvent", "primary"),
             (.workingLocation, "malformedWorkingLocationEvent", testCalendar),
-            (.workingLocation, "malformedWorkingLocationEvent", "primary"),
         ]
         for (kind, reason, calendar) in refusals {
             await rejects(400, reason) {

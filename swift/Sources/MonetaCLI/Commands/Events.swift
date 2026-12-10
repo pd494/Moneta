@@ -23,6 +23,7 @@ struct EventFields: ParsableArguments {
     @Option(help: "A reminder such as popup:10 or email:60.") var reminder: [Reminder] = []
     @Flag(help: "Use the calendar's default reminders.") var defaultReminders = false
     @Flag(help: "Remove all reminders.") var noReminders = false
+    @Option(help: "Email guests about the change: all, external or none.") var notify: Notify = .none
     @Option(help: "Event color 1 to 11. Empty clears it.") var color: String?
     @Option(help: "default, public, private or confidential.") var visibility: Event.Visibility?
     @Flag(help: "Show as busy or free.") var availability: Event.Availability?
@@ -49,6 +50,7 @@ struct EventFields: ParsableArguments {
         edit.guestsCanInviteOthers = guestsCanInviteOthers
         edit.guestsCanSeeOtherGuests = guestsCanSeeOtherGuests
         edit.meet = meet
+        edit.notify = notify
         edit.attachments = attach
         edit.removeAttachments = removeAttachment
         if defaultReminders {
@@ -73,7 +75,7 @@ struct EventFields: ParsableArguments {
 struct Events: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Manage events.",
-        subcommands: [List.self, Search.self, Show.self, Create.self, Add.self, Edit.self, Respond.self, Link.self, Delete.self, Import.self, Export.self]
+        subcommands: [List.self, Search.self, Show.self, Create.self, Add.self, Edit.self, Respond.self, Link.self, Delete.self, Restore.self, Duplicate.self, Import.self, Export.self]
     )
 
     struct List: AsyncParsableCommand {
@@ -83,12 +85,15 @@ struct Events: AsyncParsableCommand {
         @Option(help: "Default: now.") var from: String?
         @Option(help: "Default: 7 days after --from.") var to: String?
         @Option(help: "Show times in this zone, and read --from and --to in it. Default: your Google zone.") var timeZone: TimeZone?
+        @Flag(help: "Show events you declined.") var showDeclined = false
+        @Flag(help: "Show deleted events, to find an id for restore.") var deleted = false
 
         func run() async throws {
             let zone = try await moneta.timeZone(timeZone)
             let start = try from.map { try date($0, in: zone) } ?? .now
             let end = try to.map { try date($0, in: zone) } ?? Calendar.gregorian(zone).adding(days: 7, to: start)
-            let events = try await moneta.events(in: calendar, from: start, to: end)
+            var events = try await moneta.events(in: calendar, from: start, to: end, deleted: deleted, showDeclined: showDeclined)
+            if deleted { events.removeAll { $0.status != "cancelled" } }
             try out.emit(events, events.map { $0.line(in: zone) })
         }
     }
@@ -100,12 +105,13 @@ struct Events: AsyncParsableCommand {
         @Option var from: String?
         @Option var to: String?
         @Option var timeZone: TimeZone?
+        @Flag(help: "Show events you declined.") var showDeclined = false
 
         func run() async throws {
             let zone = try await moneta.timeZone(timeZone)
             let start = try from.map { try date($0, in: zone) }
             let end = try to.map { try date($0, in: zone) }
-            let events = try await moneta.events(in: calendar, from: start, to: end, matching: query)
+            let events = try await moneta.events(in: calendar, from: start, to: end, matching: query, showDeclined: showDeclined)
             try out.emit(events, events.map { $0.line(in: zone) })
         }
     }
@@ -130,7 +136,7 @@ struct Events: AsyncParsableCommand {
         @Argument var title: String
         @Option var calendar: String
         @Option(help: "Start time, for example \"2026-03-08 9am\" or \"tomorrow 1pm\". With --all-day, a day.") var start: String
-        @Option(help: "default, focusTime, outOfOffice or workingLocation.") var type: Event.Kind?
+        @Option(help: "default, birthday, focusTime, outOfOffice or workingLocation.") var type: Event.Kind?
 
         func run() async throws {
             let zone = try await moneta.timeZone(fields.timeZone)
@@ -165,7 +171,7 @@ struct Events: AsyncParsableCommand {
         @Option var calendar: String
         @Option var title: String?
         @Option(help: "New start. The event keeps its length unless you pass --end, --length or --keep-end.") var start: String?
-        @Option(help: "Move the event to this calendar.") var moveTo: String?
+        @Option(help: "Move the event to this calendar. A repeating event needs --scope all.") var moveTo: String?
         @Option(help: "For a repeating event: this, following or all.") var scope: Scope = .this
 
         func run() async throws {
@@ -189,15 +195,17 @@ struct Events: AsyncParsableCommand {
         @Option var calendar: String
         @Flag var response: Event.Response
         @Option var comment: String?
+        @Option(help: "For a repeating invite: this, following or all.") var scope: Scope = .this
+        @Option(help: "Email the organizer: all, external or none.") var notify: Notify = .none
 
         func run() async throws {
-            let event = try await moneta.respond(to: id, in: calendar, response, comment: comment)
+            let event = try await moneta.respond(to: id, in: calendar, scope: scope, response, comment: comment, notify: notify)
             try out.emit(event, ["responded " + event.line(in: try await moneta.timeZone())])
         }
     }
 
     struct Link: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Print the Google Meet link alone.")
+        static let configuration = CommandConfiguration(abstract: "Print the video link (Meet, Zoom or Teams) alone.")
         @Argument var id: String
         @Option var calendar: String
 
@@ -211,10 +219,37 @@ struct Events: AsyncParsableCommand {
         @Argument var id: String
         @Option var calendar: String
         @Option(help: "For a repeating event: this, following or all.") var scope: Scope = .this
+        @Option(help: "Email guests about the cancellation: all, external or none.") var notify: Notify = .none
 
         func run() async throws {
-            try await moneta.deleteEvent(id, in: calendar, scope: scope)
+            try await moneta.deleteEvent(id, in: calendar, scope: scope, notify: notify)
             try out.emit(["deleted": id], ["deleted \(id)"])
+        }
+    }
+
+    struct Restore: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Bring back a deleted event. Find its id with list --deleted.")
+        @OptionGroup var out: Output
+        @Argument var id: String
+        @Option var calendar: String
+
+        func run() async throws {
+            let event = try await moneta.restoreEvent(id, in: calendar)
+            try out.emit(event, ["restored " + event.line(in: try await moneta.timeZone())])
+        }
+    }
+
+    struct Duplicate: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Copy an event, to the same calendar or to --to.")
+        @OptionGroup var out: Output
+        @Argument var id: String
+        @Option var calendar: String
+        @Option(help: "Copy to this calendar. Default: the same calendar.") var to: String?
+        @Option(help: "Email guests about the new event: all, external or none.") var notify: Notify = .none
+
+        func run() async throws {
+            let event = try await moneta.duplicateEvent(id, in: calendar, to: to, notify: notify)
+            try out.emit(event, ["duplicated " + event.line(in: try await moneta.timeZone())])
         }
     }
 

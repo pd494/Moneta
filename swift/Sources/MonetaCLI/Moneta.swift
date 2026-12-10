@@ -46,6 +46,7 @@ func date(_ text: String, in zone: TimeZone) throws -> Date {
 
 extension Role: ExpressibleByArgument {}
 extension Scope: ExpressibleByArgument {}
+extension Notify: ExpressibleByArgument {}
 extension AgendaView: ExpressibleByArgument {}
 extension AccountKind: ExpressibleByArgument {}
 extension Issue.Filter: ExpressibleByArgument {}

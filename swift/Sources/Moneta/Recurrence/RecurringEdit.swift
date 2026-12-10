@@ -15,13 +15,13 @@ extension Moneta {
         body["start"] = moved(tail.series.start, byDays: tail.days)
         body["end"] = moved(tail.series.end, byDays: tail.days)
         body["recurrence"] = try JSON(tail.new)
-        let created = try await call("POST", calendar, body: .object(body), write: true)
+        let created = try await call("POST", calendar, body: .object(body), write: true, notify: edit.notify)
         do {
-            try await setRecurrence(tail.old, of: tail.series, in: calendar)
+            try await setRecurrence(tail.old, of: tail.series, in: calendar, notify: edit.notify)
             let edited = try await applyToSeries(edit, dragged: instance, onto: created, in: calendar)
             let timeChanged = [edited.start, edited.end].map { $0.instant(in: .gmt) } != [created.start, created.end].map { $0.instant(in: .gmt) }
             guard created.hangoutLink != nil, timeChanged else { return edited }
-            return try await call("PATCH", calendar, "/\(segment(edited.id))", body: ["conferenceData": newMeet], write: true)
+            return try await call("PATCH", calendar, "/\(segment(edited.id))", body: ["conferenceData": newMeet], write: true, notify: edit.notify)
         } catch {
             try? await setRecurrence(tail.series.recurrence ?? [], of: tail.series, in: calendar)
             try? await deleteEvent(created.id, in: calendar)
@@ -29,8 +29,8 @@ extension Moneta {
         }
     }
 
-    func setRecurrence(_ rules: [String], of series: Event, in calendar: String) async throws {
-        _ = try await call("PATCH", calendar, "/\(segment(series.id))", body: ["recurrence": try JSON(rules)], write: true)
+    func setRecurrence(_ rules: [String], of series: Event, in calendar: String, notify: Notify = .none) async throws {
+        _ = try await call("PATCH", calendar, "/\(segment(series.id))", body: ["recurrence": try JSON(rules)], write: true, notify: notify)
     }
 
     func applyToSeries(_ edit: EventEdit, dragged instance: Event, onto series: Event, in calendar: String) async throws -> Event {
@@ -96,7 +96,7 @@ extension Moneta {
         return (series, old, new, local.days(from: start, to: skipped.first ?? at), skipped.count)
     }
 
-    private func instances(of id: String, in calendar: String) async throws -> [Event] {
+    func instances(of id: String, in calendar: String) async throws -> [Event] {
         try await googleList("calendars/\(segment(calendar))/events/\(segment(id))/instances", query: ["showDeleted": "true", "maxResults": "2500"], as: Event.self)
     }
 }

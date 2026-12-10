@@ -7,6 +7,7 @@ private let utc = Calendar.gregorian(.gmt)
 package enum RepeatPreset: String {
     case daily, weekdays, weekly, monthly, yearly
     case monthlyWeekday = "monthly-weekday"
+    case monthlyLastWeekday = "monthly-last-weekday"
 
     package func rule(starting start: Date, in zone: TimeZone) -> String {
         let calendar = Calendar.gregorian(zone)
@@ -18,6 +19,7 @@ package enum RepeatPreset: String {
         case .weekly: "RRULE:FREQ=WEEKLY;BYDAY=" + weekday
         case .monthly: "RRULE:FREQ=MONTHLY;BYMONTHDAY=\(day)"
         case .monthlyWeekday: "RRULE:FREQ=MONTHLY;BYDAY=\((day - 1) / 7 == 4 ? -1 : (day - 1) / 7 + 1)\(weekday)"
+        case .monthlyLastWeekday: "RRULE:FREQ=MONTHLY;BYDAY=-1" + weekday
         case .yearly: "RRULE:FREQ=YEARLY"
         }
     }

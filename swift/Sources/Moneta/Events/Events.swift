@@ -1,5 +1,11 @@
 import Foundation
 
+package enum Notify: String {
+    case all, external, none
+
+    var updates: String { self == .external ? "externalOnly" : rawValue }
+}
+
 package struct EventEdit {
     package var title: String?
     package var description: String?
@@ -39,6 +45,7 @@ package struct EventEdit {
     package var workingLocation: Event.WorkingLocation.Place?
     package var workingLabel: String?
     package var properties: [String: String]?
+    package var notify = Notify.none
 
     package init() {}
 
@@ -48,7 +55,8 @@ package struct EventEdit {
 }
 
 extension Moneta {
-    package func events(in calendars: [String], from: Date? = nil, to: Date? = nil, matching text: String? = nil, shared: String? = nil, deleted: Bool = false) async throws -> [Event] {
+    package func events(in calendars: [String], from: Date? = nil, to: Date? = nil, matching text: String? = nil, shared: String? = nil, deleted: Bool = false, showDeclined: Bool = true
+    ) async throws -> [Event] {
         var ids = calendars
         if ids.isEmpty {
             for entry in try await self.calendars() where entry.selected == true { ids.append(entry.id) }
@@ -65,8 +73,9 @@ extension Moneta {
         var found: [Event] = []
         for id in ids {
             for item in try await googleList("calendars/\(segment(id))/events", query: query, as: JSON.self) {
-                if item["status"]?.string == "cancelled", !deleted || item["recurringEventId"] == nil { continue }
+                if item["status"]?.string == "cancelled", !deleted { continue }
                 var event = try decoder.decode(Event.self, from: JSONEncoder().encode(item))
+                if !showDeclined, event.declined { continue }
                 event.calendar = id
                 found.append(event)
             }
@@ -82,14 +91,24 @@ extension Moneta {
     }
 
     package func meetLink(of id: String, in calendar: String) async throws -> String {
-        guard let link = try await live(id, in: calendar).hangoutLink else { throw HTTPError(404, "the event has no Meet link") }
+        guard let link = try await live(id, in: calendar).videoLink else { throw HTTPError(404, "the event has no video link") }
         return link
     }
 
     package func createEvent(in calendar: String, _ edit: EventEdit) async throws -> Event {
-        var edit = edit
-        if edit.allDay == true, edit.availability == nil { edit.availability = .free }
-        return try await call("POST", calendar, body: .object(try await fields(of: edit, current: nil)), write: true)
+        try await call("POST", calendar, body: .object(try await fields(of: creating(edit), current: nil)), write: true, notify: edit.notify)
+    }
+
+    package func restoreEvent(_ id: String, in calendar: String) async throws -> Event {
+        var target = id
+        if let series = try await event(id, in: calendar).recurringEventId, try await event(series, in: calendar).status == "cancelled" { target = series }
+        return try await call("PATCH", calendar, "/\(segment(target))", body: ["status": .string("confirmed")], write: true)
+    }
+
+    package func duplicateEvent(_ id: String, in calendar: String, to destination: String? = nil, notify: Notify = .none) async throws -> Event {
+        let source = try await google("GET", "calendars/\(segment(calendar))/events/\(segment(id))", as: [String: JSON].self)
+        if source["status"]?.string == "cancelled" { throw HTTPError(410, "the event was deleted", reason: "deleted") }
+        return try await call("POST", destination ?? calendar, body: .object(duplicated(source)), write: true, notify: notify)
     }
 
     package func quickAdd(_ text: String, in calendar: String, _ edit: EventEdit) async throws -> Event {
@@ -109,6 +128,9 @@ extension Moneta {
 
     package func editEvent(_ id: String, in calendar: String, scope: Scope = .this, _ edit: EventEdit) async throws -> Event {
         let instance = try await live(id, in: calendar)
+        if edit.calendar != nil, scope != .all, instance.recurringEventId != nil {
+            throw HTTPError(400, "a repeating event moves to another calendar only with --scope all", reason: "invalid")
+        }
         if scope == .this {
             if edit.repeats, instance.recurringEventId != nil {
                 throw HTTPError(400, "a repeat change on one occurrence needs scope following or all", reason: "invalid")
@@ -120,21 +142,51 @@ extension Moneta {
         return try await applyToSeries(edit, dragged: instance, onto: series, in: calendar)
     }
 
-    package func respond(to id: String, in calendar: String, _ response: Event.Response, comment: String? = nil) async throws -> Event {
-        var attendees = try await live(id, in: calendar).attendees ?? []
+    package func respond(
+        to id: String, in calendar: String, scope: Scope = .this, _ response: Event.Response, comment: String? = nil, notify: Notify = .none
+    ) async throws -> Event {
+        let instance = try await live(id, in: calendar)
+        guard let seriesID = instance.recurringEventId, scope != .this else {
+            return try await answer(instance, in: calendar, response, comment: comment, notify: notify)
+        }
+        var earlier: [Event] = []
+        if scope == .following {
+            let slot = instance.originalStartTime!.instant(in: .gmt)
+            for item in try await instances(of: seriesID, in: calendar) where item.status != "cancelled" && item.originalStartTime!.instant(in: .gmt) < slot {
+                earlier.append(item)
+            }
+        }
+        let answered = try await answer(try await event(seriesID, in: calendar), in: calendar, response, comment: comment, notify: notify)
+        let seriesComment = answered.attendees?.first { $0.me == true }?.comment
+        for (index, item) in earlier.enumerated() {
+            guard let mine = item.attendees?.first(where: { $0.me == true }) else { continue }
+            if mine.responseStatus != response || mine.comment != seriesComment {
+                do {
+                    _ = try await call("PATCH", calendar, "/\(segment(item.id))", body: ["attendees": try JSON(item.attendees)], write: true)
+                } catch let error as HTTPError {
+                    let left = "\nThe answer is saved for the series. \(earlier.count - index) earlier instances were not reset."
+                    throw HTTPError(error.status, error.message + left, reason: error.reason)
+                }
+            }
+        }
+        return scope == .all ? answered : try await event(id, in: calendar)
+    }
+
+    private func answer(_ target: Event, in calendar: String, _ response: Event.Response, comment: String?, notify: Notify) async throws -> Event {
+        var attendees = target.attendees ?? []
         guard let index = attendees.firstIndex(where: { $0.me == true }) else { throw HTTPError(404, "you are not a guest of this event") }
         attendees[index].responseStatus = response
         if let comment { attendees[index].comment = comment }
-        return try await call("PATCH", calendar, "/\(segment(id))", body: ["attendees": try JSON(attendees)], write: true)
+        return try await call("PATCH", calendar, "/\(segment(target.id))", body: ["attendees": try JSON(attendees)], write: true, notify: notify)
     }
 
-    package func deleteEvent(_ id: String, in calendar: String, scope: Scope = .this) async throws {
+    package func deleteEvent(_ id: String, in calendar: String, scope: Scope = .this, notify: Notify = .none) async throws {
         let instance = try await live(id, in: calendar)
         if scope == .following, let tail = try await split(instance, in: calendar) {
-            return try await setRecurrence(tail.old, of: tail.series, in: calendar)
+            return try await setRecurrence(tail.old, of: tail.series, in: calendar, notify: notify)
         }
         let target = scope == .this ? id : instance.recurringEventId ?? id
-        try await google("DELETE", "calendars/\(segment(calendar))/events/\(segment(target))", query: ["sendUpdates": "none"])
+        try await google("DELETE", "calendars/\(segment(calendar))/events/\(segment(target))", query: ["sendUpdates": notify.updates])
     }
 
     package func importEvents(_ text: String, into calendar: String) async throws -> [Event] {
@@ -161,21 +213,22 @@ extension Moneta {
         var event = event
         let body = try await fields(of: edit, current: event)
         if !body.isEmpty {
-            event = try await call("PATCH", calendar, "/\(segment(event.id))", body: .object(body), write: true)
+            event = try await call("PATCH", calendar, "/\(segment(event.id))", body: .object(body), write: true, notify: edit.notify)
         }
         if let destination = edit.calendar {
-            event = try await call("POST", calendar, "/\(segment(event.id))/move", query: ["destination": destination], write: true)
+            event = try await call("POST", calendar, "/\(segment(event.id))/move", query: ["destination": destination], write: true, notify: edit.notify)
             event.calendar = destination
         }
         return event
     }
 
     func call(
-        _ method: String, _ calendar: String, _ path: String = "", query: [String: String] = [:], body: JSON? = nil, write: Bool = false
+        _ method: String, _ calendar: String, _ path: String = "", query: [String: String] = [:], body: JSON? = nil, write: Bool = false,
+        notify: Notify = .none
     ) async throws -> Event {
         var query = query
         if write {
-            query["sendUpdates"] = "none"
+            query["sendUpdates"] = notify.updates
             query["conferenceDataVersion"] = "1"
             query["supportsAttachments"] = "true"
         }
@@ -185,7 +238,11 @@ extension Moneta {
     }
 
     private func fields(of edit: EventEdit, current: Event?) async throws -> [String: JSON] {
-        var fields = try details(of: edit, current: current)
+        var autoMeet = false
+        if !edit.guests.isEmpty || !edit.optionalGuests.isEmpty {
+            autoMeet = try await google("GET", "users/me/settings/autoAddHangouts", as: Setting.self).value == "true"
+        }
+        var fields = try details(of: edit, current: current, autoMeet: autoMeet)
         if let title = edit.title { fields["summary"] = .string(title) }
         if let location = edit.location { fields["location"] = location.isEmpty ? .null : .string(location) }
         if let description = edit.description { fields["description"] = description.isEmpty ? .null : .string(description) }
@@ -208,7 +265,39 @@ extension Moneta {
     }
 }
 
-func details(of edit: EventEdit, current: Event?) throws -> [String: JSON] {
+func creating(_ edit: EventEdit) -> EventEdit {
+    var edit = edit
+    if edit.kind == .birthday {
+        edit.allDay = true
+        edit.visibility = .private
+    }
+    if edit.allDay == true, edit.availability == nil { edit.availability = .free }
+    return edit
+}
+
+let copied: Set = [
+    "summary", "description", "location", "start", "end", "recurrence", "reminders", "colorId", "transparency", "visibility",
+    "guestsCanModify", "guestsCanInviteOthers", "guestsCanSeeOtherGuests", "attachments", "source",
+    "focusTimeProperties", "outOfOfficeProperties", "workingLocationProperties",
+]
+
+func duplicated(_ source: [String: JSON]) -> [String: JSON] {
+    var body = source.filter { copied.contains($0.key) }
+    if let kind = source["eventType"]?.string, ["focusTime", "outOfOffice", "workingLocation"].contains(kind) { body["eventType"] = .string(kind) }
+    if case .array(let guests)? = source["attendees"] {
+        var copies: [JSON] = []
+        for guest in guests {
+            var copy: [String: JSON] = [:]
+            for key in ["email", "optional", "displayName"] { copy[key] = guest[key] }
+            copies.append(.object(copy))
+        }
+        body["attendees"] = .array(copies)
+    }
+    if source["hangoutLink"] != nil { body["conferenceData"] = newMeet }
+    return body
+}
+
+func details(of edit: EventEdit, current: Event?, autoMeet: Bool = false) throws -> [String: JSON] {
     var fields: [String: JSON] = [:]
     if let allowed = edit.guestsCanModify { fields["guestsCanModify"] = .bool(allowed) }
     if let allowed = edit.guestsCanInviteOthers { fields["guestsCanInviteOthers"] = .bool(allowed) }
@@ -242,7 +331,8 @@ func details(of edit: EventEdit, current: Event?) throws -> [String: JSON] {
         fields["attachments"] = try JSON(attachments)
     }
 
-    if edit.meet == true, current?.hangoutLink == nil {
+    let hadGuests = current?.attendees?.isEmpty == false
+    if edit.meet == true && current?.hangoutLink == nil || autoMeet && !hadGuests && edit.meet == nil && current?.videoLink == nil {
         fields["conferenceData"] = newMeet
     } else if edit.meet == false {
         fields["conferenceData"] = .null
@@ -257,6 +347,7 @@ func details(of edit: EventEdit, current: Event?) throws -> [String: JSON] {
     if let mode = edit.autoDecline { properties["autoDeclineMode"] = .string(mode.rawValue) }
     if let message = edit.declineMessage { properties["declineMessage"] = .string(message) }
     if let status = edit.chatStatus { properties["chatStatus"] = .string(status.rawValue) }
+    if edit.kind == .birthday { properties["type"] = .string("birthday") }
     if let place = edit.workingLocation {
         properties["type"] = .string(place.rawValue)
         for other in Event.WorkingLocation.Place.allCases { properties[other.rawValue] = .null }
@@ -288,6 +379,11 @@ func times(of edit: EventEdit, current: Event?, userZone: TimeZone, defaultLengt
     let oldEnd = current?.end.instant(in: endZone)
     guard var start = edit.start ?? oldStart else { throw HTTPError(400, "an event needs a start") }
     let calendar = Calendar.gregorian(edit.startZone ?? userZone)
+    var edit = edit
+    if edit.kind == .birthday {
+        let leapDay = calendar.component(.month, from: start) == 2 && calendar.component(.day, from: start) == 29
+        edit.recurrence = [leapDay ? "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1" : "RRULE:FREQ=YEARLY"]
+    }
 
     var end: Date
     if let given = edit.end {

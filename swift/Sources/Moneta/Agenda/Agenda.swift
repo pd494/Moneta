@@ -47,7 +47,7 @@ func bucket(_ events: [Event], into days: [Date], _ calendar: Calendar, showDecl
         return (event.start.isDay || end.timeIntervalSince(start) >= 24 * 3600 ? 0 : 1, start, end)
     }
     let shown = events
-        .filter { showDeclined || $0.attendees?.contains { $0.me == true && $0.responseStatus == .declined } != true }
+        .filter { showDeclined || !$0.declined }
         .sorted { key($0) < key($1) }
     return days.map { day in
         let next = calendar.startOfDay(for: calendar.adding(days: 1, to: day))

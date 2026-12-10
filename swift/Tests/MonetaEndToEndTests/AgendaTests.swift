@@ -108,7 +108,7 @@ struct AgendaEndToEndTests {
             defer { watching.cancel() }
 
             try await waitFor(seen) { await $0.notices > 0 }
-            let event = try await google.create(made, "Moneta e2e announce", start: at("2035-11-05 09:00", "America/Los_Angeles"), edit { $0.guests = [me] })
+            let event = try await google.create(made, "Moneta e2e announce", start: at("2035-11-05 09:00", "America/Los_Angeles"), edit { $0.guests = [me]; $0.meet = false })
             let uid = try #require(value(try await google.event(event.id), "iCalUID"))
             try await waitFor(seen) { await $0.calendars.contains(me) }
             let copies = try await google.items("calendars/primary/events?iCalUID=\(uid)")

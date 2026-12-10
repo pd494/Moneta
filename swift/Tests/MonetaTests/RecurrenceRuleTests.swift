@@ -212,6 +212,7 @@ func aRuleWithoutDaysHitsTheDateOfTheAnchor(rule: String, first: String) throws 
     (.weekly, "RRULE:FREQ=WEEKLY;BYDAY=MO"),
     (.monthly, "RRULE:FREQ=MONTHLY;BYMONTHDAY=14"),
     (.monthlyWeekday, "RRULE:FREQ=MONTHLY;BYDAY=2MO"),
+    (.monthlyLastWeekday, "RRULE:FREQ=MONTHLY;BYDAY=-1MO"),
     (.yearly, "RRULE:FREQ=YEARLY"),
 ])
 func repeatBuildsGoogleStyleRules(rule: RepeatPreset, expected: String) {

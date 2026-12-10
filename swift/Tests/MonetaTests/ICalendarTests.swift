@@ -168,3 +168,135 @@ let sample = """
     #expect(text.contains("RRULE:FREQ=DAILY\r\n"))
     #expect(text.components(separatedBy: "BEGIN:VEVENT").count == 3)
 }
+
+@Test func readsGuestsAndAlarmsButNotTheOrganizerWithoutMixingAlarmTextIntoTheEvent() throws {
+    let ics = """
+        BEGIN:VEVENT
+        UID:a
+        DTSTART:20270601T120000Z
+        DTEND:20270601T130000Z
+        ORGANIZER;CN="Doe; Jane":mailto:jane@example.com
+        ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;CN=Sam:mailto:sam@example.com
+        ATTENDEE;ROLE=OPT-PARTICIPANT;PARTSTAT=NEEDS-ACTION:mailto:pat@example.com
+        BEGIN:VALARM
+        ACTION:EMAIL
+        DESCRIPTION:alarm text
+        TRIGGER:-PT1H30M
+        END:VALARM
+        BEGIN:VALARM
+        TRIGGER:-P1D
+        END:VALARM
+        BEGIN:VALARM
+        TRIGGER;RELATED=END:PT5M
+        END:VALARM
+        SUMMARY:Planning
+        END:VEVENT
+        """
+    let event = try parseICalendar(ics, defaultZone: losAngeles)[0]
+    #expect(event["summary"]?.string == "Planning" && event["description"] == nil)
+    #expect(event["organizer"] == nil)
+    #expect(event["attendees"]?[0]?["email"]?.string == "sam@example.com")
+    #expect(event["attendees"]?[0]?["displayName"]?.string == "Sam")
+    #expect(event["attendees"]?[0]?["responseStatus"]?.string == "accepted")
+    #expect(event["attendees"]?[0]?["optional"] == nil)
+    #expect(event["attendees"]?[1]?["optional"] == .bool(true))
+    #expect(event["attendees"]?[1]?["responseStatus"]?.string == "needsAction")
+    #expect(try text(event["reminders"]) == #"{"overrides":[{"method":"email","minutes":90},{"method":"popup","minutes":1440}],"useDefault":false}"#)
+}
+
+@Test func exportWritesTheOrganizerAndEveryGuestAndReadsThemBack() throws {
+    let json = """
+        [{"id":"g","summary":"Guests","start":{"dateTime":"2027-03-14T13:00:00Z","timeZone":"America/New_York"},
+        "end":{"dateTime":"2027-03-14T14:00:00Z","timeZone":"America/New_York"},
+        "organizer":{"email":"me@example.com","displayName":"Me, Myself","self":true},
+        "attendees":[{"email":"me@example.com","organizer":true,"displayName":"Me, Myself","responseStatus":"accepted"},
+        {"email":"sam@example.com","optional":true,"responseStatus":"declined"},{"email":"pat@example.com"}]}]
+        """
+    let ics = formatICalendar(try decode([Event].self, json)).replacingOccurrences(of: "\r\n ", with: "")
+    #expect(ics.contains("ORGANIZER;CN=\"Me, Myself\":mailto:me@example.com\r\n"))
+    #expect(ics.contains("ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;CN=\"Me, Myself\":mailto:me@example.com\r\n"))
+    #expect(ics.contains("ATTENDEE;ROLE=OPT-PARTICIPANT;PARTSTAT=DECLINED:mailto:sam@example.com\r\n"))
+    #expect(ics.contains("ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION:mailto:pat@example.com\r\n"))
+    let read = try parseICalendar(ics, defaultZone: losAngeles)[0]
+    #expect(read["organizer"] == nil)
+    #expect(read["attendees"]?[1]?["optional"] == .bool(true))
+    #expect(read["attendees"]?[1]?["responseStatus"]?.string == "declined")
+    #expect(read["attendees"]?[2]?["responseStatus"]?.string == "needsAction")
+}
+
+@Test func guestRolesAnswersAndAddressesReadWithoutCaseOrAMailtoPrefix() throws {
+    let ics = """
+        BEGIN:VEVENT
+        UID:a
+        DTSTART:20270601T120000Z
+        DTEND:20270601T130000Z
+        ATTENDEE;role=opt-participant;partstat=accepted:MailTo:Sam@example.com
+        ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=Declined:pat@example.com
+        END:VEVENT
+        """
+    let event = try parseICalendar(ics, defaultZone: losAngeles)[0]
+    #expect(event["attendees"]?[0]?["email"]?.string == "Sam@example.com")
+    #expect(event["attendees"]?[0]?["optional"] == .bool(true))
+    #expect(event["attendees"]?[0]?["responseStatus"]?.string == "accepted")
+    #expect(event["attendees"]?[1]?["email"]?.string == "pat@example.com")
+    #expect(event["attendees"]?[1]?["responseStatus"]?.string == "declined")
+}
+
+@Test func anAlarmAtTheStartIsAZeroMinuteReminderAndAnAlarmOutsideAnEventIsNotKept() throws {
+    let ics = """
+        BEGIN:VTODO
+        BEGIN:VALARM
+        TRIGGER:-PT5M
+        END:VALARM
+        END:VTODO
+        BEGIN:VEVENT
+        UID:a
+        DTSTART:20270601T120000Z
+        DTEND:20270601T130000Z
+        BEGIN:VALARM
+        TRIGGER:PT0S
+        END:VALARM
+        END:VEVENT
+        """
+    let event = try parseICalendar(ics, defaultZone: losAngeles)[0]
+    #expect(try text(event["reminders"]) == #"{"overrides":[{"method":"popup","minutes":0}],"useDefault":false}"#)
+}
+
+@Test func exportWritesEachReminderAsAnAlarmAndReadsThemBack() throws {
+    let json = """
+        [{"id":"r","summary":"Reminders","start":{"dateTime":"2027-03-14T13:00:00Z","timeZone":"America/New_York"},
+        "end":{"dateTime":"2027-03-14T14:00:00Z","timeZone":"America/New_York"},
+        "reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":10},{"method":"email","minutes":1440}]}},
+        {"id":"d","summary":"Default","start":{"date":"2027-03-15"},"end":{"date":"2027-03-16"},"reminders":{"useDefault":true}}]
+        """
+    let ics = formatICalendar(try decode([Event].self, json)).replacingOccurrences(of: "\r\n ", with: "")
+    #expect(ics.contains("BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Reminders\r\nTRIGGER:-PT10M\r\nEND:VALARM\r\n"))
+    #expect(ics.contains("BEGIN:VALARM\r\nACTION:EMAIL\r\nDESCRIPTION:Reminders\r\nSUMMARY:Reminders\r\nTRIGGER:-PT1440M\r\nEND:VALARM\r\n"))
+    #expect(ics.components(separatedBy: "BEGIN:VALARM").count == 3)
+    let read = try parseICalendar(ics, defaultZone: losAngeles)
+    #expect(try text(read[0]["reminders"]) == #"{"overrides":[{"method":"popup","minutes":10},{"method":"email","minutes":1440}],"useDefault":false}"#)
+    #expect(read[1]["reminders"] == nil)
+}
+
+private func reminders(_ alarms: [String], start: String = "DTSTART:20270601T120000Z\nDTEND:20270601T130000Z") throws -> String? {
+    let body = alarms.map { "BEGIN:VALARM\nTRIGGER\($0)\nEND:VALARM\n" }.joined()
+    let event = try parseICalendar("BEGIN:VEVENT\nUID:a\n\(start)\n\(body)END:VEVENT\n", defaultZone: losAngeles)[0]
+    return try event["reminders"].map { try text($0) }
+}
+
+@Test func onlyTheFirstFiveAlarmsAreKept() throws {
+    let alarms = (1...7).map { ":-PT\($0)M" }
+    let stored = try #require(try reminders(alarms))
+    #expect(stored.components(separatedBy: "popup").count == 6)
+    #expect(stored.contains(#""minutes":5"#) && !stored.contains(#""minutes":6"#))
+}
+
+@Test func anAbsoluteAlarmCountsMinutesFromTheStart() throws {
+    let stored = try reminders([";VALUE=DATE-TIME:20270601T113000Z", ";VALUE=DATE-TIME:20270601T120000Z", ";VALUE=DATE-TIME:20270601T120500Z"])
+    #expect(stored == #"{"overrides":[{"method":"popup","minutes":30},{"method":"popup","minutes":0}],"useDefault":false}"#)
+}
+
+@Test func anAlarmRelatedToTheEndCountsFromTheStart() throws {
+    let stored = try reminders([";RELATED=END:-PT90M", ";RELATED=END:-PT5M"])
+    #expect(stored == #"{"overrides":[{"method":"popup","minutes":30}],"useDefault":false}"#)
+}
