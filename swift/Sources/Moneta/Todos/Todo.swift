@@ -111,6 +111,14 @@ package struct Repeat: Codable {
     }
 }
 
+package struct IssueSource: Codable {
+    package var provider: String
+    package var ref: String
+    package var url: String
+    package var title: String
+    package var state: String
+}
+
 package struct TodoList: Codable {
     package var id: String
     package var name: String
@@ -139,6 +147,7 @@ package struct Todo: Codable {
     package var `repeat`: Repeat?
     package var completedAt: Date?
     package var parentId: String?
+    package var source: IssueSource?
 
     package init(title: String, listId: String = "inbox") {
         id = newID()

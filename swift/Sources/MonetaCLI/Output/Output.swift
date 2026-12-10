@@ -116,7 +116,8 @@ extension Event.Time {
 extension Event {
     func line(in zone: TimeZone) -> String {
         let title = oneLine(summary ?? "(no title)") + (status == "cancelled" ? " (cancelled)" : "")
-        return [id, start.text(in: zone), end.text(in: zone), title].joined(separator: "\t")
+        let columns = [id, start.text(in: zone), end.text(in: zone), title]
+        return (done ? columns + ["done"] : columns).joined(separator: "\t")
     }
 
     func lines(in zone: TimeZone) -> [String] {
@@ -131,6 +132,7 @@ extension Event {
             ("status", status), ("location", location.map(oneLine)), ("description", description.map(oneLine)), ("recurringEventId", recurringEventId),
             ("iCalUID", iCalUID), ("link", htmlLink), ("guestsCanModify", guestsCanModify.map { "\($0)" }),
             ("guestsCanInviteOthers", guestsCanInviteOthers.map { "\($0)" }), ("guestsCanSeeOtherGuests", guestsCanSeeOtherGuests.map { "\($0)" }),
+            ("todo", extendedProperties?["shared"]?["monetaTodo"]), ("done", done ? "true" : nil),
         ]
         for (name, value) in optional {
             if let value { lines.append("\(name)\t\(value)") }

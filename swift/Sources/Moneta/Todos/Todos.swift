@@ -59,6 +59,7 @@ extension Moneta {
         guard list.id != "inbox" else { throw HTTPError(400, "Inbox cannot be deleted") }
         var patches: [JSON] = []
         for todo in try await records("todo", as: Todo.self) where todo.listId == list.id {
+            try await unblock(todo)
             patches.append(remove("todo", todo.id))
         }
         try await write(patches + [remove("list", list.id)])
@@ -86,6 +87,19 @@ extension Moneta {
         return todos.filter { $0.listId == id }
     }
 
+    package func todo(of issue: Issue) async throws -> Todo? {
+        try await records("todo", as: Todo.self).first { $0.source?.ref == issue.id }
+    }
+
+    package func importIssue(_ issue: Issue, into list: String = "inbox") async throws -> Todo {
+        if let existing = try await todo(of: issue) { return existing }
+        var todo = Todo(title: issue.title, listId: try await todoList(list).id)
+        todo.source = IssueSource(
+            provider: issue.kind == .linearIssue ? "linear" : "github", ref: issue.id, url: issue.url.absoluteString, title: issue.title,
+            state: issue.isOpen ? "open" : "closed")
+        return try await addTodo(todo)
+    }
+
     package func addTodo(_ todo: Todo) async throws -> Todo {
         var todo = todo
         let all = try await records("todo", as: Todo.self)
@@ -111,6 +125,7 @@ extension Moneta {
             }
         }
         if todo.completedAt == nil {
+            try await markBlocks(todo, done: true)
             for child in subtodos(of: id, in: all) where child.completedAt != nil {
                 patches.append(set("todo", child.id, ["completedAt": .null]))
             }
@@ -152,9 +167,9 @@ extension Moneta {
 
     package func deleteTodo(_ id: String) async throws {
         let all = try await records("todo", as: Todo.self)
-        _ = try find(id, in: all)
-        var patches = [remove("todo", id)]
-        for todo in subtodos(of: id, in: all) {
+        var patches: [JSON] = []
+        for todo in [try find(id, in: all)] + subtodos(of: id, in: all) {
+            try await unblock(todo)
             patches.append(remove("todo", todo.id))
         }
         try await write(patches)
@@ -168,6 +183,17 @@ extension Moneta {
         if let parent = todo.parentId, parent == id || subtodos(of: id, in: all).contains(where: { $0.id == parent }) {
             throw HTTPError(400, "a todo cannot be under itself or its subtodos")
         }
+        let done = todo.completedAt != nil
+        if done != (old.completedAt != nil) {
+            if let source = todo.source {
+                guard let reference = Issue.Reference(argument: source.url) else { throw HTTPError(400, "cannot read the issue link \(source.url)") }
+                do {
+                    todo.source?.state = try await fetchIssue(reference, open: !done).isOpen ? "open" : "closed"
+                } catch let error as HTTPError where error.status == 404 || error.status == 410 {}
+            }
+            try await markBlocks(todo, done: done)
+        }
+        try await updateBlocks(todo, from: old)
         var patches: [JSON] = []
         if todo.listId != old.listId {
             let children = subtodos(of: id, in: all)

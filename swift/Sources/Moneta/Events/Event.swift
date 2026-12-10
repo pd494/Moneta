@@ -157,6 +157,7 @@ package struct Event: Codable {
     package let focusTimeProperties: Decline?
     package let outOfOfficeProperties: Decline?
     package let workingLocationProperties: WorkingLocation?
+    package let extendedProperties: [String: [String: String]]?
     package var calendar: String?
 }
 

@@ -12,6 +12,7 @@ let testCalendar = "c02b2cda2eb0eb7c6f918b8fd082d5464f21f7c4ecb163690d201fb3fbd1
 func request(_ method: String, _ url: URL, bearer: String, body: String? = nil) async throws -> (status: Int, object: Object) {
     var request = URLRequest(url: url)
     request.httpMethod = method
+    request.cachePolicy = .reloadIgnoringLocalCacheData
     request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
     if let body {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

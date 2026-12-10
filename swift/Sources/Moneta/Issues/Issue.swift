@@ -59,6 +59,14 @@ extension Moneta {
     }
 
     package func issue(_ reference: Issue.Reference, open: Bool? = nil) async throws -> Issue {
+        let issue = try await fetchIssue(reference, open: open)
+        if let open, let todo = try await todo(of: issue), (todo.completedAt != nil) == open {
+            _ = try await editTodo(todo.id) { $0.completedAt = open ? nil : .now }
+        }
+        return issue
+    }
+
+    func fetchIssue(_ reference: Issue.Reference, open: Bool?) async throws -> Issue {
         switch reference {
         case .github(let repo, let number): try await githubIssue(repo, number, open: open)
         case .linear(let identifier): try await linearIssue(identifier, open: open)

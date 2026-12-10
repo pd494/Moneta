@@ -90,7 +90,7 @@ struct IssuesTests {
     func refuses(_ identifier: String, because removal: String) async {
         for open in [false, true] {
             let error = await #expect(throws: HTTPError.self) { try await moneta.issue(.linear(identifier: identifier), open: open) }
-            #expect(error?.errorDescription == "Linear: 409 \(identifier) is \(removal)")
+            #expect(error?.errorDescription == "Linear: \(removal == "deleted" ? 410 : 409) \(identifier) is \(removal)")
         }
     }
 

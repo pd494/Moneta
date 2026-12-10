@@ -44,12 +44,13 @@ package struct EventEdit {
     var movesTime: Bool {
         start != nil || end != nil || length != nil || allDay != nil || startZone != nil || endZone != nil
     }
+    package var properties: [String: String]?
 
     package init() {}
 }
 
 extension Moneta {
-    package func events(in calendars: [String], from: Date? = nil, to: Date? = nil, matching text: String? = nil, deleted: Bool = false) async throws -> [Event] {
+    package func events(in calendars: [String], from: Date? = nil, to: Date? = nil, matching text: String? = nil, shared: String? = nil, deleted: Bool = false) async throws -> [Event] {
         var ids = calendars
         if ids.isEmpty {
             for entry in try await self.calendars() where entry.selected == true { ids.append(entry.id) }
@@ -59,6 +60,7 @@ extension Moneta {
         if let to { query["timeMax"] = to.formatted(.iso8601) }
         if from != nil || to != nil { query["singleEvents"] = "true" }
         if let text { query["q"] = text }
+        if let shared { query["sharedExtendedProperty"] = shared }
         if deleted { query["showDeleted"] = "true" }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -71,6 +73,7 @@ extension Moneta {
                 found.append(event)
             }
         }
+        guard found.count > 1 else { return found }
         let zone = try await timeZone()
         found.sort { $0.start.instant(in: zone) < $1.start.instant(in: zone) }
         return found
@@ -188,6 +191,10 @@ extension Moneta {
         if let title = edit.title { fields["summary"] = .string(title) }
         for (key, value) in [("location", edit.location), ("description", edit.description)] {
             if let value { fields[key] = value.isEmpty ? .null : .string(value) }
+        }
+        if let properties = edit.properties {
+            let kept = current == nil ? properties.filter { !$0.value.isEmpty } : properties
+            fields["extendedProperties"] = ["shared": .object(kept.mapValues { $0.isEmpty ? .null : .string($0) })]
         }
         if current == nil || edit.movesTime || edit.repeats {
             async let zone = timeZone()

@@ -5,7 +5,7 @@ import Moneta
 struct Todos: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Manage todos.",
-        subcommands: [List.self, Add.self, Edit.self, Done.self, Undone.self, Duplicate.self, Reorder.self, Delete.self]
+        subcommands: [List.self, Show.self, Add.self, Edit.self, Done.self, Undone.self, Schedule.self, Unschedule.self, Duplicate.self, Reorder.self, Delete.self]
     )
 
     struct List: AsyncParsableCommand {
@@ -25,6 +25,47 @@ struct Todos: AsyncParsableCommand {
                 }
             }
             try out.emit(todos, lines)
+        }
+    }
+
+    struct Show: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Show a todo and its calendar blocks.")
+        @OptionGroup var out: Output
+        @Argument var id: String
+
+        func run() async throws {
+            let todo = try await moneta.todo(id)
+            let blocks = try await moneta.blocks(todo)
+            let zone = try await moneta.timeZone()
+            try out.emit(Shown(todo: todo, blocks: blocks), [todo.line] + blocks.map { "block\t\($0.calendar!)\t\($0.line(in: zone))" })
+        }
+
+        struct Shown: Encodable {
+            let todo: Todo
+            let blocks: [Event]
+        }
+    }
+
+    struct Schedule: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Put a todo on the calendar, or move its block. A new block is as long as the estimate, or 30 minutes.")
+        @OptionGroup var out: Output
+        @OptionGroup var block: BlockFields
+        @Argument var id: String
+
+        func run() async throws {
+            let event = try await moneta.block(try await moneta.todo(id), in: block.calendar, try await block.edit())
+            try out.emit(event, ["scheduled " + event.line(in: try await moneta.timeZone(block.timeZone))])
+        }
+    }
+
+    struct Unschedule: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Delete the calendar blocks of a todo.")
+        @OptionGroup var out: Output
+        @Argument var id: String
+
+        func run() async throws {
+            try await moneta.unblock(try await moneta.todo(id))
+            try out.emit(["unscheduled": id], ["unscheduled \(id)"])
         }
     }
 
@@ -124,6 +165,22 @@ struct Todos: AsyncParsableCommand {
             try await moneta.deleteTodo(id)
             try out.emit(["deleted": id], ["deleted \(id)"])
         }
+    }
+}
+
+struct BlockFields: ParsableArguments {
+    @Option(help: "Start time, for example \"tomorrow 3pm\". With --all-day, a day.") var at: String
+    @Option(help: "Calendar of the block. Default: where the block is, or your primary calendar.") var calendar: String?
+    @Flag(help: "Make an all-day block.") var allDay = false
+    @Option(help: "Zone of --at. Default: your Google zone.") var timeZone: TimeZone?
+
+    func edit() async throws -> EventEdit {
+        let zone = try await moneta.timeZone(timeZone)
+        var edit = EventEdit()
+        edit.start = try date(at, in: zone)
+        edit.allDay = allDay
+        edit.startZone = zone
+        return edit
     }
 }
 
@@ -235,6 +292,7 @@ extension Todo {
         if let estimateMinutes { columns.append("estimate=\(estimateMinutes)m") }
         if let priority { columns.append("priority=\(priority.rawValue)") }
         if let `repeat` { columns.append("repeat=\(`repeat`.rule)") }
+        if let source { columns.append("issue=\(source.ref)") }
         if let notes, !notes.isEmpty { columns.append("notes=\(notes)") }
         return columns.joined(separator: "\t")
     }

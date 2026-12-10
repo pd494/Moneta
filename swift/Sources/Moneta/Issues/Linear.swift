@@ -124,7 +124,7 @@ extension Moneta {
         let current = try await linear(query, ["id": .string(identifier)], as: LinearOne.self).issue
         let shown = current.issue
         guard let open else { return shown }
-        if let removal = current.removal { throw HTTPError(409, "\(identifier) is \(removal)", provider: "Linear") }
+        if let removal = current.removal { throw HTTPError(removal == "deleted" ? 410 : 409, "\(identifier) is \(removal)", provider: "Linear") }
         guard shown.isOpen != open, let team = current.team else { return shown }
         let wanted = open ? "unstarted" : "completed"
         let candidates = team.states.nodes.filter { $0.type == wanted }
