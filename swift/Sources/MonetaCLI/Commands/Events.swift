@@ -11,6 +11,26 @@ struct EventFields: ParsableArguments {
     @Option(name: .customLong("description")) var about: String?
     @Option(help: "Zone of the event, and of the times you type. Default: your Google zone.") var timeZone: TimeZone?
     @Option(help: "Zone of the end, when it differs from the start.") var endTimeZone: TimeZone?
+    @Option(help: "Add a guest.") var guest: [String] = []
+    @Option(help: "Add an optional guest.") var optionalGuest: [String] = []
+    @Option(help: "Remove a guest.") var removeGuest: [String] = []
+    @Flag(inversion: .prefixedNo) var guestsCanModify: Bool?
+    @Flag(inversion: .prefixedNo) var guestsCanInviteOthers: Bool?
+    @Flag(inversion: .prefixedNo) var guestsCanSeeOtherGuests: Bool?
+    @Flag(inversion: .prefixedNo, help: "Add or remove a Google Meet link.") var meet: Bool?
+    @Option(help: "Attach a Drive file by URL.") var attach: [String] = []
+    @Option(help: "Remove an attachment by URL.") var removeAttachment: [String] = []
+    @Option(help: "A reminder such as popup:10 or email:60.") var reminder: [Reminder] = []
+    @Flag(help: "Use the calendar's default reminders.") var defaultReminders = false
+    @Flag(help: "Remove all reminders.") var noReminders = false
+    @Option(help: "Event color 1 to 11. Empty clears it.") var color: String?
+    @Option(help: "default, public, private or confidential.") var visibility: Event.Visibility?
+    @Flag(help: "Show as busy or free.") var availability: Event.Availability?
+    @Option(help: "declineNone, declineAllConflictingInvitations or declineOnlyNewConflictingInvitations.") var autoDecline: Event.AutoDecline?
+    @Option(help: "Message for declined invitations.") var declineMessage: String?
+    @Option(help: "Focus time chat status: available or doNotDisturb.") var chatStatus: Event.ChatStatus?
+    @Option(help: "Working location: homeOffice, officeLocation or customLocation.") var workingLocation: Event.WorkingLocation.Place?
+    @Option(help: "Label of an office or custom working location.") var workingLabel: String?
 
     func edit(start: String?, title: String? = nil) async throws -> EventEdit {
         var edit = EventEdit()
@@ -22,6 +42,28 @@ struct EventFields: ParsableArguments {
         edit.keepEnd = keepEnd
         edit.startZone = timeZone
         edit.endZone = endTimeZone ?? timeZone
+        edit.guests = guest
+        edit.optionalGuests = optionalGuest
+        edit.removeGuests = removeGuest
+        edit.guestsCanModify = guestsCanModify
+        edit.guestsCanInviteOthers = guestsCanInviteOthers
+        edit.guestsCanSeeOtherGuests = guestsCanSeeOtherGuests
+        edit.meet = meet
+        edit.attachments = attach
+        edit.removeAttachments = removeAttachment
+        if defaultReminders {
+            edit.reminders = Event.Reminders(useDefault: true)
+        } else if noReminders || !reminder.isEmpty {
+            edit.reminders = Event.Reminders(useDefault: false, overrides: reminder)
+        }
+        edit.colorId = color
+        edit.visibility = visibility
+        edit.availability = availability
+        edit.autoDecline = autoDecline
+        edit.declineMessage = declineMessage
+        edit.chatStatus = chatStatus
+        edit.workingLocation = workingLocation
+        edit.workingLabel = workingLabel
         if start != nil || end != nil {
             let zone = try await moneta.timeZone(timeZone)
             edit.start = try start.map { try date($0, in: zone) }
@@ -34,7 +76,7 @@ struct EventFields: ParsableArguments {
 struct Events: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Manage events.",
-        subcommands: [List.self, Search.self, Show.self, Create.self, Add.self, Edit.self, Delete.self, Import.self, Export.self]
+        subcommands: [List.self, Search.self, Show.self, Create.self, Add.self, Edit.self, Respond.self, Link.self, Delete.self, Import.self, Export.self]
     )
 
     struct List: AsyncParsableCommand {
@@ -91,11 +133,13 @@ struct Events: AsyncParsableCommand {
         @Argument var title: String
         @Option var calendar: String
         @Option(help: "Start time, for example \"2026-03-08 9am\" or \"tomorrow 1pm\". With --all-day, a day.") var start: String
+        @Option(help: "default, focusTime, outOfOffice or workingLocation.") var type: Event.Kind?
 
         func run() async throws {
             let zone = try await moneta.timeZone(fields.timeZone)
             var edit = try await fields.edit(start: start, title: title)
             try repeats.apply(to: &edit, start: edit.start!, in: zone)
+            edit.kind = type
             let event = try await moneta.createEvent(in: calendar, edit)
             try out.emit(event, ["created " + event.line(in: zone)])
         }
@@ -137,6 +181,30 @@ struct Events: AsyncParsableCommand {
             }
             let event = try await moneta.editEvent(id, in: calendar, scope: scope, edit)
             try out.emit(event, ["edited " + event.line(in: try await moneta.timeZone(fields.timeZone))])
+        }
+    }
+
+    struct Respond: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Answer an invitation for yourself.")
+        @OptionGroup var out: Output
+        @Argument var id: String
+        @Option var calendar: String
+        @Flag var response: Event.Response
+        @Option var comment: String?
+
+        func run() async throws {
+            let event = try await moneta.respond(to: id, in: calendar, response, comment: comment)
+            try out.emit(event, ["responded " + event.line(in: try await moneta.timeZone())])
+        }
+    }
+
+    struct Link: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Print the Google Meet link alone.")
+        @Argument var id: String
+        @Option var calendar: String
+
+        func run() async throws {
+            print(try await moneta.meetLink(of: id, in: calendar))
         }
     }
 

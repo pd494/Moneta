@@ -15,11 +15,13 @@ extension Moneta {
         body["start"] = moved(tail.series.start, byDays: tail.days)
         body["end"] = moved(tail.series.end, byDays: tail.days)
         body["recurrence"] = try JSON(tail.new)
-        let created = try await call(
-            "POST", calendar, query: ["conferenceDataVersion": "1", "supportsAttachments": "true"], body: .object(body), write: true)
+        let created = try await call("POST", calendar, body: .object(body), write: true)
         do {
             try await setRecurrence(tail.old, of: tail.series, in: calendar)
-            return try await applyToSeries(edit, dragged: instance, onto: created, in: calendar)
+            let edited = try await applyToSeries(edit, dragged: instance, onto: created, in: calendar)
+            let moved = [edited.start, edited.end].map { $0.instant(in: .gmt) } != [created.start, created.end].map { $0.instant(in: .gmt) }
+            guard moved, created.hangoutLink != nil else { return edited }
+            return try await call("PATCH", calendar, "/\(segment(edited.id))", body: ["conferenceData": newMeet], write: true)
         } catch {
             try? await setRecurrence(tail.series.recurrence ?? [], of: tail.series, in: calendar)
             try? await deleteEvent(created.id, in: calendar)

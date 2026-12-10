@@ -19,6 +19,10 @@ struct Output: ParsableArguments {
     }
 }
 
+private func oneLine(_ text: String) -> String {
+    text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: "\\n").replacingOccurrences(of: "\t", with: "\\t")
+}
+
 private func list(_ items: [String]) -> String {
     items.isEmpty ? "-" : items.joined(separator: ",")
 }
@@ -34,7 +38,7 @@ extension CalendarListEntry {
     }
 
     var details: [String] {
-        let reminders = (defaultReminders ?? []).map { "\($0.method.rawValue):\($0.minutes)" }
+        let reminders = (defaultReminders ?? []).map(\.text)
         let notifications = (notificationSettings?.notifications ?? []).map(\.type.rawValue)
         return [
             line,
@@ -53,6 +57,10 @@ extension Contact {
 
 extension Issue {
     var line: String { [id, kind.rawValue, state, assignee ?? "-", url.absoluteString, title].joined(separator: "\t") }
+}
+
+extension Reminder {
+    var text: String { "\(method.rawValue):\(minutes)" }
 }
 
 extension Account {
@@ -107,23 +115,57 @@ extension Event.Time {
 
 extension Event {
     func line(in zone: TimeZone) -> String {
-        [id, start.text(in: zone), end.text(in: zone), summary ?? "(no title)"].joined(separator: "\t")
+        let title = oneLine(summary ?? "(no title)") + (status == "cancelled" ? " (cancelled)" : "")
+        return [id, start.text(in: zone), end.text(in: zone), title].joined(separator: "\t")
     }
 
     func lines(in zone: TimeZone) -> [String] {
         var lines = [
             "id\t\(id)",
             "calendar\t\(calendar ?? "-")",
-            "title\t\(summary ?? "(no title)")",
+            "title\t\(oneLine(summary ?? "(no title)"))",
             "start\t\(start.text(in: zone))\t\(start.zoneText)",
             "end\t\(end.text(in: zone))\t\(end.zoneText)",
         ]
         let optional = [
-            ("status", status), ("location", location), ("description", description), ("recurringEventId", recurringEventId),
-            ("iCalUID", iCalUID), ("link", htmlLink),
+            ("status", status), ("location", location.map(oneLine)), ("description", description.map(oneLine)), ("recurringEventId", recurringEventId),
+            ("iCalUID", iCalUID), ("link", htmlLink), ("guestsCanModify", guestsCanModify.map { "\($0)" }),
+            ("guestsCanInviteOthers", guestsCanInviteOthers.map { "\($0)" }), ("guestsCanSeeOtherGuests", guestsCanSeeOtherGuests.map { "\($0)" }),
         ]
         for (name, value) in optional {
             if let value { lines.append("\(name)\t\(value)") }
+        }
+        for guest in attendees ?? [] {
+            var flags: [String] = []
+            if guest.optional == true { flags.append("optional") }
+            if guest.organizer == true { flags.append("organizer") }
+            if guest.me == true { flags.append("you") }
+            if let more = guest.additionalGuests, more > 0 { flags.append("+\(more)") }
+            let name = oneLine(guest.displayName ?? "")
+            let comment = oneLine(guest.comment ?? "")
+            lines.append(["guest", guest.email, guest.responseStatus?.rawValue ?? "-", list(flags), name.isEmpty ? "-" : name, comment].joined(separator: "\t"))
+        }
+        if let hangoutLink { lines.append("meet\t\(hangoutLink)") }
+        for attachment in attachments ?? [] {
+            let title = oneLine(attachment.title ?? "")
+            lines.append("attachment\t\(attachment.fileUrl)\t\(title.isEmpty ? "-" : title)")
+        }
+        if let reminders {
+            let overrides = (reminders.overrides ?? []).map(\.text)
+            lines.append("reminders\t\(reminders.useDefault ? "default" : list(overrides))")
+        }
+        if let colorId { lines.append("color\t\(colorId)") }
+        if let visibility { lines.append("visibility\t\(visibility.rawValue)") }
+        if let transparency { lines.append("availability\t\(transparency)") }
+        if let eventType, eventType != .default { lines.append("type\t\(eventType.rawValue)") }
+        for decline in [focusTimeProperties, outOfOfficeProperties] {
+            guard let decline else { continue }
+            lines.append("autoDecline\t\(decline.autoDeclineMode?.rawValue ?? "-")")
+            if let message = decline.declineMessage { lines.append("declineMessage\t\(oneLine(message))") }
+            if let status = decline.chatStatus { lines.append("chatStatus\t\(status.rawValue)") }
+        }
+        if let place = workingLocationProperties {
+            lines.append("workingLocation\t\(place.type.rawValue)\t\(oneLine(place.officeLocation?.label ?? place.customLocation?.label ?? "-"))")
         }
         for rule in recurrence ?? [] { lines.append("recurrence\t\(rule)") }
         if let original = originalStartTime { lines.append("originalStart\t\(original.text(in: zone))") }

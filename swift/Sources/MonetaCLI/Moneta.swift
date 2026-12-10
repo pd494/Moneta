@@ -39,3 +39,19 @@ extension CalendarNotification.Kind: ExpressibleByArgument {}
 extension TimeZone: @retroactive ExpressibleByArgument {
     public init?(argument: String) { self.init(identifier: argument) }
 }
+
+extension Event.Visibility: ExpressibleByArgument {}
+extension Event.AutoDecline: ExpressibleByArgument {}
+extension Event.ChatStatus: ExpressibleByArgument {}
+extension Event.Kind: ExpressibleByArgument {}
+extension Event.WorkingLocation.Place: ExpressibleByArgument {}
+extension Event.Availability: EnumerableFlag {}
+extension Event.Response: EnumerableFlag {
+    package static func name(for value: Self) -> NameSpecification {
+        switch value {
+        case .accepted: .customLong("accept")
+        case .declined: .customLong("decline")
+        default: .long
+        }
+    }
+}

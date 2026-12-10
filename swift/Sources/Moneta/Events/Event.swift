@@ -50,6 +50,87 @@ package struct Event: Codable {
         }
     }
 
+    package enum Response: String, Codable, CaseIterable {
+        case needsAction, accepted, declined, tentative
+    }
+
+    package enum Visibility: String, Codable {
+        case `default`, `public`, `private`, confidential
+    }
+
+    package enum Availability: String, Codable, CaseIterable {
+        case busy = "opaque"
+        case free = "transparent"
+    }
+
+    package enum Kind: String, Codable {
+        case `default`, birthday, focusTime, fromGmail, outOfOffice, workingLocation
+    }
+
+    package enum AutoDecline: String, Codable {
+        case declineNone, declineAllConflictingInvitations, declineOnlyNewConflictingInvitations
+    }
+
+    package enum ChatStatus: String, Codable {
+        case available, doNotDisturb
+    }
+
+    package struct Attendee: Codable {
+        private enum CodingKeys: String, CodingKey {
+            case email, displayName, responseStatus, optional, organizer, comment, additionalGuests
+            case me = "self"
+        }
+
+        package let email: String
+        package var displayName: String?
+        package var responseStatus: Response?
+        package var optional: Bool?
+        package var organizer: Bool?
+        package var comment: String?
+        package var additionalGuests: Int?
+        package var me: Bool?
+
+        func has(_ address: String) -> Bool { email.caseInsensitiveCompare(address) == .orderedSame }
+    }
+
+    package struct Attachment: Codable {
+        package let fileUrl: String
+        package var title: String?
+        package var mimeType: String?
+        package var iconLink: String?
+        package var fileId: String?
+    }
+
+    package struct Reminders: Codable {
+        package var useDefault: Bool
+        package var overrides: [Reminder]?
+
+        package init(useDefault: Bool, overrides: [Reminder]? = nil) {
+            self.useDefault = useDefault
+            self.overrides = overrides
+        }
+    }
+
+    package struct Decline: Codable {
+        package let autoDeclineMode: AutoDecline?
+        package let declineMessage: String?
+        package let chatStatus: ChatStatus?
+    }
+
+    package struct WorkingLocation: Codable {
+        package enum Place: String, Codable, CaseIterable {
+            case homeOffice, officeLocation, customLocation
+        }
+
+        package struct Label: Codable {
+            package let label: String?
+        }
+
+        package let type: Place
+        package let officeLocation: Label?
+        package let customLocation: Label?
+    }
+
     package let id: String
     package let status: String?
     package let summary: String?
@@ -62,6 +143,20 @@ package struct Event: Codable {
     package let originalStartTime: Time?
     package let iCalUID: String?
     package let htmlLink: String?
+    package let attendees: [Attendee]?
+    package let guestsCanModify: Bool?
+    package let guestsCanInviteOthers: Bool?
+    package let guestsCanSeeOtherGuests: Bool?
+    package let hangoutLink: String?
+    package let attachments: [Attachment]?
+    package let reminders: Reminders?
+    package let colorId: String?
+    package let visibility: Visibility?
+    package let transparency: Availability?
+    package let eventType: Kind?
+    package let focusTimeProperties: Decline?
+    package let outOfOfficeProperties: Decline?
+    package let workingLocationProperties: WorkingLocation?
     package var calendar: String?
 }
 
