@@ -51,16 +51,18 @@ struct Google {
         moneta = Moneta(backend: backend)
     }
 
-    func call(_ method: String, _ path: String, body: String? = nil) async throws -> (status: Int, object: Object) {
-        try await request(method, URL(string: "https://www.googleapis.com/calendar/v3/" + path)!, bearer: token, body: body)
+    func call(
+        _ method: String, _ path: String, body: String? = nil, base: String = "https://www.googleapis.com/calendar/v3/"
+    ) async throws -> (status: Int, object: Object) {
+        try await request(method, URL(string: base + path)!, bearer: token, body: body)
     }
 
     func items(_ path: String) async throws -> [Object] {
         try await get(path)["items"] as? [Object] ?? []
     }
 
-    func get(_ path: String) async throws -> Object {
-        let reply = try await call("GET", path)
+    func get(_ path: String, base: String = "https://www.googleapis.com/calendar/v3/") async throws -> Object {
+        let reply = try await call("GET", path, base: base)
         try #require(reply.status == 200, "GET \(path) answered \(reply.status)")
         return reply.object
     }

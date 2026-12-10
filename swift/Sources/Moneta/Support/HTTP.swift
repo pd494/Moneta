@@ -33,7 +33,7 @@ package func send<T: Decodable>(
         throw HTTPError(
             status,
             detail?["message"]?.string ?? detail?.string ?? "unexpected response",
-            reason: detail?["errors"]?[0]?["reason"]?.string ?? failure?["reason"]?.string
+            reason: detail?["errors"]?[0]?["reason"]?.string ?? detail?["status"]?.string ?? failure?["reason"]?.string
         )
     }
     let decoder = JSONDecoder()

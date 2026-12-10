@@ -6,6 +6,7 @@ package actor Moneta {
     var session: String?
     var googleAccount: String?
     var googleToken: (value: String, expires: Date)?
+    var contactsWarm = false
 
     package init(backend: URL, sessionFile: String? = ProcessInfo.processInfo.environment["MONETA_SESSION_FILE"]) {
         self.backend = backend
@@ -14,7 +15,8 @@ package actor Moneta {
     }
 
     func google<T: Decodable>(
-        _ method: String, _ path: String, query: [String: String] = [:], body: JSON? = nil, as type: T.Type
+        _ method: String, _ path: String, query: [String: String] = [:], body: JSON? = nil,
+        base: String = "https://www.googleapis.com/calendar/v3/", as type: T.Type
     ) async throws -> T {
         if googleAccount == nil { googleAccount = try await accounts().first { $0.kind == .google }?.id }
         guard let account = googleAccount else { throw HTTPError(404, "no Google account is linked") }
@@ -26,8 +28,8 @@ package actor Moneta {
             googleToken = (minted.accessToken, Date(timeIntervalSince1970: minted.expiresAt / 1000))
             bearer = minted.accessToken
         }
-        var url = URLComponents(string: "https://www.googleapis.com/calendar/v3/" + path)!
-        if !query.isEmpty { url.queryItems = query.map { URLQueryItem(name: $0, value: $1) } }
+        var url = URLComponents(string: base + path)!
+        if !query.isEmpty { url.queryItems = (url.queryItems ?? []) + query.map { URLQueryItem(name: $0, value: $1) } }
         url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return try await send(method, url.url!, bearer: bearer, body: body, as: type)
     }
