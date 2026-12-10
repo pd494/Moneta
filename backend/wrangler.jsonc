@@ -37,11 +37,7 @@
         "APNS_KEY": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQge8QLmdi6UyRQfy6h\nEkA8Y3njfu+OX4gn6kz0227L8LChRANCAAQHq3PCu43x1VuTDcX+4WOY4ZdLozIq\n0aoT3NsvLoYIDcRCWpukmrWvBOkwChVSuqjtMY8YqPCCpLBIREZpagl4\n-----END PRIVATE KEY-----\n"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
-      "migrations": [
-        { "tag": "v1", "new_sqlite_classes": ["UserDO"] },
-        { "tag": "v2", "new_sqlite_classes": ["FakeProviderDO"] },
-        { "tag": "v3", "deleted_classes": ["FakeProviderDO"] }
-      ]
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]
     },
     "staging": {
       "name": "moneta-staging",
