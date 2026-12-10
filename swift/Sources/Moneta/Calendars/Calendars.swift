@@ -37,19 +37,14 @@ extension Moneta {
         if let selected { listFields["selected"] = .bool(selected) }
         if let reminders { listFields["defaultReminders"] = try JSON(reminders) }
         if let notifications {
-            let items = notifications.map { CalendarNotification(type: $0, method: "email") }
-            listFields["notificationSettings"] = try JSON(["notifications": items])
+            listFields["notificationSettings"] = try JSON(["notifications": notifications.map { CalendarNotification(type: $0, method: "email") }])
         }
         if !listFields.isEmpty {
-            let rgb = backgroundColor != nil || foregroundColor != nil
-            let entry = try await google(
-                "PATCH", "users/me/calendarList/\(segment(id))", query: rgb ? ["colorRgbFormat": "true"] : [:], body: .object(listFields),
-                as: CalendarListEntry.self)
+            let query = backgroundColor != nil || foregroundColor != nil ? ["colorRgbFormat": "true"] : [:]
+            let entry = try await google("PATCH", "users/me/calendarList/\(segment(id))", query: query, body: .object(listFields), as: CalendarListEntry.self)
             if calendarFields.isEmpty { return entry }
         }
-        if !calendarFields.isEmpty {
-            try await google("PATCH", "calendars/\(segment(id))", body: .object(calendarFields))
-        }
+        if !calendarFields.isEmpty { try await google("PATCH", "calendars/\(segment(id))", body: .object(calendarFields)) }
         return try await calendar(id)
     }
 

@@ -23,18 +23,9 @@ package struct FreeBusy: Codable {
     package let groups: [String: Group]?
 }
 
-extension Moneta {
-    package func freeBusy(of calendars: [String], from start: Date, to end: Date) async throws -> FreeBusy {
-        let items = calendars.map { JSON.object(["id": .string($0)]) }
-        let body: JSON = ["timeMin": .string(start.formatted(.iso8601)), "timeMax": .string(end.formatted(.iso8601)), "items": .array(items)]
-        return try await google("POST", "freeBusy", body: body, as: FreeBusy.self)
-    }
-}
-
-extension Date {
-    package func formatted(in zone: TimeZone) -> String {
-        formatted(Date.ISO8601FormatStyle(timeZoneSeparator: .colon, timeZone: zone))
-    }
+package struct FreeTimes: Encodable {
+    package let slots: [FreeBusy.Interval]
+    package let unknown: [String: String]
 }
 
 package enum Weekday: CaseIterable {
@@ -66,12 +57,19 @@ extension Hours {
     }
 }
 
-package struct FreeTimes: Encodable {
-    package let slots: [FreeBusy.Interval]
-    package let unknown: [String: String]
+extension Date {
+    package func formatted(in zone: TimeZone) -> String {
+        formatted(Date.ISO8601FormatStyle(timeZoneSeparator: .colon, timeZone: zone))
+    }
 }
 
 extension Moneta {
+    package func freeBusy(of calendars: [String], from start: Date, to end: Date) async throws -> FreeBusy {
+        let items = calendars.map { JSON.object(["id": .string($0)]) }
+        let body: JSON = ["timeMin": .string(start.formatted(.iso8601)), "timeMax": .string(end.formatted(.iso8601)), "items": .array(items)]
+        return try await google("POST", "freeBusy", body: body, as: FreeBusy.self)
+    }
+
     package func findTime(
         of calendars: [String], from start: Date, to end: Date, length: Int, hours: Hours, days: Set<Weekday>, in zone: TimeZone
     ) async throws -> FreeTimes {
@@ -88,18 +86,17 @@ extension Moneta {
             }
         }
         for (id, group) in reply.groups ?? [:] {
-            if let failure = group.errors?.first { unknown[id] = failure.reason }
+            if let reason = group.errors?.first?.reason { unknown[id] = reason }
         }
-        if !readable { return FreeTimes(slots: [], unknown: unknown) }
-        return FreeTimes(slots: freeSlots(from: start, to: end, busy: busy, length: length, hours: hours, days: days, zone: zone), unknown: unknown)
+        let slots = readable ? freeSlots(from: start, to: end, busy: busy, length: length, hours: hours, days: days, zone: zone) : []
+        return FreeTimes(slots: slots, unknown: unknown)
     }
 }
 
 func freeSlots(
     from start: Date, to end: Date, busy: [FreeBusy.Interval], length: Int, hours: Hours, days: Set<Weekday>, zone: TimeZone
 ) -> [FreeBusy.Interval] {
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = zone
+    let calendar = Calendar.gregorian(zone)
     let busy = busy.sorted { $0.start < $1.start }
     let wraps = hours.end <= hours.start
     var gaps: [FreeBusy.Interval] = []
@@ -117,9 +114,9 @@ func freeSlots(
     }
 
     var day = calendar.startOfDay(for: start)
-    if wraps { day = calendar.date(byAdding: .day, value: -1, to: day)! }
+    if wraps { day = calendar.adding(days: -1, to: day) }
     while day < end {
-        let next = calendar.date(byAdding: .day, value: 1, to: day)!
+        let next = calendar.adding(days: 1, to: day)
         if days.contains(Weekday.allCases[calendar.component(.weekday, from: day) - 1]) {
             let open = max(clock(hours.start, on: day), start)
             let close = min(clock(hours.end, on: wraps ? next : day), end)
@@ -132,10 +129,8 @@ func freeSlots(
         }
         day = next
     }
-    var slots: [FreeBusy.Interval] = []
-    for gap in gaps {
+    return gaps.compactMap { gap in
         let aligned = Date(timeIntervalSince1970: (gap.start.timeIntervalSince1970 / 900).rounded(.up) * 900)
-        if gap.end.timeIntervalSince(aligned) >= Double(length) * 60 { slots.append(.init(start: aligned, end: gap.end)) }
+        return gap.end.timeIntervalSince(aligned) >= Double(length) * 60 ? .init(start: aligned, end: gap.end) : nil
     }
-    return slots
 }

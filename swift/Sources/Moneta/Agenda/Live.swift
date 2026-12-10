@@ -10,7 +10,8 @@ extension Moneta {
             guard ["hello", "resync", "calendarsDirty"].contains(type) else { return }
             if type == "hello" || notice["calendars"]?.string == "list" {
                 let ids = try await calendars().filter { $0.selected == true }.map { JSON.string($0.id) }
-                _ = try await backendSend("POST", "v1/accounts/\(try await googleAccountID())/watch", body: ["calendars": .array(ids)], as: JSON.self)
+                guard let account = try await accounts().first(where: { $0.kind == .google }) else { throw HTTPError(404, "no Google account is linked") }
+                _ = try await backendSend("POST", "v1/accounts/\(account.id)/watch", body: ["calendars": .array(ids)], as: JSON.self)
             }
             try await refresh(notice)
         }
@@ -35,8 +36,7 @@ func follow(_ request: URLRequest, heartbeat: Duration = .seconds(20), resyncEve
                     resyncAt = .now + resyncEvery
                 }
             }
-        } catch let error where (error as? HTTPError)?.status != 401 {
-            try Task.checkCancellation()
+        } catch where (error as? HTTPError)?.status != 401 {
             try await Task.sleep(for: backoff)
             backoff = min(backoff * 2, .seconds(30))
         }

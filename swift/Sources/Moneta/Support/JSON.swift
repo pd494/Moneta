@@ -1,6 +1,6 @@
 import Foundation
 
-package enum JSON: Codable, Equatable {
+package enum JSON: Codable, Equatable, ExpressibleByDictionaryLiteral {
     case object([String: JSON])
     case array([JSON])
     case string(String)
@@ -52,8 +52,6 @@ package enum JSON: Codable, Equatable {
     package var string: String? {
         if case .string(let value) = self { value } else { nil }
     }
-}
 
-extension JSON: ExpressibleByDictionaryLiteral {
     package init(dictionaryLiteral elements: (String, JSON)...) { self = .object(Dictionary(elements) { $1 }) }
 }

@@ -47,8 +47,7 @@ extension Moneta {
         let mine = "people:searchContacts?sources=READ_SOURCE_TYPE_PROFILE&sources=READ_SOURCE_TYPE_CONTACT"
         let directory = "people:searchDirectoryPeople?sources=DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_CONTACT"
         if !contactsWarm {
-            _ = try await people(mine, for: "")
-            _ = try await people("otherContacts:search", for: "")
+            for path in [mine, "otherContacts:search"] { _ = try await people(path, for: "") }
             contactsWarm = true
         }
         async let saved = people(mine, for: text)
@@ -65,7 +64,7 @@ extension Moneta {
         for person in found {
             var photo = person.photos?.first { $0.default != true }?.url
             if let size = photoSize { photo = photo?.replacing(/=s\d+$/, with: "=s\(size)") }
-            let url = photo.flatMap { URL(string: $0) }
+            let url = photo.flatMap(URL.init(string:))
             let emails = (person.emailAddresses ?? []).sorted { $0.metadata?.primary == true && $1.metadata?.primary != true }
             for email in emails where seen.insert(email.value.lowercased()).inserted {
                 contacts.append(Contact(person: person.resourceName, name: person.names?.first?.displayName, email: email.value, photo: url))

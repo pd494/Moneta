@@ -74,11 +74,7 @@ private struct LinearOne: Decodable {
 }
 
 private struct LinearUpdate: Decodable {
-    struct Result: Decodable {
-        let issue: LinearIssue
-    }
-
-    let issueUpdate: Result
+    let issueUpdate: LinearOne
 }
 
 extension Moneta {

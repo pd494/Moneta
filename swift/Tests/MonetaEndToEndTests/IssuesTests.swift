@@ -16,25 +16,11 @@ struct IssuesTests {
         linearToken = try await mint("linear")
     }
 
-    func hub(_ method: String, _ path: String, _ body: Object? = nil) async throws -> (status: Int, object: Object) {
-        let text = try body.map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }
-        return try await request(method, URL(string: "https://api.github.com/" + path)!, bearer: githubToken, body: text)
-    }
-
-    func graph(_ query: String, _ variables: Object = [:]) async throws -> Object {
-        let body = try JSONSerialization.data(withJSONObject: ["query": query, "variables": variables])
-        let reply = try await request(
-            "POST", URL(string: "https://api.linear.app/graphql")!, bearer: linearToken, body: String(decoding: body, as: UTF8.self)
-        ).object
-        try #require(reply["errors"] == nil, "Linear answered \(reply["errors"] ?? "")")
-        return try #require(reply["data"] as? Object)
-    }
-
     func directSearch(_ query: String) async throws -> [Object] {
         var items: [Object] = []
         var page = 1
         while true {
-            let reply = try await hub("GET", "search/issues?q=\(moneta.segment(query))&per_page=100&page=\(page)")
+            let reply = try await hub(githubToken, "GET", "search/issues?q=\(moneta.segment(query))&per_page=100&page=\(page)")
             try #require(reply.status == 200, "search answered \(reply.status): \(reply.object["message"] ?? "")")
             let batch = reply.object["items"] as? [Object] ?? []
             items += batch
@@ -74,17 +60,17 @@ struct IssuesTests {
     }
 
     func createLinear(_ title: String, assigned: Bool) async throws -> (uuid: String, identifier: String) {
-        let viewer = try #require(try await graph("{ viewer { id teams { nodes { id } } } }")["viewer"] as? Object)
-        let team = try #require(((viewer["teams"] as? Object)?["nodes"] as? [Object])?.first?["id"] as? String)
+        let context = try await graph(linearToken, #"{ viewer { id } teams(filter: {key: {eq: "MON"}}) { nodes { id } } }"#)
+        let team = try #require(((context["teams"] as? Object)?["nodes"] as? [Object])?.first?["id"] as? String)
         var input: Object = ["teamId": team, "title": title]
-        if assigned { input["assigneeId"] = viewer["id"] }
-        let create = try await graph("mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier } } }", ["input": input])
+        if assigned { input["assigneeId"] = try #require((context["viewer"] as? Object)?["id"] as? String) }
+        let create = try await graph(linearToken, "mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier } } }", ["input": input])
         let issue = try #require(((create["issueCreate"] as? Object)?["issue"] as? Object))
         return (try #require(issue["id"] as? String), try #require(issue["identifier"] as? String))
     }
 
     func deleteLinear(_ uuid: String) async throws {
-        _ = try await graph("mutation($id: String!) { issueDelete(id: $id) { success } }", ["id": uuid])
+        _ = try await graph(linearToken, "mutation($id: String!) { issueDelete(id: $id) { success } }", ["id": uuid])
     }
 
     func refuses(_ identifier: String, because removal: String) async {
@@ -99,7 +85,7 @@ struct IssuesTests {
         let review = try await directSearch("is:pr review-requested:@me is:open")
         var expected = Array(Set(urls(assigned, "html_url") + urls(review, "html_url")))
         let closed = #"["completed","canceled","duplicate"]"#
-        let direct = try await graph(
+        let direct = try await graph(linearToken, 
             "{ issues(first: 100, filter: {assignee: {isMe: {eq: true}}, state: {type: {nin: \(closed)}}}) { nodes { url } } }")
         let nodes = ((direct["issues"] as? Object)?["nodes"] as? [Object]) ?? []
         expected += urls(nodes, "url")
@@ -111,15 +97,15 @@ struct IssuesTests {
     @Test func aGitHubIssueLivesThroughCloseAndReopen() async throws {
         let stamp = Int(Date.now.timeIntervalSince1970)
         let title = "Moneta e2e \(stamp) 日本語 🌍 café"
-        let me = try #require(try await hub("GET", "user").object["login"] as? String)
-        let created = try await hub("POST", "repos/\(repo)/issues", ["title": title, "assignees": [me]]).object
+        let me = try #require(try await hub(githubToken, "GET", "user").object["login"] as? String)
+        let created = try await hub(githubToken, "POST", "repos/\(repo)/issues", ["title": title, "assignees": [me]]).object
         let number = try #require(created["number"] as? Int)
         let path = "repos/\(repo)/issues/\(number)"
         let reference = Issue.Reference.github(repo: repo, number: number)
         let id = "\(repo)#\(number)"
-        try await cleaning({ _ = try await hub("PATCH", path, ["state": "closed"]) }) {
+        try await cleaning({ _ = try await hub(githubToken, "PATCH", path, ["state": "closed"]) }) {
             let shown = try await moneta.issue(reference)
-            let stored = try await hub("GET", path).object
+            let stored = try await hub(githubToken, "GET", path).object
             #expect(shown.kind == .githubIssue)
             #expect(shown.id == id)
             #expect(shown.title == title)
@@ -131,27 +117,27 @@ struct IssuesTests {
 
             let closed = try await moneta.issue(reference, open: false)
             #expect(!closed.isOpen)
-            #expect(try await hub("GET", path).object["state"] as? String == "closed")
+            #expect(try await hub(githubToken, "GET", path).object["state"] as? String == "closed")
             #expect(try await eventually { try await !assigned(id, stamp, .open) })
             #expect(try await eventually { try await assigned(id, stamp, .all) })
             #expect(try await moneta.searchIssues("\(stamp)", state: .all).contains { $0.id == id })
 
             let reopened = try await moneta.issue(reference, open: true)
             #expect(reopened.isOpen)
-            #expect(try await hub("GET", path).object["state"] as? String == "open")
+            #expect(try await hub(githubToken, "GET", path).object["state"] as? String == "open")
 
-            _ = try await hub("PATCH", path, ["state": "closed", "state_reason": "not_planned"])
+            _ = try await hub(githubToken, "PATCH", path, ["state": "closed", "state_reason": "not_planned"])
             let again = try await moneta.issue(reference, open: false)
             #expect(again.state == "closed")
-            #expect(try await hub("GET", path).object["state_reason"] as? String == "not_planned")
+            #expect(try await hub(githubToken, "GET", path).object["state_reason"] as? String == "not_planned")
 
             _ = try await moneta.issue(reference, open: true)
-            let updated = try await hub("GET", path).object["updated_at"] as? String
+            let updated = try await hub(githubToken, "GET", path).object["updated_at"] as? String
             let reopenedAgain = try await moneta.issue(reference, open: true)
             #expect(reopenedAgain.isOpen)
-            #expect(try await hub("GET", path).object["updated_at"] as? String == updated)
+            #expect(try await hub(githubToken, "GET", path).object["updated_at"] as? String == updated)
         }
-        #expect(try await hub("GET", path).object["state"] as? String == "closed")
+        #expect(try await hub(githubToken, "GET", path).object["state"] as? String == "closed")
     }
 
     @Test(arguments: [
@@ -159,7 +145,7 @@ struct IssuesTests {
         ("rails/rails", 60316, "closed"),
     ])
     func aPublicPullRequestShowsMergedOrClosed(repo: String, number: Int, state: String) async throws {
-        let stored = try await hub("GET", "repos/\(repo)/pulls/\(number)").object
+        let stored = try await hub(githubToken, "GET", "repos/\(repo)/pulls/\(number)").object
         #expect((stored["merged_at"] is String) == (state == "merged"))
         let shown = try await moneta.issue(.github(repo: repo, number: number))
         #expect(shown.state == state)
@@ -170,7 +156,7 @@ struct IssuesTests {
 
     @Test func aRenamedRepositoryRedirectsToTheIssue() async throws {
         let shown = try await moneta.issue(.github(repo: "joyent/node", number: 1))
-        let stored = try await hub("GET", "repos/nodejs/node-v0.x-archive/issues/1").object
+        let stored = try await hub(githubToken, "GET", "repos/nodejs/node-v0.x-archive/issues/1").object
         #expect(shown.id == "nodejs/node-v0.x-archive#1")
         #expect(shown.title == stored["title"] as? String)
         #expect(shown.url.absoluteString == stored["html_url"] as? String)
@@ -179,18 +165,18 @@ struct IssuesTests {
     @Test func aDraftGitHubPullRequestClosesWithoutMerging() async throws {
         let stamp = Int(Date.now.timeIntervalSince1970)
         let title = "Moneta e2e \(stamp) pull request"
-        let base = try #require(try await hub("GET", "repos/\(repo)").object["default_branch"] as? String)
-        let head = try #require((try await hub("GET", "repos/\(repo)/git/ref/heads/\(base)").object["object"] as? Object)?["sha"] as? String)
+        let base = try #require(try await hub(githubToken, "GET", "repos/\(repo)").object["default_branch"] as? String)
+        let head = try #require((try await hub(githubToken, "GET", "repos/\(repo)/git/ref/heads/\(base)").object["object"] as? Object)?["sha"] as? String)
         let branch = "moneta-e2e-\(stamp)"
-        _ = try await hub("POST", "repos/\(repo)/git/refs", ["ref": "refs/heads/\(branch)", "sha": head])
+        _ = try await hub(githubToken, "POST", "repos/\(repo)/git/refs", ["ref": "refs/heads/\(branch)", "sha": head])
         var number = 0
         try await cleaning({
-            if number != 0 { _ = try await hub("PATCH", "repos/\(repo)/pulls/\(number)", ["state": "closed"]) }
-            _ = try await hub("DELETE", "repos/\(repo)/git/refs/heads/\(branch)")
+            if number != 0 { _ = try await hub(githubToken, "PATCH", "repos/\(repo)/pulls/\(number)", ["state": "closed"]) }
+            _ = try await hub(githubToken, "DELETE", "repos/\(repo)/git/refs/heads/\(branch)")
         }) {
             let file = ["message": "Moneta e2e", "content": Data("e2e".utf8).base64EncodedString(), "branch": branch]
-            _ = try await hub("PUT", "repos/\(repo)/contents/moneta-e2e-\(stamp).txt", file)
-            let pull = try await hub("POST", "repos/\(repo)/pulls", ["title": title, "head": branch, "base": base, "draft": true]).object
+            _ = try await hub(githubToken, "PUT", "repos/\(repo)/contents/moneta-e2e-\(stamp).txt", file)
+            let pull = try await hub(githubToken, "POST", "repos/\(repo)/pulls", ["title": title, "head": branch, "base": base, "draft": true]).object
             number = try #require(pull["number"] as? Int)
             let path = "repos/\(repo)/pulls/\(number)"
             let reference = Issue.Reference.github(repo: repo, number: number)
@@ -202,21 +188,21 @@ struct IssuesTests {
             #expect(shown.url.absoluteString == pull["html_url"] as? String)
             #expect(shown.state == "draft")
             #expect(shown.isOpen)
-            #expect(try await hub("GET", path).object["draft"] as? Bool == true)
+            #expect(try await hub(githubToken, "GET", path).object["draft"] as? Bool == true)
 
             let closed = try await moneta.issue(reference, open: false)
             #expect(!closed.isOpen)
             #expect(closed.state == "closed")
-            #expect(try await hub("GET", "repos/\(repo)/issues/\(number)").object["state"] as? String == "closed")
-            #expect(try await hub("GET", path).object["merged"] as? Bool == false)
+            #expect(try await hub(githubToken, "GET", "repos/\(repo)/issues/\(number)").object["state"] as? String == "closed")
+            #expect(try await hub(githubToken, "GET", path).object["merged"] as? Bool == false)
 
             let reopened = try await moneta.issue(reference, open: true)
             #expect(reopened.isOpen)
             #expect(reopened.state == "draft")
-            #expect(try await hub("GET", "repos/\(repo)/issues/\(number)").object["state"] as? String == "open")
+            #expect(try await hub(githubToken, "GET", "repos/\(repo)/issues/\(number)").object["state"] as? String == "open")
         }
-        #expect(try await hub("GET", "repos/\(repo)/pulls/\(number)").object["state"] as? String == "closed")
-        #expect(try await eventually { try await hub("GET", "repos/\(repo)/git/ref/heads/\(branch)").status == 404 })
+        #expect(try await hub(githubToken, "GET", "repos/\(repo)/pulls/\(number)").object["state"] as? String == "closed")
+        #expect(try await eventually { try await hub(githubToken, "GET", "repos/\(repo)/git/ref/heads/\(branch)").status == 404 })
     }
 
     @Test func aLinearIssueLivesThroughCloseAndReopen() async throws {
@@ -224,7 +210,7 @@ struct IssuesTests {
         let title = "Moneta e2e \(stamp) 日本語 🌍 café"
         let (uuid, identifier) = try await createLinear(title, assigned: true)
         let read = "query($id: String!) { issue(id: $id) { title url state { type } assignee { name } } }"
-        func stored() async throws -> Object { try #require(try await graph(read, ["id": uuid])["issue"] as? Object) }
+        func stored() async throws -> Object { try #require(try await graph(linearToken, read, ["id": uuid])["issue"] as? Object) }
         func stateType() async throws -> String? { (try await stored()["state"] as? Object)?["type"] as? String }
 
         try await cleaning({ try await deleteLinear(uuid) }) {
@@ -250,7 +236,7 @@ struct IssuesTests {
             #expect(reopened.isOpen)
             #expect(try await stateType() == "unstarted")
         }
-        let archived = try await graph("query($id: String!) { issue(id: $id) { archivedAt trashed } }", ["id": uuid])
+        let archived = try await graph(linearToken, "query($id: String!) { issue(id: $id) { archivedAt trashed } }", ["id": uuid])
         #expect((archived["issue"] as? Object)?["archivedAt"] is String)
         #expect((archived["issue"] as? Object)?["trashed"] as? Bool == true)
         let deleted = try await moneta.issue(.linear(identifier: identifier))
@@ -264,24 +250,24 @@ struct IssuesTests {
         let stamp = Int(Date.now.timeIntervalSince1970)
         let (uuid, identifier) = try await createLinear("Moneta e2e \(stamp) archived", assigned: false)
         try await cleaning({ try await deleteLinear(uuid) }) {
-            let archive = try await graph("mutation($id: String!) { issueArchive(id: $id, trash: false) { success } }", ["id": uuid])
+            let archive = try await graph(linearToken, "mutation($id: String!) { issueArchive(id: $id, trash: false) { success } }", ["id": uuid])
             #expect((archive["issueArchive"] as? Object)?["success"] as? Bool == true)
             let direct = try #require(
-                try await graph("query($id: String!) { issue(id: $id) { archivedAt trashed } }", ["id": uuid])["issue"] as? Object)
+                try await graph(linearToken, "query($id: String!) { issue(id: $id) { archivedAt trashed } }", ["id": uuid])["issue"] as? Object)
             #expect(direct["archivedAt"] is String)
             #expect(direct["trashed"] as? Bool != true)
             let shown = try await moneta.issue(.linear(identifier: identifier))
             #expect(shown.state == "archived")
             #expect(!shown.isOpen)
             await refuses(identifier, because: "archived")
-            let after = try #require(try await graph("query($id: String!) { issue(id: $id) { state { type } } }", ["id": uuid])["issue"] as? Object)
+            let after = try #require(try await graph(linearToken, "query($id: String!) { issue(id: $id) { state { type } } }", ["id": uuid])["issue"] as? Object)
             #expect((after["state"] as? Object)?["type"] as? String == "unstarted")
         }
     }
 
     @Test func missingAndInvisibleIssuesFailLikeTheProviders() async throws {
         for (repo, number) in [(repo, 999_999), ("github/github", 1)] {
-            #expect(try await hub("GET", "repos/\(repo)/issues/\(number)").status == 404)
+            #expect(try await hub(githubToken, "GET", "repos/\(repo)/issues/\(number)").status == 404)
             let reference = Issue.Reference.github(repo: repo, number: number)
             await rejects(404) { try await moneta.issue(reference) }
             await rejects(404) { try await moneta.issue(reference, open: false) }
@@ -305,7 +291,7 @@ struct IssuesTests {
         let ours = try await moneta.searchGitHub("involves:@me", state: .all).map(\.url.absoluteString)
         #expect(ours.sorted() == urls(direct, "html_url"))
 
-        let nodes = try await graph("{ issues(first: 100, filter: {assignee: {isMe: {eq: true}}}) { nodes { url } } }")
+        let nodes = try await graph(linearToken, "{ issues(first: 100, filter: {assignee: {isMe: {eq: true}}}) { nodes { url } } }")
         let expected = urls(((nodes["issues"] as? Object)?["nodes"] as? [Object]) ?? [], "url")
         let paged = try await moneta.searchLinear("", state: .all, pageSize: 1).map(\.url.absoluteString)
         #expect(expected.count > 1)

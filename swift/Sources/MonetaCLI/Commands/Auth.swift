@@ -15,8 +15,7 @@ struct Auth: AsyncParsableCommand {
         @Flag(help: "Print the sign-in URL instead of opening a browser.") var noOpen = false
 
         func run() async throws {
-            let browser = !noOpen
-            let accounts = try await moneta.signIn { show($0, open: browser) }
+            let accounts = try await moneta.signIn { [noOpen] in show($0, open: !noOpen) }
             try out.emit(accounts, accounts.map(\.line))
         }
     }
@@ -34,13 +33,13 @@ struct Auth: AsyncParsableCommand {
         @OptionGroup var out: Output
 
         func run() async throws {
+            var signedIn = true
             do {
                 _ = try await moneta.accounts()
             } catch let error as HTTPError where error.status == 401 {
-                try out.emit(["signedIn": false], ["signed out"])
-                return
+                signedIn = false
             }
-            try out.emit(["signedIn": true], ["signed in"])
+            try out.emit(["signedIn": signedIn], [signedIn ? "signed in" : "signed out"])
         }
     }
 }

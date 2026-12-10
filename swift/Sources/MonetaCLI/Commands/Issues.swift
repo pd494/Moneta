@@ -70,8 +70,7 @@ struct Issues: AsyncParsableCommand {
         @Argument var issue: Issue.Reference
 
         func run() async throws {
-            let event = try await moneta.block(try await moneta.importIssue(try await moneta.issue(issue)), in: block.calendar, try await block.edit())
-            try out.emit(event, ["scheduled " + event.line(in: try await moneta.timeZone(block.timeZone))])
+            try await block.schedule(try await moneta.importIssue(try await moneta.issue(issue)), out)
         }
     }
 

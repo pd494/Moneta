@@ -36,8 +36,7 @@ struct Todos: AsyncParsableCommand {
         func run() async throws {
             let todo = try await moneta.todo(id)
             let blocks = try await moneta.blocks(todo)
-            let zone = try await moneta.timeZone()
-            try out.emit(Shown(todo: todo, blocks: blocks), [todo.line] + blocks.map { "block\t\($0.calendar!)\t\($0.line(in: zone))" })
+            try out.emit(Shown(todo: todo, blocks: blocks), [todo.line] + blocks.map { "block\t\($0.calendar!)\t\($0.line(in: NSTimeZone.default))" })
         }
 
         struct Shown: Encodable {
@@ -53,8 +52,7 @@ struct Todos: AsyncParsableCommand {
         @Argument var id: String
 
         func run() async throws {
-            let event = try await moneta.block(try await moneta.todo(id), in: block.calendar, try await block.edit())
-            try out.emit(event, ["scheduled " + event.line(in: try await moneta.timeZone(block.timeZone))])
+            try await block.schedule(try await moneta.todo(id), out)
         }
     }
 
@@ -79,7 +77,7 @@ struct Todos: AsyncParsableCommand {
 
         func run() async throws {
             var todo = try Todo(parsing: text, lists: try await moneta.todoLists())
-            try await fields.apply(to: &todo, using: moneta)
+            try await fields.apply(to: &todo)
             if !out.json { print("parsed\t\(todo.line)") }
             let added = try await moneta.addTodo(todo)
             try out.emit(added, ["added\t\(added.line)"])
@@ -100,7 +98,7 @@ struct Todos: AsyncParsableCommand {
         func run() async throws {
             let edited = try await moneta.editTodo(id) { todo in
                 if let title { todo.title = title }
-                try await fields.apply(to: &todo, using: moneta)
+                try await fields.apply(to: &todo)
                 for field in clear {
                     switch field {
                     case .due: todo.due = nil
@@ -174,13 +172,14 @@ struct BlockFields: ParsableArguments {
     @Flag(help: "Make an all-day block.") var allDay = false
     @Option(help: "Zone of --at. Default: your Google zone.") var timeZone: TimeZone?
 
-    func edit() async throws -> EventEdit {
+    func schedule(_ todo: Todo, _ out: Output) async throws {
         let zone = try await moneta.timeZone(timeZone)
         var edit = EventEdit()
         edit.start = try date(at, in: zone)
         edit.allDay = allDay
         edit.startZone = zone
-        return edit
+        let event = try await moneta.block(todo, in: calendar, edit)
+        try out.emit(event, ["scheduled " + event.line(in: zone)])
     }
 }
 
@@ -194,7 +193,7 @@ struct TodoFields: ParsableArguments {
     @Option(help: "day, weekday, week, month or year.") var `repeat`: Repeat?
     @Option(help: "The id of the todo this is a subtodo of.") var parent: String?
 
-    func apply(to todo: inout Todo, using moneta: Moneta) async throws {
+    func apply(to todo: inout Todo) async throws {
         if let notes { todo.notes = notes }
         if let list {
             let id = try await moneta.todoList(list).id

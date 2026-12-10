@@ -1,5 +1,3 @@
-import Foundation
-
 package enum Role: String, Codable {
     case none, freeBusyReader, reader, writer, owner
 }
@@ -50,12 +48,12 @@ package struct CalendarListEntry: Codable {
     package let hidden: Bool?
 }
 
-package struct Swatch: Codable {
-    package let background: String
-    package let foreground: String
-}
-
 package struct Palette: Codable {
+    package struct Swatch: Codable {
+        package let background: String
+        package let foreground: String
+    }
+
     package let calendar: [String: Swatch]
     package let event: [String: Swatch]
 }
@@ -73,6 +71,8 @@ package struct AclRule: Codable {
     package struct Scope: Codable {
         package let type: ScopeType
         package let value: String?
+
+        var ruleID: String { value.map { "\(type.rawValue):\($0)" } ?? type.rawValue }
     }
 
     package let id: String
@@ -82,15 +82,13 @@ package struct AclRule: Codable {
 
 extension AclRule.Scope {
     package init?(argument: String) {
-        let parts = argument.split(separator: ":", maxSplits: 1).map(String.init)
+        let parts = argument.split(separator: ":", maxSplits: 1)
         if argument == "default" {
             self.init(type: .default, value: nil)
-        } else if parts.count == 2, let type = AclRule.ScopeType(rawValue: parts[0]), type != .default {
-            self.init(type: type, value: parts[1])
+        } else if parts.count == 2, let type = AclRule.ScopeType(rawValue: String(parts[0])), type != .default {
+            self.init(type: type, value: String(parts[1]))
         } else {
             self.init(type: .user, value: argument)
         }
     }
-
-    var ruleID: String { value.map { "\(type.rawValue):\($0)" } ?? type.rawValue }
 }

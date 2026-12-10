@@ -32,7 +32,7 @@ struct EventFields: ParsableArguments {
     @Option(help: "Working location: homeOffice, officeLocation or customLocation.") var workingLocation: Event.WorkingLocation.Place?
     @Option(help: "Label of an office or custom working location.") var workingLabel: String?
 
-    func edit(start: String?, title: String? = nil) async throws -> EventEdit {
+    func edit(start: String?, title: String? = nil, in zone: TimeZone) throws -> EventEdit {
         var edit = EventEdit()
         edit.title = title
         edit.location = location
@@ -64,11 +64,8 @@ struct EventFields: ParsableArguments {
         edit.chatStatus = chatStatus
         edit.workingLocation = workingLocation
         edit.workingLabel = workingLabel
-        if start != nil || end != nil {
-            let zone = try await moneta.timeZone(timeZone)
-            edit.start = try start.map { try date($0, in: zone) }
-            edit.end = try end.map { try date($0, in: endTimeZone ?? zone) }
-        }
+        edit.start = try start.map { try date($0, in: zone) }
+        edit.end = try end.map { try date($0, in: endTimeZone ?? zone) }
         return edit
     }
 }
@@ -91,7 +88,7 @@ struct Events: AsyncParsableCommand {
             let zone = try await moneta.timeZone(timeZone)
             let start = try from.map { try date($0, in: zone) } ?? .now
             let end = try to.map { try date($0, in: zone) } ?? Calendar.gregorian(zone).adding(days: 7, to: start)
-            let events = try await moneta.events(in: self.calendar, from: start, to: end)
+            let events = try await moneta.events(in: calendar, from: start, to: end)
             try out.emit(events, events.map { $0.line(in: zone) })
         }
     }
@@ -137,7 +134,7 @@ struct Events: AsyncParsableCommand {
 
         func run() async throws {
             let zone = try await moneta.timeZone(fields.timeZone)
-            var edit = try await fields.edit(start: start, title: title)
+            var edit = try fields.edit(start: start, title: title, in: zone)
             try repeats.apply(to: &edit, start: edit.start!, in: zone)
             edit.kind = type
             let event = try await moneta.createEvent(in: calendar, edit)
@@ -154,9 +151,9 @@ struct Events: AsyncParsableCommand {
         @Option var start: String?
 
         func run() async throws {
-            let edit = try await fields.edit(start: start)
-            let event = try await moneta.quickAdd(text, in: calendar, edit)
-            try out.emit(event, ["added " + event.line(in: try await moneta.timeZone(fields.timeZone))])
+            let zone = try await moneta.timeZone(fields.timeZone)
+            let event = try await moneta.quickAdd(text, in: calendar, try fields.edit(start: start, in: zone))
+            try out.emit(event, ["added " + event.line(in: zone)])
         }
     }
 
@@ -172,15 +169,16 @@ struct Events: AsyncParsableCommand {
         @Option(help: "For a repeating event: this, following or all.") var scope: Scope = .this
 
         func run() async throws {
-            var edit = try await fields.edit(start: start, title: title)
+            let zone = try await moneta.timeZone(fields.timeZone)
+            var edit = try fields.edit(start: start, title: title, in: zone)
             edit.calendar = moveTo
             if repeats.given {
                 let instance = try await moneta.event(id, in: calendar)
-                let zone = try await moneta.timeZone(fields.timeZone ?? instance.start.zone)
-                try repeats.apply(to: &edit, start: edit.start ?? instance.start.instant(in: zone), in: zone)
+                let seriesZone = fields.timeZone ?? instance.start.zone ?? zone
+                try repeats.apply(to: &edit, start: edit.start ?? instance.start.instant(in: seriesZone), in: seriesZone)
             }
             let event = try await moneta.editEvent(id, in: calendar, scope: scope, edit)
-            try out.emit(event, ["edited " + event.line(in: try await moneta.timeZone(fields.timeZone))])
+            try out.emit(event, ["edited " + event.line(in: zone)])
         }
     }
 

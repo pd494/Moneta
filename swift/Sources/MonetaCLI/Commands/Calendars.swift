@@ -200,9 +200,7 @@ struct FreeBusyCommand: AsyncParsableCommand {
 }
 
 struct FindTime: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(
-        commandName: "findtime", abstract: "List the times when every calendar is free, earliest first."
-    )
+    static let configuration = CommandConfiguration(commandName: "findtime", abstract: "List the times when every calendar is free, earliest first.")
     @OptionGroup var out: Output
     @Argument(help: "Calendar ids or emails.") var calendars: [String]
     @Option(help: "The meeting length in minutes.") var length: Int

@@ -20,10 +20,6 @@ struct CaptureTests {
         google = try await Google()
     }
 
-    func path(_ event: Event) -> String {
-        "calendars/\(google.moneta.segment(testCalendar))/events/\(google.moneta.segment(event.id))"
-    }
-
     func captured(_ text: String, as kind: Capture.Kind? = nil, in zone: TimeZone) async throws -> Capture {
         try await inZone(zone) { try await google.moneta.capture(text, as: kind) }
     }
@@ -31,13 +27,14 @@ struct CaptureTests {
     func write(_ capture: Capture, in zone: TimeZone, then check: (Object) async throws -> Void) async throws {
         let edit = await inZone(zone) { capture.event }
         let event = try await google.moneta.createEvent(in: testCalendar, edit)
+        let path = google.eventPath(event.id)
         do {
-            try await check(try await google.get(path(event) + "?timeZone=\(zone.identifier)"))
+            try await check(try await google.event(event.id, zone: zone.identifier))
         } catch {
-            _ = try? await google.call("DELETE", path(event) + "?sendUpdates=none")
+            _ = try? await google.call("DELETE", path + "?sendUpdates=none")
             throw error
         }
-        #expect(try await google.call("DELETE", path(event) + "?sendUpdates=none").status == 204)
+        #expect(try await google.call("DELETE", path + "?sendUpdates=none").status == 204)
     }
 
     @Test func aSentenceBecomesATimedRepeatingEventInTheChosenZone() async throws {

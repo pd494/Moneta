@@ -33,20 +33,17 @@ extension CalendarListEntry {
         if primary == true { flags.append("primary") }
         if selected == true { flags.append("selected") }
         if hidden == true { flags.append("hidden") }
-        let columns = [id, accessRole?.rawValue ?? "-", list(flags), colorId ?? "-", summaryOverride ?? summary]
-        return columns.joined(separator: "\t")
+        return [id, accessRole?.rawValue ?? "-", list(flags), colorId ?? "-", summaryOverride ?? summary].joined(separator: "\t")
     }
 
     var details: [String] {
-        let reminders = (defaultReminders ?? []).map(\.text)
-        let notifications = (notificationSettings?.notifications ?? []).map(\.type.rawValue)
-        return [
+        [
             line,
             "timezone\t\(timeZone ?? "-")",
             "description\t\(description ?? "-")",
             "colors\t\(backgroundColor ?? "-")\t\(foregroundColor ?? "-")",
-            "reminders\t\(list(reminders))",
-            "notifications\t\(list(notifications))",
+            "reminders\t\(list((defaultReminders ?? []).map(\.text)))",
+            "notifications\t\(list((notificationSettings?.notifications ?? []).map(\.type.rawValue)))",
         ]
     }
 }
@@ -116,8 +113,7 @@ extension Event.Time {
 extension Event {
     func line(in zone: TimeZone) -> String {
         let title = oneLine(summary ?? "(no title)") + (status == "cancelled" ? " (cancelled)" : "")
-        let columns = [id, start.text(in: zone), end.text(in: zone), title]
-        return (done ? columns + ["done"] : columns).joined(separator: "\t")
+        return "\(id)\t\(start.text(in: zone))\t\(end.text(in: zone))\t\(title)\(done ? "\tdone" : "")"
     }
 
     func lines(in zone: TimeZone) -> [String] {
@@ -134,9 +130,7 @@ extension Event {
             ("guestsCanInviteOthers", guestsCanInviteOthers.map { "\($0)" }), ("guestsCanSeeOtherGuests", guestsCanSeeOtherGuests.map { "\($0)" }),
             ("todo", extendedProperties?["shared"]?["monetaTodo"]), ("done", done ? "true" : nil),
         ]
-        for (name, value) in optional {
-            if let value { lines.append("\(name)\t\(value)") }
-        }
+        for case (let name, let value?) in optional { lines.append("\(name)\t\(value)") }
         for guest in attendees ?? [] {
             var flags: [String] = []
             if guest.optional == true { flags.append("optional") }
@@ -153,15 +147,13 @@ extension Event {
             lines.append("attachment\t\(attachment.fileUrl)\t\(title.isEmpty ? "-" : title)")
         }
         if let reminders {
-            let overrides = (reminders.overrides ?? []).map(\.text)
-            lines.append("reminders\t\(reminders.useDefault ? "default" : list(overrides))")
+            lines.append("reminders\t\(reminders.useDefault ? "default" : list((reminders.overrides ?? []).map(\.text)))")
         }
         if let colorId { lines.append("color\t\(colorId)") }
         if let visibility { lines.append("visibility\t\(visibility.rawValue)") }
         if let transparency { lines.append("availability\t\(transparency)") }
         if let eventType, eventType != .default { lines.append("type\t\(eventType.rawValue)") }
-        for decline in [focusTimeProperties, outOfOfficeProperties] {
-            guard let decline else { continue }
+        for case let decline? in [focusTimeProperties, outOfOfficeProperties] {
             lines.append("autoDecline\t\(decline.autoDeclineMode?.rawValue ?? "-")")
             if let message = decline.declineMessage { lines.append("declineMessage\t\(oneLine(message))") }
             if let status = decline.chatStatus { lines.append("chatStatus\t\(status.rawValue)") }
@@ -177,21 +169,13 @@ extension Event {
 
 extension FreeTimes {
     func lines(in zone: TimeZone) -> [String] {
-        var lines: [String] = []
-        for slot in slots {
-            lines.append("free\t\(slot.start.formatted(in: zone))\t\(slot.end.formatted(in: zone))")
-        }
-        for (id, reason) in unknown.sorted(by: { $0.key < $1.key }) {
-            lines.append("unknown\t\(id)\t\(reason)")
-        }
-        return lines
+        slots.map { "free\t\($0.start.formatted(in: zone))\t\($0.end.formatted(in: zone))" }
+            + unknown.sorted { $0.key < $1.key }.map { "unknown\t\($0.key)\t\($0.value)" }
     }
 }
 
 extension AgendaDay {
     func lines(in zone: TimeZone) -> [String] {
-        var lines = [date]
-        for event in events { lines.append("\t" + event.line(in: zone)) }
-        return lines
+        [date] + events.map { "\t" + $0.line(in: zone) }
     }
 }

@@ -19,8 +19,8 @@ extension Moneta {
         do {
             try await setRecurrence(tail.old, of: tail.series, in: calendar)
             let edited = try await applyToSeries(edit, dragged: instance, onto: created, in: calendar)
-            let moved = [edited.start, edited.end].map { $0.instant(in: .gmt) } != [created.start, created.end].map { $0.instant(in: .gmt) }
-            guard moved, created.hangoutLink != nil else { return edited }
+            let timeChanged = [edited.start, edited.end].map { $0.instant(in: .gmt) } != [created.start, created.end].map { $0.instant(in: .gmt) }
+            guard created.hangoutLink != nil, timeChanged else { return edited }
             return try await call("PATCH", calendar, "/\(segment(edited.id))", body: ["conferenceData": newMeet], write: true)
         } catch {
             try? await setRecurrence(tail.series.recurrence ?? [], of: tail.series, in: calendar)
@@ -35,24 +35,23 @@ extension Moneta {
 
     func applyToSeries(_ edit: EventEdit, dragged instance: Event, onto series: Event, in calendar: String) async throws -> Event {
         let zone = try await timeZone(series.start.zone)
-        let newZone = edit.startZone ?? zone
         let endZone = series.end.zone ?? zone
         let slot = (instance.originalStartTime ?? instance.start).instant(in: zone)
         let seriesStart = series.start.instant(in: zone)
         let seriesEnd = series.end.instant(in: endZone)
         var edit = edit
         if edit.recurrence != nil || edit.start != nil { edit.anchor = edit.start ?? slot }
-        func cancelled() async throws -> [Event] {
-            let path = "calendars/\(segment(calendar))/events/\(segment(series.id))/instances"
-            return try await googleList(path, query: ["showDeleted": "true", "maxResults": "2500"], as: Event.self).filter { $0.status == "cancelled" }
-        }
         let moves = edit.start != nil || edit.allDay != nil || edit.startZone != nil
-        if moves { edit.excluding += try await cancelled().map { $0.originalStartTime!.instant(in: zone) } }
-        edit.start = edit.start.map { shifted(seriesStart, from: slot, to: $0, in: newZone) }
+        if moves {
+            for item in try await instances(of: series.id, in: calendar) where item.status == "cancelled" {
+                edit.excluding.append(item.originalStartTime!.instant(in: zone))
+            }
+        }
+        edit.start = edit.start.map { shifted(seriesStart, from: slot, to: $0, in: edit.startZone ?? zone) }
         edit.end = edit.end.map { shifted(seriesEnd, from: slot + seriesEnd.timeIntervalSince(seriesStart), to: $0, in: endZone) }
         let patched = try await patch(series, in: calendar, edit)
         if moves {
-            for covered in try await cancelled() {
+            for covered in try await instances(of: series.id, in: calendar) where covered.status == "cancelled" {
                 _ = try await call("PATCH", calendar, "/\(segment(covered.id))", body: ["status": .string("confirmed")], write: true)
             }
         }
@@ -68,17 +67,16 @@ extension Moneta {
         if at == start { return nil }
         var before: [Date] = []
         var cancelled: [Date] = []
-        let path = "calendars/\(segment(calendar))/events/\(segment(id))/instances"
-        for instance in try await googleList(path, query: ["showDeleted": "true", "maxResults": "2500"], as: Event.self) {
-            let original = instance.originalStartTime!.instant(in: zone)
+        for item in try await instances(of: id, in: calendar) {
+            let original = item.originalStartTime!.instant(in: zone)
             if original < at {
                 before.append(original)
-            } else if instance.status == "cancelled" {
+            } else if item.status == "cancelled" {
                 cancelled.append(original)
             }
         }
-        let calendar = Calendar.gregorian(zone)
-        func clock(_ date: Date) -> DateComponents { calendar.dateComponents([.hour, .minute], from: date) }
+        let local = Calendar.gregorian(zone)
+        func clock(_ date: Date) -> DateComponents { local.dateComponents([.hour, .minute], from: date) }
         var skipped: [Date] = []
         if clock(at) != clock(start), let previous = before.max() { skipped = [previous] }
         let lines = series.recurrence ?? []
@@ -95,16 +93,18 @@ extension Moneta {
         }
         let old = try editRules(lines, from: placement, to: placement, ending).lines
         let new = try editRules(lines, from: placement, to: placement, restarting).lines
-        let days = calendar.days(from: start, to: skipped.first ?? at)
-        return (series, old, new, days, skipped.count)
+        return (series, old, new, local.days(from: start, to: skipped.first ?? at), skipped.count)
+    }
+
+    private func instances(of id: String, in calendar: String) async throws -> [Event] {
+        try await googleList("calendars/\(segment(calendar))/events/\(segment(id))/instances", query: ["showDeleted": "true", "maxResults": "2500"], as: Event.self)
     }
 }
 
 private func moved(_ time: Event.Time, byDays days: Int) -> JSON {
-    let utc = Calendar.gregorian(.gmt)
     let zone = time.zone ?? .gmt
-    let wall = Calendar.gregorian(zone).dateComponents([.year, .month, .day, .hour, .minute, .second], from: time.instant(in: zone))
-    let date = utc.adding(days: days, to: utc.date(from: wall)!)
+    let start = time.instant(in: zone)
+    let date = Calendar.gregorian(.gmt).adding(days: days, to: Placement(start: start, zone: zone, allDay: time.isDay).wall(start))
     if time.isDay { return ["date": .string(date.formatted(.iso8601.year().month().day()))] }
     return ["dateTime": .string(String(date.formatted(.iso8601).dropLast())), "timeZone": .string(zone.identifier)]
 }

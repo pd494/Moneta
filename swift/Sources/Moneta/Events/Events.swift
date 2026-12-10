@@ -19,8 +19,6 @@ package struct EventEdit {
     package var count: Int?
     package var anchor: Date?
     package var excluding: [Date] = []
-
-    package var repeats: Bool { recurrence != nil || every != nil || days != nil || until != nil || count != nil }
     package var guests: [String] = []
     package var optionalGuests: [String] = []
     package var removeGuests: [String] = []
@@ -40,13 +38,13 @@ package struct EventEdit {
     package var chatStatus: Event.ChatStatus?
     package var workingLocation: Event.WorkingLocation.Place?
     package var workingLabel: String?
-
-    var movesTime: Bool {
-        start != nil || end != nil || length != nil || allDay != nil || startZone != nil || endZone != nil
-    }
     package var properties: [String: String]?
 
     package init() {}
+
+    package var repeats: Bool { recurrence != nil || every != nil || days != nil || until != nil || count != nil }
+
+    var movesTime: Bool { start != nil || end != nil || length != nil || allDay != nil || startZone != nil || endZone != nil }
 }
 
 extension Moneta {
@@ -187,11 +185,10 @@ extension Moneta {
     }
 
     private func fields(of edit: EventEdit, current: Event?) async throws -> [String: JSON] {
-        var fields: [String: JSON] = [:]
+        var fields = try details(of: edit, current: current)
         if let title = edit.title { fields["summary"] = .string(title) }
-        for (key, value) in [("location", edit.location), ("description", edit.description)] {
-            if let value { fields[key] = value.isEmpty ? .null : .string(value) }
-        }
+        if let location = edit.location { fields["location"] = location.isEmpty ? .null : .string(location) }
+        if let description = edit.description { fields["description"] = description.isEmpty ? .null : .string(description) }
         if let properties = edit.properties {
             let kept = current == nil ? properties.filter { !$0.value.isEmpty } : properties
             fields["extendedProperties"] = ["shared": .object(kept.mapValues { $0.isEmpty ? .null : .string($0) })]
@@ -203,24 +200,19 @@ extension Moneta {
             fields["start"] = times.start
             fields["end"] = times.end
             if let recurrence = times.recurrence { fields["recurrence"] = try JSON(recurrence) }
-            if current?.start.isDay == true, edit.allDay == false {
+            if current?.start.isDay == true, edit.allDay == false, edit.reminders == nil {
                 fields["reminders"] = ["useDefault": .bool(true), "overrides": .null]
             }
         }
-        fields.merge(try details(of: edit, current: current)) { $1 }
         return fields
     }
 }
 
 func details(of edit: EventEdit, current: Event?) throws -> [String: JSON] {
     var fields: [String: JSON] = [:]
-    let permissions = [
-        ("guestsCanModify", edit.guestsCanModify), ("guestsCanInviteOthers", edit.guestsCanInviteOthers),
-        ("guestsCanSeeOtherGuests", edit.guestsCanSeeOtherGuests),
-    ]
-    for (name, value) in permissions {
-        if let value { fields[name] = .bool(value) }
-    }
+    if let allowed = edit.guestsCanModify { fields["guestsCanModify"] = .bool(allowed) }
+    if let allowed = edit.guestsCanInviteOthers { fields["guestsCanInviteOthers"] = .bool(allowed) }
+    if let allowed = edit.guestsCanSeeOtherGuests { fields["guestsCanSeeOtherGuests"] = .bool(allowed) }
     if let colorId = edit.colorId { fields["colorId"] = colorId.isEmpty ? .null : .string(colorId) }
     if let visibility = edit.visibility { fields["visibility"] = .string(visibility.rawValue) }
     if let availability = edit.availability { fields["transparency"] = .string(availability.rawValue) }
@@ -304,14 +296,10 @@ func times(of edit: EventEdit, current: Event?, userZone: TimeZone, defaultLengt
         end = oldEnd
     } else if let length = edit.length {
         end = start + TimeInterval(length * 60)
-    } else if let oldStart, let oldEnd {
-        if wasAllDay && allDay {
-            end = calendar.adding(days: calendar.days(from: oldStart, to: oldEnd), to: start)
-        } else if wasAllDay {
-            end = start + TimeInterval(defaultLength * 60)
-        } else {
-            end = start + oldEnd.timeIntervalSince(oldStart)
-        }
+    } else if let oldStart, let oldEnd, wasAllDay && allDay {
+        end = calendar.adding(days: calendar.days(from: oldStart, to: oldEnd), to: start)
+    } else if let oldStart, let oldEnd, !wasAllDay {
+        end = start + oldEnd.timeIntervalSince(oldStart)
     } else {
         end = allDay ? start : start + TimeInterval(defaultLength * 60)
     }

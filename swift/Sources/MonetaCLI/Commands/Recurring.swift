@@ -3,9 +3,7 @@ import Foundation
 import Moneta
 
 struct RepeatFields: ParsableArguments {
-    @Option(
-        name: .customLong("repeat"),
-        help: "Make a series: daily, weekdays, weekly, monthly, monthly-weekday, yearly, or an RRULE line such as RRULE:FREQ=WEEKLY;BYDAY=MO,WE. none stops it.")
+    @Option(name: .customLong("repeat"), help: "Make a series: daily, weekdays, weekly, monthly, monthly-weekday, yearly, or an RRULE line such as RRULE:FREQ=WEEKLY;BYDAY=MO,WE. none stops it.")
     var text: String?
     @Option(help: "Repeat every N days, weeks, months or years.") var every: Int?
     @Option(help: "Days of a weekly series, for example MO,WE.") var on: String?
@@ -24,9 +22,10 @@ struct RepeatFields: ParsableArguments {
             edit.recurrence = []
         } else if text.hasPrefix("RRULE:") {
             edit.recurrence = [text]
+        } else if let preset = RepeatPreset(rawValue: text) {
+            edit.recurrence = [preset.rule(starting: start, in: zone)]
         } else {
-            guard let frequency = RepeatPreset(rawValue: text) else { throw ValidationError("Unknown repeat \"\(text)\".") }
-            edit.recurrence = [frequency.rule(starting: start, in: zone)]
+            throw ValidationError("Unknown repeat \"\(text)\".")
         }
     }
 }

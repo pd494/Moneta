@@ -101,8 +101,7 @@ package struct Repeat: Codable {
                 occurs = parts.month == origin.month && parts.day == origin.day
                 period = parts.year! - origin.year!
             default:
-                occurs = false
-                period = 0
+                continue
             }
             guard occurs, inclusive || period % interval == 0 else { continue }
             guard case .at(let time) = due else { return .day(day) }
@@ -209,8 +208,6 @@ func newID() -> String {
 
 let maxEstimate = 1440
 
-private let weekdayCodes = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]
-
 private func takeRepeat(from text: inout String) -> Repeat? {
     if let match = text.take(/\bevery month on the ([1-9]|[12]\d|3[01])(?:st|nd|rd|th)\b/.ignoresCase()) {
         return Repeat(rule: "FREQ=MONTHLY;BYMONTHDAY=\(match.1)")
@@ -218,19 +215,18 @@ private func takeRepeat(from text: inout String) -> Repeat? {
     if let match = text.take(/\bevery (?:(other|[1-9]\d{0,2})(?: weeks? on)? )?((?:(?:weekday|(?:mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?)\b(?:,\s*and\s+|,\s*|\s+and\s+)?)+)/.ignoresCase()) {
         let words = match.2.lowercased().split { !$0.isLetter }.filter { $0 != "and" }
         let days = words.map { $0 == "weekday" ? "MO,TU,WE,TH,FR" : $0.prefix(2).uppercased() }
-        let interval = match.1.map { ";INTERVAL=" + ($0.lowercased() == "other" ? "2" : $0) } ?? ""
-        return Repeat(rule: "FREQ=WEEKLY" + interval + ";BYDAY=" + days.joined(separator: ","))
+        return Repeat(rule: "FREQ=WEEKLY" + interval(match.1) + ";BYDAY=" + days.joined(separator: ","))
     }
     if let match = text.take(/\b(?:every (?:(other|[1-9]\d{0,2}) )?(day|week|month|year)s?|(daily|weekly|monthly|yearly)\s*$)/.ignoresCase()) {
-        let frequencies = [
-            "day": "DAILY", "daily": "DAILY", "week": "WEEKLY", "weekly": "WEEKLY", "month": "MONTHLY", "monthly": "MONTHLY",
-            "year": "YEARLY", "yearly": "YEARLY",
-        ]
-        var rule = "FREQ=\(frequencies[(match.2 ?? match.3)!.lowercased()]!)"
-        if let every = match.1 { rule += ";INTERVAL=\(every.lowercased() == "other" ? "2" : every)" }
-        return Repeat(rule: rule)
+        let unit = match.2.map { $0.lowercased() == "day" ? "daily" : $0 + "ly" }
+        return Repeat(rule: "FREQ=" + (unit ?? String(match.3!)).uppercased() + interval(match.1))
     }
     return nil
+}
+
+private func interval(_ every: Substring?) -> String {
+    guard let every else { return "" }
+    return ";INTERVAL=" + (every.lowercased() == "other" ? "2" : every)
 }
 
 private func takeList(from text: inout String, in lists: [TodoList]) -> TodoList? {

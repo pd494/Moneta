@@ -41,9 +41,7 @@ func date(_ text: String, in zone: TimeZone) throws -> Date {
         throw ValidationError("Cannot read \"\(text)\" as a date.")
     }
     if match.value(forKey: "timeIsSignificant") as? Bool != false { return date }
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = zone
-    return calendar.startOfDay(for: date)
+    return Calendar.gregorian(zone).startOfDay(for: date)
 }
 
 extension Role: ExpressibleByArgument {}
@@ -51,9 +49,7 @@ extension Scope: ExpressibleByArgument {}
 extension AgendaView: ExpressibleByArgument {}
 extension AccountKind: ExpressibleByArgument {}
 extension Issue.Filter: ExpressibleByArgument {}
-
 extension Issue.Reference: ExpressibleByArgument {}
-
 extension AclRule.Scope: ExpressibleByArgument {}
 extension Reminder: ExpressibleByArgument {}
 extension Weekday: ExpressibleByArgument {}

@@ -45,6 +45,26 @@ func mint(_ kind: String) async throws -> String {
     return try #require(minted["accessToken"] as? String)
 }
 
+actor Made {
+    var ids: [String] = []
+
+    func add(_ id: String) { ids.append(id) }
+}
+
+func hub(_ token: String, _ method: String, _ path: String, _ body: Object? = nil) async throws -> (status: Int, object: Object) {
+    let text = try body.map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }
+    return try await request(method, URL(string: "https://api.github.com/" + path)!, bearer: token, body: text)
+}
+
+func graph(_ token: String, _ query: String, _ variables: Object = [:]) async throws -> Object {
+    let body = try JSONSerialization.data(withJSONObject: ["query": query, "variables": variables])
+    let reply = try await request(
+        "POST", URL(string: "https://api.linear.app/graphql")!, bearer: token, body: String(decoding: body, as: UTF8.self)
+    ).object
+    try #require(reply["errors"] == nil, "Linear answered \(reply["errors"] ?? "")")
+    return try #require(reply["data"] as? Object)
+}
+
 struct Google {
     let moneta: Moneta
     let token: String
@@ -79,5 +99,44 @@ struct Google {
         let reply = try await call("GET", path, base: base)
         try #require(reply.status == 200, "GET \(path) answered \(reply.status)")
         return reply.object
+    }
+
+    func eventPath(_ id: String? = nil, in calendar: String = testCalendar) -> String {
+        "calendars/\(moneta.segment(calendar))/events" + (id.map { "/\(moneta.segment($0))" } ?? "")
+    }
+
+    func event(_ id: String, in calendar: String = testCalendar, zone: String? = nil) async throws -> Object {
+        try await get(eventPath(id, in: calendar) + (zone.map { "?timeZone=\(moneta.segment($0))" } ?? ""))
+    }
+
+    func stable(_ id: String) async throws -> NSDictionary {
+        var object = try await event(id)
+        for key in ["etag", "updated", "sequence"] { object[key] = nil }
+        return NSDictionary(dictionary: object)
+    }
+
+    func scoped(_ body: (Made) async throws -> Void) async throws {
+        let made = Made()
+        func clean() async {
+            await Task {
+                for id in await made.ids { _ = try? await call("DELETE", eventPath(id) + "?sendUpdates=none") }
+            }.value
+        }
+        do {
+            try await body(made)
+        } catch {
+            await clean()
+            throw error
+        }
+        await clean()
+    }
+
+    func create(_ made: Made, _ title: String, start: Date, _ edit: EventEdit = EventEdit()) async throws -> Event {
+        var edit = edit
+        edit.title = title
+        edit.start = start
+        let event = try await moneta.createEvent(in: testCalendar, edit)
+        await made.add(event.id)
+        return event
     }
 }

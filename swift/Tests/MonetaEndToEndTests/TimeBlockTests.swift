@@ -36,31 +36,17 @@ struct TimeBlockTests {
         await undo.run()
     }
 
-    func path(_ id: String? = nil, in calendar: String = testCalendar) -> String {
-        "calendars/\(moneta.segment(calendar))/events" + (id.map { "/\(moneta.segment($0))" } ?? "")
-    }
-
-    func raw(_ id: String, in calendar: String = testCalendar, zone: String? = nil) async throws -> Object {
-        try await google.get(path(id, in: calendar) + (zone.map { "?timeZone=\(moneta.segment($0))" } ?? ""))
-    }
-
     func properties(_ id: String, in calendar: String = testCalendar) async throws -> [String: String] {
-        try await raw(id, in: calendar)["extendedProperties"].flatMap { ($0 as? Object)?["shared"] as? [String: String] } ?? [:]
-    }
-
-    func stable(_ id: String) async throws -> NSDictionary {
-        var object = try await raw(id)
-        for key in ["etag", "updated", "sequence"] { object[key] = nil }
-        return NSDictionary(dictionary: object)
+        try await google.event(id, in: calendar)["extendedProperties"].flatMap { ($0 as? Object)?["shared"] as? [String: String] } ?? [:]
     }
 
     func found(_ key: String, _ value: String, in calendar: String = testCalendar) async throws -> [String] {
         let query = "?sharedExtendedProperty=\(moneta.segment("\(key)=\(value)"))&showDeleted=false"
-        return try await google.items(path(in: calendar) + query).compactMap { $0["id"] as? String }.sorted()
+        return try await google.items(google.eventPath(in: calendar) + query).compactMap { $0["id"] as? String }.sorted()
     }
 
     func isCancelled(_ id: String, in calendar: String = testCalendar) async throws -> Bool {
-        value(try await raw(id, in: calendar), "status") == "cancelled"
+        value(try await google.event(id, in: calendar), "status") == "cancelled"
     }
 
     func otherCalendar(_ undo: Undo) async throws -> String {
@@ -91,7 +77,7 @@ struct TimeBlockTests {
 
     func track(_ undo: Undo, _ id: String) async {
         let google = google
-        let path = path(id) + "?sendUpdates=none"
+        let path = google.eventPath(id) + "?sendUpdates=none"
         await undo.add { _ = try? await google.call("DELETE", path) }
     }
 
@@ -100,7 +86,7 @@ struct TimeBlockTests {
             let title = "Moneta e2e 日本語 🌍 café \(String(repeating: "long ", count: 40))"
             let todo = try await makeTodo(undo, title, estimate: 45)
             let event = try await block(undo, todo) { $0.start = at("2036-05-06 10:07", la) }
-            let stored = try await raw(event.id)
+            let stored = try await google.event(event.id)
             #expect(value(stored, "summary") == title)
             #expect(value(stored, "start", "dateTime") == "2036-05-06T10:07:00-07:00")
             #expect(value(stored, "end", "dateTime") == "2036-05-06T10:52:00-07:00")
@@ -116,7 +102,7 @@ struct TimeBlockTests {
         try await scoped { undo in
             let todo = try await makeTodo(undo, "Moneta e2e no estimate")
             let event = try await block(undo, todo) { $0.start = at("2036-05-06 23:45", la) }
-            let stored = try await raw(event.id)
+            let stored = try await google.event(event.id)
             #expect(value(stored, "start", "dateTime") == "2036-05-06T23:45:00-07:00")
             #expect(value(stored, "end", "dateTime") == "2036-05-07T00:15:00-07:00")
         }
@@ -134,7 +120,7 @@ struct TimeBlockTests {
                 $0.startZone = TimeZone(identifier: ny)
                 $0.allDay = true
             }
-            let stored = try await raw(event.id)
+            let stored = try await google.event(event.id)
             #expect(value(stored, "start", "date") == text)
             #expect(value(stored, "end", "date") == next)
             #expect(value(stored, "start", "dateTime") == nil)
@@ -148,7 +134,7 @@ struct TimeBlockTests {
                 $0.start = at("2036-05-06 09:00", "Asia/Tokyo")
                 $0.startZone = TimeZone(identifier: "Asia/Tokyo")
             }
-            let stored = try await raw(event.id, zone: "Asia/Tokyo")
+            let stored = try await google.event(event.id, zone: "Asia/Tokyo")
             #expect(value(stored, "start", "timeZone") == "Asia/Tokyo")
             #expect(value(stored, "start", "dateTime") == "2036-05-06T09:00:00+09:00")
             #expect(value(stored, "end", "dateTime") == "2036-05-06T10:30:00+09:00")
@@ -158,7 +144,7 @@ struct TimeBlockTests {
                 $0.start = at("2036-03-09 01:30", ny)
                 $0.startZone = TimeZone(identifier: ny)
             }
-            let crossed = try await raw(crossing.id, zone: ny)
+            let crossed = try await google.event(crossing.id, zone: ny)
             #expect(value(crossed, "start", "dateTime") == "2036-03-09T01:30:00-05:00")
             #expect(value(crossed, "end", "dateTime") == "2036-03-09T03:30:00-04:00")
         }
@@ -168,10 +154,10 @@ struct TimeBlockTests {
         try await scoped { undo in
             let todo = try await makeTodo(undo, "Moneta e2e drag", estimate: 45)
             let event = try await block(undo, todo) { $0.start = at("2036-05-06 10:07", la) }
-            let before = try await stable(event.id)
+            let before = try await google.stable(event.id)
 
             _ = try await moneta.editEvent(event.id, in: testCalendar, edit { $0.start = at("2036-05-09 15:00", la) })
-            let moved = try await raw(event.id)
+            let moved = try await google.event(event.id)
             #expect(value(moved, "start", "dateTime") == "2036-05-09T15:00:00-07:00")
             #expect(value(moved, "end", "dateTime") == "2036-05-09T15:45:00-07:00")
             #expect(try await properties(event.id) == ["monetaTodo": todo.id])
@@ -180,7 +166,7 @@ struct TimeBlockTests {
             #expect(shown[0].start.instant(in: TimeZone(identifier: la)!) == at("2036-05-09 15:00", la))
 
             _ = try await moneta.editEvent(event.id, in: testCalendar, edit { $0.start = at("2036-05-06 10:07", la) })
-            let after = try await stable(event.id)
+            let after = try await google.stable(event.id)
             #expect(after.isEqual(before), "\(before) -> \(after)")
         }
     }
@@ -192,7 +178,7 @@ struct TimeBlockTests {
 
             let second = try await block(undo, todo) { $0.start = at("2036-05-09 15:00", la) }
             #expect(second.id == first.id)
-            let moved = try await raw(first.id)
+            let moved = try await google.event(first.id)
             #expect(value(moved, "start", "dateTime") == "2036-05-09T15:00:00-07:00")
             #expect(value(moved, "end", "dateTime") == "2036-05-09T15:45:00-07:00")
             #expect(try await found("monetaTodo", todo.id) == [first.id])
@@ -202,7 +188,7 @@ struct TimeBlockTests {
                 $0.startZone = TimeZone(identifier: la)
                 $0.allDay = true
             }
-            let day = try await raw(first.id)
+            let day = try await google.event(first.id)
             #expect(value(day, "start", "date") == "2036-05-10")
             #expect(value(day, "end", "date") == "2036-05-11")
             #expect(value(day, "start", "dateTime") == nil)
@@ -211,7 +197,7 @@ struct TimeBlockTests {
                 $0.start = at("2036-05-12 08:00", la)
                 $0.allDay = false
             }
-            let timed = try await raw(first.id)
+            let timed = try await google.event(first.id)
             #expect(value(timed, "start", "dateTime") == "2036-05-12T08:00:00-07:00")
             #expect(value(timed, "end", "dateTime") == "2036-05-12T08:45:00-07:00")
             #expect(value(timed, "start", "date") == nil)
@@ -236,7 +222,7 @@ struct TimeBlockTests {
             let back = try await block(undo, todo) { $0.start = at("2036-05-07 09:00", la) }
             #expect(back.id == event.id)
             #expect(try await properties(event.id) == ["monetaTodo": todo.id])
-            #expect(value(try await raw(event.id), "start", "dateTime") == "2036-05-07T09:00:00-07:00")
+            #expect(value(try await google.event(event.id), "start", "dateTime") == "2036-05-07T09:00:00-07:00")
             #expect(try await found("monetaTodo", todo.id, in: other) == [])
 
             let away = try await moneta.block(todo, in: other, edit { $0.start = at("2036-05-08 09:30", la) })
@@ -261,18 +247,18 @@ struct TimeBlockTests {
             }
 
             _ = try await moneta.editTodo(todo.id) { $0.title = "Moneta e2e 日本語 after" }
-            var stored = try await raw(event.id)
+            var stored = try await google.event(event.id)
             #expect(value(stored, "summary") == "Moneta e2e 日本語 after")
             #expect(value(stored, "end", "dateTime") == "2036-05-06T10:37:00-07:00")
 
             _ = try await moneta.editTodo(todo.id) { $0.estimateMinutes = 90 }
-            stored = try await raw(event.id)
+            stored = try await google.event(event.id)
             #expect(value(stored, "start", "dateTime") == "2036-05-06T10:07:00-07:00")
             #expect(value(stored, "end", "dateTime") == "2036-05-06T11:37:00-07:00")
             #expect(value(stored, "summary") == "Moneta e2e 日本語 after")
 
             _ = try await moneta.editTodo(todo.id) { $0.estimateMinutes = nil }
-            stored = try await raw(event.id)
+            stored = try await google.event(event.id)
             #expect(value(stored, "start", "dateTime") == "2036-05-06T10:07:00-07:00")
             #expect(value(stored, "end", "dateTime") == "2036-05-06T10:37:00-07:00")
 
@@ -280,7 +266,7 @@ struct TimeBlockTests {
                 $0.title = "Moneta e2e day after"
                 $0.estimateMinutes = 120
             }
-            let day = try await raw(dayEvent.id)
+            let day = try await google.event(dayEvent.id)
             #expect(value(day, "summary") == "Moneta e2e day after")
             #expect(value(day, "start", "date") == "2036-05-06")
             #expect(value(day, "end", "date") == "2036-05-07")
@@ -342,7 +328,7 @@ struct TimeBlockTests {
             #expect(try await !moneta.event(event.id, in: testCalendar).done)
 
             _ = try await moneta.completeTodo(todo.id)
-            let stored = try await raw(event.id)
+            let stored = try await google.event(event.id)
             #expect(value(stored, "status") == "confirmed")
             #expect(try await properties(event.id) == ["monetaTodo": todo.id, "monetaDone": "true"])
             #expect(try await moneta.event(event.id, in: testCalendar).done)
@@ -376,20 +362,6 @@ struct TimeBlockTests {
         }
     }
 
-    func hub(_ token: String, _ method: String, _ path: String, _ body: Object? = nil) async throws -> (status: Int, object: Object) {
-        let text = try body.map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }
-        return try await request(method, URL(string: "https://api.github.com/" + path)!, bearer: token, body: text)
-    }
-
-    func graph(_ token: String, _ query: String, _ variables: Object = [:]) async throws -> Object {
-        let body = try JSONSerialization.data(withJSONObject: ["query": query, "variables": variables])
-        let reply = try await request(
-            "POST", URL(string: "https://api.linear.app/graphql")!, bearer: token, body: String(decoding: body, as: UTF8.self)
-        ).object
-        try #require(reply["errors"] == nil, "Linear answered \(reply["errors"] ?? "")")
-        return try #require(reply["data"] as? Object)
-    }
-
     func gitHubIssue(_ token: String, _ label: String) async throws -> (reference: Moneta::Issue.Reference, path: String, node: String, title: String) {
         let title = "Moneta e2e \(Int(Date.now.timeIntervalSince1970)) \(label) 日本語"
         let me = try #require(try await hub(token, "GET", "user").object["login"] as? String)
@@ -414,7 +386,7 @@ struct TimeBlockTests {
             let first = try await moneta.block(try await moneta.importIssue(shown), in: testCalendar, edit { $0.start = at("2036-06-10 14:03", la) })
             await track(undo, first.id)
 
-            let stored = try await raw(first.id)
+            let stored = try await google.event(first.id)
             #expect(value(stored, "summary") == issue.title)
             #expect(value(stored, "end", "dateTime") == "2036-06-10T14:33:00-07:00")
             let todoID = try #require(try await properties(first.id)["monetaTodo"])
@@ -429,7 +401,7 @@ struct TimeBlockTests {
             let second = try await moneta.block(try await moneta.importIssue(shown), in: testCalendar, edit { $0.start = at("2036-06-11 09:00", la) })
             #expect(second.id == first.id)
             #expect(try await found("monetaTodo", todoID) == [first.id])
-            #expect(value(try await raw(first.id), "start", "dateTime") == "2036-06-11T09:00:00-07:00")
+            #expect(value(try await google.event(first.id), "start", "dateTime") == "2036-06-11T09:00:00-07:00")
             var tracked = 0
             for entry in try await moneta.todos(in: "inbox") where entry.source?.ref == shown.id { tracked += 1 }
             #expect(tracked == 1)
@@ -455,7 +427,7 @@ struct TimeBlockTests {
             #expect(try await moneta.todo(todo.id).completedAt != nil)
             #expect(try await moneta.todo(todo.id).source?.state == "closed")
             #expect(try await properties(event.id)["monetaDone"] == "true")
-            #expect(value(try await raw(event.id), "status") == "confirmed")
+            #expect(value(try await google.event(event.id), "status") == "confirmed")
 
             _ = try await moneta.issue(issue.reference, open: true)
             #expect(try await state() == "open")
