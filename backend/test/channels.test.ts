@@ -65,7 +65,7 @@ function authed(session: string, path: string, method = "GET", body?: unknown): 
 
 let counter = 0;
 
-async function setup(kind: "google" | "microsoft" = "google"): Promise<Setup> {
+async function setup(kind: "google" | "github" = "google"): Promise<Setup> {
   counter += 1;
   const identity = `dev:channels-${counter}`;
   const signedIn = await exports.default.fetch(`${ORIGIN}/v1/dev/session`, { method: "POST", body: JSON.stringify({ identity }) });
@@ -211,8 +211,8 @@ describe("POST /v1/accounts/:id/watch", () => {
   it("rejects bad requests with clear statuses", async () => {
     routeLocalFetches();
     const user = await setup();
-    const microsoft = await setup("microsoft");
-    expect((await watch(microsoft, [])).status).toBe(400);
+    const github = await setup("github");
+    expect((await watch(github, [])).status).toBe(400);
     expect((await authed(user.session, `/v1/accounts/${"0".repeat(32)}/watch`, "POST", { calendars: [] })).status).toBe(404);
     expect((await authed(user.session, `/v1/accounts/${user.accountId}/watch`, "POST", { calendars: "primary" })).status).toBe(400);
     expect((await exports.default.fetch(`${ORIGIN}/v1/accounts/${user.accountId}/watch`, { method: "POST", body: "{}" })).status).toBe(401);

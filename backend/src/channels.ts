@@ -46,13 +46,13 @@ interface ChannelRow {
   [column: string]: SqlStorageValue;
 }
 
-async function routingHmac(routingKey: string, message: string): Promise<ArrayBuffer> {
+export async function routingHmac(routingKey: string, message: string): Promise<ArrayBuffer> {
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", encoder.encode(routingKey), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return crypto.subtle.sign("HMAC", key, encoder.encode(message));
 }
 
-function toHex(bytes: ArrayBuffer): string {
+export function toHex(bytes: ArrayBuffer): string {
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
@@ -108,7 +108,7 @@ export class Channels {
   watch(account: AccountId, calendars: readonly RemoteCalendarId[]): Promise<WatchResult> {
     return this.serially(async () => {
       const minted = await this.options.mint(account);
-      if (!minted.ok) return { ok: false, reason: minted.reason === "notMintable" ? "notGoogle" : minted.reason };
+      if (!minted.ok) return { ok: false, reason: minted.reason === "notMintable" ? "notCalendar" : minted.reason };
       const wanted: ChannelTarget[] = [{ kind: "list" }, ...calendars.map((calendar): ChannelTarget => ({ kind: "events", calendar }))];
       const wantedKeys = new Set(wanted.map(targetKey));
       const existing = this.forAccount(account);

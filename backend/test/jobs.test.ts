@@ -18,7 +18,7 @@ type JobRow = {
 };
 
 function handlers(overrides: Partial<JobHandlers> = {}): JobHandlers {
-  return { renewChannel: async () => null, gcTombstones: async () => null, ...overrides };
+  return { renewChannel: async () => null, renewSubscription: async () => null, gcTombstones: async () => null, ...overrides };
 }
 
 function jobRows(storage: DurableObjectStorage, kind: string): JobRow[] {

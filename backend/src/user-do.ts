@@ -2,6 +2,7 @@ import { DurableObject, RpcTarget } from "cloudflare:workers";
 import type { Env } from "./worker";
 import { LinkTickets, LINK_TICKET_MIGRATION_STATEMENTS, hashSecret } from "./link-tickets";
 import { Channels, CHANNEL_MIGRATION_STATEMENTS, dirtyMessage } from "./channels";
+import { GraphSubscriptions, GRAPH_SUBSCRIPTION_MIGRATION_STATEMENTS } from "./graph-subscriptions";
 import { JOB_MIGRATION_STATEMENTS, Jobs } from "./jobs";
 import { Records, RECORD_MIGRATION_STATEMENTS } from "./records";
 import { Sockets } from "./sockets";
@@ -18,6 +19,7 @@ import {
   type MeResponse,
   type MintResult,
   type ChannelId,
+  type GraphNotification,
   type PatchAck,
   type RecordPatch,
   type RemoteCalendarId,
@@ -56,6 +58,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 4, statements: VAULT_MIGRATION_STATEMENTS },
   { version: 5, statements: LINK_TICKET_MIGRATION_STATEMENTS },
   { version: 6, statements: [...JOB_MIGRATION_STATEMENTS, ...CHANNEL_MIGRATION_STATEMENTS] },
+  { version: 7, statements: GRAPH_SUBSCRIPTION_MIGRATION_STATEMENTS },
 ];
 
 const TOMBSTONE_GC_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -82,6 +85,7 @@ export class UserDO extends DurableObject<Env> {
   private readonly linkTickets: LinkTickets;
   private readonly jobs: Jobs;
   private readonly channels: Channels;
+  private readonly graphSubscriptions: GraphSubscriptions;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -99,6 +103,7 @@ export class UserDO extends DurableObject<Env> {
     });
     this.jobs = new Jobs(ctx.storage, {
       renewChannel: ({ channelId }) => this.channels.renew(channelId),
+      renewSubscription: ({ subscriptionId }) => this.graphSubscriptions.renew(subscriptionId),
       gcTombstones: async () => {
         this.records.collectTombstones(Date.now());
         return Date.now() + TOMBSTONE_GC_INTERVAL_MS;
@@ -112,6 +117,17 @@ export class UserDO extends DurableObject<Env> {
       calendarApi: env.GOOGLE_CALENDAR_API_BASE,
       hookUrl: `${env.PUBLIC_BASE}/v1/hooks/google`,
       mint: (account) => this.vault.mint(account),
+      fetcher: (input, init) => fetch(input, init),
+    });
+    this.graphSubscriptions = new GraphSubscriptions({
+      storage: ctx.storage,
+      jobs: this.jobs,
+      userKey: () => this.storedProfile().userKey,
+      routingKey: env.ROUTING_KEY,
+      graphApi: env.GRAPH_API_BASE,
+      hookUrl: `${env.PUBLIC_BASE}/v1/hooks/graph`,
+      mint: (account) => this.vault.mint(account),
+      broadcast: (message) => this.sockets.broadcast(message),
       fetcher: (input, init) => fetch(input, init),
     });
     ctx.blockConcurrencyWhile(async () => {
@@ -136,7 +152,7 @@ export class UserDO extends DurableObject<Env> {
   async authenticate(secret: string): Promise<AuthedUser> {
     const profile = await this.profileFor(secret);
     if (profile === null) throw new Error(UNAUTHORIZED_MESSAGE);
-    return new AuthedUser(profile, this.records, this.sockets, this.vault, this.linkTickets, this.channels);
+    return new AuthedUser(profile, this.records, this.sockets, this.vault, this.linkTickets, this.channels, this.graphSubscriptions);
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -158,6 +174,10 @@ export class UserDO extends DurableObject<Env> {
     if (channel === undefined) return false;
     if (state === "changed") this.sockets.broadcast(dirtyMessage(channel));
     return true;
+  }
+
+  receiveGraphNotifications(notifications: GraphNotification[]): Promise<void> {
+    return this.graphSubscriptions.receive(notifications);
   }
 
   storeGrant(kind: AccountKind, email: string, refreshToken: string): Promise<AccountId> {
@@ -190,6 +210,7 @@ export class AuthedUser extends RpcTarget {
     private readonly vault: Vault,
     private readonly linkTickets: LinkTickets,
     private readonly channels: Channels,
+    private readonly graphSubscriptions: GraphSubscriptions,
   ) {
     super();
   }
@@ -208,14 +229,16 @@ export class AuthedUser extends RpcTarget {
 
   async removeAccount(account: AccountId): Promise<void> {
     await this.channels.stopAll(account);
+    await this.graphSubscriptions.stopAll(account);
     this.vault.remove(account);
   }
 
   async watch(account: AccountId, calendars: RemoteCalendarId[]): Promise<WatchResult> {
     const summary = this.vault.list().find((candidate) => candidate.id === account);
     if (summary === undefined) return { ok: false, reason: "notFound" };
-    if (summary.kind !== "google") return { ok: false, reason: "notGoogle" };
-    return this.channels.watch(account, calendars);
+    if (summary.kind === "google") return this.channels.watch(account, calendars);
+    if (summary.kind === "microsoft") return this.graphSubscriptions.watch(account, calendars);
+    return { ok: false, reason: "notCalendar" };
   }
 
   applyPatches(patches: RecordPatch[]): PatchAck[] {

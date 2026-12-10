@@ -1,7 +1,8 @@
-import type { ChannelId } from "./protocol";
+import type { ChannelId, SubscriptionId } from "./protocol";
 
 export interface JobPayloads {
   renewChannel: { channelId: ChannelId };
+  renewSubscription: { subscriptionId: SubscriptionId };
   gcTombstones: Record<string, never>;
 }
 
@@ -34,6 +35,7 @@ const LONGEST_RETRY_MS = 60 * 60 * 1000;
 
 const keyOf: { [K in JobKind]: (payload: JobPayloads[K]) => string } = {
   renewChannel: (payload) => payload.channelId,
+  renewSubscription: (payload) => payload.subscriptionId,
   gcTombstones: () => "",
 };
 
@@ -43,6 +45,8 @@ function parseScheduled(row: JobRow): Scheduled | undefined {
   if (row.kind === "gcTombstones") return { kind: row.kind, payload: {} };
   const channelId = "channelId" in payload ? payload.channelId : undefined;
   if (row.kind === "renewChannel" && typeof channelId === "string") return { kind: row.kind, payload: { channelId: channelId as ChannelId } };
+  const subscriptionId = "subscriptionId" in payload ? payload.subscriptionId : undefined;
+  if (row.kind === "renewSubscription" && typeof subscriptionId === "string") return { kind: row.kind, payload: { subscriptionId: subscriptionId as SubscriptionId } };
   return undefined;
 }
 
@@ -50,6 +54,8 @@ function dispatch(handlers: JobHandlers, job: Scheduled): Promise<number | null>
   switch (job.kind) {
     case "renewChannel":
       return handlers.renewChannel(job.payload);
+    case "renewSubscription":
+      return handlers.renewSubscription(job.payload);
     case "gcTombstones":
       return handlers.gcTombstones(job.payload);
   }

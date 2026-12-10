@@ -7,6 +7,7 @@ import {
   parseAccountKind,
   parseDevSessionRequest,
   parseGoogleHook,
+  parseGraphNotifications,
   parseGrantRequest,
   parseLinkTicketRequest,
   parsePatches,
@@ -18,9 +19,11 @@ import {
   type AccountKind,
   parseWatchRequest,
   type ClientConfig,
+  type GraphNotification,
   type UserKey,
 } from "./protocol";
 import { isGenuineChannelToken } from "./channels";
+import { userKeyOfGenuineClientState } from "./graph-subscriptions";
 import { routeFakeProvider } from "./fake/fake-provider-route";
 import type { FakeProviderDO } from "./fake/fake-provider-do";
 import { UNAUTHORIZED_MESSAGE, type UserDO } from "./user-do";
@@ -70,6 +73,7 @@ const routes = new Map<string, Route>([
   ["GET /v1/records", getRecords],
   ["GET /v1/socket", openSocket],
   ["POST /v1/hooks/google", postGoogleHook],
+  ["POST /v1/hooks/graph", postGraphHook],
   ["POST /v1/dev/session", devSession],
   ["POST /v1/dev/accounts", devAccount],
   ["GET /fake/github/user/emails", (request, env) => fakeProvider(env, () => fakeGithubEmails(request))],
@@ -221,7 +225,7 @@ function watchAccount(request: Request, env: Env, rawId: string): Promise<Respon
     if (result.ok) return Response.json({ calendars: calendars.value });
     if (result.reason === "needsReauth") return Response.json({ reason: "needsReauth" }, { status: 409 });
     if (result.reason === "notFound") return failure("account not found", 404);
-    if (result.reason === "notGoogle") return failure("only google accounts have calendar channels", 400);
+    if (result.reason === "notCalendar") return failure("only google and microsoft accounts have calendar notifications", 400);
     return failure("provider unavailable", 502);
   });
 }
@@ -231,6 +235,23 @@ async function postGoogleHook(request: Request, env: Env): Promise<Response> {
   if (!hook.ok || !(await isGenuineChannelToken(env.ROUTING_KEY, hook.value.token, hook.value.channelId))) return failure("unknown channel", 404);
   const known = await env.USER.getByName(hook.value.token.userKey).receiveGoogleHook(hook.value.channelId, hook.value.state);
   return known ? new Response(null, { status: 200 }) : failure("unknown channel", 404);
+}
+
+async function postGraphHook(request: Request, env: Env): Promise<Response> {
+  const validationToken = new URL(request.url).searchParams.get("validationToken");
+  if (validationToken !== null) {
+    return new Response(validationToken, { headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
+  }
+  const parsed = parseGraphNotifications(await request.json().catch(() => undefined));
+  if (!parsed.ok) return failure(parsed.error, 400);
+  const byUser = new Map<UserKey, GraphNotification[]>();
+  for (const notification of parsed.value) {
+    const userKey = await userKeyOfGenuineClientState(env.ROUTING_KEY, notification.clientState);
+    if (userKey !== undefined) byUser.set(userKey, [...(byUser.get(userKey) ?? []), notification]);
+  }
+  if (byUser.size === 0) return failure("unknown clientState", 401);
+  await Promise.all([...byUser].map(([userKey, notifications]) => env.USER.getByName(userKey).receiveGraphNotifications(notifications)));
+  return new Response(null, { status: 202 });
 }
 
 function fakeProvider(env: Env, respond: () => Promise<Response> | Response): Promise<Response> | Response {

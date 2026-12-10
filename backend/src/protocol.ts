@@ -38,6 +38,7 @@ export type ChangesResponse = RecordChanges | { resync: true };
 export type AccountId = Brand<string, "AccountId">;
 export type RemoteCalendarId = Brand<string, "RemoteCalendarId">;
 export type ChannelId = Brand<string, "ChannelId">;
+export type SubscriptionId = Brand<string, "SubscriptionId">;
 
 export type ChannelTarget = { kind: "list" } | { kind: "events"; calendar: RemoteCalendarId };
 
@@ -52,12 +53,25 @@ export interface GoogleHook {
   state: "sync" | "changed";
 }
 
+export type GraphEvent = "changed" | "reauthorizationRequired" | "subscriptionRemoved" | "missed";
+
+export interface GraphNotification {
+  subscriptionId: SubscriptionId;
+  clientState: string;
+  event: GraphEvent;
+}
+
+export interface WatchedSubscription {
+  id: SubscriptionId;
+  expiresAt: number;
+}
+
 export interface WatchedChannel {
   resourceId: string;
   expiresAt: number;
 }
 
-export type WatchResult = { ok: true } | { ok: false; reason: "notFound" | "notGoogle" | "needsReauth" | "providerUnavailable" };
+export type WatchResult = { ok: true } | { ok: false; reason: "notFound" | "notCalendar" | "needsReauth" | "providerUnavailable" };
 
 export type SocketMessage =
   | { type: "hello"; seq: Seq }
@@ -138,6 +152,8 @@ const EMAIL_PATTERN = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 const MAX_REFRESH_TOKEN_LENGTH = 4096;
 const CHANNEL_TOKEN_PATTERN = /^([0-9a-f]{64})\.([0-9a-f]{64})$/;
 const CHANNEL_ID_PATTERN = /^[A-Za-z0-9_+/=-]{1,64}$/;
+const SUBSCRIPTION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+const LIFECYCLE_EVENTS: readonly GraphEvent[] = ["reauthorizationRequired", "subscriptionRemoved", "missed"];
 const MAX_WATCHED_CALENDARS = 200;
 const MAX_CALENDAR_ID_LENGTH = 1024;
 const ACCOUNT_KINDS: readonly AccountKind[] = ["google", "microsoft", "github", "linear"];
@@ -369,4 +385,28 @@ export function parseWatchedChannel(payload: unknown): ParseResult<WatchedChanne
   if (typeof resourceId !== "string" || resourceId === "") return { ok: false, error: "watch reply has no resourceId" };
   if (!Number.isFinite(expiresAt) || expiresAt <= 0) return { ok: false, error: "watch reply has no expiration" };
   return { ok: true, value: { resourceId, expiresAt } };
+}
+
+function parseGraphNotification(candidate: unknown): GraphNotification | undefined {
+  if (!isJsonObject(candidate)) return undefined;
+  const { subscriptionId, clientState, lifecycleEvent } = candidate;
+  if (typeof subscriptionId !== "string" || !SUBSCRIPTION_ID_PATTERN.test(subscriptionId) || typeof clientState !== "string") return undefined;
+  const event = lifecycleEvent === undefined ? "changed" : LIFECYCLE_EVENTS.find((known) => known === lifecycleEvent);
+  return event === undefined ? undefined : { subscriptionId: subscriptionId as SubscriptionId, clientState, event };
+}
+
+export function parseGraphNotifications(body: unknown): ParseResult<GraphNotification[]> {
+  const batch = isJsonObject(body) ? body["value"] : undefined;
+  if (!Array.isArray(batch)) return { ok: false, error: "body must be an object with a value array" };
+  const notifications: unknown[] = batch;
+  return { ok: true, value: notifications.flatMap((candidate) => parseGraphNotification(candidate) ?? []) };
+}
+
+export function parseWatchedSubscription(payload: unknown): ParseResult<WatchedSubscription> {
+  if (!isJsonObject(payload)) return { ok: false, error: "subscription reply is not an object" };
+  const { id, expirationDateTime } = payload;
+  const expiresAt = typeof expirationDateTime === "string" ? Date.parse(expirationDateTime) : Number.NaN;
+  if (typeof id !== "string" || !SUBSCRIPTION_ID_PATTERN.test(id)) return { ok: false, error: "subscription reply has no id" };
+  if (Number.isNaN(expiresAt)) return { ok: false, error: "subscription reply has no expirationDateTime" };
+  return { ok: true, value: { id: id as SubscriptionId, expiresAt } };
 }
