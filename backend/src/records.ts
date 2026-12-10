@@ -123,6 +123,8 @@ type StoredRow = {
 
 const RECORD_COLUMNS = "kind, id, body, seq, deleted_at";
 
+export const TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
 export class Records {
   private readonly sql: SqlStorage;
 
@@ -148,6 +150,17 @@ export class Records {
     const { tombstone_floor: floor } = this.sql.exec<{ tombstone_floor: number }>("SELECT tombstone_floor FROM record_meta WHERE id = 1").one();
     if (since > 0 && since < floor) return { resync: true };
     return this.changesAfter(since);
+  }
+
+  collectTombstones(now: number): void {
+    const cutoff = now - TOMBSTONE_RETENTION_MS;
+    const expired = "FROM records WHERE deleted_at IS NOT NULL AND deleted_at < ?";
+    this.storage.transactionSync(() => {
+      const { highest } = this.sql.exec<{ highest: number | null }>(`SELECT MAX(seq) AS highest ${expired}`, cutoff).one();
+      if (highest === null) return;
+      this.sql.exec(`DELETE ${expired}`, cutoff);
+      this.sql.exec("UPDATE record_meta SET tombstone_floor = MAX(tombstone_floor, ?) WHERE id = 1", highest);
+    });
   }
 
   private applyOne(patch: RecordPatch, now: number): Seq {

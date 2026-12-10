@@ -1,7 +1,8 @@
 import { newEvent, patchEvent, replaceEvent, writeOptions } from "./google-events";
 import { expand, eventSpan, instanceBody, overlaps, parseTime, type TimeWindow } from "./google-recurrence";
 import { COLORS, DEFAULT_CALENDAR_COLOR_ID, SETTINGS } from "./google-reference";
-import type { CalendarStore, StoredCalendar } from "./google-store";
+import type { FakeChannels } from "./google-channels";
+import { LIST_TARGET, eventsTarget, type CalendarStore, type StoredCalendar } from "./google-store";
 import {
   EVENT_ID_PATTERN,
   GoogleError,
@@ -136,7 +137,10 @@ function bareCancelled(body: JsonObject, version: number): JsonObject {
 export class GoogleCalendarApi {
   private readonly routes: Route[];
 
-  constructor(private readonly store: CalendarStore) {
+  constructor(
+    private readonly store: CalendarStore,
+    private readonly channels: FakeChannels,
+  ) {
     const events = "calendars/:calendarId/events";
     this.routes = [
       route("GET", "colors", () => json(COLORS)),
@@ -153,6 +157,12 @@ export class GoogleCalendarApi {
       route("DELETE", "calendars/:calendarId", (call) => this.deleteCalendar(call)),
       route("GET", `${events}`, (call) => this.listEvents(call)),
       route("POST", `${events}`, (call) => this.insertEvent(call)),
+      route("POST", `${events}/watch`, (call) => json(this.channels.watch(eventsTarget(this.requireCalendar(param(call, "calendarId")).id), call.body))),
+      route("POST", "users/me/calendarList/watch", (call) => json(this.channels.watch(LIST_TARGET, call.body))),
+      route("POST", "channels/stop", (call) => {
+        this.channels.stop(call.body);
+        return empty();
+      }),
       route("POST", `${events}/quickAdd`, (call) => this.quickAdd(call)),
       route("GET", `${events}/:eventId`, (call) => json(this.resolveEvent(this.requireCalendar(param(call, "calendarId")).id, param(call, "eventId")).body)),
       route("PATCH", `${events}/:eventId`, (call) => this.writeExisting(call, patchEvent)),

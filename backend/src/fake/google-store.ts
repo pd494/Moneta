@@ -1,6 +1,9 @@
 import type { Migration } from "../user-do";
 import type { JsonObject } from "./google-wire";
 
+export const LIST_TARGET = "list";
+export const eventsTarget = (calendarId: string) => `events:${calendarId}`;
+
 export const FAKE_GOOGLE_MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -33,6 +36,19 @@ export const FAKE_GOOGLE_MIGRATIONS: readonly Migration[] = [
        )`,
     ],
   },
+  {
+    version: 2,
+    statements: [
+      `CREATE TABLE channels (
+         id TEXT PRIMARY KEY,
+         resource_id TEXT NOT NULL,
+         target TEXT NOT NULL,
+         address TEXT NOT NULL,
+         token TEXT,
+         expires_at INTEGER NOT NULL
+       )`,
+    ],
+  },
 ];
 
 export interface StoredCalendar {
@@ -60,9 +76,16 @@ function parseCalendar(row: CalendarRow): StoredCalendar {
 
 export class CalendarStore {
   private readonly sql: SqlStorage;
+  private touched = new Set<string>();
 
   constructor(private readonly storage: DurableObjectStorage) {
     this.sql = storage.sql;
+  }
+
+  drainTouched(): ReadonlySet<string> {
+    const drained = this.touched;
+    this.touched = new Set();
+    return drained;
   }
 
   isSeeded(): boolean {
@@ -97,10 +120,12 @@ export class CalendarStore {
 
   saveCalendar(stored: StoredCalendar): void {
     const entry = stored.entry === undefined ? null : JSON.stringify(stored.entry);
+    this.touched.add(LIST_TARGET);
     this.sql.exec("INSERT OR REPLACE INTO calendars (id, calendar, entry, epoch) VALUES (?, ?, ?, ?)", stored.id, JSON.stringify(stored.calendar), entry, stored.epoch);
   }
 
   deleteCalendar(id: string): void {
+    this.touched.add(LIST_TARGET);
     this.storage.transactionSync(() => {
       this.sql.exec("DELETE FROM calendars WHERE id = ?", id);
       this.sql.exec("DELETE FROM events WHERE calendar_id = ?", id);
@@ -114,6 +139,7 @@ export class CalendarStore {
   }
 
   saveEvent(calendarId: string, body: JsonObject, version: number): void {
+    this.touched.add(eventsTarget(calendarId));
     const recurring = typeof body["recurringEventId"] === "string" ? body["recurringEventId"] : null;
     this.sql.exec(
       "INSERT OR REPLACE INTO events (calendar_id, id, body, version, recurring_event_id) VALUES (?, ?, ?, ?, ?)",

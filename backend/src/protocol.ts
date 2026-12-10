@@ -37,6 +37,27 @@ export type ChangesResponse = RecordChanges | { resync: true };
 
 export type AccountId = Brand<string, "AccountId">;
 export type RemoteCalendarId = Brand<string, "RemoteCalendarId">;
+export type ChannelId = Brand<string, "ChannelId">;
+
+export type ChannelTarget = { kind: "list" } | { kind: "events"; calendar: RemoteCalendarId };
+
+export interface ChannelToken {
+  userKey: UserKey;
+  mac: string;
+}
+
+export interface GoogleHook {
+  channelId: ChannelId;
+  token: ChannelToken;
+  state: "sync" | "changed";
+}
+
+export interface WatchedChannel {
+  resourceId: string;
+  expiresAt: number;
+}
+
+export type WatchResult = { ok: true } | { ok: false; reason: "notFound" | "notGoogle" | "needsReauth" | "providerUnavailable" };
 
 export type SocketMessage =
   | { type: "hello"; seq: Seq }
@@ -115,6 +136,10 @@ const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "localhost"];
 const ACCOUNT_ID_PATTERN = /^[0-9a-f]{32}$/;
 const EMAIL_PATTERN = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 const MAX_REFRESH_TOKEN_LENGTH = 4096;
+const CHANNEL_TOKEN_PATTERN = /^([0-9a-f]{64})\.([0-9a-f]{64})$/;
+const CHANNEL_ID_PATTERN = /^[A-Za-z0-9_+/=-]{1,64}$/;
+const MAX_WATCHED_CALENDARS = 200;
+const MAX_CALENDAR_ID_LENGTH = 1024;
 const ACCOUNT_KINDS: readonly AccountKind[] = ["google", "microsoft", "github", "linear"];
 const ACCOUNT_STATUSES: readonly AccountStatus[] = ["active", "needsReauth"];
 
@@ -313,4 +338,35 @@ export function parseStoredRecord(row: { kind: string; id: string; body: string;
   if (!isRecordKind(row.kind)) return { ok: false, error: "stored record kind is unknown" };
   if (!isJsonObject(body)) return { ok: false, error: "stored record body is not an object" };
   return { ok: true, value: { kind: row.kind, id: row.id, body, seq: row.seq as Seq, deletedAt: row.deleted_at } };
+}
+
+export function parseGoogleHook(headers: Headers): ParseResult<GoogleHook> {
+  const channelId = headers.get("x-goog-channel-id");
+  const match = CHANNEL_TOKEN_PATTERN.exec(headers.get("x-goog-channel-token") ?? "");
+  if (channelId === null || !CHANNEL_ID_PATTERN.test(channelId)) return { ok: false, error: "malformed channel id" };
+  if (match === null) return { ok: false, error: "malformed channel token" };
+  const state = headers.get("x-goog-resource-state") === "sync" ? "sync" : "changed";
+  return { ok: true, value: { channelId: channelId as ChannelId, token: { userKey: match[1] as UserKey, mac: match[2] ?? "" }, state } };
+}
+
+export function parseWatchRequest(body: unknown): ParseResult<RemoteCalendarId[]> {
+  const calendars = isJsonObject(body) ? body["calendars"] : undefined;
+  if (!Array.isArray(calendars) || calendars.length > MAX_WATCHED_CALENDARS) {
+    return { ok: false, error: `calendars must be an array of at most ${MAX_WATCHED_CALENDARS} ids` };
+  }
+  const ids = new Set<string>();
+  for (const id of calendars) {
+    if (typeof id !== "string" || id === "" || id.length > MAX_CALENDAR_ID_LENGTH) return { ok: false, error: "calendars holds a malformed id" };
+    ids.add(id);
+  }
+  return { ok: true, value: [...ids] as RemoteCalendarId[] };
+}
+
+export function parseWatchedChannel(payload: unknown): ParseResult<WatchedChannel> {
+  if (!isJsonObject(payload)) return { ok: false, error: "watch reply is not an object" };
+  const { resourceId, expiration } = payload;
+  const expiresAt = Number(expiration);
+  if (typeof resourceId !== "string" || resourceId === "") return { ok: false, error: "watch reply has no resourceId" };
+  if (!Number.isFinite(expiresAt) || expiresAt <= 0) return { ok: false, error: "watch reply has no expiration" };
+  return { ok: true, value: { resourceId, expiresAt } };
 }

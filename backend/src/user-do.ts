@@ -1,6 +1,8 @@
 import { DurableObject, RpcTarget } from "cloudflare:workers";
 import type { Env } from "./worker";
 import { LinkTickets, LINK_TICKET_MIGRATION_STATEMENTS, hashSecret } from "./link-tickets";
+import { Channels, CHANNEL_MIGRATION_STATEMENTS, dirtyMessage } from "./channels";
+import { JOB_MIGRATION_STATEMENTS, Jobs } from "./jobs";
 import { Records, RECORD_MIGRATION_STATEMENTS } from "./records";
 import { Sockets } from "./sockets";
 import { providerApps, Vault, VAULT_MIGRATION_STATEMENTS } from "./vault";
@@ -15,12 +17,15 @@ import {
   type Identity,
   type MeResponse,
   type MintResult,
+  type ChannelId,
   type PatchAck,
   type RecordPatch,
+  type RemoteCalendarId,
   type Seq,
   type SocketMessage,
   type UserKey,
   type UserProfile,
+  type WatchResult,
 } from "./protocol";
 
 export const UNAUTHORIZED_MESSAGE = "unauthorized";
@@ -50,7 +55,10 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 2, statements: RECORD_MIGRATION_STATEMENTS },
   { version: 4, statements: VAULT_MIGRATION_STATEMENTS },
   { version: 5, statements: LINK_TICKET_MIGRATION_STATEMENTS },
+  { version: 6, statements: [...JOB_MIGRATION_STATEMENTS, ...CHANNEL_MIGRATION_STATEMENTS] },
 ];
+
+const TOMBSTONE_GC_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 export function runMigrations(storage: DurableObjectStorage, migrations: readonly Migration[] = MIGRATIONS): number[] {
   const { sql } = storage;
@@ -72,6 +80,8 @@ export class UserDO extends DurableObject<Env> {
   private readonly sockets: Sockets;
   private readonly vault: Vault;
   private readonly linkTickets: LinkTickets;
+  private readonly jobs: Jobs;
+  private readonly channels: Channels;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -87,9 +97,31 @@ export class UserDO extends DurableObject<Env> {
       fetcher: (input, init) => fetch(input, init),
       onNeedsReauth: (accountId) => this.sockets.broadcast({ type: "accountNeedsReauth", accountId }),
     });
+    this.jobs = new Jobs(ctx.storage, {
+      renewChannel: ({ channelId }) => this.channels.renew(channelId),
+      gcTombstones: async () => {
+        this.records.collectTombstones(Date.now());
+        return Date.now() + TOMBSTONE_GC_INTERVAL_MS;
+      },
+    });
+    this.channels = new Channels({
+      storage: ctx.storage,
+      jobs: this.jobs,
+      userKey: () => this.storedProfile().userKey,
+      routingKey: env.ROUTING_KEY,
+      calendarApi: env.GOOGLE_CALENDAR_API_BASE,
+      hookUrl: `${env.PUBLIC_BASE}/v1/hooks/google`,
+      mint: (account) => this.vault.mint(account),
+      fetcher: (input, init) => fetch(input, init),
+    });
     ctx.blockConcurrencyWhile(async () => {
       runMigrations(ctx.storage);
+      await this.jobs.schedule("gcTombstones", Date.now() + TOMBSTONE_GC_INTERVAL_MS, {});
     });
+  }
+
+  override async alarm(): Promise<void> {
+    await this.jobs.runDue(Date.now());
   }
 
   async signIn(userKey: UserKey, identity: Identity): Promise<string> {
@@ -104,7 +136,7 @@ export class UserDO extends DurableObject<Env> {
   async authenticate(secret: string): Promise<AuthedUser> {
     const profile = await this.profileFor(secret);
     if (profile === null) throw new Error(UNAUTHORIZED_MESSAGE);
-    return new AuthedUser(profile, this.records, this.sockets, this.vault, this.linkTickets);
+    return new AuthedUser(profile, this.records, this.sockets, this.vault, this.linkTickets, this.channels);
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -119,6 +151,13 @@ export class UserDO extends DurableObject<Env> {
 
   override webSocketMessage(socket: WebSocket): void {
     this.sockets.rejectMessage(socket);
+  }
+
+  receiveGoogleHook(channelId: ChannelId, state: "sync" | "changed"): boolean {
+    const channel = this.channels.find(channelId);
+    if (channel === undefined) return false;
+    if (state === "changed") this.sockets.broadcast(dirtyMessage(channel));
+    return true;
   }
 
   storeGrant(kind: AccountKind, email: string, refreshToken: string): Promise<AccountId> {
@@ -150,6 +189,7 @@ export class AuthedUser extends RpcTarget {
     private readonly sockets: Sockets,
     private readonly vault: Vault,
     private readonly linkTickets: LinkTickets,
+    private readonly channels: Channels,
   ) {
     super();
   }
@@ -166,8 +206,16 @@ export class AuthedUser extends RpcTarget {
     return this.vault.mint(account);
   }
 
-  removeAccount(account: AccountId): void {
+  async removeAccount(account: AccountId): Promise<void> {
+    await this.channels.stopAll(account);
     this.vault.remove(account);
+  }
+
+  async watch(account: AccountId, calendars: RemoteCalendarId[]): Promise<WatchResult> {
+    const summary = this.vault.list().find((candidate) => candidate.id === account);
+    if (summary === undefined) return { ok: false, reason: "notFound" };
+    if (summary.kind !== "google") return { ok: false, reason: "notGoogle" };
+    return this.channels.watch(account, calendars);
   }
 
   applyPatches(patches: RecordPatch[]): PatchAck[] {

@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { runMigrations } from "../user-do";
 import type { Env } from "../worker";
 import { GoogleCalendarApi } from "./google-api";
+import { FakeChannels, type Ping } from "./google-channels";
 import { CalendarStore, FAKE_GOOGLE_MIGRATIONS } from "./google-store";
 import { GoogleError, badRequest, bearerToken, errorResponse, isRecord } from "./google-wire";
 
@@ -14,11 +15,15 @@ function accountEmail(token: string): string {
 
 export class FakeProviderDO extends DurableObject<Env> {
   private readonly api: GoogleCalendarApi;
+  private readonly store: CalendarStore;
+  private readonly channels: FakeChannels;
   private readonly queuedFailures: number[] = [];
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.api = new GoogleCalendarApi(new CalendarStore(ctx.storage));
+    this.store = new CalendarStore(ctx.storage);
+    this.channels = new FakeChannels(ctx.storage.sql);
+    this.api = new GoogleCalendarApi(this.store, this.channels);
     ctx.blockConcurrencyWhile(async () => {
       runMigrations(ctx.storage, FAKE_GOOGLE_MIGRATIONS);
     });
@@ -30,9 +35,18 @@ export class FakeProviderDO extends DurableObject<Env> {
     const token = bearerToken(request);
     if (token === undefined) return errorResponse(GoogleError.injected(401));
     this.api.seed(accountEmail(token));
+    this.store.drainTouched();
     const failure = this.queuedFailures.shift();
     if (failure !== undefined) return errorResponse(GoogleError.injected(failure));
-    return this.api.handle(request, pathname.slice(FAKE_GOOGLE_CALENDAR_PATH.length));
+    try {
+      return await this.api.handle(request, pathname.slice(FAKE_GOOGLE_CALENDAR_PATH.length));
+    } finally {
+      this.deliver(this.channels.collect(this.store.drainTouched()));
+    }
+  }
+
+  private deliver(pings: Ping[]): void {
+    this.ctx.waitUntil(Promise.allSettled(pings.map(({ address, headers }) => fetch(address, { method: "POST", headers }))));
   }
 
   private queueFailure(body: unknown): Response {

@@ -6,6 +6,7 @@ import {
   parseAccountId,
   parseAccountKind,
   parseDevSessionRequest,
+  parseGoogleHook,
   parseGrantRequest,
   parseLinkTicketRequest,
   parsePatches,
@@ -15,9 +16,11 @@ import {
   parseSocketToken,
   parseStartRequest,
   type AccountKind,
+  parseWatchRequest,
   type ClientConfig,
   type UserKey,
 } from "./protocol";
+import { isGenuineChannelToken } from "./channels";
 import { routeFakeGoogle } from "./fake/fake-google-route";
 import type { FakeProviderDO } from "./fake/fake-provider-do";
 import { UNAUTHORIZED_MESSAGE, type UserDO } from "./user-do";
@@ -32,6 +35,7 @@ export interface Env {
   FAKE_PROVIDER?: DurableObjectNamespace<FakeProviderDO>;
   MONETA_ENV: "dev" | "staging" | "production";
   ROUTING_KEY: string;
+  PUBLIC_BASE: string;
   GOOGLE_CALENDAR_API_BASE: string;
   GRAPH_API_BASE: string;
   VAULT_KEY: string;
@@ -65,6 +69,7 @@ const routes = new Map<string, Route>([
   ["POST /v1/records/patches", postPatches],
   ["GET /v1/records", getRecords],
   ["GET /v1/socket", openSocket],
+  ["POST /v1/hooks/google", postGoogleHook],
   ["POST /v1/dev/session", devSession],
   ["POST /v1/dev/accounts", devAccount],
   ["GET /fake/github/user/emails", (request, env) => fakeProvider(env, () => fakeGithubEmails(request))],
@@ -73,6 +78,7 @@ const routes = new Map<string, Route>([
 
 const paramRoutes: readonly { method: string; pattern: RegExp; handle: ParamRoute }[] = [
   { method: "POST", pattern: /^\/v1\/accounts\/([^/]+)\/token$/, handle: mintToken },
+  { method: "POST", pattern: /^\/v1\/accounts\/([^/]+)\/watch$/, handle: watchAccount },
   { method: "DELETE", pattern: /^\/v1\/accounts\/([^/]+)$/, handle: deleteAccount },
   { method: "GET", pattern: /^\/v1\/oauth\/([^/]+)\/start$/, handle: oauthStart },
   { method: "POST", pattern: /^\/v1\/oauth\/([^/]+)\/link-ticket$/, handle: oauthLinkTicket },
@@ -203,6 +209,28 @@ function deleteAccount(request: Request, env: Env, rawId: string): Promise<Respo
     await user.removeAccount(id.value);
     return new Response(null, { status: 204 });
   });
+}
+
+function watchAccount(request: Request, env: Env, rawId: string): Promise<Response> {
+  const id = parseAccountId(rawId);
+  return asUser(request, env, async (user) => {
+    const calendars = parseWatchRequest(await request.json().catch(() => undefined));
+    if (!id.ok) return rejectAfterAuthenticating(user, id.error);
+    if (!calendars.ok) return rejectAfterAuthenticating(user, calendars.error);
+    const result = await user.watch(id.value, calendars.value);
+    if (result.ok) return Response.json({ calendars: calendars.value });
+    if (result.reason === "needsReauth") return Response.json({ reason: "needsReauth" }, { status: 409 });
+    if (result.reason === "notFound") return failure("account not found", 404);
+    if (result.reason === "notGoogle") return failure("only google accounts have calendar channels", 400);
+    return failure("provider unavailable", 502);
+  });
+}
+
+async function postGoogleHook(request: Request, env: Env): Promise<Response> {
+  const hook = parseGoogleHook(request.headers);
+  if (!hook.ok || !(await isGenuineChannelToken(env.ROUTING_KEY, hook.value.token, hook.value.channelId))) return failure("unknown channel", 404);
+  const known = await env.USER.getByName(hook.value.token.userKey).receiveGoogleHook(hook.value.channelId, hook.value.state);
+  return known ? new Response(null, { status: 200 }) : failure("unknown channel", 404);
 }
 
 function fakeProvider(env: Env, respond: () => Promise<Response> | Response): Promise<Response> | Response {

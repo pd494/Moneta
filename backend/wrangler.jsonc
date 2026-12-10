@@ -8,6 +8,7 @@
       "vars": {
         "MONETA_ENV": "dev",
         "ROUTING_KEY": "dev-routing-key-not-a-secret",
+        "PUBLIC_BASE": "http://localhost:8787",
         "VAULT_KEY": "ZGV2LXZhdWx0LWtleS1ub3QtYS1zZWNyZXQtMzJieSE=",
         "GOOGLE_AUTHORIZE_URL": "http://localhost:8787/fake/oauth/google/authorize",
         "GOOGLE_TOKEN_URL": "http://localhost:8787/fake/oauth/google/token",
@@ -52,6 +53,7 @@
         "LINEAR_AUTHORIZE_URL": "https://linear.app/oauth/authorize",
         "LINEAR_TOKEN_URL": "https://api.linear.app/oauth/token",
         "LINEAR_API_URL": "https://api.linear.app/graphql",
+        "PUBLIC_BASE": "https://moneta-staging.workers.dev",
         "GOOGLE_TOKEN_URL": "https://oauth2.googleapis.com/token",
         "MICROSOFT_TOKEN_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
         "GOOGLE_CALENDAR_API_BASE": "https://www.googleapis.com/calendar/v3",
@@ -79,6 +81,7 @@
         "LINEAR_AUTHORIZE_URL": "https://linear.app/oauth/authorize",
         "LINEAR_TOKEN_URL": "https://api.linear.app/oauth/token",
         "LINEAR_API_URL": "https://api.linear.app/graphql",
+        "PUBLIC_BASE": "https://api.moneta.app",
         "GOOGLE_TOKEN_URL": "https://oauth2.googleapis.com/token",
         "MICROSOFT_TOKEN_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
         "GOOGLE_CALENDAR_API_BASE": "https://www.googleapis.com/calendar/v3",
