@@ -1,6 +1,6 @@
 import Foundation
 
-package enum JSON: Codable {
+package enum JSON: Codable, Equatable {
     case object([String: JSON])
     case array([JSON])
     case string(String)
