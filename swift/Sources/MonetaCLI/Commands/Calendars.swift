@@ -182,7 +182,7 @@ struct FreeBusyCommand: AsyncParsableCommand {
     @Option(help: "Defaults to your Google time zone setting.") var timeZone: TimeZone?
 
     func run() async throws {
-        let zone = if let timeZone { timeZone } else { try await moneta.timeZone() }
+        let zone = try await moneta.timeZone(timeZone)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
         let start = try from.map { try date($0, in: zone) } ?? .now

@@ -83,3 +83,42 @@ extension FreeBusy {
         return lines
     }
 }
+
+extension Event.Time {
+    func text(in zone: TimeZone) -> String {
+        switch self {
+        case .day(let day): day.text
+        case .moment(let date, _): date.formatted(in: zone)
+        }
+    }
+
+    var zoneText: String {
+        if case .moment(_, let zone?) = self { zone } else { "-" }
+    }
+}
+
+extension Event {
+    func line(in zone: TimeZone) -> String {
+        [id, start.text(in: zone), end.text(in: zone), summary ?? "(no title)"].joined(separator: "\t")
+    }
+
+    func lines(in zone: TimeZone) -> [String] {
+        var lines = [
+            "id\t\(id)",
+            "calendar\t\(calendar ?? "-")",
+            "title\t\(summary ?? "(no title)")",
+            "start\t\(start.text(in: zone))\t\(start.zoneText)",
+            "end\t\(end.text(in: zone))\t\(end.zoneText)",
+        ]
+        let optional = [
+            ("status", status), ("location", location), ("description", description), ("recurringEventId", recurringEventId),
+            ("iCalUID", iCalUID), ("link", htmlLink),
+        ]
+        for (name, value) in optional {
+            if let value { lines.append("\(name)\t\(value)") }
+        }
+        for rule in recurrence ?? [] { lines.append("recurrence\t\(rule)") }
+        if let original = originalStartTime { lines.append("originalStart\t\(original.text(in: zone))") }
+        return lines
+    }
+}

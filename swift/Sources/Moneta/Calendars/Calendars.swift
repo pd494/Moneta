@@ -86,7 +86,8 @@ extension Moneta {
         try await google("GET", "colors", as: Palette.self)
     }
 
-    package func timeZone() async throws -> TimeZone {
+    package func timeZone(_ chosen: TimeZone? = nil) async throws -> TimeZone {
+        if let chosen { return chosen }
         let setting = try await google("GET", "users/me/settings/timezone", as: Setting.self)
         guard let zone = TimeZone(identifier: setting.value) else { throw HTTPError(200, "unknown time zone \(setting.value)") }
         return zone
