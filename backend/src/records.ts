@@ -4,6 +4,7 @@ import {
   type Json,
   type PatchAck,
   type PatchId,
+  type RecordChanges,
   type RecordKind,
   type RecordPatch,
   type Seq,
@@ -133,11 +134,20 @@ export class Records {
     return this.storage.transactionSync(() => patches.map((patch) => ({ patchId: patch.patchId, seq: this.applyOne(patch, now) })));
   }
 
-  since(since: Seq): ChangesResponse {
-    const { seq, tombstone_floor: floor } = this.sql.exec<{ seq: number; tombstone_floor: number }>("SELECT seq, tombstone_floor FROM record_meta WHERE id = 1").one();
-    if (since > 0 && since < floor) return { resync: true };
+  currentSeq(): Seq {
+    return this.sql.exec<{ seq: number }>("SELECT seq FROM record_meta WHERE id = 1").one().seq as Seq;
+  }
+
+  changesAfter(since: Seq): RecordChanges {
+    const seq = this.currentSeq();
     const rows = this.sql.exec<StoredRow>(`SELECT ${RECORD_COLUMNS} FROM records WHERE seq > ? ORDER BY seq`, since).toArray();
-    return { seq: seq as Seq, records: rows.map(readRecord) };
+    return { seq, records: rows.map(readRecord) };
+  }
+
+  since(since: Seq): ChangesResponse {
+    const { tombstone_floor: floor } = this.sql.exec<{ tombstone_floor: number }>("SELECT tombstone_floor FROM record_meta WHERE id = 1").one();
+    if (since > 0 && since < floor) return { resync: true };
+    return this.changesAfter(since);
   }
 
   private applyOne(patch: RecordPatch, now: number): Seq {

@@ -1,8 +1,10 @@
 import {
+  formatSessionToken,
   parseDevSessionRequest,
   parsePatches,
   parseSince,
   parseSessionToken,
+  parseSocketToken,
   userKeyFromDigest,
   type ClientConfig,
   type Identity,
@@ -28,6 +30,7 @@ const routes = new Map<string, Route>([
   ["GET /v1/me", (request, env) => asUser(request, env, async (user) => Response.json(await user.me()))],
   ["POST /v1/records/patches", postPatches],
   ["GET /v1/records", getRecords],
+  ["GET /v1/socket", openSocket],
   ["POST /v1/dev/session", devSession],
 ]);
 
@@ -68,6 +71,15 @@ async function asUser(request: Request, env: Env, run: (user: PendingUser) => Pr
     if (error instanceof Error && error.message === UNAUTHORIZED_MESSAGE) return failure("invalid session", 401);
     throw error;
   }
+}
+
+function openSocket(request: Request, env: Env): Promise<Response> | Response {
+  if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return failure("websocket upgrade required", 426);
+  const token = parseSocketToken(request.headers.get("authorization"), new URL(request.url).searchParams.get("token"));
+  if (!token.ok) return failure(token.error, 401);
+  const headers = new Headers(request.headers);
+  headers.set("authorization", `Bearer ${formatSessionToken(token.value)}`);
+  return env.USER.getByName(token.value.userKey).fetch(new Request(request, { headers }));
 }
 
 async function devSession(request: Request, env: Env): Promise<Response> {

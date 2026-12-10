@@ -27,7 +27,18 @@ export interface PatchAck {
   seq: Seq;
 }
 
-export type ChangesResponse = { seq: Seq; records: StoredRecord[] } | { resync: true };
+export type RecordChanges = { seq: Seq; records: StoredRecord[] };
+export type ChangesResponse = RecordChanges | { resync: true };
+
+export type AccountId = Brand<string, "AccountId">;
+export type RemoteCalendarId = Brand<string, "RemoteCalendarId">;
+
+export type SocketMessage =
+  | { type: "hello"; seq: Seq }
+  | ({ type: "records" } & RecordChanges)
+  | { type: "calendarsDirty"; accountId: AccountId; calendars: RemoteCalendarId[] | "list" }
+  | { type: "resync" }
+  | { type: "accountNeedsReauth"; accountId: AccountId };
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -75,6 +86,11 @@ export function parseSessionToken(authorization: string | null): ParseResult<Ses
   const [, userKey, secret] = match ?? [];
   if (userKey === undefined || secret === undefined) return { ok: false, error: "malformed session token" };
   return { ok: true, value: { userKey: userKey as UserKey, secret } };
+}
+
+export function parseSocketToken(authorization: string | null, tokenParameter: string | null): ParseResult<SessionToken> {
+  if (authorization === null && tokenParameter !== null) return parseSessionToken(`Bearer ${tokenParameter}`);
+  return parseSessionToken(authorization);
 }
 
 export function parseStoredUser(row: { user_key: string; identity: string }): ParseResult<MeResponse> {

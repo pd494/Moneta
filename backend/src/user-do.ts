@@ -1,15 +1,18 @@
 import { DurableObject, RpcTarget } from "cloudflare:workers";
 import type { Env } from "./worker";
 import { Records, RECORD_MIGRATION_STATEMENTS } from "./records";
+import { Sockets } from "./sockets";
 import {
   formatSessionToken,
   newSessionSecret,
+  parseSessionToken,
   parseStoredUser,
   type Identity,
   type MeResponse,
   type PatchAck,
   type RecordPatch,
   type Seq,
+  type SocketMessage,
   type UserKey,
 } from "./protocol";
 
@@ -61,11 +64,13 @@ async function hashSecret(secret: string): Promise<ArrayBuffer> {
 export class UserDO extends DurableObject<Env> {
   private readonly sql: SqlStorage;
   private readonly records: Records;
+  private readonly sockets: Sockets;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.records = new Records(ctx.storage);
+    this.sockets = new Sockets(ctx);
     ctx.blockConcurrencyWhile(async () => {
       runMigrations(ctx.storage);
     });
@@ -81,13 +86,33 @@ export class UserDO extends DurableObject<Env> {
   }
 
   async authenticate(secret: string): Promise<AuthedUser> {
+    const profile = await this.profileFor(secret);
+    if (profile === null) throw new Error(UNAUTHORIZED_MESSAGE);
+    return new AuthedUser(profile, this.records, this.sockets);
+  }
+
+  override async fetch(request: Request): Promise<Response> {
+    const token = parseSessionToken(request.headers.get("authorization"));
+    if (!token.ok || (await this.profileFor(token.value.secret)) === null) return Response.json({ error: "invalid session" }, { status: 401 });
+    return this.sockets.accept(this.records.currentSeq());
+  }
+
+  broadcast(message: SocketMessage): void {
+    this.sockets.broadcast(message);
+  }
+
+  override webSocketMessage(socket: WebSocket): void {
+    this.sockets.rejectMessage(socket);
+  }
+
+  private async profileFor(secret: string): Promise<MeResponse | null> {
     const secretHash = await hashSecret(secret);
     const session = this.sql.exec("SELECT id FROM sessions WHERE secret_hash = ?", secretHash).toArray();
-    if (session.length === 0) throw new Error(UNAUTHORIZED_MESSAGE);
+    if (session.length === 0) return null;
     const row = this.sql.exec<{ user_key: string; identity: string }>("SELECT user_key, identity FROM user WHERE id = 1").one();
     const stored = parseStoredUser(row);
     if (!stored.ok) throw new Error(stored.error);
-    return new AuthedUser(stored.value, this.records);
+    return stored.value;
   }
 }
 
@@ -95,6 +120,7 @@ export class AuthedUser extends RpcTarget {
   constructor(
     private readonly profile: MeResponse,
     private readonly records: Records,
+    private readonly sockets: Sockets,
   ) {
     super();
   }
@@ -104,7 +130,11 @@ export class AuthedUser extends RpcTarget {
   }
 
   applyPatches(patches: RecordPatch[]): PatchAck[] {
-    return this.records.apply(patches, Date.now());
+    const before = this.records.currentSeq();
+    const acks = this.records.apply(patches, Date.now());
+    const changes = this.records.changesAfter(before);
+    if (changes.records.length > 0) this.sockets.broadcast({ type: "records", ...changes });
+    return acks;
   }
 
   changesSince(since: Seq): string {
