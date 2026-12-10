@@ -137,6 +137,26 @@ describe("applying patches", () => {
   });
 });
 
+describe("todo fields", () => {
+  it("stores priority, deadline and parentId, and clears them with null", async () => {
+    const session = await signIn();
+    const fields = { priority: "high", deadline: { at: 1700000000000 }, parentId: "t-0" };
+    await acks(session, [todo("a", { title: "child", ...fields })]);
+    expect((await changesSince(session, 0)).records[0]?.body).toEqual({ title: "child", ...fields });
+
+    await acks(session, [todo("b", { priority: null, deadline: null, parentId: null })]);
+    expect((await changesSince(session, 0)).records[0]?.body).toEqual({ title: "child", priority: null, deadline: null, parentId: null });
+  });
+
+  it.each([
+    ["an unknown priority", { priority: "urgent" }],
+    ["a malformed deadline", { deadline: { day: "2026-02-30" } }],
+    ["a malformed parentId", { parentId: "no spaces" }],
+  ])("returns 400 for %s", async (_name, fields) => {
+    expect((await postPatches(await signIn(), [todo("a", fields)])).status).toBe(400);
+  });
+});
+
 describe("deleting", () => {
   it("shows a tombstone to clients that pull since before the delete", async () => {
     const session = await signIn();
