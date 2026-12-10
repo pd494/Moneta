@@ -13,7 +13,7 @@ export const FAKE_GOOGLE_MIGRATIONS: readonly Migration[] = [
       `CREATE TABLE calendars (
          id TEXT PRIMARY KEY,
          calendar TEXT NOT NULL,
-         entry TEXT NOT NULL,
+         entry TEXT,
          epoch INTEGER NOT NULL
        )`,
       `CREATE TABLE events (
@@ -24,7 +24,13 @@ export const FAKE_GOOGLE_MIGRATIONS: readonly Migration[] = [
          recurring_event_id TEXT,
          PRIMARY KEY (calendar_id, id)
        )`,
-      `CREATE INDEX events_by_version ON events (calendar_id, version)`
+      `CREATE INDEX events_by_version ON events (calendar_id, version)`,
+      `CREATE TABLE acl (
+         calendar_id TEXT NOT NULL,
+         id TEXT NOT NULL,
+         body TEXT NOT NULL,
+         PRIMARY KEY (calendar_id, id)
+       )`,
     ],
   },
 ];
@@ -32,11 +38,11 @@ export const FAKE_GOOGLE_MIGRATIONS: readonly Migration[] = [
 export interface StoredCalendar {
   id: string;
   calendar: JsonObject;
-  entry: JsonObject;
+  entry: JsonObject | undefined;
   epoch: number;
 }
 
-type CalendarRow = { id: string; calendar: string; entry: string; epoch: number };
+type CalendarRow = { id: string; calendar: string; entry: string | null; epoch: number };
 type BodyRow = { body: string };
 
 function parseBody(row: BodyRow): JsonObject {
@@ -47,7 +53,7 @@ function parseCalendar(row: CalendarRow): StoredCalendar {
   return {
     id: row.id,
     calendar: JSON.parse(row.calendar) as JsonObject,
-    entry: JSON.parse(row.entry) as JsonObject,
+    entry: row.entry === null ? undefined : (JSON.parse(row.entry) as JsonObject),
     epoch: row.epoch,
   };
 }
@@ -55,7 +61,7 @@ function parseCalendar(row: CalendarRow): StoredCalendar {
 export class CalendarStore {
   private readonly sql: SqlStorage;
 
-  constructor(storage: DurableObjectStorage) {
+  constructor(private readonly storage: DurableObjectStorage) {
     this.sql = storage.sql;
   }
 
@@ -90,10 +96,17 @@ export class CalendarStore {
   }
 
   saveCalendar(stored: StoredCalendar): void {
-    const columns = [stored.id, JSON.stringify(stored.calendar), JSON.stringify(stored.entry), stored.epoch];
-    this.sql.exec("INSERT OR REPLACE INTO calendars (id, calendar, entry, epoch) VALUES (?, ?, ?, ?)", ...columns);
+    const entry = stored.entry === undefined ? null : JSON.stringify(stored.entry);
+    this.sql.exec("INSERT OR REPLACE INTO calendars (id, calendar, entry, epoch) VALUES (?, ?, ?, ?)", stored.id, JSON.stringify(stored.calendar), entry, stored.epoch);
   }
 
+  deleteCalendar(id: string): void {
+    this.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM calendars WHERE id = ?", id);
+      this.sql.exec("DELETE FROM events WHERE calendar_id = ?", id);
+      this.sql.exec("DELETE FROM acl WHERE calendar_id = ?", id);
+    });
+  }
 
   event(calendarId: string, id: string): JsonObject | undefined {
     const rows = this.sql.exec<BodyRow>("SELECT body FROM events WHERE calendar_id = ? AND id = ?", calendarId, id).toArray();
@@ -120,5 +133,22 @@ export class CalendarStore {
   exceptionsOf(calendarId: string, masterId: string): JsonObject[] {
     const query = "SELECT body FROM events WHERE calendar_id = ? AND recurring_event_id = ?";
     return this.sql.exec<BodyRow>(query, calendarId, masterId).toArray().map(parseBody);
+  }
+
+  aclRules(calendarId: string): JsonObject[] {
+    return this.sql.exec<BodyRow>("SELECT body FROM acl WHERE calendar_id = ? ORDER BY id", calendarId).toArray().map(parseBody);
+  }
+
+  aclRule(calendarId: string, id: string): JsonObject | undefined {
+    const rows = this.sql.exec<BodyRow>("SELECT body FROM acl WHERE calendar_id = ? AND id = ?", calendarId, id).toArray();
+    return rows[0] === undefined ? undefined : parseBody(rows[0]);
+  }
+
+  saveAclRule(calendarId: string, body: JsonObject): void {
+    this.sql.exec("INSERT OR REPLACE INTO acl (calendar_id, id, body) VALUES (?, ?, ?)", calendarId, String(body["id"]), JSON.stringify(body));
+  }
+
+  deleteAclRule(calendarId: string, id: string): void {
+    this.sql.exec("DELETE FROM acl WHERE calendar_id = ? AND id = ?", calendarId, id);
   }
 }
