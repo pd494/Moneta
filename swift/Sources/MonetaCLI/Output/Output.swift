@@ -185,3 +185,11 @@ extension FreeTimes {
         return lines
     }
 }
+
+extension AgendaDay {
+    func lines(in zone: TimeZone) -> [String] {
+        var lines = [date]
+        for event in events { lines.append("\t" + event.line(in: zone)) }
+        return lines
+    }
+}

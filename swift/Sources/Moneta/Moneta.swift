@@ -30,6 +30,11 @@ package actor Moneta {
         return minted.accessToken
     }
 
+    func googleAccountID() async throws -> String {
+        guard let account = try await accounts().first(where: { $0.kind == .google }) else { throw HTTPError(404, "no Google account is linked") }
+        return account.id
+    }
+
     func google(_ method: String, _ path: String, query: [String: String] = [:], body: JSON? = nil) async throws {
         _ = try await google(method, path, query: query, body: body, as: JSON.self)
     }
