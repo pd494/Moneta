@@ -62,7 +62,7 @@ function offsetMs(zone: string, instantMs: number): number {
   return wall - Math.floor(instantMs / 1000) * 1000;
 }
 
-function wallToInstant(wallMs: number, zone: string): number {
+export function wallToInstant(wallMs: number, zone: string): number {
   const guess = wallMs - offsetMs(zone, wallMs);
   return wallMs - offsetMs(zone, guess);
 }

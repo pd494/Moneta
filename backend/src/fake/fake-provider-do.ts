@@ -4,9 +4,14 @@ import type { Env } from "../worker";
 import { GoogleCalendarApi } from "./google-api";
 import { FakeChannels, type Ping } from "./google-channels";
 import { CalendarStore, FAKE_GOOGLE_MIGRATIONS } from "./google-store";
+import { GraphApi } from "./graph-api";
+import { FakeSubscriptions } from "./graph-subscriptions";
+import { FAKE_GRAPH_MIGRATIONS, GraphStore } from "./graph-store";
+import { errorResponse as graphErrorResponse, unauthorized } from "./graph-wire";
 import { GoogleError, badRequest, bearerToken, errorResponse, isRecord } from "./google-wire";
 
 export const FAKE_GOOGLE_CALENDAR_PATH = "/fake/google/calendar/v3/";
+export const FAKE_GRAPH_PATH = "/fake/graph/v1.0/";
 export const FAKE_GOOGLE_FAIL_NEXT_PATH = "/fake/google/_control/fail-next";
 
 function accountEmail(token: string): string {
@@ -17,6 +22,7 @@ export class FakeProviderDO extends DurableObject<Env> {
   private readonly api: GoogleCalendarApi;
   private readonly store: CalendarStore;
   private readonly channels: FakeChannels;
+  private readonly graph: GraphApi;
   private readonly queuedFailures: number[] = [];
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -24,13 +30,16 @@ export class FakeProviderDO extends DurableObject<Env> {
     this.store = new CalendarStore(ctx.storage);
     this.channels = new FakeChannels(ctx.storage.sql);
     this.api = new GoogleCalendarApi(this.store, this.channels);
+    const graphStore = new GraphStore(ctx.storage);
+    this.graph = new GraphApi(graphStore, new FakeSubscriptions(graphStore), `${env.PUBLIC_BASE}${FAKE_GRAPH_PATH.slice(0, -1)}`);
     ctx.blockConcurrencyWhile(async () => {
-      runMigrations(ctx.storage, FAKE_GOOGLE_MIGRATIONS);
+      runMigrations(ctx.storage, [...FAKE_GOOGLE_MIGRATIONS, ...FAKE_GRAPH_MIGRATIONS]);
     });
   }
 
   override async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
+    if (pathname.startsWith(FAKE_GRAPH_PATH)) return this.fetchGraph(request, pathname.slice(FAKE_GRAPH_PATH.length));
     if (pathname === FAKE_GOOGLE_FAIL_NEXT_PATH) return this.queueFailure(await request.json().catch(() => undefined));
     const token = bearerToken(request);
     if (token === undefined) return errorResponse(GoogleError.injected(401));
@@ -42,6 +51,17 @@ export class FakeProviderDO extends DurableObject<Env> {
       return await this.api.handle(request, pathname.slice(FAKE_GOOGLE_CALENDAR_PATH.length));
     } finally {
       this.deliver(this.channels.collect(this.store.drainTouched()));
+    }
+  }
+
+  private async fetchGraph(request: Request, path: string): Promise<Response> {
+    const token = bearerToken(request);
+    if (token === undefined) return graphErrorResponse(unauthorized());
+    this.graph.seed(accountEmail(token));
+    try {
+      return await this.graph.handle(request, path);
+    } finally {
+      this.ctx.waitUntil(this.graph.flush());
     }
   }
 

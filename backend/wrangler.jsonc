@@ -19,7 +19,7 @@
         "MICROSOFT_CLIENT_ID": "dev-microsoft-client",
         "MICROSOFT_CLIENT_SECRET": "dev-microsoft-secret",
         "GOOGLE_CALENDAR_API_BASE": "http://localhost:8787/fake/google/calendar/v3",
-        "GRAPH_API_BASE": "https://graph.microsoft.com/v1.0",
+        "GRAPH_API_BASE": "http://localhost:8787/fake/graph/v1.0",
         "GITHUB_AUTHORIZE_URL": "http://localhost:8787/fake/oauth/github/authorize",
         "GITHUB_TOKEN_URL": "http://localhost:8787/fake/oauth/github/token",
         "GITHUB_CLIENT_ID": "dev-github-client",

@@ -21,7 +21,7 @@ import {
   type UserKey,
 } from "./protocol";
 import { isGenuineChannelToken } from "./channels";
-import { routeFakeGoogle } from "./fake/fake-google-route";
+import { routeFakeProvider } from "./fake/fake-provider-route";
 import type { FakeProviderDO } from "./fake/fake-provider-do";
 import { UNAUTHORIZED_MESSAGE, type UserDO } from "./user-do";
 import { fakeAuthorize, fakeGithubEmails, fakeLinearGraphql } from "./fake/oauth-provider";
@@ -90,7 +90,7 @@ const paramRoutes: readonly { method: string; pattern: RegExp; handle: ParamRout
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url);
-    const fake = routeFakeGoogle(request, env, pathname);
+    const fake = routeFakeProvider(request, env, pathname);
     if (fake !== undefined) return fake;
     const route = routes.get(`${request.method} ${pathname}`);
     if (route !== undefined) return route(request, env);
