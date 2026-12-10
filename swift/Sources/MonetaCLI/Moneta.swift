@@ -1,0 +1,35 @@
+import ArgumentParser
+import Foundation
+import Moneta
+
+@main
+struct Root: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "moneta",
+        subcommands: [Auth.self, Accounts.self, Calendars.self, Colors.self, Settings.self, FreeBusyCommand.self]
+    )
+}
+
+func date(_ text: String, in zone: TimeZone) throws -> Date {
+    if let date = try? Date(text, strategy: .iso8601) { return date }
+    NSTimeZone.default = zone
+    let detector = try NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)
+    let range = NSRange(text.startIndex..., in: text)
+    guard let match = detector.firstMatch(in: text, range: range), match.range == range, let date = match.date else {
+        throw ValidationError("Cannot read \"\(text)\" as a date.")
+    }
+    if match.value(forKey: "timeIsSignificant") as? Bool != false { return date }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    return calendar.startOfDay(for: date)
+}
+
+extension Role: ExpressibleByArgument {}
+extension AccountKind: ExpressibleByArgument {}
+
+extension AclRule.Scope: ExpressibleByArgument {}
+extension Reminder: ExpressibleByArgument {}
+extension CalendarNotification.Kind: ExpressibleByArgument {}
+extension TimeZone: @retroactive ExpressibleByArgument {
+    public init?(argument: String) { self.init(identifier: argument) }
+}

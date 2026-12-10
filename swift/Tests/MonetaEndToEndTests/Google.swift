@@ -1,0 +1,67 @@
+import Foundation
+import Testing
+
+@testable import Moneta
+
+typealias Object = [String: Any]
+
+let hasSession = ProcessInfo.processInfo.environment["MONETA_SESSION_FILE"] != nil
+
+let testCalendar = "c02b2cda2eb0eb7c6f918b8fd082d5464f21f7c4ecb163690d201fb3fbd156e6@group.calendar.google.com"
+
+func request(_ method: String, _ url: URL, bearer: String, body: String? = nil) async throws -> (status: Int, object: Object) {
+    var request = URLRequest(url: url)
+    request.httpMethod = method
+    request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+    if let body {
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(body.utf8)
+    }
+    let (data, response) = try await URLSession.shared.data(for: request)
+    let object = data.isEmpty ? [:] : (try JSONSerialization.jsonObject(with: data) as? Object) ?? [:]
+    return ((response as? HTTPURLResponse)?.statusCode ?? 0, object)
+}
+
+func rejects<T>(_ status: Int, _ reason: String? = nil, _ run: () async throws -> T) async {
+    await #expect {
+        try await run()
+    } throws: {
+        ($0 as? HTTPError)?.status == status && (reason == nil || ($0 as? HTTPError)?.reason == reason)
+    }
+}
+
+struct Google {
+    let moneta: Moneta
+    let token: String
+    let backend: URL
+    let session: String
+
+    init() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        backend = try #require(environment["MONETA_BACKEND"].flatMap { URL(string: $0) })
+        session = try #require(Moneta.storedSession(file: environment["MONETA_SESSION_FILE"]))
+        let me = try await request("GET", backend.appending(path: "v1/me"), bearer: session).object
+        var account: String?
+        for entry in me["accounts"] as? [Object] ?? [] where entry["kind"] as? String == "google" {
+            account = entry["id"] as? String
+            break
+        }
+        let minted = try await request("POST", backend.appending(path: "v1/accounts/\(try #require(account))/token"), bearer: session).object
+        token = try #require(minted["accessToken"] as? String)
+        moneta = Moneta(backend: backend)
+    }
+
+    func call(_ method: String, _ path: String, body: String? = nil) async throws -> (status: Int, object: Object) {
+        try await request(method, URL(string: "https://www.googleapis.com/calendar/v3/" + path)!, bearer: token, body: body)
+    }
+
+    func items(_ path: String) async throws -> [Object] {
+        try await get(path)["items"] as? [Object] ?? []
+    }
+
+    func get(_ path: String) async throws -> Object {
+        let reply = try await call("GET", path)
+        try #require(reply.status == 200, "GET \(path) answered \(reply.status)")
+        return reply.object
+    }
+}
