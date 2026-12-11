@@ -100,18 +100,22 @@ struct Events: AsyncParsableCommand {
 
     struct Search: AsyncParsableCommand {
         @OptionGroup var out: Output
-        @Argument var query: String
+        @Argument var query: String?
         @Option var calendar: [String] = []
         @Option var from: String?
         @Option var to: String?
         @Option var timeZone: TimeZone?
+        @Option(help: "Keep events with a guest or organizer whose email or name contains this.") var who: String?
+        @Option(name: .customLong("where"), help: "Keep events whose location contains this.") var place: String?
+        @Option(help: "Drop events whose title, description or location contains this.") var without: String?
         @Flag(help: "Show events you declined.") var showDeclined = false
 
         func run() async throws {
             let zone = try await moneta.timeZone(timeZone)
             let start = try from.map { try date($0, in: zone) }
             let end = try to.map { try date($0, in: zone) }
-            let events = try await moneta.events(in: calendar, from: start, to: end, matching: query, showDeclined: showDeclined)
+            let found = try await moneta.events(in: calendar, from: start, to: end, matching: query, showDeclined: showDeclined)
+            let events = found.filter(EventFilter(who: who, place: place, without: without).matches)
             try out.emit(events, events.map { $0.line(in: zone) })
         }
     }

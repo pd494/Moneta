@@ -943,4 +943,44 @@ struct EventsTests {
             #expect(starts == ["2032-02-29", "2033-02-28", "2034-02-28"])
         }
     }
+
+    @Test func searchFiltersKeepWhatGoogleHoldsForGuestsPlacesAndText() async throws {
+        try await google.scoped { made in
+            let token = "zebrafish\(Int.random(in: 100_000...999_999))"
+            let plan = try await google.create(
+                made, "Moneta e2e \(token) plan", start: at("2041-05-06 09:00", la),
+                edit { $0.guests = ["Alice.Filter@example.com"]; $0.meet = false; $0.location = "Room Ünï 9" })
+            let retro = try await google.create(
+                made, "Moneta e2e \(token) retro", start: at("2041-05-06 11:00", la),
+                edit { $0.guests = ["bob.filter@example.com"]; $0.meet = false; $0.location = "Hall"; $0.description = "SecretWord inside" })
+            let other = try await google.create(made, "Moneta e2e \(token) solo", start: at("2041-05-06 13:00", la))
+            let window = (from: at("2041-05-06", la), to: at("2041-05-07", la))
+
+            func found(matching text: String? = token, _ filter: EventFilter) async throws -> [String] {
+                let events = try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to, matching: text)
+                return events.filter(filter.matches).map(\.id)
+            }
+
+            #expect(try await found(EventFilter()) == [plan.id, retro.id, other.id])
+            #expect(try await found(EventFilter(who: "", place: "", without: "")) == [plan.id, retro.id, other.id])
+            let twice = try await google.moneta.events(in: [testCalendar, testCalendar], from: window.from, to: window.to, matching: token)
+            #expect(twice.map(\.id) == [plan.id, retro.id, other.id])
+            #expect(try await found(EventFilter(who: "ALICE.filter")) == [plan.id])
+            #expect(try await found(EventFilter(who: "bob")) == [retro.id])
+            #expect(try await found(EventFilter(who: "example.com")) == [plan.id, retro.id])
+            #expect(try await found(EventFilter(place: "room ÜNÏ")) == [plan.id])
+            #expect(try await found(EventFilter(who: "example.com", place: "hall")) == [retro.id])
+            #expect(try await found(EventFilter(without: "secretword")) == [plan.id, other.id])
+            #expect(try await found(EventFilter(without: "RETRO")) == [plan.id, other.id])
+            #expect(try await found(EventFilter(place: "room", without: "hall")) == [plan.id])
+            #expect(try await found(matching: nil, EventFilter(who: "filter")) == [plan.id, retro.id])
+            #expect(try await found(matching: nil, EventFilter(without: token)).isEmpty)
+
+            let theirs = try await google.get(google.eventPath() + "?singleEvents=true&q=alice.filter@example.com")
+            #expect((theirs["items"] as? [Object])?.compactMap { $0["id"] as? String } == [plan.id])
+            let stored = try await google.event(retro.id)
+            #expect(value(stored, "description") == "SecretWord inside")
+            #expect(value(stored, "location") == "Hall")
+        }
+    }
 }

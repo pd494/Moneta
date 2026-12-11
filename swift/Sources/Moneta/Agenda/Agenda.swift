@@ -29,12 +29,17 @@ package struct AgendaDay: Encodable {
 
 extension Moneta {
     package func agenda(_ view: AgendaView, around date: Date, in zone: TimeZone, showDeclined: Bool) async throws -> [AgendaDay] {
-        var calendar = Calendar.gregorian(zone)
-        let weekStart = try await google("GET", "users/me/settings/weekStart", as: Setting.self)
-        calendar.firstWeekday = Int(weekStart.value)! + 1
+        let calendar = try await weekCalendar(in: zone)
         let days = view.days(around: date, in: calendar)
         let found = try await events(in: [], from: calendar.adding(days: -1, to: days[0]), to: calendar.adding(days: 2, to: days.last!))
         return bucket(found, into: days, calendar, showDeclined: showDeclined)
+    }
+
+    func weekCalendar(in zone: TimeZone) async throws -> Calendar {
+        var calendar = Calendar.gregorian(zone)
+        let weekStart = try await google("GET", "users/me/settings/weekStart", as: Setting.self)
+        calendar.firstWeekday = Int(weekStart.value)! + 1
+        return calendar
     }
 }
 

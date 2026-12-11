@@ -195,3 +195,17 @@ extension AgendaDay {
         [date] + events.map { "\t" + $0.line(in: zone) }
     }
 }
+
+extension Insights {
+    var lines: [String] {
+        func text(_ hours: Double) -> String { String(format: "%.2f", hours) }
+        var lines = [
+            "meetings\t\(text(meetingHours))", "1:1\t\(text(oneOnOneHours))", "3+ guests\t\(text(groupHours))",
+            "focus\t\(text(focusHours))", "need to respond\t\(text(needResponseHours))",
+        ]
+        for (kind, shares) in [("color", colors), ("person", people)] {
+            for share in shares { lines.append("\(kind)\t\(oneLine(share.name))\t\(text(share.hours))") }
+        }
+        return lines
+    }
+}

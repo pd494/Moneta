@@ -57,7 +57,8 @@ package struct EventEdit {
 extension Moneta {
     package func events(in calendars: [String], from: Date? = nil, to: Date? = nil, matching text: String? = nil, shared: String? = nil, deleted: Bool = false, showDeclined: Bool = true
     ) async throws -> [Event] {
-        var ids = calendars
+        var ids: [String] = []
+        for id in calendars where !ids.contains(id) { ids.append(id) }
         if ids.isEmpty {
             for entry in try await self.calendars() where entry.selected == true { ids.append(entry.id) }
         }

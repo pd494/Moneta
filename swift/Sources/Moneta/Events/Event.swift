@@ -77,7 +77,7 @@ package struct Event: Codable {
 
     package struct Attendee: Codable {
         private enum CodingKeys: String, CodingKey {
-            case email, displayName, responseStatus, optional, organizer, comment, additionalGuests
+            case email, displayName, responseStatus, optional, organizer, comment, additionalGuests, resource
             case me = "self"
         }
 
@@ -88,6 +88,7 @@ package struct Event: Codable {
         package var organizer: Bool?
         package var comment: String?
         package var additionalGuests: Int?
+        package var resource: Bool?
         package var me: Bool?
 
         func has(_ address: String) -> Bool { email.caseInsensitiveCompare(address) == .orderedSame }
