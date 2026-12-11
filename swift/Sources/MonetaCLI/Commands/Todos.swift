@@ -62,7 +62,7 @@ struct Todos: AsyncParsableCommand {
         @Argument var id: String
 
         func run() async throws {
-            try await moneta.unblock(try await moneta.todo(id))
+            try await moneta.unblock([try await moneta.todo(id)])
             try out.emit(["unscheduled": id], ["unscheduled \(id)"])
         }
     }

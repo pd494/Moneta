@@ -81,7 +81,7 @@ struct Issues: AsyncParsableCommand {
 
         func run() async throws {
             let issue = try await moneta.issue(issue)
-            if let todo = try await moneta.todo(of: issue) { try await moneta.unblock(todo) }
+            if let todo = try await moneta.todo(of: issue) { try await moneta.unblock([todo]) }
             try out.emit(["unscheduled": issue.id], ["unscheduled \(issue.id)"])
         }
     }

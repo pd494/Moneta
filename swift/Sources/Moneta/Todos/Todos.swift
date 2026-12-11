@@ -60,12 +60,9 @@ extension Moneta {
     package func deleteTodoList(_ id: String) async throws {
         let list = try await todoList(id)
         guard list.id != "inbox" else { throw HTTPError(400, "Inbox cannot be deleted") }
-        var patches: [JSON] = []
-        for todo in try await records("todo", as: Todo.self) where todo.listId == list.id {
-            try await unblock(todo)
-            patches.append(remove("todo", todo.id))
-        }
-        try await write(patches + [remove("list", list.id)])
+        let todos = try await records("todo", as: Todo.self).filter { $0.listId == list.id }
+        try await unblock(todos)
+        try await write(todos.map { remove("todo", $0.id) } + [remove("list", list.id)])
     }
 
     package func todo(_ id: String) async throws -> Todo {
@@ -170,12 +167,9 @@ extension Moneta {
 
     package func deleteTodo(_ id: String) async throws {
         let all = try await records("todo", as: Todo.self)
-        var patches: [JSON] = []
-        for todo in [try find(id, in: all)] + subtodos(of: id, in: all) {
-            try await unblock(todo)
-            patches.append(remove("todo", todo.id))
-        }
-        try await write(patches)
+        let todos = [try find(id, in: all)] + subtodos(of: id, in: all)
+        try await unblock(todos)
+        try await write(todos.map { remove("todo", $0.id) })
     }
 
     private func edit(_ id: String, in all: [Todo], change: (inout Todo) async throws -> Void) async throws -> (Todo, [JSON]) {

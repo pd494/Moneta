@@ -13,7 +13,7 @@ extension Moneta {
         let existing = try await blocks(todo).first
         var edit = edit
         edit.title = todo.title
-        edit.properties = ["monetaTodo": todo.id, "monetaDone": todo.completedAt == nil ? "" : "true"]
+        edit.properties = ["monetaTodo": todo.id, "monetaBlock": "1", "monetaDone": todo.completedAt == nil ? "" : "true"]
         if edit.allDay == true {
             edit.end = edit.start
         } else if existing?.start.isDay ?? true {
@@ -25,15 +25,20 @@ extension Moneta {
     }
 
     package func blocks(_ todo: Todo) async throws -> [Event] {
-        var writable: [String] = []
-        for entry in try await calendars() where entry.accessRole == .owner || entry.accessRole == .writer {
-            writable.append(entry.id)
-        }
-        return try await events(in: writable, shared: "monetaTodo=\(todo.id)")
+        try await blocks(of: [todo])
     }
 
-    package func unblock(_ todo: Todo) async throws {
-        for block in try await blocks(todo) {
+    func blocks(of todos: [Todo]) async throws -> [Event] {
+        guard !todos.isEmpty else { return [] }
+        let writable = try await calendars().filter { $0.accessRole == .owner || $0.accessRole == .writer }.map(\.id)
+        guard !writable.isEmpty else { return [] }
+        let ids = Set(todos.map(\.id))
+        let filter = todos.count == 1 ? "monetaTodo=\(todos[0].id)" : "monetaBlock=1"
+        return try await events(in: writable, shared: filter).filter { ids.contains($0.extendedProperties?["shared"]?["monetaTodo"] ?? "") }
+    }
+
+    package func unblock(_ todos: [Todo]) async throws {
+        for block in try await blocks(of: todos) {
             try await deleteEvent(block.id, in: block.calendar!)
         }
     }
