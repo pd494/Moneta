@@ -68,12 +68,18 @@ package func send<T: Decodable>(
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)
     }
-    let (data, response) = try await URLSession.shared.data(for: request, delegate: KeepBearer())
-    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-    guard (200..<300).contains(status) else {
+    var attempt = 0
+    while true {
+        let (data, response) = try await URLSession.shared.data(for: request, delegate: KeepBearer())
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if (200..<300).contains(status) {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return try decoder.decode(type, from: data.isEmpty ? Data("null".utf8) : data)
+        }
         let failure = try? JSONDecoder().decode(JSON.self, from: data)
         let detail = failure?["error"]
-        throw HTTPError(
+        let error = HTTPError(
             status,
             detail?["message"]?.string ?? detail?.string ?? failure?["message"]?.string ?? failure?["errors"]?[0]?["message"]?.string
                 ?? "unexpected response",
@@ -81,8 +87,14 @@ package func send<T: Decodable>(
                 ?? (failure?["message"] == nil ? nil : failure?["errors"]?[0]?["message"]?.string),
             provider: provider
         )
+        guard let wait = rateLimitWait(status, error.reason, attempt: attempt, retryAfter: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")) else { throw error }
+        try await Task.sleep(for: wait + .milliseconds(Int.random(in: 0..<1000)))
+        attempt += 1
     }
-    let decoder = JSONDecoder()
-    decoder.dateDecodingStrategy = .iso8601
-    return try decoder.decode(type, from: data.isEmpty ? Data("null".utf8) : data)
+}
+
+func rateLimitWait(_ status: Int, _ reason: String?, attempt: Int, retryAfter: String? = nil) -> Duration? {
+    let limited = status == 429 ? reason != "quotaExceeded" : status == 403 && ["rateLimitExceeded", "userRateLimitExceeded"].contains(reason)
+    guard attempt < 6, limited else { return nil }
+    return .seconds(min(max(1 << attempt, retryAfter.flatMap { Int($0) } ?? 0), 60))
 }
