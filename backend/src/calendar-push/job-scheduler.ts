@@ -1,9 +1,10 @@
-import type { ChannelId, SubscriptionId } from "../core/protocol";
+import type { ChannelId, DeviceToken, SubscriptionId } from "../core/protocol";
 
-interface JobPayloads {
+export interface JobPayloads {
   renewChannel: { channelId: ChannelId };
   renewSubscription: { subscriptionId: SubscriptionId };
   dailyCleanup: Record<string, never>;
+  pushDevice: { token: DeviceToken; type: string };
 }
 
 type JobKind = keyof JobPayloads;
@@ -40,6 +41,7 @@ const keyOf: { [K in JobKind]: (payload: JobPayloads[K]) => string } = {
   renewChannel: (payload) => payload.channelId,
   renewSubscription: (payload) => payload.subscriptionId,
   dailyCleanup: () => "",
+  pushDevice: (payload) => payload.token,
 };
 
 export class Jobs {

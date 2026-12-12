@@ -29,7 +29,10 @@
         "LINEAR_TOKEN_URL": "https://api.linear.app/oauth/token",
         "LINEAR_CLIENT_ID": "dev-linear-client",
         "LINEAR_CLIENT_SECRET": "dev-linear-secret",
-        "LINEAR_API_URL": "https://api.linear.app/graphql"
+        "LINEAR_API_URL": "https://api.linear.app/graphql",
+        "APNS_BASE": "https://api.push.apple.com",
+        "APNS_SANDBOX_BASE": "https://api.sandbox.push.apple.com",
+        "APNS_BUNDLE_IDS": "com.pd494.moneta"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]
@@ -50,7 +53,10 @@
         "GITHUB_API_BASE": "https://api.github.com",
         "LINEAR_AUTHORIZE_URL": "https://linear.app/oauth/authorize",
         "LINEAR_TOKEN_URL": "https://api.linear.app/oauth/token",
-        "LINEAR_API_URL": "https://api.linear.app/graphql"
+        "LINEAR_API_URL": "https://api.linear.app/graphql",
+        "APNS_BASE": "https://api.push.apple.com",
+        "APNS_SANDBOX_BASE": "https://api.sandbox.push.apple.com",
+        "APNS_BUNDLE_IDS": "com.pd494.moneta"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [
@@ -74,7 +80,10 @@
         "GITHUB_API_BASE": "https://api.github.com",
         "LINEAR_AUTHORIZE_URL": "https://linear.app/oauth/authorize",
         "LINEAR_TOKEN_URL": "https://api.linear.app/oauth/token",
-        "LINEAR_API_URL": "https://api.linear.app/graphql"
+        "LINEAR_API_URL": "https://api.linear.app/graphql",
+        "APNS_BASE": "https://api.push.apple.com",
+        "APNS_SANDBOX_BASE": "https://api.sandbox.push.apple.com",
+        "APNS_BUNDLE_IDS": "com.pd494.moneta"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]

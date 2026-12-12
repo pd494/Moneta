@@ -77,7 +77,7 @@ describe("broadcast", () => {
     await first.next();
     await second.next();
 
-    await env.USER.getByName(userKeyOf(session)).broadcast(fixture as SocketMessage);
+    await env.USER.getByName(userKeyOf(session)).broadcast(fixture as SocketMessage, null);
 
     expect(await first.next()).toEqual(fixture);
     expect(await second.next()).toEqual(fixture);

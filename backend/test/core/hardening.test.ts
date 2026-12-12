@@ -26,6 +26,7 @@ describe("request body limits", () => {
   it.each([
     ["/v1/dev/session", false],
     ["/v1/dev/accounts", true],
+    ["/v1/devices", true],
     ["/v1/oauth/github/link-ticket", true],
     [`/v1/accounts/${"a".repeat(32)}/watch`, true],
     ["/v1/records/patches", true],
@@ -57,7 +58,7 @@ describe("request body limits", () => {
 });
 
 describe("body reads", () => {
-  it.each(["/v1/records/patches", "/v1/dev/accounts", "/v1/oauth/github/link-ticket"])("checks the session before it reads the body on %s", async (path) => {
+  it.each(["/v1/records/patches", "/v1/devices", "/v1/dev/accounts", "/v1/oauth/github/link-ticket"])("checks the session before it reads the body on %s", async (path) => {
     expect((await post(path, padded(4 * MB))).status).toBe(401);
   });
 });
