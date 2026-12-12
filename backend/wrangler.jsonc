@@ -1,0 +1,35 @@
+{
+  "name": "moneta",
+  "main": "src/core/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "env": {
+    "dev": {
+      "vars": {
+        "MONETA_ENV": "dev",
+        "ROUTING_KEY": "dev-routing-key-not-a-secret"
+      },
+      "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]
+    },
+    "staging": {
+      "name": "moneta-staging",
+      "vars": {
+        "MONETA_ENV": "staging"
+      },
+      "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["UserDO"] },
+        { "tag": "v2", "new_sqlite_classes": ["FakeProviderDO"] },
+        { "tag": "v3", "deleted_classes": ["FakeProviderDO"] }
+      ]
+    },
+    "production": {
+      "vars": {
+        "MONETA_ENV": "production"
+      },
+      "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]
+    }
+  }
+}
