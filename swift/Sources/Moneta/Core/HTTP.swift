@@ -2,15 +2,19 @@ import Foundation
 
 package struct HTTPError: LocalizedError {
     package let status: Int
+    package let reason: String?
     package let message: String
+    package let provider: String?
 
-    package init(_ status: Int, _ message: String) {
+    package init(_ status: Int, _ message: String, reason: String? = nil, provider: String? = nil) {
         self.status = status
+        self.reason = reason
         self.message = message
+        self.provider = provider
     }
 
     package var errorDescription: String? {
-        printable("\(status) \(message)")
+        printable("\(provider.map { $0 + ": " } ?? "")\(status) \(reason.map { $0 + ": " } ?? "")\(message)")
     }
 }
 
@@ -41,13 +45,34 @@ private final class KeepBearer: NSObject, URLSessionTaskDelegate {
     }
 }
 
+private let retryLimit = 6
+private let longestRetryWait = 60
+private let retryJitterMilliseconds = 1000
+
 private struct BackendFailure: Decodable {
     let error: String
 }
 
-package func send<T: Decodable>(_ method: String, _ url: URL, bearer: String?, body: JSON? = nil, as type: T.Type) async throws -> T {
+private struct GoogleFailure: Decodable {
+    struct Detail: Decodable {
+        let message: String
+        let status: String?
+        let errors: [Reason]?
+    }
+
+    struct Reason: Decodable {
+        let reason: String
+    }
+
+    let error: Detail
+}
+
+package func send<T: Decodable>(
+    _ method: String, _ url: URL, query: [String: String] = [:], bearer: String?, provider: String? = nil, body: JSON? = nil,
+    as type: T.Type
+) async throws -> T {
     try requireSecure(url)
-    var request = URLRequest(url: url)
+    var request = URLRequest(url: withQuery(url, query))
     request.httpMethod = method
     request.cachePolicy = .reloadIgnoringLocalCacheData
     if let bearer { request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
@@ -56,17 +81,46 @@ package func send<T: Decodable>(_ method: String, _ url: URL, bearer: String?, b
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)
     }
-    let (data, response) = try await URLSession.shared.data(for: request, delegate: KeepBearer())
-    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-    guard (200..<300).contains(status) else { throw failure(status, data) }
-    let decoder = JSONDecoder()
-    decoder.dateDecodingStrategy = .iso8601
-    return try decoder.decode(type, from: data.isEmpty ? Data("null".utf8) : data)
+    var attempt = 0
+    while true {
+        let (data, response) = try await URLSession.shared.data(for: request, delegate: KeepBearer())
+        let http = response as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        if (200..<300).contains(status) {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return try decoder.decode(type, from: data.isEmpty ? Data("null".utf8) : data)
+        }
+        let error = failure(status, data, provider: provider)
+        let retryAfter = http?.value(forHTTPHeaderField: "Retry-After")
+        guard let wait = rateLimitWait(status, error.reason, attempt: attempt, retryAfter: retryAfter) else { throw error }
+        try await Task.sleep(for: wait + .milliseconds(Int.random(in: 0..<retryJitterMilliseconds)))
+        attempt += 1
+    }
 }
 
-func failure(_ status: Int, _ data: Data) -> HTTPError {
-    if let backend = try? JSONDecoder().decode(BackendFailure.self, from: data) {
-        return HTTPError(status, backend.error)
+func withQuery(_ url: URL, _ query: [String: String]) -> URL {
+    if query.isEmpty { return url }
+    var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+    components.queryItems = (components.queryItems ?? []) + query.map { URLQueryItem(name: $0, value: $1) }
+    components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+    return components.url!
+}
+
+func failure(_ status: Int, _ data: Data, provider: String? = nil) -> HTTPError {
+    let decoder = JSONDecoder()
+    if let google = try? decoder.decode(GoogleFailure.self, from: data) {
+        let reason = google.error.errors?.first?.reason ?? google.error.status
+        return HTTPError(status, google.error.message, reason: reason, provider: provider)
     }
-    return HTTPError(status, String(decoding: data, as: UTF8.self))
+    if let backend = try? decoder.decode(BackendFailure.self, from: data) {
+        return HTTPError(status, backend.error, provider: provider)
+    }
+    return HTTPError(status, String(decoding: data, as: UTF8.self), provider: provider)
+}
+
+func rateLimitWait(_ status: Int, _ reason: String?, attempt: Int, retryAfter: String? = nil) -> Duration? {
+    let limited = status == 429 ? reason != "quotaExceeded" : status == 403 && ["rateLimitExceeded", "userRateLimitExceeded"].contains(reason)
+    guard attempt < retryLimit, limited else { return nil }
+    return .seconds(min(max(1 << attempt, retryAfter.flatMap { Int($0) } ?? 0), longestRetryWait))
 }

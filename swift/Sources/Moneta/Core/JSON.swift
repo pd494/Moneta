@@ -37,5 +37,9 @@ package enum JSON: Codable, Equatable, ExpressibleByDictionaryLiteral {
         }
     }
 
+    package init(_ value: some Encodable) throws {
+        self = try JSONDecoder().decode(JSON.self, from: JSONEncoder().encode(value))
+    }
+
     package init(dictionaryLiteral elements: (String, JSON)...) { self = .object(Dictionary(elements) { $1 }) }
 }
