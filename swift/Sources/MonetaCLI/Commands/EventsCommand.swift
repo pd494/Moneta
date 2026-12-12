@@ -93,6 +93,9 @@ struct Events: AsyncParsableCommand {
         @Option var from: String?
         @Option var to: String?
         @Option(help: "Show times in this zone, and read --from and --to in it. Default: your Google zone.") var timeZone: TimeZone?
+        @Option(help: "Keep events with a guest or organizer whose email or name contains this.") var who: String?
+        @Option(name: .customLong("where"), help: "Keep events whose location contains this.") var place: String?
+        @Option(help: "Drop events whose title, description or location contains this.") var without: String?
         @Flag(help: "Show events you declined.") var showDeclined = false
         @Flag(help: "Show deleted events, to find an id for restore.") var deleted = false
 
@@ -107,6 +110,7 @@ struct Events: AsyncParsableCommand {
                 end = end ?? Calendar.gregorian(zone).adding(days: 7, to: start!)
             }
             var events = try await moneta.events(in: calendar, from: start, to: end, matching: query, deleted: deleted, showDeclined: showDeclined)
+            events.removeAll { !$0.matches(who: who, place: place, without: without) }
             if deleted { events.removeAll { $0.status != "cancelled" } }
             try out.emit(events, events.map { $0.line(in: zone) })
         }

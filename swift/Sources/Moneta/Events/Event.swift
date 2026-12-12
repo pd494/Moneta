@@ -163,6 +163,21 @@ package struct Event: Codable {
     package var declined: Bool {
         attendees?.contains { $0.me == true && $0.responseStatus == .declined } == true
     }
+
+    package func matches(who: String? = nil, place: String? = nil, without: String? = nil) -> Bool {
+        if let who, !who.isEmpty {
+            var names = [organizer?.email, organizer?.displayName]
+            for guest in attendees ?? [] { names += [guest.email, guest.displayName] }
+            if !names.contains(where: { contains($0, who) }) { return false }
+        }
+        if let place, !place.isEmpty, !contains(location, place) { return false }
+        if let without, !without.isEmpty, [summary, description, location].contains(where: { contains($0, without) }) { return false }
+        return true
+    }
+}
+
+private func contains(_ text: String?, _ part: String) -> Bool {
+    text?.range(of: part, options: [.caseInsensitive, .diacriticInsensitive]) != nil
 }
 
 extension DateComponents {

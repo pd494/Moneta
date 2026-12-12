@@ -7,7 +7,7 @@ import Moneta
 struct Root: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "moneta",
-        subcommands: [Auth.self, Accounts.self, Calendars.self, Colors.self, Settings.self, FreeBusyCommand.self, Events.self, Contacts.self, FindTime.self, Issues.self, Todos.self, Lists.self, Agenda.self, CaptureCommand.self]
+        subcommands: [Auth.self, Accounts.self, Calendars.self, Colors.self, Settings.self, FreeBusyCommand.self, Events.self, Contacts.self, FindTime.self, Issues.self, Todos.self, Lists.self, Agenda.self, InsightsCommand.self, CaptureCommand.self]
     )
 }
 
