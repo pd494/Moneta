@@ -9,14 +9,14 @@ type Row = { kind: RecordKind; id: string; body: string; seq: Seq; deleted_at: n
 export class Records {
   constructor(
     private readonly storage: DurableObjectStorage,
-    private readonly broadcast: (message: SocketMessage) => void,
+    private readonly broadcast: (message: SocketMessage, writerSession: string) => void,
   ) {}
 
-  apply(patches: readonly RecordPatch[], now: number): PatchAck[] {
+  apply(patches: readonly RecordPatch[], now: number, writerSession: string): PatchAck[] {
     const before = this.currentSeq();
     const acks = this.storage.transactionSync(() => patches.map((patch) => ({ patchId: patch.patchId, seq: this.applyOne(patch, now) })));
     const records = this.rowsAfter(before);
-    if (records.length > 0) this.broadcast({ type: "records", seq: this.currentSeq(), records });
+    if (records.length > 0) this.broadcast({ type: "records", seq: this.currentSeq(), records }, writerSession);
     return acks;
   }
 

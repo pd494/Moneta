@@ -24,6 +24,13 @@ export type AccountId = Brand<string, "AccountId">;
 export type RemoteCalendarId = Brand<string, "RemoteCalendarId">;
 export type ChannelId = Brand<string, "ChannelId">;
 export type SubscriptionId = Brand<string, "SubscriptionId">;
+export type DeviceToken = Brand<string, "DeviceToken">;
+
+export interface Device {
+  token: DeviceToken;
+  environment: "sandbox" | "production";
+  bundleId: string;
+}
 
 export interface GoogleHook {
   channelId: ChannelId;
@@ -72,6 +79,7 @@ export interface SessionRequest {
 
 const BEARER_SCHEME = "bearer";
 const AUTHORIZATION_PATTERN = /^(\S+) mt_([0-9a-f]{64})\.([A-Za-z0-9_-]{43})$/;
+const DEVICE_TOKEN_PATTERN = /^[0-9a-f]{32,200}$/;
 const RECORD_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 const DEV_IDENTITY_PATTERN = /^dev:[A-Za-z0-9._-]{1,64}$/;
 const LINK_TICKET_PATTERN = /^([0-9a-f]{64})\.([A-Za-z0-9_-]{43})$/;
@@ -327,4 +335,20 @@ export function parseGraphNotifications(body: unknown): ParseResult<GraphNotific
     if (notification !== undefined) notifications.push(notification);
   }
   return { ok: true, value: notifications };
+}
+
+export function parseDeviceToken(raw: string): ParseResult<DeviceToken> {
+  const token = raw.toLowerCase();
+  if (!DEVICE_TOKEN_PATTERN.test(token)) return { ok: false, error: "token must be 32 to 200 hex characters" };
+  return { ok: true, value: token as DeviceToken };
+}
+
+export function parseDevice(body: unknown): ParseResult<Device> {
+  if (!isJsonObject(body)) return { ok: false, error: "body must be an object" };
+  const { environment, bundleId } = body;
+  const token = parseDeviceToken(typeof body["token"] === "string" ? body["token"] : "");
+  if (!token.ok) return token;
+  if (environment !== "sandbox" && environment !== "production") return { ok: false, error: "environment must be sandbox or production" };
+  if (typeof bundleId !== "string") return { ok: false, error: "bundleId must be a string" };
+  return { ok: true, value: { token: token.value, environment, bundleId } };
 }

@@ -6,6 +6,8 @@ import {
   isJsonObject,
   parseAccountId,
   parseDevSessionRequest,
+  parseDevice,
+  parseDeviceToken,
   parseGoogleHook,
   parseGraphNotifications,
   parseGrantRequest,
@@ -54,6 +56,12 @@ export interface Env {
   LINEAR_CLIENT_ID: string;
   LINEAR_CLIENT_SECRET: string;
   LINEAR_API_URL: string;
+  APNS_BASE: string;
+  APNS_SANDBOX_BASE: string;
+  APNS_TEAM_ID: string | undefined;
+  APNS_KEY_ID: string | undefined;
+  APNS_KEY: string | undefined;
+  APNS_BUNDLE_IDS: string;
 }
 
 type Route = (request: Request, env: Env) => Promise<Response> | Response;
@@ -78,6 +86,7 @@ const routes = new Map<string, Route>([
   })],
   ["POST /v1/records/patches", postPatches],
   ["GET /v1/records", getRecords],
+  ["POST /v1/devices", postDevice],
   ["GET /v1/socket", openSocket],
   ["POST /v1/hooks/google", postGoogleHook],
   ["POST /v1/hooks/graph", postGraphHook],
@@ -89,6 +98,7 @@ const paramRoutes: readonly { method: string; pattern: RegExp; handle: ParamRout
   { method: "POST", pattern: /^\/v1\/accounts\/([^/]+)\/token$/, handle: mintToken },
   { method: "POST", pattern: /^\/v1\/accounts\/([^/]+)\/watch$/, handle: watchAccount },
   { method: "POST", pattern: /^\/v1\/accounts\/([^/]+)\/confirm$/, handle: confirmAccount },
+  { method: "DELETE", pattern: /^\/v1\/devices\/([^/]+)$/, handle: deleteDevice },
   { method: "DELETE", pattern: /^\/v1\/accounts\/([^/]+)$/, handle: deleteAccount },
   { method: "GET", pattern: /^\/v1\/oauth\/([^/]+)\/start$/, handle: oauthStart },
   { method: "POST", pattern: /^\/v1\/oauth\/([^/]+)\/link-ticket$/, handle: oauthLinkTicket },
@@ -248,6 +258,25 @@ function watchAccount(request: Request, env: Env, rawId: string): Promise<Respon
     if (!calendars.ok) return failure(calendars.error, 400);
     const result = await user.watch(id.value, calendars.value);
     return result.ok ? Response.json({ calendars: result.calendars }) : refusal(result.reason);
+  });
+}
+
+function postDevice(request: Request, env: Env): Promise<Response> {
+  return asUser(request, env, async (user) => {
+    const device = parseDevice(await readJson(request));
+    if (!device.ok) return failure(device.error, 400);
+    if (!env.APNS_BUNDLE_IDS.split(",").includes(device.value.bundleId)) return failure("bundleId is not allowed", 400);
+    if (!(await user.registerDevice(device.value))) return failure("device limit reached", 409);
+    return Response.json({ device: device.value });
+  });
+}
+
+function deleteDevice(request: Request, env: Env, rawToken: string): Promise<Response> {
+  const token = parseDeviceToken(rawToken);
+  return asUser(request, env, async (user) => {
+    if (!token.ok) return failure(token.error, 400);
+    await user.removeDevice(token.value);
+    return new Response(null, { status: 204 });
   });
 }
 

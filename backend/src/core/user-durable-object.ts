@@ -5,6 +5,7 @@ import { Vault, VAULT_MIGRATION_STATEMENTS } from "../auth/token-vault";
 import { Channels, CHANNEL_MIGRATION_STATEMENTS } from "../calendar-push/google-channels";
 import { GraphSubscriptions, GRAPH_SUBSCRIPTION_MIGRATION_STATEMENTS } from "../calendar-push/graph-subscriptions";
 import { JOB_MIGRATION_STATEMENTS, Jobs } from "../calendar-push/job-scheduler";
+import { DEVICE_MIGRATION_STATEMENTS, Push } from "../push/device-push";
 import { Records } from "../sync/todo-records";
 import {
   formatLinkTicket,
@@ -16,6 +17,8 @@ import {
   type AccountKind,
   type AccountSummary,
   type ChannelId,
+  type Device,
+  type DeviceToken,
   type GraphNotification,
   type Identity,
   type MintResult,
@@ -88,6 +91,18 @@ const MIGRATIONS = [
        )`,
     ],
   },
+  {
+    version: 9,
+    statements: [
+      `CREATE TABLE devices (
+         token TEXT PRIMARY KEY,
+         platform TEXT NOT NULL CHECK (platform IN ('ios', 'macos')),
+         environment TEXT NOT NULL CHECK (environment IN ('sandbox', 'production')),
+         bundle_id TEXT NOT NULL,
+         last_pushed_at INTEGER NOT NULL DEFAULT 0
+       )`,
+    ],
+  },
   { version: 10, statements: ["DROP TABLE issue_links"] },
   { version: 11, statements: ["ALTER TABLE jobs ADD COLUMN version INTEGER NOT NULL DEFAULT 0"] },
   {
@@ -121,6 +136,7 @@ const MIGRATIONS = [
       `INSERT INTO jobs (id, kind, run_at, payload, attempts) VALUES ('dailyCleanup:', 'dailyCleanup', unixepoch() * 1000 + ${DAY_MS}, '{}', 0)`,
     ],
   },
+  { version: 19, statements: DEVICE_MIGRATION_STATEMENTS },
 ];
 
 const SESSION_IDLE_MS = 90 * DAY_MS;
@@ -149,22 +165,25 @@ export class UserDO extends DurableObject<Env> {
   private readonly jobs: Jobs;
   private readonly channels: Channels;
   private readonly graphSubscriptions: GraphSubscriptions;
+  private readonly push: Push;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
-    this.records = new Records(ctx.storage, (message) => this.broadcast(message));
+    this.records = new Records(ctx.storage, (message, writerSession) => this.broadcast(message, writerSession));
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     const userKey = (): UserKey => this.storedProfile().userKey;
     this.linkTickets = new LinkTickets(this.sql);
-    this.vault = new Vault(this.sql, env, userKey, (accountId) => this.broadcast({ type: "accountNeedsReauth", accountId }));
+    this.vault = new Vault(this.sql, env, userKey, (accountId) => this.broadcast({ type: "accountNeedsReauth", accountId }, null));
     this.jobs = new Jobs(ctx.storage, {
       renewChannel: ({ channelId }) => this.channels.renew(channelId),
       renewSubscription: ({ subscriptionId }) => this.graphSubscriptions.renew(subscriptionId),
       dailyCleanup: async () => this.cleanUp(Date.now()),
+      pushDevice: (job) => this.push.deliver(job),
     });
-    this.channels = new Channels(ctx.storage, this.jobs, env, userKey, this.vault, (message) => this.broadcast(message));
-    this.graphSubscriptions = new GraphSubscriptions(ctx.storage, this.jobs, env, userKey, this.vault, (message) => this.broadcast(message));
+    this.channels = new Channels(ctx.storage, this.jobs, env, userKey, this.vault, (message) => this.broadcast(message, null));
+    this.graphSubscriptions = new GraphSubscriptions(ctx.storage, this.jobs, env, userKey, this.vault, (message) => this.broadcast(message, null));
+    this.push = new Push(ctx.storage, this.jobs, env);
     if (this.hasUserTable()) void ctx.blockConcurrencyWhile(() => this.migrate());
   }
 
@@ -200,12 +219,14 @@ export class UserDO extends DurableObject<Env> {
     const session = await this.profileFor(secret);
     if (session === null) return null;
     return new AuthedUser(
+      session.id,
       session.profile,
       this.records,
       this.vault,
       this.linkTickets,
       this.channels,
       this.graphSubscriptions,
+      this.push,
       () => this.deleteSession(session.id),
       () => this.deleteAllSessions(),
     );
@@ -221,9 +242,13 @@ export class UserDO extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  broadcast(message: SocketMessage): void {
+  broadcast(message: SocketMessage, writerSession: string | null): void {
+    const sockets = this.ctx.getWebSockets();
+    const quietSessions = new Set(sockets.flatMap((socket) => this.ctx.getTags(socket)));
+    if (writerSession !== null) quietSessions.add(writerSession);
+    this.push.notify(message.type, quietSessions).catch((error: unknown) => console.error("scheduling pushes failed", error));
     const payload = JSON.stringify(message);
-    for (const socket of this.ctx.getWebSockets()) socket.send(payload);
+    for (const socket of sockets) socket.send(payload);
   }
 
   override webSocketMessage(socket: WebSocket): void {
@@ -274,20 +299,21 @@ export class UserDO extends DurableObject<Env> {
   private cleanUp(now: number): number {
     this.records.forgetAppliedPatches(now);
     this.vault.discardExpiredPending(now);
-    this.closeSockets(this.sql.exec<{ id: string }>("DELETE FROM sessions WHERE last_used_at < ? RETURNING id", now - SESSION_IDLE_MS));
+    this.endSessions(this.sql.exec<{ id: string }>("DELETE FROM sessions WHERE last_used_at < ? RETURNING id", now - SESSION_IDLE_MS));
     return now + DAY_MS;
   }
 
   private deleteSession(id: string): void {
-    this.closeSockets(this.sql.exec<{ id: string }>("DELETE FROM sessions WHERE id = ? RETURNING id", id));
+    this.endSessions(this.sql.exec<{ id: string }>("DELETE FROM sessions WHERE id = ? RETURNING id", id));
   }
 
   private deleteAllSessions(): void {
-    this.closeSockets(this.sql.exec<{ id: string }>("DELETE FROM sessions RETURNING id"));
+    this.endSessions(this.sql.exec<{ id: string }>("DELETE FROM sessions RETURNING id"));
   }
 
-  private closeSockets(endedSessions: Iterable<{ id: string }>): void {
+  private endSessions(endedSessions: Iterable<{ id: string }>): void {
     for (const { id } of endedSessions) {
+      this.push.unregisterSession(id);
       for (const socket of this.ctx.getWebSockets(id)) socket.close(POLICY_VIOLATION, "session ended");
     }
   }
@@ -314,12 +340,14 @@ export class UserDO extends DurableObject<Env> {
 
 export class AuthedUser extends RpcTarget {
   constructor(
+    private readonly sessionId: string,
     private readonly profile: UserProfile,
     private readonly records: Records,
     private readonly vault: Vault,
     private readonly linkTickets: LinkTickets,
     private readonly channels: Channels,
     private readonly graphSubscriptions: GraphSubscriptions,
+    private readonly push: Push,
     private readonly endSession: () => void,
     private readonly endAllSessions: () => void,
   ) {
@@ -369,7 +397,15 @@ export class AuthedUser extends RpcTarget {
   }
 
   applyPatches(patches: RecordPatch[]): PatchAck[] {
-    return this.records.apply(patches, Date.now());
+    return this.records.apply(patches, Date.now(), this.sessionId);
+  }
+
+  registerDevice(device: Device): boolean {
+    return this.push.register(device, this.sessionId);
+  }
+
+  removeDevice(token: DeviceToken): void {
+    this.push.unregister(token);
   }
 
   changesSince(since: Seq): string {
