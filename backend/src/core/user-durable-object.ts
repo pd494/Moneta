@@ -1,12 +1,19 @@
 import { DurableObject, RpcTarget } from "cloudflare:workers";
 import type { Env } from "./worker";
+import { LinkTickets, LINK_TICKET_MIGRATION_STATEMENTS, SIGN_IN_CHALLENGE_MIGRATION_STATEMENTS, type SignInRedemption } from "../auth/account-link-tickets";
+import { Vault, VAULT_MIGRATION_STATEMENTS } from "../auth/token-vault";
 import { Records } from "../sync/todo-records";
 import {
+  formatLinkTicket,
   formatSessionToken,
   hashSecret,
   newSessionSecret,
   parseSessionToken,
+  type AccountId,
+  type AccountKind,
+  type AccountSummary,
   type Identity,
+  type MintResult,
   type PatchAck,
   type RecordPatch,
   type Seq,
@@ -56,6 +63,8 @@ const MIGRATIONS = [
       `INSERT INTO record_meta (id, seq, tombstone_floor) VALUES (1, 0, 0)`,
     ],
   },
+  { version: 4, statements: VAULT_MIGRATION_STATEMENTS },
+  { version: 5, statements: LINK_TICKET_MIGRATION_STATEMENTS },
   {
     version: 8,
     statements: [
@@ -73,12 +82,29 @@ const MIGRATIONS = [
     version: 13,
     statements: ["ALTER TABLE sessions ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0", "UPDATE sessions SET last_used_at = unixepoch() * 1000"],
   },
+  {
+    version: 14,
+    statements: [
+      `CREATE TABLE pending_accounts (
+         id TEXT PRIMARY KEY,
+         kind TEXT NOT NULL,
+         email TEXT NOT NULL,
+         refresh_ciphertext BLOB NOT NULL,
+         refresh_iv BLOB NOT NULL,
+         created_at INTEGER NOT NULL
+       )`,
+    ],
+  },
+  { version: 15, statements: ["ALTER TABLE pending_accounts ADD COLUMN code_hash BLOB"] },
   { version: 16, statements: ["ALTER TABLE record_meta DROP COLUMN tombstone_floor"] },
+  { version: 17, statements: SIGN_IN_CHALLENGE_MIGRATION_STATEMENTS },
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SESSION_IDLE_MS = 90 * DAY_MS;
 const POLICY_VIOLATION = 1008;
+
+export type OpenSessionResult = { ok: true; session: string } | { ok: false; reason: Exclude<SignInRedemption, "redeemed"> };
 
 export function runMigrations(storage: DurableObjectStorage): void {
   const { sql } = storage;
@@ -96,12 +122,17 @@ export function runMigrations(storage: DurableObjectStorage): void {
 export class UserDO extends DurableObject<Env> {
   private readonly sql: SqlStorage;
   private readonly records: Records;
+  private readonly vault: Vault;
+  private readonly linkTickets: LinkTickets;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.records = new Records(ctx.storage, (message) => this.broadcast(message));
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    const userKey = (): UserKey => this.storedProfile().userKey;
+    this.linkTickets = new LinkTickets(this.sql);
+    this.vault = new Vault(this.sql, env, userKey, (accountId) => this.broadcast({ type: "accountNeedsReauth", accountId }));
     if (this.hasUserTable()) runMigrations(ctx.storage);
   }
 
@@ -110,10 +141,29 @@ export class UserDO extends DurableObject<Env> {
     return this.startSession();
   }
 
+  async signInCode(userKey: UserKey, identity: Identity, kind: AccountKind, email: string, refreshToken: string, challenge: string): Promise<string> {
+    this.register(userKey, identity);
+    await this.vault.store(kind, email, refreshToken);
+    return formatLinkTicket({ userKey, secret: await this.linkTickets.issueSignInCode(challenge) });
+  }
+
+  async openSession(secret: string, verifier: string): Promise<OpenSessionResult> {
+    if (!this.hasUserTable()) return { ok: false, reason: "invalidCode" };
+    const redemption = await this.linkTickets.redeemSignInCode(secret, verifier);
+    if (redemption !== "redeemed") return { ok: false, reason: redemption };
+    return { ok: true, session: await this.startSession() };
+  }
+
+  async holdGrant(kind: AccountKind, email: string, refreshToken: string): Promise<{ id: AccountId; code: string }> {
+    const secret = newSessionSecret();
+    const id = await this.vault.hold(kind, email, refreshToken, await hashSecret(secret));
+    return { id, code: formatLinkTicket({ userKey: this.storedProfile().userKey, secret }) };
+  }
+
   async authenticate(secret: string): Promise<AuthedUser | null> {
     const session = await this.profileFor(secret);
     if (session === null) return null;
-    return new AuthedUser(session.profile, this.records, () => this.deleteSession(session.id), () => this.deleteAllSessions());
+    return new AuthedUser(session.profile, this.records, this.vault, this.linkTickets, () => this.deleteSession(session.id), () => this.deleteAllSessions());
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -133,6 +183,10 @@ export class UserDO extends DurableObject<Env> {
 
   override webSocketMessage(socket: WebSocket): void {
     socket.close(POLICY_VIOLATION, "clients send only pings");
+  }
+
+  async redeemLinkTicket(secret: string, provider: AccountKind): Promise<boolean> {
+    return this.hasUserTable() && this.linkTickets.redeem(secret, provider);
   }
 
   private register(userKey: UserKey, identity: Identity): void {
@@ -189,6 +243,8 @@ export class AuthedUser extends RpcTarget {
   constructor(
     private readonly profile: UserProfile,
     private readonly records: Records,
+    private readonly vault: Vault,
+    private readonly linkTickets: LinkTickets,
     private readonly endSession: () => void,
     private readonly endAllSessions: () => void,
   ) {
@@ -203,8 +259,28 @@ export class AuthedUser extends RpcTarget {
     this.endAllSessions();
   }
 
-  me(): UserProfile {
-    return this.profile;
+  me(): UserProfile & { accounts: AccountSummary[] } {
+    return { ...this.profile, accounts: this.vault.list() };
+  }
+
+  storeGrant(kind: AccountKind, email: string, refreshToken: string): Promise<AccountId> {
+    return this.vault.store(kind, email, refreshToken);
+  }
+
+  async issueLinkTicket(provider: AccountKind): Promise<string> {
+    return formatLinkTicket({ userKey: this.profile.userKey, secret: await this.linkTickets.issue(provider) });
+  }
+
+  async confirmAccount(account: AccountId, secret: string): Promise<boolean> {
+    return this.vault.confirm(account, await hashSecret(secret));
+  }
+
+  mintToken(account: AccountId): Promise<MintResult> {
+    return this.vault.mint(account);
+  }
+
+  removeAccount(account: AccountId): void {
+    this.vault.remove(account);
   }
 
   applyPatches(patches: RecordPatch[]): PatchAck[] {
