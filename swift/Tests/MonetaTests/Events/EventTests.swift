@@ -65,3 +65,19 @@ func plan(_ edit: EventEdit, current: Event? = nil, zone: TimeZone = newYork) th
     #expect(times.end["timeZone"]?.string.flatMap { TimeZone(identifier: $0) } == TimeZone(identifier: "UTC"))
     #expect(times.end["dateTime"]?.string == "2027-05-02T14:00:00Z")
 }
+
+@Test func searchFiltersMatchLikeGoogleIgnoringCaseAndAccents() throws {
+    let event = try decode(
+        Event.self,
+        #"{"id":"a","start":\#(timed("2041-03-04 09:00")),"end":\#(timed("2041-03-04 10:00")),"summary":"Résumé review","description":"Weekly STANDUP notes","location":"Room 4, Café Uno","organizer":{"email":"boss@example.com","displayName":"Dana Boss"},"attendees":[{"email":"sam@example.com","displayName":"Sam Lee"}]}"#)
+    let bare = try decode(Event.self, #"{"id":"b","start":\#(timed("2041-03-04 09:00")),"end":\#(timed("2041-03-04 10:00"))}"#)
+    for who in ["SAM@example", "lee", "boss@", "dana b"] { #expect(event.matches(who: who), "\(who)") }
+    #expect(!event.matches(who: "alex"))
+    #expect(!bare.matches(who: "sam"))
+    #expect(event.matches(place: "cafe"))
+    #expect(!event.matches(place: "room 5"))
+    for text in ["resume", "standup", "café"] { #expect(!event.matches(without: text), "\(text)") }
+    #expect(event.matches(without: "lunch"))
+    #expect(!event.matches(who: "sam", place: "hall"))
+    #expect(bare.matches(who: "", place: "", without: ""))
+}

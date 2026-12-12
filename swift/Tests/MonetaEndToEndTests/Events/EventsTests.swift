@@ -472,4 +472,22 @@ struct EventsTests {
             #expect(exported.contains("ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;CN=\"Moneta test\":mailto:\(testCalendar)\r\n"))
         }
     }
+
+    @Test func searchFiltersMatchTheGuestsPlaceAndTextGoogleHolds() async throws {
+        try await google.scoped { made in
+            let token = "zebrafish\(Int.random(in: 100_000...999_999))"
+            let plan = try await google.create(
+                made, "Moneta e2e \(token) plan", start: at("2041-05-06 09:00", la),
+                edit { $0.guests = ["Alice.Filter@example.com"]; $0.meet = false; $0.location = "Room Ünï 9" })
+            _ = try await google.create(
+                made, "Moneta e2e \(token) retro", start: at("2041-05-06 11:00", la),
+                edit { $0.guests = ["bob.filter@example.com"]; $0.meet = false; $0.location = "Hall"; $0.description = "SecretWord inside" })
+            let events = try await google.moneta.events(in: [testCalendar], from: at("2041-05-06", la), to: at("2041-05-07", la), matching: token)
+
+            #expect(events.count == 2)
+            #expect(events.filter { $0.matches(who: "ALICE.filter") }.map(\.id) == [plan.id])
+            #expect(events.filter { $0.matches(place: "room UNI") }.map(\.id) == [plan.id])
+            #expect(events.filter { $0.matches(without: "secretword") }.map(\.id) == [plan.id])
+        }
+    }
 }
