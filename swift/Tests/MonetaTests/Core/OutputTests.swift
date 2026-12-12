@@ -9,6 +9,10 @@ import Testing
     #expect(textLine("a\tb\nc\r\nd\u{2028}e\u{1B}f") == "a\tb\\nc\\nd\\nef")
 }
 
+@Test func aFreeTextFieldKeepsNewlinesAndTabsVisible() {
+    #expect(textLine(field("a\nb\r\nc\td")) == "a\\nb\\nc\\td")
+}
+
 @Test func jsonOutputEscapesControlCharactersAndKeepsTheValue() throws {
     let title = "a\u{01}b\u{7F}c\u{85}d\u{9B}e\nf"
     let text = try jsonText(["title": title])

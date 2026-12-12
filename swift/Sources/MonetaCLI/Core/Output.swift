@@ -51,6 +51,10 @@ extension CalendarListEntry {
     }
 }
 
+extension Contact {
+    var line: String { [email, field(name ?? "-"), photo?.absoluteString ?? "-"].joined(separator: "\t") }
+}
+
 extension Reminder {
     var text: String { "\(method.rawValue):\(minutes)" }
 }
@@ -85,6 +89,22 @@ extension FreeBusy {
             }
         }
         return lines
+    }
+}
+
+extension Event.Time {
+    func text(in zone: TimeZone) -> String {
+        switch self {
+        case .day(let day): day.text
+        case .moment(let date, _): date.formatted(in: zone)
+        }
+    }
+}
+
+extension Event {
+    func line(in zone: TimeZone) -> String {
+        let title = field(summary ?? "(no title)") + (status == "cancelled" ? " (cancelled" + (recurringEventId.map { " series " + $0 } ?? "") + ")" : "")
+        return "\(id)\t\(start.text(in: zone))\t\(end.text(in: zone))\t\(title)"
     }
 }
 

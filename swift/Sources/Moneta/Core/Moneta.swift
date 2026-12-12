@@ -5,6 +5,7 @@ package actor Moneta {
     let sessionFile: String?
     var session: Result<String?, any Error>
     var tokens: [AccountKind: (value: String, expires: Date)] = [:]
+    var contactsWarm = false
 
     package init(backend: URL, sessionFile: String? = ProcessInfo.processInfo.environment["MONETA_SESSION_FILE"]) {
         self.backend = backend
@@ -12,8 +13,11 @@ package actor Moneta {
         session = Result { try Self.storedSession(file: sessionFile) }
     }
 
-    func google<T: Decodable>(_ method: String, _ path: String, query: [String: String] = [:], body: JSON? = nil, as type: T.Type) async throws -> T {
-        try await send(method, URL(string: "https://www.googleapis.com/calendar/v3/" + path)!, query: query, bearer: accessToken(for: .google), provider: "Google", body: body, as: type)
+    func google<T: Decodable>(
+        _ method: String, _ path: String, query: [String: String] = [:], body: JSON? = nil,
+        base: String = "https://www.googleapis.com/calendar/v3/", as type: T.Type
+    ) async throws -> T {
+        try await send(method, URL(string: base + path)!, query: query, bearer: accessToken(for: .google), provider: "Google", body: body, as: type)
     }
 
     func accessToken(for kind: AccountKind) async throws -> String {

@@ -181,7 +181,7 @@ struct Window: ParsableArguments {
     @Option(help: "Defaults to your Google time zone setting.") var timeZone: TimeZone?
 
     func resolve() async throws -> (zone: TimeZone, start: Date, end: Date) {
-        let zone = if let timeZone { timeZone } else { try await moneta.timeZone() }
+        let zone = try await chosenOrGoogleZone(timeZone)
         var start = Date.now
         if let from { start = try await date(from, in: zone) }
         var end = Calendar.gregorian(zone).adding(days: defaultWindowDays, to: start)

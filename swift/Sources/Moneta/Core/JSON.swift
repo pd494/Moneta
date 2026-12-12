@@ -41,5 +41,17 @@ package enum JSON: Codable, Equatable, ExpressibleByDictionaryLiteral {
         self = try JSONDecoder().decode(JSON.self, from: JSONEncoder().encode(value))
     }
 
+    package subscript(key: String) -> JSON? {
+        if case .object(let object) = self { object[key] } else { nil }
+    }
+
+    package subscript(index: Int) -> JSON? {
+        if case .array(let array) = self, array.indices.contains(index) { array[index] } else { nil }
+    }
+
+    package var string: String? {
+        if case .string(let value) = self { value } else { nil }
+    }
+
     package init(dictionaryLiteral elements: (String, JSON)...) { self = .object(Dictionary(elements) { $1 }) }
 }

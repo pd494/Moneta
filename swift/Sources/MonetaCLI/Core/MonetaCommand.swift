@@ -7,8 +7,13 @@ import Moneta
 struct Root: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "moneta",
-        subcommands: [Auth.self, Accounts.self, Calendars.self, Colors.self, Settings.self, FreeBusyCommand.self, FindTime.self]
+        subcommands: [Auth.self, Accounts.self, Calendars.self, Colors.self, Settings.self, FreeBusyCommand.self, Events.self, Contacts.self, FindTime.self]
     )
+}
+
+func chosenOrGoogleZone(_ chosen: TimeZone?) async throws -> TimeZone {
+    if let chosen { return chosen }
+    return try await moneta.timeZone()
 }
 
 func date(_ text: String, in zone: TimeZone, now: Date = .now) async throws -> Date {
@@ -40,6 +45,7 @@ private func parseDate(_ text: String, in zone: TimeZone, now: Date) async throw
 }
 
 extension Role: ExpressibleByArgument {}
+extension Notify: ExpressibleByArgument {}
 extension AccountKind: ExpressibleByArgument {}
 extension AclRule.Scope: ExpressibleByArgument {}
 extension Reminder: ExpressibleByArgument {}
@@ -48,4 +54,20 @@ extension Hours: ExpressibleByArgument {}
 extension CalendarNotification.Kind: ExpressibleByArgument {}
 extension TimeZone: @retroactive ExpressibleByArgument {
     public init?(argument: String) { self.init(identifier: argument) }
+}
+
+extension Event.Visibility: ExpressibleByArgument {}
+extension Event.AutoDecline: ExpressibleByArgument {}
+extension Event.ChatStatus: ExpressibleByArgument {}
+extension Event.Kind: ExpressibleByArgument {}
+extension Event.WorkingPlace: ExpressibleByArgument {}
+extension Event.Availability: EnumerableFlag {}
+extension Event.Response: EnumerableFlag {
+    package static func name(for value: Self) -> NameSpecification {
+        switch value {
+        case .accepted: .customLong("accept")
+        case .declined: .customLong("decline")
+        default: .long
+        }
+    }
 }

@@ -23,6 +23,20 @@ func request(_ method: String, _ url: URL, bearer: String, body: String? = nil) 
     return ((response as? HTTPURLResponse)?.statusCode ?? 0, object)
 }
 
+func rejects<T>(_ status: Int, _ reason: String? = nil, _ run: () async throws -> T) async {
+    await #expect {
+        try await run()
+    } throws: {
+        ($0 as? HTTPError)?.status == status && (reason == nil || ($0 as? HTTPError)?.reason == reason)
+    }
+}
+
+actor Made {
+    var ids: [String] = []
+
+    func add(_ id: String) { ids.append(id) }
+}
+
 struct Google {
     let moneta: Moneta
     let token: String
@@ -37,8 +51,10 @@ struct Google {
         token = try await moneta.accessToken(for: .google)
     }
 
-    func call(_ method: String, _ path: String, body: String? = nil) async throws -> (status: Int, object: Object) {
-        try await request(method, URL(string: "https://www.googleapis.com/calendar/v3/" + path)!, bearer: token, body: body)
+    func call(
+        _ method: String, _ path: String, body: String? = nil, base: String = "https://www.googleapis.com/calendar/v3/"
+    ) async throws -> (status: Int, object: Object) {
+        try await request(method, URL(string: base + path)!, bearer: token, body: body)
     }
 
     func items(_ path: String) async throws -> [Object] {
@@ -51,9 +67,51 @@ struct Google {
         }
     }
 
-    func get(_ path: String) async throws -> Object {
-        let reply = try await call("GET", path)
+    func get(_ path: String, base: String = "https://www.googleapis.com/calendar/v3/") async throws -> Object {
+        let reply = try await call("GET", path, base: base)
         try #require(reply.status == 200, "GET \(path) answered \(reply.status)")
         return reply.object
+    }
+
+    func eventPath(_ id: String? = nil, in calendar: String = testCalendar) -> String {
+        "calendars/\(moneta.segment(calendar))/events" + (id.map { "/\(moneta.segment($0))" } ?? "")
+    }
+
+    func event(_ id: String, in calendar: String = testCalendar, zone: String? = nil) async throws -> Object {
+        try await get(eventPath(id, in: calendar) + (zone.map { "?timeZone=\(moneta.segment($0))" } ?? ""))
+    }
+
+    func stable(_ id: String) async throws -> NSDictionary {
+        var object = try await event(id)
+        for key in ["etag", "updated", "sequence"] { object[key] = nil }
+        return NSDictionary(dictionary: object)
+    }
+
+    func scoped(_ body: (Made) async throws -> Void) async throws {
+        let made = Made()
+        func clean() async throws {
+            try await Task {
+                for id in await made.ids {
+                    let status = try await call("DELETE", eventPath(id) + "?sendUpdates=none").status
+                    #expect(status == 204 || status == 410, "DELETE \(id) answered \(status)")
+                }
+            }.value
+        }
+        do {
+            try await body(made)
+        } catch {
+            try await clean()
+            throw error
+        }
+        try await clean()
+    }
+
+    func create(_ made: Made, _ title: String, start: Date, _ edit: EventEdit = EventEdit()) async throws -> Event {
+        var edit = edit
+        edit.title = title
+        edit.start = start
+        let event = try await moneta.createEvent(in: testCalendar, edit)
+        await made.add(event.id)
+        return event
     }
 }
