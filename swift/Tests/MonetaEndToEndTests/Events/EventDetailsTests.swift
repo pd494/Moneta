@@ -103,6 +103,21 @@ extension EventsTests {
         }
     }
 
+    @Test func aFollowingSplitOfASeriesWithGuestsKeepsItsMeetLink() async throws {
+        try await google.scoped { made in
+            let ids = try await weekly(made, "Moneta e2e split guests meet", start: "2034-05-02 09:00", guests: ["alice@example.com"], meet: true)
+            let (master, instances) = (ids[0], Array(ids[1...]))
+            let link = try #require(try await google.event(master)["hangoutLink"] as? String)
+            let renamed = try await google.moneta.editEvent(instances[1], in: testCalendar, scope: .following, edit { $0.title = "Moneta e2e split guests renamed" })
+            await made.add(renamed.id)
+            #expect(renamed.id != master)
+            let stored = try await google.event(renamed.id)
+            #expect(stored["hangoutLink"] as? String == link)
+            #expect(try await emails(renamed.id) == ["alice@example.com"])
+            #expect(try await google.event(master)["hangoutLink"] as? String == link)
+        }
+    }
+
     @Test func anAllDayEventIsFreeByDefaultAndATimedEventStaysBusy() async throws {
         try await google.scoped { made in
             let day = at("2034-06-01 00:00", la)
@@ -111,6 +126,18 @@ extension EventsTests {
 
             let timed = try await google.create(made, "Moneta e2e timed busy", start: at("2034-06-01 10:00", la))
             #expect(value(try await google.event(timed.id), "transparency") ?? "opaque" == "opaque")
+        }
+    }
+
+    @Test func rsvpOnACancelledInstanceFailsWithGoneAndChangesNothing() async throws {
+        try await google.scoped { made in
+            let instances = Array(try await weekly(made, "Moneta e2e cancelled rsvp", start: "2034-05-02 09:00").dropFirst())
+            try await google.moneta.deleteEvent(instances[1], in: testCalendar)
+            #expect(try await google.event(instances[1])["status"] as? String == "cancelled")
+            await rejects(410) { try await google.moneta.respond(to: instances[1], in: testCalendar, .declined) }
+            await rejects(410) { try await change(instances[1], edit { $0.title = "Moneta e2e cancelled rsvp renamed" }) }
+            #expect(try await google.event(instances[1])["status"] as? String == "cancelled")
+            #expect(try await attendee(instances[0], testCalendar)?["responseStatus"] as? String != "declined")
         }
     }
 

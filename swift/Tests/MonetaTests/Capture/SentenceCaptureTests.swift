@@ -59,10 +59,10 @@ private func contact(_ name: String?, _ email: String, person: String? = nil) ->
     await #expect(throws: HTTPError.self) { try await capture("buy milk", as: .event) }
 }
 
-@Test func anEventCaptureRefusesARepeatAndATodoKeepsIt() async throws {
-    await #expect { try await capture("sync March 9 2037 at 2pm every week") } throws: {
-        ($0 as? HTTPError)?.message == "an event cannot repeat yet. Use --todo for a repeating todo"
-    }
+@Test func aRepeatBecomesAnEventRuleAndATodoRepeat() async throws {
+    #expect(try await edit("sync March 9 2037 at 2pm every week").recurrence == ["RRULE:FREQ=WEEKLY"])
+    #expect(try await edit("standup March 9 2037 at 9am every weekday").recurrence == ["RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"])
+    #expect(try await edit("sync March 9 2037 at 2pm").recurrence == nil)
     #expect(try await capture("sync March 9 2037 at 2pm every week", as: .todo).todo.repeat?.rule == "FREQ=WEEKLY")
 }
 
@@ -72,12 +72,13 @@ private func contact(_ name: String?, _ email: String, person: String? = nil) ->
 }
 
 @Test func anEventCarriesTheParsedFields() async throws {
-    let sync = try await edit("sync March 9 2037 at 2pm for 45m", in: tokyo)
+    let sync = try await edit("sync March 9 2037 at 2pm for 45m every 2 weeks", in: tokyo)
     #expect(sync.title == "sync")
     #expect(sync.start == at("2037-03-09 14:00", tokyo))
     #expect(sync.length == 45)
     #expect(sync.allDay == nil)
     #expect(sync.startZone == tokyo)
+    #expect(sync.recurrence == ["RRULE:FREQ=WEEKLY;INTERVAL=2"])
     var withGuest = try await capture("sync March 9 2037 at 2pm")
     withGuest.guests = [contact("Sam Smith", "sam@example.com")]
     #expect(withGuest.event(in: newYork).guests == ["sam@example.com"])

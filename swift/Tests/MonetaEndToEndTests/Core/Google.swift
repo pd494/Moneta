@@ -110,7 +110,11 @@ struct Google {
     }
 
     func stable(_ id: String) async throws -> NSDictionary {
-        var object = try await event(id)
+        stable(try await event(id))
+    }
+
+    func stable(_ object: Object) -> NSDictionary {
+        var object = object
         for key in ["etag", "updated", "sequence"] { object[key] = nil }
         return NSDictionary(dictionary: object)
     }

@@ -9,7 +9,7 @@ struct CaptureCommand: AsyncParsableCommand {
         discussion: "Example: moneta capture \"meeting with Sam thursday 2pm for 30m\""
     )
     @OptionGroup var out: Output
-    @Argument(help: "One line with the title, a date or time, \"for 30m\", a repeat such as \"every week\" for a todo, \"@list\" and \"!low|medium|high\". Person names that match one contact become guests.")
+    @Argument(help: "One line with the title, a date or time, \"for 30m\", a repeat such as \"every week\", \"@list\" and \"!low|medium|high\". Person names that match one contact become guests.")
     var text: String
     @Flag(help: "Make an event or a todo, whatever the line says.") var kind: Capture.Kind?
     @Option(help: "Calendar of an event. Default: your primary calendar.") var calendar = "primary"

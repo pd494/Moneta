@@ -29,6 +29,25 @@ struct CaptureTests {
         #expect(try await google.call("DELETE", path + "?sendUpdates=none").status == 204)
     }
 
+    @Test func aSentenceBecomesATimedRepeatingEventInTheChosenZone() async throws {
+        let capture = try await captured("planning with Zxqvortha on March 2 2037 at 2pm for 30m every week @nowhere !high", in: ny)
+        #expect(capture.kind == .event)
+        #expect(capture.guests.isEmpty)
+        try await write(capture, in: ny) { stored in
+            #expect(value(stored, "summary") == "planning with Zxqvortha @nowhere")
+            #expect(value(stored, "start", "dateTime") == "2037-03-02T14:00:00-05:00")
+            #expect(value(stored, "start", "timeZone") == "America/New_York")
+            #expect(value(stored, "end", "dateTime") == "2037-03-02T14:30:00-05:00")
+            #expect(stored["recurrence"] as? [String] == ["RRULE:FREQ=WEEKLY"])
+            #expect(stored["attendees"] == nil)
+            let id = google.moneta.segment(try #require(stored["id"] as? String))
+            let window = "timeMin=2037-03-09T00:00:00Z&timeMax=2037-03-10T00:00:00Z&timeZone=America/New_York"
+            let instances = try await google.items("calendars/\(google.moneta.segment(testCalendar))/events/\(id)/instances?\(window)")
+            #expect(instances.count == 1)
+            #expect(value(instances[0], "start", "dateTime") == "2037-03-09T14:00:00-04:00")
+        }
+    }
+
     @Test func aRangeAcrossDaysKeepsItsEnd() async throws {
         let capture = try await captured("flight March 9 2037 9am to March 10 2037 5pm", in: ny)
         try await write(capture, in: ny) { stored in
@@ -65,10 +84,11 @@ struct CaptureTests {
 
     @Test func aForcedEventWithoutATimeIsAllDayAndFollowsTheZone() async throws {
         for zone in [TimeZone(identifier: "Pacific/Pago_Pago")!] {
-            let capture = try await captured("conference June 1 2037", as: .event, in: zone)
+            let capture = try await captured("conference June 1 2037 every year", as: .event, in: zone)
             try await write(capture, in: zone) { stored in
                 #expect(value(stored, "start", "date") == "2037-06-01")
                 #expect(value(stored, "end", "date") == "2037-06-02")
+                #expect(stored["recurrence"] as? [String] == ["RRULE:FREQ=YEARLY"])
             }
         }
     }

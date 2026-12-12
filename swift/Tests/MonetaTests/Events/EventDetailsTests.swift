@@ -71,10 +71,19 @@ let stored =
     #expect(try text(fields["birthdayProperties"]) == #"{"type":"birthday"}"#)
     #expect(fields["transparency"]?.string == "transparent")
     #expect(fields["visibility"]?.string == "private")
-    #expect(fields["recurrence"] == .array([.string("RRULE:FREQ=YEARLY")]))
     let times = try times(of: edit, current: nil, userZone: newYork, defaultLength: 60)
     #expect(times.start["date"]?.string == "2034-06-09" && times.end["date"]?.string == "2034-06-10")
     #expect(times.start["dateTime"] == .null)
+    #expect(times.recurrence == ["RRULE:FREQ=YEARLY"])
+}
+
+@Test func aFebruary29BirthdayRepeatsOnTheLastDayOfFebruary() throws {
+    var birthday = EventEdit()
+    birthday.start = at("2032-02-29 09:00", newYork)
+    birthday.kind = .birthday
+    let times = try times(of: creating(birthday), current: nil, userZone: newYork, defaultLength: 60)
+    #expect(times.start["date"]?.string == "2032-02-29")
+    #expect(times.recurrence == ["RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1"])
 }
 
 @Test func aDuplicateKeepsGuestAddressesFlagsAndNamesButNotTheirAnswersOrNotes() throws {
@@ -98,6 +107,38 @@ let stored =
     #expect(duplicated(source).keys.sorted() == ["end", "start", "summary"])
     let focus = try decode([String: JSON].self, #"{"eventType":"focusTime","focusTimeProperties":{"chatStatus":"doNotDisturb"}}"#)
     #expect(duplicated(focus).keys.sorted() == ["eventType", "focusTimeProperties"])
+}
+
+func repeatEdit(_ arguments: [String], starting day: String) async throws -> EventEdit {
+    var edit = EventEdit()
+    try await RepeatFields.parse(arguments).apply(to: &edit, start: at(day + " 09:00", losAngeles), in: losAngeles)
+    return edit
+}
+
+@Test(arguments: [("2026-12-28", "MO"), ("2026-12-25", "FR"), ("2027-02-22", "MO"), ("2028-02-29", "TU")])
+func lastWeekdayRepeatsOnADateInTheLastSevenDaysOfItsMonth(day: String, code: String) async throws {
+    #expect(try await repeatEdit(["--repeat", "monthly-last-weekday"], starting: day).recurrence == ["RRULE:FREQ=MONTHLY;BYDAY=-1" + code])
+}
+
+@Test(arguments: ["2026-12-24", "2026-12-14", "2027-02-21", "2028-02-22"])
+func lastWeekdayRefusesADateBeforeTheLastSevenDaysOfItsMonth(day: String) async throws {
+    let error = try await #require(throws: ValidationError.self) { try await repeatEdit(["--repeat", "monthly-last-weekday"], starting: day) }
+    #expect(error.message.contains("last 7 days"))
+}
+
+@Test(arguments: ["2031-03-10", "2031-03-10 5pm", "2031-03-10 11:59pm"])
+func untilWithOrWithoutATimeEndsTheSeriesOnThatDay(until: String) async throws {
+    #expect(try await repeatEdit(["--until", until], starting: "2031-03-03").until == at("2031-03-11", losAngeles))
+}
+
+@Test func onTrimsAndUppercasesEachDay() async throws {
+    #expect(try await repeatEdit(["--on", "mo, We ,-1fr,+2SU"], starting: "2031-03-03").days == ["MO", "WE", "-1FR", "+2SU"])
+}
+
+@Test(arguments: [("monday", "monday"), ("MO,XX", "XX"), ("MO, 0TU", "0TU"), ("54MO", "54MO"), ("1.5MO", "1.5MO")])
+func onRefusesAnEntryThatIsNotADayCode(text: String, bad: String) async throws {
+    let error = try await #require(throws: ValidationError.self) { try await repeatEdit(["--on", text], starting: "2031-03-03") }
+    #expect(error.message.contains("\"\(bad)\""))
 }
 
 @Test func aDeletedInstanceListsItsSeriesIdSoTheWholeSeriesCanBeRestored() throws {
