@@ -2,6 +2,7 @@ import type { ChangesResponse, PatchAck, RecordKind, RecordPatch, Seq, SocketMes
 
 const PAGE_SIZE = 100;
 const FIRST_PULL: Seq = 0 as Seq;
+export const APPLIED_PATCH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 type Row = { kind: RecordKind; id: string; body: string; seq: Seq; deleted_at: number | null };
 
@@ -31,6 +32,10 @@ export class Records {
     return { seq: this.currentSeq(), records, more: false };
   }
 
+  forgetAppliedPatches(now: number): void {
+    this.storage.sql.exec("DELETE FROM applied_patches WHERE applied_at < ?", now - APPLIED_PATCH_RETENTION_MS);
+  }
+
   private rowsAfter(since: Seq, limit?: number): StoredRecord[] {
     const conditions = since === FIRST_PULL ? "seq > ? AND deleted_at IS NULL" : "seq > ?";
     const query = `SELECT kind, id, body, seq, deleted_at FROM records WHERE ${conditions} ORDER BY seq`;
@@ -44,7 +49,7 @@ export class Records {
     if (applied !== undefined) return applied.seq;
 
     const existing = sql.exec<Row>("SELECT body, seq, deleted_at FROM records WHERE kind = ? AND id = ?", patch.kind, patch.id).toArray()[0];
-    if (existing !== undefined && existing.deleted_at !== null) return this.remember(patch.patchId, existing.seq);
+    if (existing !== undefined && existing.deleted_at !== null) return this.remember(patch.patchId, existing.seq, now);
 
     const seq = sql.exec<{ seq: Seq }>("UPDATE record_meta SET seq = seq + 1 RETURNING seq").one().seq;
     const deleted = "delete" in patch;
@@ -58,11 +63,11 @@ export class Records {
       seq,
       deleted ? now : null,
     );
-    return this.remember(patch.patchId, seq);
+    return this.remember(patch.patchId, seq, now);
   }
 
-  private remember(patchId: string, seq: Seq): Seq {
-    this.storage.sql.exec("INSERT INTO applied_patches (patch_id, seq) VALUES (?, ?)", patchId, seq);
+  private remember(patchId: string, seq: Seq, now: number): Seq {
+    this.storage.sql.exec("INSERT INTO applied_patches (patch_id, seq, applied_at) VALUES (?, ?, ?)", patchId, seq, now);
     return seq;
   }
 }

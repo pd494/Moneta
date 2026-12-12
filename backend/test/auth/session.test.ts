@@ -1,6 +1,7 @@
 import { env, exports } from "cloudflare:workers";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { runMigrations } from "../../src/core/user-durable-object";
 import worker from "../../src/core/worker";
 import { userKeyFor, type Identity } from "../../src/core/protocol";
 import { authed, connect, expectHello, expectSilence } from "../support/support";
@@ -136,6 +137,12 @@ function expireOldest(token: string): Promise<void> {
   });
 }
 
+function makeCleanupDue(token: string): Promise<void> {
+  return runInDurableObject(sessionStub(token), (_instance, state) => {
+    state.storage.sql.exec("UPDATE jobs SET run_at = 1 WHERE kind = 'dailyCleanup'");
+  });
+}
+
 describe("DELETE /v1/session", () => {
   it("ends the calling session and leaves the user's other sessions working", async () => {
     const [first, second] = [await signIn("dev:sign-out"), await signIn("dev:sign-out")];
@@ -202,6 +209,16 @@ describe("session expiry", () => {
     expect((await me(`Bearer ${token}`)).status).toBe(200);
     expect(await lastUsedOf(token)).toEqual([recent]);
   });
+
+  it("deletes expired sessions in the daily cleanup", async () => {
+    const [stale, fresh] = [await signIn("dev:expiry-gc"), await signIn("dev:expiry-gc")];
+    await expireOldest(stale);
+    await makeCleanupDue(stale);
+    await runDurableObjectAlarm(sessionStub(stale));
+    expect((await me(`Bearer ${fresh}`)).status).toBe(200);
+    expect((await lastUsedOf(fresh)).length).toBe(1);
+  });
+
 });
 
 describe("open sockets of ended sessions", () => {
@@ -212,6 +229,14 @@ describe("open sockets of ended sessions", () => {
       async (token: string) => {
         await expireOldest(token);
         await me(`Bearer ${token}`);
+      },
+    ],
+    [
+      "the daily cleanup",
+      async (token: string) => {
+        await expireOldest(token);
+        await makeCleanupDue(token);
+        await runDurableObjectAlarm(sessionStub(token));
       },
     ],
   ])("stops sending to the socket of a session ended by %s", async (name, end) => {
@@ -246,6 +271,13 @@ async function leftovers(userKey: string) {
 
 const nothing = { tables: [], alarm: null };
 
+function leaveJunk(userKey: string): Promise<void> {
+  return runInDurableObject(env.USER.getByName(userKey), async (_instance, state) => {
+    runMigrations(state.storage);
+    await state.storage.setAlarm(Date.now() + DAY);
+  });
+}
+
 describe("requests for users that do not exist", () => {
   it("answers 401 and creates no storage and no alarm", async () => {
     const userKey = strangerKey();
@@ -273,6 +305,31 @@ describe("requests for users that do not exist", () => {
     const response = await postSession({ code: `${userKey}.${"A".repeat(43)}`, verifier: "A".repeat(43) });
     expect(response.status).toBe(401);
     expect(await leftovers(userKey)).toEqual(nothing);
+  });
+
+  it("wipes the storage and the alarm of an object left by an earlier version", async () => {
+    const userKey = strangerKey();
+    await leaveJunk(userKey);
+    expect((await leftovers(userKey)).alarm).not.toBeNull();
+    expect((await me(`Bearer ${strangerToken(userKey)}`)).status).toBe(401);
+    expect(await leftovers(userKey)).toEqual(nothing);
+  });
+
+  it("wipes the storage and the alarm of such an object when its alarm fires", async () => {
+    const userKey = strangerKey();
+    await leaveJunk(userKey);
+    await runDurableObjectAlarm(env.USER.getByName(userKey));
+    expect(await leftovers(userKey)).toEqual(nothing);
+  });
+
+  it("keeps the storage of a real user", async () => {
+    const token = await signIn("dev:real-user");
+    const userKey = (token.split(".")[0] ?? "").slice("mt_".length);
+    expect((await me(`Bearer ${strangerToken(userKey)}`)).status).toBe(401);
+    const state = await leftovers(userKey);
+    expect(state.tables).toContain("user");
+    expect(state.alarm).not.toBeNull();
+    expect((await me(`Bearer ${token}`)).status).toBe(200);
   });
 });
 

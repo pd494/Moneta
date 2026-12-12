@@ -2,6 +2,9 @@ import { DurableObject, RpcTarget } from "cloudflare:workers";
 import type { Env } from "./worker";
 import { LinkTickets, LINK_TICKET_MIGRATION_STATEMENTS, SIGN_IN_CHALLENGE_MIGRATION_STATEMENTS, type SignInRedemption } from "../auth/account-link-tickets";
 import { Vault, VAULT_MIGRATION_STATEMENTS } from "../auth/token-vault";
+import { Channels, CHANNEL_MIGRATION_STATEMENTS } from "../calendar-push/google-channels";
+import { GraphSubscriptions, GRAPH_SUBSCRIPTION_MIGRATION_STATEMENTS } from "../calendar-push/graph-subscriptions";
+import { JOB_MIGRATION_STATEMENTS, Jobs } from "../calendar-push/job-scheduler";
 import { Records } from "../sync/todo-records";
 import {
   formatLinkTicket,
@@ -12,15 +15,21 @@ import {
   type AccountId,
   type AccountKind,
   type AccountSummary,
+  type ChannelId,
+  type GraphNotification,
   type Identity,
   type MintResult,
+  type RemoteCalendarId,
   type PatchAck,
   type RecordPatch,
   type Seq,
   type SocketMessage,
   type UserKey,
   type UserProfile,
+  type WatchResult,
 } from "./protocol";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const MIGRATIONS = [
   {
@@ -65,6 +74,8 @@ const MIGRATIONS = [
   },
   { version: 4, statements: VAULT_MIGRATION_STATEMENTS },
   { version: 5, statements: LINK_TICKET_MIGRATION_STATEMENTS },
+  { version: 6, statements: [...JOB_MIGRATION_STATEMENTS, ...CHANNEL_MIGRATION_STATEMENTS] },
+  { version: 7, statements: GRAPH_SUBSCRIPTION_MIGRATION_STATEMENTS },
   {
     version: 8,
     statements: [
@@ -78,6 +89,11 @@ const MIGRATIONS = [
     ],
   },
   { version: 10, statements: ["DROP TABLE issue_links"] },
+  { version: 11, statements: ["ALTER TABLE jobs ADD COLUMN version INTEGER NOT NULL DEFAULT 0"] },
+  {
+    version: 12,
+    statements: ["ALTER TABLE applied_patches ADD COLUMN applied_at INTEGER NOT NULL DEFAULT 0", "UPDATE applied_patches SET applied_at = unixepoch() * 1000"],
+  },
   {
     version: 13,
     statements: ["ALTER TABLE sessions ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0", "UPDATE sessions SET last_used_at = unixepoch() * 1000"],
@@ -98,9 +114,15 @@ const MIGRATIONS = [
   { version: 15, statements: ["ALTER TABLE pending_accounts ADD COLUMN code_hash BLOB"] },
   { version: 16, statements: ["ALTER TABLE record_meta DROP COLUMN tombstone_floor"] },
   { version: 17, statements: SIGN_IN_CHALLENGE_MIGRATION_STATEMENTS },
+  {
+    version: 18,
+    statements: [
+      "DELETE FROM jobs WHERE kind = 'gcTombstones'",
+      `INSERT INTO jobs (id, kind, run_at, payload, attempts) VALUES ('dailyCleanup:', 'dailyCleanup', unixepoch() * 1000 + ${DAY_MS}, '{}', 0)`,
+    ],
+  },
 ];
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const SESSION_IDLE_MS = 90 * DAY_MS;
 const POLICY_VIOLATION = 1008;
 
@@ -124,6 +146,9 @@ export class UserDO extends DurableObject<Env> {
   private readonly records: Records;
   private readonly vault: Vault;
   private readonly linkTickets: LinkTickets;
+  private readonly jobs: Jobs;
+  private readonly channels: Channels;
+  private readonly graphSubscriptions: GraphSubscriptions;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -133,22 +158,33 @@ export class UserDO extends DurableObject<Env> {
     const userKey = (): UserKey => this.storedProfile().userKey;
     this.linkTickets = new LinkTickets(this.sql);
     this.vault = new Vault(this.sql, env, userKey, (accountId) => this.broadcast({ type: "accountNeedsReauth", accountId }));
-    if (this.hasUserTable()) runMigrations(ctx.storage);
+    this.jobs = new Jobs(ctx.storage, {
+      renewChannel: ({ channelId }) => this.channels.renew(channelId),
+      renewSubscription: ({ subscriptionId }) => this.graphSubscriptions.renew(subscriptionId),
+      dailyCleanup: async () => this.cleanUp(Date.now()),
+    });
+    this.channels = new Channels(ctx.storage, this.jobs, env, userKey, this.vault, (message) => this.broadcast(message));
+    this.graphSubscriptions = new GraphSubscriptions(ctx.storage, this.jobs, env, userKey, this.vault, (message) => this.broadcast(message));
+    if (this.hasUserTable()) void ctx.blockConcurrencyWhile(() => this.migrate());
+  }
+
+  override async alarm(): Promise<void> {
+    if (await this.hasUser()) await this.jobs.runDue(Date.now());
   }
 
   async signIn(userKey: UserKey, identity: Identity): Promise<string> {
-    this.register(userKey, identity);
+    await this.register(userKey, identity);
     return this.startSession();
   }
 
   async signInCode(userKey: UserKey, identity: Identity, kind: AccountKind, email: string, refreshToken: string, challenge: string): Promise<string> {
-    this.register(userKey, identity);
+    await this.register(userKey, identity);
     await this.vault.store(kind, email, refreshToken);
     return formatLinkTicket({ userKey, secret: await this.linkTickets.issueSignInCode(challenge) });
   }
 
   async openSession(secret: string, verifier: string): Promise<OpenSessionResult> {
-    if (!this.hasUserTable()) return { ok: false, reason: "invalidCode" };
+    if (!(await this.hasUser())) return { ok: false, reason: "invalidCode" };
     const redemption = await this.linkTickets.redeemSignInCode(secret, verifier);
     if (redemption !== "redeemed") return { ok: false, reason: redemption };
     return { ok: true, session: await this.startSession() };
@@ -163,7 +199,16 @@ export class UserDO extends DurableObject<Env> {
   async authenticate(secret: string): Promise<AuthedUser | null> {
     const session = await this.profileFor(secret);
     if (session === null) return null;
-    return new AuthedUser(session.profile, this.records, this.vault, this.linkTickets, () => this.deleteSession(session.id), () => this.deleteAllSessions());
+    return new AuthedUser(
+      session.profile,
+      this.records,
+      this.vault,
+      this.linkTickets,
+      this.channels,
+      this.graphSubscriptions,
+      () => this.deleteSession(session.id),
+      () => this.deleteAllSessions(),
+    );
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -185,12 +230,25 @@ export class UserDO extends DurableObject<Env> {
     socket.close(POLICY_VIOLATION, "clients send only pings");
   }
 
-  async redeemLinkTicket(secret: string, provider: AccountKind): Promise<boolean> {
-    return this.hasUserTable() && this.linkTickets.redeem(secret, provider);
+  receiveGoogleHook(channelId: ChannelId, state: "sync" | "changed"): boolean {
+    return this.channels.receive(channelId, state);
   }
 
-  private register(userKey: UserKey, identity: Identity): void {
+  receiveGraphNotifications(notifications: GraphNotification[]): Promise<void> {
+    return this.graphSubscriptions.receive(notifications);
+  }
+
+  async redeemLinkTicket(secret: string, provider: AccountKind): Promise<boolean> {
+    return (await this.hasUser()) && this.linkTickets.redeem(secret, provider);
+  }
+
+  private async migrate(): Promise<void> {
     runMigrations(this.ctx.storage);
+    await this.jobs.arm();
+  }
+
+  private async register(userKey: UserKey, identity: Identity): Promise<void> {
+    await this.migrate();
     this.sql.exec("INSERT OR IGNORE INTO user (id, user_key, identity, created_at) VALUES (1, ?, ?, ?)", userKey, identity, Date.now());
   }
 
@@ -203,6 +261,21 @@ export class UserDO extends DurableObject<Env> {
 
   private hasUserTable(): boolean {
     return this.sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'user'").toArray().length > 0;
+  }
+
+  private async hasUser(): Promise<boolean> {
+    if (!this.hasUserTable()) return false;
+    if (this.sql.exec("SELECT 1 FROM user").toArray().length > 0) return true;
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    return false;
+  }
+
+  private cleanUp(now: number): number {
+    this.records.forgetAppliedPatches(now);
+    this.vault.discardExpiredPending(now);
+    this.closeSockets(this.sql.exec<{ id: string }>("DELETE FROM sessions WHERE last_used_at < ? RETURNING id", now - SESSION_IDLE_MS));
+    return now + DAY_MS;
   }
 
   private deleteSession(id: string): void {
@@ -220,7 +293,7 @@ export class UserDO extends DurableObject<Env> {
   }
 
   private async profileFor(secret: string): Promise<{ id: string; profile: UserProfile } | null> {
-    if (!this.hasUserTable()) return null;
+    if (!(await this.hasUser())) return null;
     const secretHash = await hashSecret(secret);
     const session = this.sql.exec<{ id: string; last_used_at: number }>("SELECT id, last_used_at FROM sessions WHERE secret_hash = ?", secretHash).toArray()[0];
     if (session === undefined) return null;
@@ -245,6 +318,8 @@ export class AuthedUser extends RpcTarget {
     private readonly records: Records,
     private readonly vault: Vault,
     private readonly linkTickets: LinkTickets,
+    private readonly channels: Channels,
+    private readonly graphSubscriptions: GraphSubscriptions,
     private readonly endSession: () => void,
     private readonly endAllSessions: () => void,
   ) {
@@ -279,8 +354,18 @@ export class AuthedUser extends RpcTarget {
     return this.vault.mint(account);
   }
 
-  removeAccount(account: AccountId): void {
-    this.vault.remove(account);
+  async removeAccount(account: AccountId): Promise<boolean> {
+    const stopped = (await this.channels.stopAll(account)) && (await this.graphSubscriptions.stopAll(account));
+    if (stopped) this.vault.remove(account);
+    return stopped;
+  }
+
+  async watch(account: AccountId, calendars: RemoteCalendarId[]): Promise<WatchResult> {
+    const summary = this.vault.list().find((candidate) => candidate.id === account);
+    if (summary === undefined) return { ok: false, reason: "notFound" };
+    if (summary.kind === "google") return this.channels.watch(account, calendars);
+    if (summary.kind === "microsoft") return this.graphSubscriptions.watch(account, calendars);
+    return { ok: false, reason: "notCalendar" };
   }
 
   applyPatches(patches: RecordPatch[]): PatchAck[] {

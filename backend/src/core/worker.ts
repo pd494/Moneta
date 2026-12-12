@@ -1,9 +1,13 @@
 import { authorizationUrl, exchangeCode, readState, type AuthorizationState } from "../auth/oauth";
+import { isGenuineChannelToken } from "../calendar-push/google-channels";
+import { userKeyOfGenuineClientState } from "../calendar-push/graph-subscriptions";
 import {
   isAccountKind,
   isJsonObject,
   parseAccountId,
   parseDevSessionRequest,
+  parseGoogleHook,
+  parseGraphNotifications,
   parseGrantRequest,
   parseLinkTicket,
   parsePatches,
@@ -11,10 +15,14 @@ import {
   parseSessionRequest,
   parseSessionToken,
   parseStartRequest,
+  parseWatchRequest,
   userKeyFor,
   type AccountKind,
+  type GraphNotification,
   type Identity,
   type Seq,
+  type UserKey,
+  type WatchResult,
 } from "./protocol";
 import type { AuthedUser, OpenSessionResult, UserDO } from "./user-durable-object";
 
@@ -24,6 +32,9 @@ export interface Env {
   USER: DurableObjectNamespace<UserDO>;
   MONETA_ENV: "dev" | "staging" | "production";
   ROUTING_KEY: string;
+  PUBLIC_BASE: string;
+  GOOGLE_CALENDAR_API_BASE: string;
+  GRAPH_API_BASE: string;
   VAULT_KEY: string;
   GOOGLE_TOKEN_URL: string;
   GOOGLE_CLIENT_ID: string;
@@ -50,6 +61,7 @@ type ParamRoute = (request: Request, env: Env, param: string) => Promise<Respons
 
 const MAX_JSON_BYTES = 1024 * 1024;
 const ACCESS_DENIED = "access_denied";
+const MAX_NOTIFICATIONS = 1000;
 const MAX_PATCH_BODY_BYTES = 4 * 1024 * 1024;
 const SINCE_PATTERN = /^\d{1,15}$/;
 
@@ -67,12 +79,15 @@ const routes = new Map<string, Route>([
   ["POST /v1/records/patches", postPatches],
   ["GET /v1/records", getRecords],
   ["GET /v1/socket", openSocket],
+  ["POST /v1/hooks/google", postGoogleHook],
+  ["POST /v1/hooks/graph", postGraphHook],
   ["POST /v1/dev/session", devSession],
   ["POST /v1/dev/accounts", devAccount],
 ]);
 
 const paramRoutes: readonly { method: string; pattern: RegExp; handle: ParamRoute }[] = [
   { method: "POST", pattern: /^\/v1\/accounts\/([^/]+)\/token$/, handle: mintToken },
+  { method: "POST", pattern: /^\/v1\/accounts\/([^/]+)\/watch$/, handle: watchAccount },
   { method: "POST", pattern: /^\/v1\/accounts\/([^/]+)\/confirm$/, handle: confirmAccount },
   { method: "DELETE", pattern: /^\/v1\/accounts\/([^/]+)$/, handle: deleteAccount },
   { method: "GET", pattern: /^\/v1\/oauth\/([^/]+)\/start$/, handle: oauthStart },
@@ -126,9 +141,10 @@ function failure(error: string, status: number): Response {
   return Response.json({ error }, { status });
 }
 
-function refusal(reason: "notFound" | "needsReauth" | "providerUnavailable"): Response {
+function refusal(reason: Extract<WatchResult, { ok: false }>["reason"]): Response {
   if (reason === "needsReauth") return Response.json({ reason }, { status: 409 });
   if (reason === "notFound") return failure("account not found", 404);
+  if (reason === "notCalendar") return failure("only google and microsoft accounts have calendar notifications", 400);
   return failure("provider unavailable", 502);
 }
 
@@ -219,9 +235,48 @@ function deleteAccount(request: Request, env: Env, rawId: string): Promise<Respo
   const id = parseAccountId(rawId);
   return asUser(request, env, async (user) => {
     if (!id.ok) return failure(id.error, 400);
-    await user.removeAccount(id.value);
+    if (!(await user.removeAccount(id.value))) return refusal("providerUnavailable");
     return new Response(null, { status: 204 });
   });
+}
+
+function watchAccount(request: Request, env: Env, rawId: string): Promise<Response> {
+  const id = parseAccountId(rawId);
+  return asUser(request, env, async (user) => {
+    const calendars = parseWatchRequest(await readJson(request));
+    if (!id.ok) return failure(id.error, 400);
+    if (!calendars.ok) return failure(calendars.error, 400);
+    const result = await user.watch(id.value, calendars.value);
+    return result.ok ? Response.json({ calendars: result.calendars }) : refusal(result.reason);
+  });
+}
+
+async function postGoogleHook(request: Request, env: Env): Promise<Response> {
+  const hook = parseGoogleHook(request.headers);
+  if (!hook.ok || !(await isGenuineChannelToken(env.ROUTING_KEY, hook.value))) return failure("unknown channel", 404);
+  const known = await env.USER.getByName(hook.value.userKey).receiveGoogleHook(hook.value.channelId, hook.value.state);
+  return known ? new Response(null, { status: 200 }) : failure("unknown channel", 404);
+}
+
+async function postGraphHook(request: Request, env: Env): Promise<Response> {
+  const validationToken = new URL(request.url).searchParams.get("validationToken");
+  if (validationToken !== null) {
+    return new Response(validationToken, { headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
+  }
+  const parsed = parseGraphNotifications(await readJson(request));
+  if (!parsed.ok) return failure(parsed.error, 400);
+  if (parsed.value.length > MAX_NOTIFICATIONS) return failure("too many notifications", 400);
+  const byUser = new Map<UserKey, GraphNotification[]>();
+  for (const notification of parsed.value) {
+    const userKey = await userKeyOfGenuineClientState(env.ROUTING_KEY, notification.clientState);
+    if (userKey === undefined) continue;
+    const forUser = byUser.get(userKey) ?? [];
+    forUser.push(notification);
+    byUser.set(userKey, forUser);
+  }
+  if (byUser.size === 0) return failure("unknown clientState", 401);
+  await Promise.all([...byUser].map(([userKey, notifications]) => env.USER.getByName(userKey).receiveGraphNotifications(notifications)));
+  return new Response(null, { status: 202 });
 }
 
 function redirectTo(location: string): Response {

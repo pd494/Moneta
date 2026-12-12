@@ -1,6 +1,8 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import accountNeedsReauthFixture from "../../../protocol/fixtures/socket/account-needs-reauth.json";
+import calendarsDirtyFixture from "../../../protocol/fixtures/socket/calendars-dirty.json";
+import calendarsDirtyListFixture from "../../../protocol/fixtures/socket/calendars-dirty-list.json";
 import helloFixture from "../../../protocol/fixtures/socket/hello.json";
 import recordsFixture from "../../../protocol/fixtures/socket/records.json";
 import type { SocketMessage } from "../../src/core/protocol";
@@ -65,6 +67,8 @@ describe("broadcast", () => {
   const messages: [string, unknown][] = [
     ["hello", helloFixture],
     ["accountNeedsReauth", accountNeedsReauthFixture],
+    ["calendarsDirty with calendars", calendarsDirtyFixture],
+    ["calendarsDirty with the list", calendarsDirtyListFixture],
   ];
 
   it.each(messages)("delivers the %s fixture unchanged to every socket", async (_name, fixture) => {
