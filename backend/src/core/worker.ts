@@ -1,4 +1,4 @@
-import { parseDevSessionRequest, parseSessionToken, userKeyFor } from "./protocol";
+import { parseDevSessionRequest, parsePatches, parseSessionToken, userKeyFor, type Seq } from "./protocol";
 import type { AuthedUser, UserDO } from "./user-durable-object";
 
 export { UserDO } from "./user-durable-object";
@@ -12,6 +12,8 @@ export interface Env {
 type Route = (request: Request, env: Env) => Promise<Response> | Response;
 
 const MAX_JSON_BYTES = 1024 * 1024;
+const MAX_PATCH_BODY_BYTES = 4 * 1024 * 1024;
+const SINCE_PATTERN = /^\d{1,15}$/;
 
 const routes = new Map<string, Route>([
   ["GET /v1/me", (request, env) => asUser(request, env, async (user) => Response.json(await user.me()))],
@@ -23,6 +25,9 @@ const routes = new Map<string, Route>([
     await user.signOutEverywhere();
     return new Response(null, { status: 204 });
   })],
+  ["POST /v1/records/patches", postPatches],
+  ["GET /v1/records", getRecords],
+  ["GET /v1/socket", openSocket],
   ["POST /v1/dev/session", devSession],
 ]);
 
@@ -83,4 +88,27 @@ async function devSession(request: Request, env: Env): Promise<Response> {
   const userKey = await userKeyFor(env.ROUTING_KEY, identity.value);
   const session = await env.USER.getByName(userKey).signIn(userKey, identity.value);
   return Response.json({ session });
+}
+
+function openSocket(request: Request, env: Env): Promise<Response> | Response {
+  if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return failure("websocket upgrade required", 426);
+  const token = parseSessionToken(request.headers.get("authorization"));
+  if (!token.ok) return failure(token.error, 401);
+  return env.USER.getByName(token.value.userKey).fetch(request);
+}
+
+function postPatches(request: Request, env: Env): Promise<Response> {
+  return asUser(request, env, async (user) => {
+    const patches = parsePatches(await readJson(request, MAX_PATCH_BODY_BYTES));
+    if (!patches.ok) return failure(patches.error, 400);
+    return Response.json({ acks: await user.applyPatches(patches.value) });
+  });
+}
+
+function getRecords(request: Request, env: Env): Promise<Response> {
+  const since = new URL(request.url).searchParams.get("since") ?? "0";
+  return asUser(request, env, async (user) => {
+    if (!SINCE_PATTERN.test(since)) return failure("since must be a non-negative integer", 400);
+    return new Response(await user.changesSince(Number(since) as Seq), { headers: { "content-type": "application/json" } });
+  });
 }
