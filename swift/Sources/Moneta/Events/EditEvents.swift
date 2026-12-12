@@ -37,6 +37,7 @@ package struct EventEdit {
     package var chatStatus: Event.ChatStatus?
     package var workingLocation: Event.WorkingPlace?
     package var workingLabel: String?
+    package var properties: [String: String]?
     package var notify = Notify.none
 
     package init() {}
@@ -45,7 +46,7 @@ package struct EventEdit {
 }
 
 extension Moneta {
-    package func events(in calendars: [String], from: Date? = nil, to: Date? = nil, matching text: String? = nil, deleted: Bool = false, showDeclined: Bool = true
+    package func events(in calendars: [String], from: Date? = nil, to: Date? = nil, matching text: String? = nil, shared: String? = nil, deleted: Bool = false, showDeclined: Bool = true
     ) async throws -> [Event] {
         var ids: [String] = []
         for id in calendars where !ids.contains(id) { ids.append(id) }
@@ -57,6 +58,7 @@ extension Moneta {
         if let to { query["timeMax"] = to.formatted(.iso8601) }
         if from != nil || to != nil { query["singleEvents"] = "true" }
         if let text { query["q"] = text }
+        if let shared { query["sharedExtendedProperty"] = shared }
         if deleted { query["showDeleted"] = "true" }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -198,6 +200,10 @@ extension Moneta {
         if let title = edit.title { fields["summary"] = .string(title) }
         if let location = edit.location { fields["location"] = location.isEmpty ? .null : .string(location) }
         if let description = edit.description { fields["description"] = description.isEmpty ? .null : .string(description) }
+        if let properties = edit.properties {
+            let kept = current == nil ? properties.filter { !$0.value.isEmpty } : properties
+            fields["extendedProperties"] = ["shared": .object(kept.mapValues { $0.isEmpty ? .null : .string($0) })]
+        }
         if current == nil || edit.movesTime {
             async let zone = timeZone()
             async let length = google("GET", "users/me/settings/defaultEventLength", as: Setting.self)

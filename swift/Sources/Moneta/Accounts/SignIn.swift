@@ -75,9 +75,11 @@ extension Moneta {
         try store(nil)
     }
 
-    func backendSend<T: Decodable>(_ method: String, _ path: String, body: JSON? = nil, as type: T.Type) async throws -> T {
+    func backendSend<T: Decodable>(
+        _ method: String, _ path: String, query: [String: String] = [:], body: JSON? = nil, as type: T.Type
+    ) async throws -> T {
         guard let session = try session.get() else { throw HTTPError(401, "signed out: run moneta auth login") }
-        return try await send(method, backend.appending(path: path), bearer: session, body: body, as: type)
+        return try await send(method, backend.appending(path: path), query: query, bearer: session, body: body, as: type)
     }
 
     private func authorize(open: @Sendable (URL) -> Void, start: (String) async throws -> URL) async throws -> [String: String] {
