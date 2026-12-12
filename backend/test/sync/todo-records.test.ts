@@ -1,0 +1,157 @@
+import { exports } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { authed, ORIGIN, postPatches, signIn, todo } from "../support/support";
+
+type Changes = {
+  seq: number;
+  more: boolean;
+  records: { kind: string; id: string; body: Record<string, unknown>; seq: number; deletedAt: number | null }[];
+};
+
+const getChanges = (session: string, query: string) => authed(session, `/v1/records?${query}`);
+
+async function acks(session: string, patches: unknown[]): Promise<number[]> {
+  const response = await postPatches(session, patches);
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { acks: { seq: number }[] }).acks.map((ack) => ack.seq);
+}
+
+async function changes(session: string, query = "since=0"): Promise<Changes> {
+  const response = await getChanges(session, query);
+  expect(response.status).toBe(200);
+  return (await response.json()) as Changes;
+}
+
+const remove = (patchId: string, id = "t-1") => ({ patchId, kind: "todo", id, delete: true });
+
+describe("applying patches", () => {
+  it("merges fields into one record, lets the last arrival win per field and numbers patches in order", async () => {
+    const session = await signIn();
+    expect(await acks(session, [todo("a", { title: "first", notes: "keep" }), todo("b", { title: "second" })])).toEqual([1, 2]);
+    expect(await acks(session, [todo("c", { title: "third", estimateMinutes: 30 })])).toEqual([3]);
+
+    const { seq, records } = await changes(session);
+    expect(seq).toBe(3);
+    expect(records).toEqual([{ kind: "todo", id: "t-1", body: { title: "third", notes: "keep", estimateMinutes: 30 }, seq: 3, deletedAt: null }]);
+  });
+
+  it("answers a repeated patchId with its first seq and changes nothing", async () => {
+    const session = await signIn();
+    expect(await acks(session, [todo("same", { title: "original" }), todo("same", { title: "twice" })])).toEqual([1, 1]);
+    expect(await acks(session, [todo("same", { title: "replayed" })])).toEqual([1]);
+    expect((await changes(session)).records[0]?.body).toEqual({ title: "original" });
+  });
+
+  it("stores nullable todo fields and clears them with null", async () => {
+    const session = await signIn();
+    const fields = { priority: "high", deadline: { at: 1700000000000 }, due: { day: "2024-02-29" }, parentId: "t-0", repeat: { kind: "schedule", rule: "FREQ=WEEKLY" } };
+    await acks(session, [todo("a", { title: "child", ...fields })]);
+    expect((await changes(session)).records[0]?.body).toEqual({ title: "child", ...fields });
+
+    const cleared = { priority: null, deadline: null, due: null, parentId: null, repeat: null };
+    await acks(session, [todo("b", cleared)]);
+    expect((await changes(session)).records[0]?.body).toEqual({ title: "child", ...cleared });
+  });
+});
+
+describe("deleting", () => {
+  it("leaves a tombstone that a pull after a seq shows, a first pull hides and later patches cannot revive", async () => {
+    const session = await signIn();
+    await acks(session, [todo("a", { title: "doomed" }), todo("b", { title: "kept" }, "t-2")]);
+    expect(await acks(session, [remove("c"), todo("d", { title: "zombie" }), remove("e", "ghost")])).toEqual([3, 3, 4]);
+
+    const { seq, records } = await changes(session, "since=2");
+    expect(seq).toBe(4);
+    expect(records).toMatchObject([
+      { id: "t-1", body: {}, seq: 3 },
+      { id: "ghost", body: {}, seq: 4 },
+    ]);
+    expect(records.every((record) => record.deletedAt !== null && record.deletedAt > 0)).toBe(true);
+    expect((await changes(session, "since=0")).records.map((record) => record.id)).toEqual(["t-2"]);
+  });
+
+  it("sends a delete to a client that already holds the record, even when it asks for live records", async () => {
+    const session = await signIn();
+    await acks(session, [todo("a", { title: "held" })]);
+    await acks(session, [remove("b")]);
+    const { seq, records } = await changes(session, "since=1&live=1");
+    expect(seq).toBe(2);
+    expect(records).toMatchObject([{ id: "t-1", seq: 2 }]);
+    expect(records[0]?.deletedAt).not.toBeNull();
+  });
+});
+
+describe("pulling changes", () => {
+  it("returns only records changed after the given seq", async () => {
+    const session = await signIn();
+    expect(await changes(session)).toEqual({ seq: 0, records: [], more: false });
+    await acks(session, [todo("a", { title: "one" }, "t-1"), todo("b", { title: "two" }, "t-2")]);
+    expect((await changes(session, "since=1")).records.map((record) => record.id)).toEqual(["t-2"]);
+    expect(await changes(session, "since=2")).toEqual({ seq: 2, records: [], more: false });
+  });
+
+  it("pages a long list of changes with a more flag and a cursor", async () => {
+    const session = await signIn();
+    const bulk = Array.from({ length: 250 }, (_, index) => todo(`p-${index}`, { title: "bulk" }, `bulk-${index + 1}`));
+    await acks(session, bulk.slice(0, 200));
+    await acks(session, bulk.slice(200));
+
+    const first = await changes(session);
+    expect([first.records.length, first.seq, first.more]).toEqual([100, 100, true]);
+    const second = await changes(session, `since=${first.seq}`);
+    expect([second.records.length, second.seq, second.more]).toEqual([100, 200, true]);
+    const third = await changes(session, `since=${second.seq}`);
+    expect([third.records.length, third.seq, third.more]).toEqual([50, 250, false]);
+    expect(third.records[0]?.id).toBe("bulk-201");
+  });
+
+  it.each(["since=-1", "since=abc", "since=1.5", "since="])("rejects %s with 400", async (query) => {
+    expect((await getChanges(await signIn(), query)).status).toBe(400);
+  });
+});
+
+describe("rejecting bad patches", () => {
+  it.each([
+    ["an unknown field", [todo("a", { colour: "red" })]],
+    ["a field of the wrong type", [todo("a", { title: 7 })]],
+    ["a title over 500 characters", [todo("a", { title: "x".repeat(501) })]],
+    ["a zero estimate", [todo("a", { estimateMinutes: 0 })]],
+    ["an impossible due day", [todo("a", { due: { day: "2026-02-30" } })]],
+    ["a due with two keys", [todo("a", { due: { day: "2026-02-03", at: 1 } })]],
+    ["an unknown priority", [todo("a", { priority: "urgent" })]],
+    ["a malformed parentId", [todo("a", { parentId: "no spaces" })]],
+    ["a field that belongs to another kind", [{ patchId: "a", kind: "list", id: "l-1", set: { title: "nope" } }]],
+    ["an inherited property name as a field", [todo("a", { constructor: "x" })]],
+    ["an unknown kind", [{ patchId: "a", kind: "event", id: "e-1", set: { title: "x" } }]],
+    ["an empty set", [todo("a", {})]],
+    ["a patch with neither set nor delete", [{ patchId: "a", kind: "todo", id: "t-1" }]],
+    ["a delete combined with set", [{ ...remove("a"), set: { title: "x" } }]],
+    ["a missing patchId", [{ kind: "todo", id: "t-1", set: { title: "x" } }]],
+    ["an empty patch list", []],
+  ])("returns 400 for %s", async (_name, patches) => {
+    expect((await postPatches(await signIn(), patches)).status).toBe(400);
+  });
+
+  it("applies none of the patches in a request that holds one invalid patch", async () => {
+    const session = await signIn();
+    expect((await postPatches(session, [todo("a", { title: "valid" }), todo("b", { colour: "red" })])).status).toBe(400);
+    expect(await changes(session)).toEqual({ seq: 0, records: [], more: false });
+  });
+});
+
+describe("authentication", () => {
+  it("returns 401 without a session, and before 400 when the session is wrong", async () => {
+    const session = await signIn();
+    const forged = `${session.slice(0, -43)}${"A".repeat(43)}`;
+    expect((await exports.default.fetch(`${ORIGIN}/v1/records/patches`, { method: "POST", body: "{}" })).status).toBe(401);
+    expect((await exports.default.fetch(`${ORIGIN}/v1/records?since=0`)).status).toBe(401);
+    expect((await postPatches(forged, [])).status).toBe(401);
+    expect((await getChanges(forged, "since=abc")).status).toBe(401);
+  });
+
+  it("keeps each user's records separate", async () => {
+    const [alice, bob] = [await signIn(), await signIn()];
+    await acks(alice, [todo("a", { title: "alice only" })]);
+    expect(await changes(bob)).toEqual({ seq: 0, records: [], more: false });
+  });
+});
