@@ -45,6 +45,7 @@ private func parseDate(_ text: String, in zone: TimeZone, now: Date) async throw
 }
 
 extension Role: ExpressibleByArgument {}
+extension Scope: ExpressibleByArgument {}
 extension Notify: ExpressibleByArgument {}
 extension AgendaView: ExpressibleByArgument {}
 extension AccountKind: ExpressibleByArgument {}

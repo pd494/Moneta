@@ -129,6 +129,7 @@ struct Events: AsyncParsableCommand {
     struct Create: AsyncParsableCommand {
         @OptionGroup var out: Output
         @OptionGroup var fields: EventFields
+        @OptionGroup var repeats: RepeatFields
         @Argument var title: String
         @Option var calendar: String
         @Option(help: "Start time, for example \"2026-03-08 9am\" or \"tomorrow 1pm\". With --all-day, a day.") var start: String
@@ -137,6 +138,7 @@ struct Events: AsyncParsableCommand {
         func run() async throws {
             let zone = try await chosenOrGoogleZone(fields.timeZone)
             var edit = try await fields.edit(start: start, title: title, in: zone)
+            try await repeats.apply(to: &edit, start: edit.start!, in: zone)
             edit.kind = type
             let event = try await moneta.createEvent(in: calendar, edit)
             try out.emit(event, ["created " + event.line(in: zone)])
@@ -161,17 +163,24 @@ struct Events: AsyncParsableCommand {
     struct Edit: AsyncParsableCommand {
         @OptionGroup var out: Output
         @OptionGroup var fields: EventFields
+        @OptionGroup var repeats: RepeatFields
         @Argument var id: String
         @Option var calendar: String
         @Option var title: String?
         @Option(help: "New start. The event keeps its length unless you pass --end, --length or --keep-end.") var start: String?
-        @Option(help: "Move the event to this calendar.") var moveTo: String?
+        @Option(help: "Move the event to this calendar. A repeating event needs --scope all or --scope following.") var moveTo: String?
+        @Option(help: "For a repeating event: this, following or all.") var scope: Scope = .this
 
         func run() async throws {
             let zone = try await chosenOrGoogleZone(fields.timeZone)
             var edit = try await fields.edit(start: start, title: title, in: zone)
             edit.calendar = moveTo
-            let event = try await moneta.editEvent(id, in: calendar, edit)
+            if repeats.given {
+                let instance = try await moneta.event(id, in: calendar)
+                let seriesZone = fields.timeZone ?? instance.start.zone ?? zone
+                try await repeats.apply(to: &edit, start: edit.start ?? instance.start.instant(in: seriesZone), in: seriesZone)
+            }
+            let event = try await moneta.editEvent(id, in: calendar, scope: scope, edit)
             try out.emit(event, ["edited " + event.line(in: zone)])
         }
     }
@@ -183,10 +192,11 @@ struct Events: AsyncParsableCommand {
         @Option var calendar: String
         @Flag var response: Event.Response
         @Option var comment: String?
+        @Option(help: "For a repeating invite: this, following or all.") var scope: Scope = .this
         @Option(help: "Email the organizer: all, external or none.") var notify: Notify = .none
 
         func run() async throws {
-            let event = try await moneta.respond(to: id, in: calendar, response, comment: comment, notify: notify)
+            let event = try await moneta.respond(to: id, in: calendar, scope: scope, response, comment: comment, notify: notify)
             try out.emit(event, ["responded " + event.line(in: try await moneta.timeZone())])
         }
     }
@@ -205,10 +215,11 @@ struct Events: AsyncParsableCommand {
         @OptionGroup var out: Output
         @Argument var id: String
         @Option var calendar: String
+        @Option(help: "For a repeating event: this, following or all.") var scope: Scope = .this
         @Option(help: "Email guests about the cancellation: all, external or none.") var notify: Notify = .none
 
         func run() async throws {
-            try await moneta.deleteEvent(id, in: calendar, notify: notify)
+            try await moneta.deleteEvent(id, in: calendar, scope: scope, notify: notify)
             try out.emit(["deleted": id], ["deleted \(id)"])
         }
     }

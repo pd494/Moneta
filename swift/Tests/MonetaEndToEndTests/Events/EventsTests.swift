@@ -316,6 +316,20 @@ struct EventsTests {
         }
     }
 
+    func weekly(_ made: Made, _ title: String, start: String) async throws -> [String] {
+        let event = try await google.create(
+            made, title, start: at(start, la),
+            edit {
+                $0.startZone = TimeZone(identifier: self.la)
+                $0.recurrence = ["RRULE:FREQ=WEEKLY;COUNT=3"]
+                $0.guests = [testCalendar, "alice@example.com"]
+                $0.meet = false
+            })
+        let instances = try await google.items(google.eventPath(event.id) + "/instances").compactMap { $0["id"] as? String }
+        try #require(instances.count == 3)
+        return [event.id] + instances
+    }
+
     func answer(_ id: String) async throws -> String? {
         try await attendee(id, testCalendar)?["responseStatus"] as? String
     }
@@ -333,6 +347,39 @@ struct EventsTests {
             let restored = try await google.moneta.restoreEvent(event.id, in: testCalendar)
             #expect(restored.status == "confirmed")
             #expect(try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to).map(\.id) == [event.id])
+        }
+    }
+
+    @Test func aDeletedInstanceIsRestoredAndItsSeriesIsWholeAgain() async throws {
+        try await google.scoped { made in
+            let ids = try await weekly(made, "Moneta e2e restore series", start: "2032-03-09 09:00")
+            let window = (from: at("2032-03-09", la), to: at("2032-03-30", la))
+            try await google.moneta.deleteEvent(ids[2], in: testCalendar)
+            #expect(try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to).map(\.id) == [ids[1], ids[3]])
+            let trash = try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to, deleted: true)
+            #expect(trash.filter { $0.recurringEventId == ids[0] && $0.status == "cancelled" }.map(\.id) == [ids[2]])
+
+            _ = try await google.moneta.restoreEvent(ids[2], in: testCalendar)
+            #expect(try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to).map(\.id) == Array(ids[1...3]))
+        }
+    }
+
+    @Test func restoringAnInstanceOfADeletedSeriesBringsBackTheWholeSeries() async throws {
+        try await google.scoped { made in
+            let ids = try await weekly(made, "Moneta e2e restore deleted series", start: "2032-07-06 09:00")
+            let window = (from: at("2032-07-06", la), to: at("2032-07-27", la))
+            try await google.moneta.deleteEvent(ids[0], in: testCalendar)
+            func live() async throws -> [String] {
+                try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to).filter { $0.recurringEventId == ids[0] }.map(\.id)
+            }
+            #expect(try await live().isEmpty)
+            let trash = try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to, deleted: true)
+            #expect(trash.filter { $0.recurringEventId == ids[0] && $0.status == "cancelled" }.map(\.id) == Array(ids[1...3]))
+
+            let restored = try await google.moneta.restoreEvent(ids[2], in: testCalendar)
+            #expect(restored.id == ids[0] && restored.status == "confirmed")
+            #expect(value(try await google.event(ids[0]), "status") == "confirmed")
+            #expect(try await live() == Array(ids[1...3]))
         }
     }
 
@@ -364,6 +411,20 @@ struct EventsTests {
             try await google.moneta.deleteEvent(copy.id, in: testCalendar)
             await rejects(410) { try await google.moneta.duplicateEvent(copy.id, in: testCalendar) }
             await rejects(404) { try await google.moneta.duplicateEvent("nonexistent", in: testCalendar) }
+        }
+    }
+
+    @Test func duplicatingOneInstanceMakesASingleEventAtThatTime() async throws {
+        try await google.scoped { made in
+            let ids = try await weekly(made, "Moneta e2e duplicate instance", start: "2032-04-13 09:00")
+            let copy = try await google.moneta.duplicateEvent(ids[2], in: testCalendar)
+            await made.add(copy.id)
+            let stored = try await google.event(copy.id)
+            #expect(value(stored, "start", "dateTime") == "2032-04-20T09:00:00-07:00")
+            #expect(stored["recurringEventId"] == nil && stored["recurrence"] == nil)
+            let again = try await google.moneta.duplicateEvent(ids[2], in: testCalendar, to: testCalendar)
+            await made.add(again.id)
+            #expect(again.id != copy.id && again.calendar == testCalendar)
         }
     }
 
@@ -426,6 +487,77 @@ struct EventsTests {
         }
     }
 
+    @Test func respondingToARepeatingInviteCanChangeOneFollowingOrAllEvents() async throws {
+        try await google.scoped { made in
+            let ids = try await weekly(made, "Moneta e2e respond scope", start: "2032-06-08 09:00")
+            let start = try await answer(ids[1])
+            _ = try await google.moneta.respond(to: ids[1], in: testCalendar, .accepted, comment: "mine")
+            _ = try await google.moneta.respond(to: ids[3], in: testCalendar, .tentative)
+
+            let shown = try await google.moneta.respond(to: ids[2], in: testCalendar, scope: .following, .declined)
+            #expect(shown.id == ids[2])
+            #expect(try await answer(ids[1]) == "accepted")
+            #expect(try await attendee(ids[1], testCalendar)?["comment"] as? String == "mine")
+            #expect(try await answer(ids[2]) == "declined")
+            #expect(try await answer(ids[3]) == "declined")
+            _ = try await google.moneta.respond(to: ids[1], in: testCalendar, .needsAction)
+            #expect(try await answer(ids[1]) == start)
+
+            _ = try await google.moneta.respond(to: ids[2], in: testCalendar, scope: .this, .accepted, comment: "only this")
+            #expect(try await answer(ids[2]) == "accepted")
+            #expect(try await answer(ids[3]) == "declined")
+            #expect(try await answer(ids[1]) == start)
+            #expect(try await attendee(ids[2], testCalendar)?["comment"] as? String == "only this")
+
+            let master = try await google.moneta.respond(to: ids[3], in: testCalendar, scope: .all, .tentative)
+            #expect(master.id == ids[0])
+            for id in ids { #expect(try await answer(id) == "tentative") }
+        }
+    }
+
+    @Test func answeringFollowingKeepsAnEarlierInstancesOwnComment() async throws {
+        try await google.scoped { made in
+            let ids = try await weekly(made, "Moneta e2e respond comment", start: "2032-09-07 09:00")
+            _ = try await google.moneta.respond(to: ids[1], in: testCalendar, .accepted, comment: "earlier own")
+            _ = try await google.moneta.respond(to: ids[2], in: testCalendar, scope: .following, .accepted)
+            #expect(try await attendee(ids[1], testCalendar)?["comment"] as? String == "earlier own")
+            #expect(try await answer(ids[1]) == "accepted")
+            #expect(try await answer(ids[2]) == "accepted")
+            #expect(try await answer(ids[3]) == "accepted")
+        }
+    }
+
+    @Test func respondingToAnEndlessSeriesFollowingAnswersEveryLaterInstance() async throws {
+        try await google.scoped { made in
+            let event = try await google.create(
+                made, "Moneta e2e respond endless", start: at("2032-06-29 09:00", la),
+                edit {
+                    $0.startZone = TimeZone(identifier: self.la); $0.recurrence = ["RRULE:FREQ=WEEKLY"]
+                    $0.guests = [testCalendar, "alice@example.com"]; $0.meet = false
+                })
+            let first = try await google.get(google.eventPath(event.id) + "/instances?maxResults=3")["items"].flatMap { $0 as? [Object] }?.compactMap { $0["id"] as? String } ?? []
+            _ = try await google.moneta.respond(to: first[1], in: testCalendar, scope: .following, .declined)
+            let later = try await google.items(google.eventPath(event.id) + "/instances?timeMin=2034-08-01T00:00:00Z&timeMax=2034-08-20T00:00:00Z")
+            try #require(!later.isEmpty)
+            for item in later { #expect(try await answer(try #require(item["id"] as? String)) == "declined") }
+            #expect(try await answer(first[0]) == "needsAction")
+            #expect(try await answer(first[1]) == "declined")
+        }
+    }
+
+    @Test func oneInstanceCannotMoveToAnotherCalendar() async throws {
+        try await google.scoped { made in
+            let ids = try await weekly(made, "Moneta e2e move instance", start: "2032-06-15 09:00")
+            let before = try await google.stable(ids[2])
+            let error = try await #require(throws: HTTPError.self) {
+                try await change(ids[2], edit { $0.calendar = "somewhere@group.calendar.google.com"; $0.title = "Moneta e2e moved" })
+            }
+            #expect(error.status == 400 && error.message.contains("--scope all"))
+            #expect(try await changes(ids[2], since: before) == [])
+            #expect(try await google.items(google.eventPath(ids[0]) + "/instances").count == 3)
+        }
+    }
+
     @Test func importKeepsGuestsAnOrganizerAndRemindersAndExportWritesThemBack() async throws {
         try await google.scoped { made in
             let uid = "moneta-e2e-\(UUID().uuidString)@example.com"
@@ -470,6 +602,16 @@ struct EventsTests {
             #expect(exported.contains("ORGANIZER;CN=\"Moneta test\":mailto:\(testCalendar)\r\n"))
             #expect(exported.contains("ATTENDEE;ROLE=OPT-PARTICIPANT;PARTSTAT=DECLINED;CN=\"Sam\":mailto:sam@example.com\r\n"))
             #expect(exported.contains("ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;CN=\"Moneta test\":mailto:\(testCalendar)\r\n"))
+        }
+    }
+
+    @Test func aLeapDayRuleRepeatsOnTheLastDayOfFebruary() async throws {
+        try await google.scoped { made in
+            let day = try await google.create(
+                made, "Moneta e2e leap day", start: at("2032-02-29", la),
+                edit { $0.allDay = true; $0.startZone = TimeZone(identifier: self.la); $0.recurrence = ["RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1;COUNT=3"] })
+            let starts = try await google.items(google.eventPath(day.id) + "/instances").compactMap { value($0, "start", "date") }
+            #expect(starts == ["2032-02-29", "2033-02-28", "2034-02-28"])
         }
     }
 
