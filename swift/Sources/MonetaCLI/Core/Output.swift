@@ -118,3 +118,9 @@ extension FreeTimes {
             + unknown.sorted { $0.key < $1.key }.map { "unknown\t\($0.key)\t\($0.value)" }
     }
 }
+
+extension AgendaDay {
+    func lines(in zone: TimeZone) -> [String] {
+        [date] + events.map { "\t" + $0.line(in: zone) }
+    }
+}
