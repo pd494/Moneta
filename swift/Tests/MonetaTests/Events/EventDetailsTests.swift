@@ -1,0 +1,110 @@
+import ArgumentParser
+import Foundation
+import Testing
+
+@testable import Moneta
+@testable import MonetaCLI
+
+func text(_ json: JSON?) throws -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    return String(decoding: try encoder.encode(json), as: UTF8.self)
+}
+
+@Test func eventTypesWriteTheirOwnPropertyObject() throws {
+    var focus = EventEdit()
+    focus.kind = .focusTime
+    focus.autoDecline = .declineAllConflictingInvitations
+    focus.chatStatus = .doNotDisturb
+    let focusFields = try details(of: focus, current: nil)
+    #expect(focusFields["eventType"]?.string == "focusTime")
+    #expect(try text(focusFields["focusTimeProperties"]) == #"{"autoDeclineMode":"declineAllConflictingInvitations","chatStatus":"doNotDisturb"}"#)
+
+    var away = EventEdit()
+    away.kind = .outOfOffice
+    away.declineMessage = "Back Monday"
+    #expect(try text(details(of: away, current: nil)["outOfOfficeProperties"]) == #"{"declineMessage":"Back Monday"}"#)
+
+    var home = EventEdit()
+    home.kind = .workingLocation
+    home.workingLocation = .homeOffice
+    #expect(try text(details(of: home, current: nil)["workingLocationProperties"]) == #"{"customLocation":null,"homeOffice":{},"officeLocation":null,"type":"homeOffice"}"#)
+    home.workingLocation = .officeLocation
+    home.workingLabel = "HQ"
+    #expect(try text(details(of: home, current: nil)["workingLocationProperties"]) == #"{"customLocation":null,"homeOffice":null,"officeLocation":{"label":"HQ"},"type":"officeLocation"}"#)
+}
+
+func attachments(_ json: String, _ configure: (inout EventEdit) -> Void) throws -> [Event.Attachment] {
+    let current = try decode(Event.self, #"{"id":"x","start":{"date":"2034-01-01"},"end":{"date":"2034-01-02"},"attachments":\#(json)}"#)
+    var edit = EventEdit()
+    configure(&edit)
+    let stored = try details(of: edit, current: current)["attachments"]
+    return try JSONDecoder().decode([Event.Attachment].self, from: JSONEncoder().encode(stored))
+}
+
+let stored =
+    #"[{"fileUrl":"https://drive.google.com/file/d/AAA/view","title":"Plan","mimeType":"application/pdf","iconLink":"https://icon/a","fileId":"AAA"},"#
+    + #"{"fileUrl":"https://drive.google.com/file/d/BBB/view?usp=drivesdk","title":"Notes","mimeType":"text/plain","iconLink":"https://icon/b","fileId":"BBB"}]"#
+
+@Test func attachmentsMatchByDriveFileIdAndKeepEveryStoredField() throws {
+    let added = try attachments(stored) { $0.attachments = ["https://drive.google.com/open?id=CCC", "https://drive.google.com/file/d/AAA/edit"] }
+    #expect(added.map(\.fileId) == ["AAA", "BBB", nil])
+    #expect(added[0].mimeType == "application/pdf" && added[0].iconLink == "https://icon/a" && added[0].title == "Plan")
+    let removed = try attachments(stored) { $0.removeAttachments = ["https://drive.google.com/open?id=AAA", "https://drive.google.com/open?id=ZZZ"] }
+    #expect(removed.count == 1 && removed[0].fileId == "BBB" && removed[0].title == "Notes")
+}
+
+@Test func typeOptionsOnADefaultEventAreRefused() throws {
+    var edit = EventEdit()
+    edit.chatStatus = .doNotDisturb
+    #expect(throws: HTTPError.self) { try details(of: edit, current: nil) }
+}
+
+@Test func aBirthdayIsAnAllDayPrivateYearlyFreeEventWithBirthdayProperties() throws {
+    var birthday = EventEdit()
+    birthday.title = "Sam's birthday"
+    birthday.start = at("2034-06-09 15:30", newYork)
+    birthday.kind = .birthday
+    let edit = creating(birthday)
+    let fields = try details(of: edit, current: nil)
+    #expect(fields["eventType"]?.string == "birthday")
+    #expect(try text(fields["birthdayProperties"]) == #"{"type":"birthday"}"#)
+    #expect(fields["transparency"]?.string == "transparent")
+    #expect(fields["visibility"]?.string == "private")
+    #expect(fields["recurrence"] == .array([.string("RRULE:FREQ=YEARLY")]))
+    let times = try times(of: edit, current: nil, userZone: newYork, defaultLength: 60)
+    #expect(times.start["date"]?.string == "2034-06-09" && times.end["date"]?.string == "2034-06-10")
+    #expect(times.start["dateTime"] == .null)
+}
+
+@Test func aDuplicateKeepsGuestAddressesFlagsAndNamesButNotTheirAnswersOrNotes() throws {
+    let source = try decode(
+        [String: JSON].self,
+        #"""
+        {"id":"x","iCalUID":"u","summary":"Plan","recurringEventId":"r","originalStartTime":{"date":"2034-01-01"},
+        "hangoutLink":"https://meet.google.com/a","conferenceData":{"conferenceId":"a"},"extendedProperties":{"shared":{"a":"b"}},
+        "attendees":[{"email":"alice@example.com","displayName":"Alice","optional":true,"responseStatus":"accepted","comment":"yes",
+        "self":true,"organizer":true,"additionalGuests":2},{"email":"bob@example.com","responseStatus":"declined"}]}
+        """#)
+    let body = duplicated(source)
+    for key in ["id", "iCalUID", "recurringEventId", "originalStartTime", "hangoutLink", "extendedProperties"] { #expect(body[key] == nil) }
+    #expect(body["summary"]?.string == "Plan")
+    #expect(try text(body["attendees"]) == #"[{"displayName":"Alice","email":"alice@example.com","optional":true},{"email":"bob@example.com"}]"#)
+    #expect(try text(body["conferenceData"]).contains("hangoutsMeet") && !text(body["conferenceData"]).contains(#""conferenceId""#))
+}
+
+@Test func duplicatingAGmailEventDropsWhatGoogleRefusesOnInsert() throws {
+    let source = try decode([String: JSON].self, #"{"id":"x","summary":"Flight","eventType":"fromGmail","endTimeUnspecified":true,"organizer":{"email":"a@example.com"},"start":{"dateTime":"2032-01-01T09:00:00Z"},"end":{"dateTime":"2032-01-01T10:00:00Z"}}"#)
+    #expect(duplicated(source).keys.sorted() == ["end", "start", "summary"])
+    let focus = try decode([String: JSON].self, #"{"eventType":"focusTime","focusTimeProperties":{"chatStatus":"doNotDisturb"}}"#)
+    #expect(duplicated(focus).keys.sorted() == ["eventType", "focusTimeProperties"])
+}
+
+@Test func aDeletedInstanceListsItsSeriesIdSoTheWholeSeriesCanBeRestored() throws {
+    let instance = try decode(
+        Event.self,
+        #"{"id":"s_20320914T160000Z","status":"cancelled","summary":"Plan","recurringEventId":"s","start":{"date":"2034-01-01"},"end":{"date":"2034-01-02"}}"#)
+    #expect(instance.line(in: newYork).hasSuffix("Plan (cancelled series s)"))
+    let single = try decode(Event.self, #"{"id":"x","status":"cancelled","summary":"Plan","start":{"date":"2034-01-01"},"end":{"date":"2034-01-02"}}"#)
+    #expect(single.line(in: newYork).hasSuffix("Plan (cancelled)"))
+}
