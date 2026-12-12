@@ -130,9 +130,9 @@ package struct Event: Codable {
     package let summary: String?
     package let description: String?
     package let location: String?
-    package let start: Time
-    package let end: Time
-    package let recurrence: [String]?
+    package internal(set) var start: Time
+    package internal(set) var end: Time
+    package internal(set) var recurrence: [String]?
     package let recurringEventId: String?
     package let originalStartTime: Time?
     package let iCalUID: String?

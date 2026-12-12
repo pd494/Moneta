@@ -20,6 +20,20 @@ extension EventsTests {
         try await (google.event(id)["attachments"] as? [Object] ?? []).compactMap { $0["fileUrl"] as? String }.sorted()
     }
 
+    func series(_ made: Made, _ title: String, guests: [String] = [], meet: Bool? = false) async throws -> (master: String, instances: [String]) {
+        let event = try await google.create(
+            made, title, start: at("2034-05-02 09:00", la),
+            edit {
+                $0.startZone = TimeZone(identifier: la)
+                $0.recurrence = ["RRULE:FREQ=WEEKLY;COUNT=3"]
+                $0.guests = guests
+                $0.meet = meet
+            })
+        let instances = try await google.items(google.eventPath(event.id) + "/instances").compactMap { $0["id"] as? String }
+        try #require(instances.count == 3)
+        return (event.id, instances)
+    }
+
     @Test func guestsAreAddedOnceInAnyCaseAndRemovedLeavingOthersAlone() async throws {
         try await google.scoped { made in
             let event = try await google.create(
@@ -73,6 +87,23 @@ extension EventsTests {
         }
     }
 
+    @Test func rsvpOnOneInstanceLeavesTheSeriesAndTheOtherInstancesAlone() async throws {
+        try await google.scoped { made in
+            let (master, instances) = try await series(made, "Moneta e2e rsvp series", guests: [testCalendar, "alice@example.com"])
+            _ = try await google.moneta.respond(to: instances[1], in: testCalendar, .declined)
+            #expect(try await attendee(instances[1], testCalendar)?["responseStatus"] as? String == "declined")
+            #expect(try await attendee(instances[0], testCalendar)?["responseStatus"] as? String != "declined")
+            #expect(try await attendee(instances[2], testCalendar)?["responseStatus"] as? String != "declined")
+            #expect(try await attendee(master, testCalendar)?["responseStatus"] as? String != "declined")
+
+            _ = try await google.moneta.respond(to: master, in: testCalendar, .tentative)
+            #expect(try await attendee(master, testCalendar)?["responseStatus"] as? String == "tentative")
+            for instance in instances {
+                #expect(try await attendee(instance, testCalendar)?["responseStatus"] as? String == "tentative")
+            }
+        }
+    }
+
     @Test func meetIsCreatedOnceRemovedAndCreatedAgainWithANewLink() async throws {
         try await google.scoped { made in
             func conference(_ id: String) async throws -> (id: String, link: String)? {
@@ -103,6 +134,47 @@ extension EventsTests {
         }
     }
 
+    @Test func aFollowingSplitThatMovesTheTimeGetsANewMeetLinkAndOtherSplitsKeepIt() async throws {
+        try await google.scoped { made in
+            let (master, instances) = try await series(made, "Moneta e2e split meet", meet: true)
+            let link = try #require(try await google.event(master)["hangoutLink"] as? String)
+
+            let sameStart = try await google.moneta.event(instances[1], in: testCalendar).start.instant(in: .gmt)
+            let renamed = try await google.moneta.editEvent(instances[1], in: testCalendar, scope: .following, edit {
+                $0.title = "Moneta e2e split meet renamed"
+                $0.start = sameStart
+            })
+            await made.add(renamed.id)
+            #expect(renamed.id != master)
+            #expect(try await google.event(renamed.id)["hangoutLink"] as? String == link)
+            #expect(try await google.event(master)["hangoutLink"] as? String == link)
+
+            let tail = try await google.items(google.eventPath(renamed.id) + "/instances").compactMap { $0["id"] as? String }
+            let moved = try await google.moneta.editEvent(
+                tail[1], in: testCalendar, scope: .following, edit { $0.start = at("2034-05-16 10:00", self.la) })
+            await made.add(moved.id)
+            let newLink = try #require(try await google.event(moved.id)["hangoutLink"] as? String)
+            #expect(newLink.hasPrefix("https://meet.google.com/") && newLink != link)
+            #expect(try await google.event(renamed.id)["hangoutLink"] as? String == link)
+            #expect(try await google.event(master)["hangoutLink"] as? String == link)
+            #expect(value(try await google.event(moved.id), "start", "dateTime") == "2034-05-16T10:00:00-07:00")
+        }
+    }
+
+    @Test func aFollowingSplitOfASeriesWithGuestsKeepsItsMeetLink() async throws {
+        try await google.scoped { made in
+            let (master, instances) = try await series(made, "Moneta e2e split guests meet", guests: ["alice@example.com"], meet: true)
+            let link = try #require(try await google.event(master)["hangoutLink"] as? String)
+            let renamed = try await google.moneta.editEvent(instances[1], in: testCalendar, scope: .following, edit { $0.title = "Moneta e2e split guests renamed" })
+            await made.add(renamed.id)
+            #expect(renamed.id != master)
+            let stored = try await google.event(renamed.id)
+            #expect(stored["hangoutLink"] as? String == link)
+            #expect(try await emails(renamed.id) == ["alice@example.com"])
+            #expect(try await google.event(master)["hangoutLink"] as? String == link)
+        }
+    }
+
     @Test func anAllDayEventIsFreeByDefaultAndATimedEventStaysBusy() async throws {
         try await google.scoped { made in
             let day = at("2034-06-01 00:00", la)
@@ -111,6 +183,18 @@ extension EventsTests {
 
             let timed = try await google.create(made, "Moneta e2e timed busy", start: at("2034-06-01 10:00", la))
             #expect(value(try await google.event(timed.id), "transparency") ?? "opaque" == "opaque")
+        }
+    }
+
+    @Test func rsvpOnACancelledInstanceFailsWithGoneAndChangesNothing() async throws {
+        try await google.scoped { made in
+            let (_, instances) = try await series(made, "Moneta e2e cancelled rsvp", guests: [testCalendar, "alice@example.com"])
+            try await google.moneta.deleteEvent(instances[1], in: testCalendar)
+            #expect(try await google.event(instances[1])["status"] as? String == "cancelled")
+            await rejects(410) { try await google.moneta.respond(to: instances[1], in: testCalendar, .declined) }
+            await rejects(410) { try await change(instances[1], edit { $0.title = "Moneta e2e cancelled rsvp renamed" }) }
+            #expect(try await google.event(instances[1])["status"] as? String == "cancelled")
+            #expect(try await attendee(instances[0], testCalendar)?["responseStatus"] as? String != "declined")
         }
     }
 
@@ -166,6 +250,17 @@ extension EventsTests {
             _ = try await change(event.id, edit { $0.visibility = .public; $0.colorId = "" })
             let cleared = try await google.event(event.id)
             #expect(value(cleared, "visibility") == "public" && cleared["colorId"] == nil)
+        }
+    }
+
+    @Test func colorOnOneInstanceLeavesTheSeriesAlone() async throws {
+        try await google.scoped { made in
+            let (master, instances) = try await series(made, "Moneta e2e color series")
+            _ = try await change(instances[1], edit { $0.colorId = "9" })
+            #expect(value(try await google.event(instances[1]), "colorId") == "9")
+            #expect(try await google.event(instances[0])["colorId"] == nil)
+            #expect(try await google.event(instances[2])["colorId"] == nil)
+            #expect(try await google.event(master)["colorId"] == nil)
         }
     }
 }

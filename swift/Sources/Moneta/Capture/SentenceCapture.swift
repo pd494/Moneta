@@ -18,7 +18,6 @@ package struct Capture: Encodable {
         switch kind {
         case .event:
             if todo.due == nil { throw HTTPError(400, "the text has no date for an event") }
-            if todo.repeat != nil { throw HTTPError(400, "an event cannot repeat yet. Use --todo for a repeating todo") }
         case .todo:
             try validate(todo)
         }
@@ -29,6 +28,7 @@ package struct Capture: Encodable {
         edit.title = todo.title
         edit.startZone = zone
         edit.guests = guests.map(\.email)
+        edit.recurrence = todo.repeat.map { ["RRULE:" + $0.rule] }
         switch todo.due {
         case .day(let day)?:
             let calendar = Calendar.gregorian(zone)
