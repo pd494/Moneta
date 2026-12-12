@@ -6,13 +6,17 @@ export type IdentityProvider = "dev" | "google" | "microsoft";
 export type Identity = Brand<`${IdentityProvider}:${string}`, "Identity">;
 
 export type Seq = Brand<number, "Seq">;
+export type AccountKind = "google" | "microsoft" | "github" | "linear";
+export type AccountStatus = "active" | "needsReauth";
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type RecordKind = keyof typeof RECORD_SCHEMAS;
 export type RecordPatch = { patchId: string; kind: RecordKind; id: string } & ({ set: Record<string, Json> } | { delete: true });
 export type PatchAck = { patchId: string; seq: Seq };
 export type StoredRecord = { kind: RecordKind; id: string; body: Record<string, Json>; seq: Seq; deletedAt: number | null };
 export type ChangesResponse = { seq: Seq; records: StoredRecord[]; more: boolean };
-export type SocketMessage = { type: "hello"; seq: Seq } | { type: "records"; seq: Seq; records: StoredRecord[] };
+export type SocketMessage = { type: "hello"; seq: Seq } | { type: "records"; seq: Seq; records: StoredRecord[] } | { type: "accountNeedsReauth"; accountId: AccountId };
+
+export type AccountId = Brand<string, "AccountId">;
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -26,10 +30,32 @@ export interface UserProfile {
   identity: Identity;
 }
 
+export interface AccountSummary {
+  id: AccountId;
+  kind: AccountKind;
+  email: string;
+  status: AccountStatus;
+}
+
+export type MintResult = { ok: true; token: { accessToken: string; expiresAt: number } } | { ok: false; reason: "notFound" | "needsReauth" | "providerUnavailable" };
+
+export type StartRequest = { returnUrl: string } & ({ intent: "signin"; challenge: string } | { intent: "link"; ticket: SessionToken });
+
+export interface SessionRequest {
+  code: SessionToken;
+  verifier: string;
+}
+
 const BEARER_SCHEME = "bearer";
 const AUTHORIZATION_PATTERN = /^(\S+) mt_([0-9a-f]{64})\.([A-Za-z0-9_-]{43})$/;
 const RECORD_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 const DEV_IDENTITY_PATTERN = /^dev:[A-Za-z0-9._-]{1,64}$/;
+const LINK_TICKET_PATTERN = /^([0-9a-f]{64})\.([A-Za-z0-9_-]{43})$/;
+const SIGN_IN_PROOF_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "localhost"];
+const ACCOUNT_ID_PATTERN = /^[0-9a-f]{32}$/;
+const EMAIL_PATTERN = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
+const ACCOUNT_KINDS: readonly AccountKind[] = ["google", "microsoft", "github", "linear"];
 const SECRET_BYTES = 32;
 export const MAX_PATCHES_PER_REQUEST = 200;
 
@@ -75,6 +101,73 @@ export function parseDevSessionRequest(body: unknown): ParseResult<Identity> {
     return { ok: false, error: "identity must look like dev:<name>" };
   }
   return { ok: true, value: identity as Identity };
+}
+
+export function isAccountKind(value: unknown): value is AccountKind {
+  return ACCOUNT_KINDS.some((kind) => kind === value);
+}
+
+export function isEmailAddress(value: unknown): value is string {
+  return typeof value === "string" && EMAIL_PATTERN.test(value);
+}
+
+export function parseReturnUrl(raw: unknown): ParseResult<string> {
+  const invalid: ParseResult<string> = { ok: false, error: "return must be a moneta:// or loopback http URL" };
+  const url = typeof raw === "string" ? URL.parse(raw) : null;
+  if (url === null || url.username !== "" || url.password !== "") return invalid;
+  const isApp = url.protocol === "moneta:" && url.host !== "";
+  const isLoopback = url.protocol === "http:" && LOOPBACK_HOSTS.includes(url.hostname) && url.port !== "";
+  return isApp || isLoopback ? { ok: true, value: url.href } : invalid;
+}
+
+export function formatLinkTicket(ticket: SessionToken): string {
+  return `${ticket.userKey}.${ticket.secret}`;
+}
+
+export function parseLinkTicket(raw: unknown): ParseResult<SessionToken> {
+  const match = typeof raw === "string" ? LINK_TICKET_PATTERN.exec(raw) : null;
+  const [, userKey, secret] = match ?? [];
+  if (userKey === undefined || secret === undefined) return { ok: false, error: "malformed code" };
+  return { ok: true, value: { userKey: userKey as UserKey, secret } };
+}
+
+export function parseStartRequest(provider: AccountKind, params: URLSearchParams): ParseResult<StartRequest> {
+  const returnUrl = parseReturnUrl(params.get("return"));
+  if (!returnUrl.ok) return returnUrl;
+  const intent = params.get("intent");
+  if (intent === "signin") {
+    if (provider !== "google" && provider !== "microsoft") return { ok: false, error: `sign-in is not available for ${provider}` };
+    const challenge = params.get("challenge");
+    if (challenge === null || !SIGN_IN_PROOF_PATTERN.test(challenge)) return { ok: false, error: "sign-in needs a challenge" };
+    return { ok: true, value: { intent, returnUrl: returnUrl.value, challenge } };
+  }
+  if (intent !== "link") return { ok: false, error: "intent must be signin or link" };
+  const ticket = parseLinkTicket(params.get("ticket"));
+  if (!ticket.ok) return ticket;
+  return { ok: true, value: { intent, returnUrl: returnUrl.value, ticket: ticket.value } };
+}
+
+export function parseSessionRequest(body: unknown): ParseResult<SessionRequest> {
+  if (!isJsonObject(body)) return { ok: false, error: "body must be an object" };
+  const code = parseLinkTicket(body["code"]);
+  if (!code.ok) return code;
+  const { verifier } = body;
+  if (typeof verifier !== "string" || !SIGN_IN_PROOF_PATTERN.test(verifier)) return { ok: false, error: "verifier is malformed" };
+  return { ok: true, value: { code: code.value, verifier } };
+}
+
+export function parseAccountId(raw: string): ParseResult<AccountId> {
+  if (!ACCOUNT_ID_PATTERN.test(raw)) return { ok: false, error: "malformed account id" };
+  return { ok: true, value: raw as AccountId };
+}
+
+export function parseGrantRequest(body: unknown): ParseResult<{ kind: AccountKind; email: string; refreshToken: string }> {
+  if (!isJsonObject(body)) return { ok: false, error: "body must be an object" };
+  const { kind, email, refreshToken } = body;
+  if (!isAccountKind(kind)) return { ok: false, error: "kind is unknown" };
+  if (!isEmailAddress(email)) return { ok: false, error: "email is malformed" };
+  if (typeof refreshToken !== "string" || refreshToken === "") return { ok: false, error: "refreshToken is malformed" };
+  return { ok: true, value: { kind, email, refreshToken } };
 }
 
 export function isJsonObject(value: unknown): value is Record<string, Json> {

@@ -1,9 +1,11 @@
 import { exports } from "cloudflare:workers";
+import { expect } from "vitest";
 
 export const ORIGIN = "https://moneta.test";
 
 export interface Socket {
   next(): Promise<unknown>;
+  queued(): unknown[];
   send(text: string): void;
   close(): void;
   closed: Promise<number>;
@@ -50,8 +52,20 @@ export async function connect(session: string): Promise<Socket> {
   socket.accept();
   return {
     next: () => (received.length > 0 ? Promise.resolve(received.shift()) : new Promise((resolve) => waiting.push(resolve))),
+    queued: () => [...received],
     send: (text) => socket.send(text),
     close: () => socket.close(1000),
     closed,
   };
+}
+
+const SILENCE_MS = 300;
+
+export async function expectHello(socket: Socket): Promise<void> {
+  expect(await socket.next()).toMatchObject({ type: "hello" });
+}
+
+export async function expectSilence(socket: Socket): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, SILENCE_MS));
+  expect(socket.queued()).toEqual([]);
 }

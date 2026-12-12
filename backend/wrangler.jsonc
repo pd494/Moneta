@@ -7,7 +7,26 @@
     "dev": {
       "vars": {
         "MONETA_ENV": "dev",
-        "ROUTING_KEY": "dev-routing-key-not-a-secret"
+        "ROUTING_KEY": "dev-routing-key-not-a-secret",
+        "VAULT_KEY": "ZGV2LXZhdWx0LWtleS1ub3QtYS1zZWNyZXQtMzJieSE=",
+        "GOOGLE_AUTHORIZE_URL": "https://accounts.google.com/o/oauth2/v2/auth",
+        "GOOGLE_TOKEN_URL": "https://oauth2.googleapis.com/token",
+        "GOOGLE_CLIENT_ID": "dev-google-client",
+        "GOOGLE_CLIENT_SECRET": "dev-google-secret",
+        "MICROSOFT_AUTHORIZE_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+        "MICROSOFT_TOKEN_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+        "MICROSOFT_CLIENT_ID": "dev-microsoft-client",
+        "MICROSOFT_CLIENT_SECRET": "dev-microsoft-secret",
+        "GITHUB_AUTHORIZE_URL": "https://github.com/login/oauth/authorize",
+        "GITHUB_TOKEN_URL": "https://github.com/login/oauth/access_token",
+        "GITHUB_CLIENT_ID": "dev-github-client",
+        "GITHUB_CLIENT_SECRET": "dev-github-secret",
+        "GITHUB_API_BASE": "https://api.github.com",
+        "LINEAR_AUTHORIZE_URL": "https://linear.app/oauth/authorize",
+        "LINEAR_TOKEN_URL": "https://api.linear.app/oauth/token",
+        "LINEAR_CLIENT_ID": "dev-linear-client",
+        "LINEAR_CLIENT_SECRET": "dev-linear-secret",
+        "LINEAR_API_URL": "https://api.linear.app/graphql"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]
@@ -15,7 +34,17 @@
     "staging": {
       "name": "moneta-staging",
       "vars": {
-        "MONETA_ENV": "staging"
+        "MONETA_ENV": "staging",
+        "GOOGLE_AUTHORIZE_URL": "https://accounts.google.com/o/oauth2/v2/auth",
+        "GOOGLE_TOKEN_URL": "https://oauth2.googleapis.com/token",
+        "MICROSOFT_AUTHORIZE_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+        "MICROSOFT_TOKEN_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+        "GITHUB_AUTHORIZE_URL": "https://github.com/login/oauth/authorize",
+        "GITHUB_TOKEN_URL": "https://github.com/login/oauth/access_token",
+        "GITHUB_API_BASE": "https://api.github.com",
+        "LINEAR_AUTHORIZE_URL": "https://linear.app/oauth/authorize",
+        "LINEAR_TOKEN_URL": "https://api.linear.app/oauth/token",
+        "LINEAR_API_URL": "https://api.linear.app/graphql"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [
@@ -26,7 +55,17 @@
     },
     "production": {
       "vars": {
-        "MONETA_ENV": "production"
+        "MONETA_ENV": "production",
+        "GOOGLE_AUTHORIZE_URL": "https://accounts.google.com/o/oauth2/v2/auth",
+        "GOOGLE_TOKEN_URL": "https://oauth2.googleapis.com/token",
+        "MICROSOFT_AUTHORIZE_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+        "MICROSOFT_TOKEN_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+        "GITHUB_AUTHORIZE_URL": "https://github.com/login/oauth/authorize",
+        "GITHUB_TOKEN_URL": "https://github.com/login/oauth/access_token",
+        "GITHUB_API_BASE": "https://api.github.com",
+        "LINEAR_AUTHORIZE_URL": "https://linear.app/oauth/authorize",
+        "LINEAR_TOKEN_URL": "https://api.linear.app/oauth/token",
+        "LINEAR_API_URL": "https://api.linear.app/graphql"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]

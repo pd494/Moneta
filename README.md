@@ -11,3 +11,4 @@ bunx wrangler deploy --env staging
 Set each secret once with `bunx wrangler secret put <name> --env staging`.
 
 - ROUTING_KEY: any random string.
+- VAULT_KEY: base64 of 32 random bytes.
