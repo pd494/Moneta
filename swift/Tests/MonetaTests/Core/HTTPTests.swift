@@ -50,3 +50,15 @@ func readsTheBackendErrorOrShowsTheBody(body: String, description: String) {
     #expect(rateLimitWait(429, nil, attempt: 3, retryAfter: "2") == .seconds(8))
     #expect(rateLimitWait(429, nil, attempt: 0, retryAfter: "86400") == .seconds(60))
 }
+
+@Test func readsTheGitHubError() {
+    let body = #"{"message":"Validation Failed","errors":[{"resource":"Issue","code":"custom","message":"state is invalid"}]}"#
+    #expect(failure(422, Data(body.utf8), provider: "GitHub").errorDescription == "GitHub: 422 state is invalid: Validation Failed")
+    let plain = #"{"message":"Not Found","documentation_url":"https://docs.github.com"}"#
+    #expect(failure(404, Data(plain.utf8), provider: "GitHub").errorDescription == "GitHub: 404 Not Found")
+}
+
+@Test func readsTheLinearError() {
+    let body = #"{"errors":[{"message":"Authentication required","extensions":{"code":"AUTHENTICATION_ERROR"}}]}"#
+    #expect(failure(400, Data(body.utf8), provider: "Linear").errorDescription == "Linear: 400 Authentication required")
+}

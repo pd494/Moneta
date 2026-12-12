@@ -55,6 +55,10 @@ extension Contact {
     var line: String { [email, field(name ?? "-"), photo?.absoluteString ?? "-"].joined(separator: "\t") }
 }
 
+extension Issue {
+    var line: String { [id, kind.rawValue, state, assignee ?? "-", url.absoluteString, field(title)].joined(separator: "\t") }
+}
+
 extension Reminder {
     var text: String { "\(method.rawValue):\(minutes)" }
 }

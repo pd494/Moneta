@@ -31,10 +31,38 @@ func rejects<T>(_ status: Int, _ reason: String? = nil, _ run: () async throws -
     }
 }
 
+func mint(_ kind: String) async throws -> String {
+    let environment = ProcessInfo.processInfo.environment
+    let backend = try #require(environment["MONETA_BACKEND"].flatMap { URL(string: $0) })
+    let session = try #require(try Moneta.storedSession(file: environment["MONETA_SESSION_FILE"]))
+    let me = try await request("GET", backend.appending(path: "v1/me"), bearer: session).object
+    var account: String?
+    for entry in me["accounts"] as? [Object] ?? [] where entry["kind"] as? String == kind {
+        account = entry["id"] as? String
+        break
+    }
+    let minted = try await request("POST", backend.appending(path: "v1/accounts/\(try #require(account))/token"), bearer: session).object
+    return try #require(minted["accessToken"] as? String)
+}
+
 actor Made {
     var ids: [String] = []
 
     func add(_ id: String) { ids.append(id) }
+}
+
+func hub(_ token: String, _ method: String, _ path: String, _ body: Object? = nil) async throws -> (status: Int, object: Object) {
+    let text = try body.map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }
+    return try await request(method, URL(string: "https://api.github.com/" + path)!, bearer: token, body: text)
+}
+
+func graph(_ token: String, _ query: String, _ variables: Object = [:]) async throws -> Object {
+    let body = try JSONSerialization.data(withJSONObject: ["query": query, "variables": variables])
+    let reply = try await request(
+        "POST", URL(string: "https://api.linear.app/graphql")!, bearer: token, body: String(decoding: body, as: UTF8.self)
+    ).object
+    try #require(reply["errors"] == nil, "Linear answered \(reply["errors"] ?? "")")
+    return try #require(reply["data"] as? Object)
 }
 
 struct Google {
@@ -114,4 +142,8 @@ struct Google {
         await made.add(event.id)
         return event
     }
+}
+
+func day(_ date: Date) -> Due {
+    .day(Calendar.current.dateComponents([.year, .month, .day], from: date))
 }

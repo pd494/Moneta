@@ -67,6 +67,23 @@ private struct GoogleFailure: Decodable {
     let error: Detail
 }
 
+private struct GitHubFailure: Decodable {
+    struct Detail: Decodable {
+        let message: String?
+    }
+
+    let message: String
+    let errors: [Detail]?
+}
+
+private struct LinearFailure: Decodable {
+    struct Detail: Decodable {
+        let message: String
+    }
+
+    let errors: [Detail]
+}
+
 package func send<T: Decodable>(
     _ method: String, _ url: URL, query: [String: String] = [:], bearer: String?, provider: String? = nil, body: JSON? = nil,
     as type: T.Type
@@ -115,6 +132,13 @@ func failure(_ status: Int, _ data: Data, provider: String? = nil) -> HTTPError 
     }
     if let backend = try? decoder.decode(BackendFailure.self, from: data) {
         return HTTPError(status, backend.error, provider: provider)
+    }
+    if let github = try? decoder.decode(GitHubFailure.self, from: data) {
+        let reason = github.errors?.first?.message
+        return HTTPError(status, github.message, reason: reason, provider: provider)
+    }
+    if let linear = try? decoder.decode(LinearFailure.self, from: data), let first = linear.errors.first {
+        return HTTPError(status, first.message, provider: provider)
     }
     return HTTPError(status, String(decoding: data, as: UTF8.self), provider: provider)
 }
