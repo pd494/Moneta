@@ -1,0 +1,7 @@
+{
+  "type": "records",
+  "seq": 1,
+  "records": [
+    { "kind": "todo", "id": "t-001", "body": { "title": "Write report", "listId": "inbox", "orderKey": "a0" }, "seq": 1, "deletedAt": null }
+  ]
+}
