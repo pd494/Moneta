@@ -15,3 +15,7 @@ import Testing
     #expect(text == #"{"# + "\n" + #"  "title" : "a\u0001b\u007fc\u0085d\u009be\nf""# + "\n}")
     #expect(try JSONDecoder().decode([String: String].self, from: Data(text.utf8)) == ["title": title])
 }
+
+@Test func aTabInAFreeTextFieldDoesNotAddAColumn() {
+    #expect(textLine(["id", field("Team\tOps")].joined(separator: "\t")).split(separator: "\t").count == 2)
+}

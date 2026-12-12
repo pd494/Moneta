@@ -27,3 +27,26 @@ func comparesSchemeHostAndPort(from: String, to: String, same: Bool) {
 func readsTheBackendErrorOrShowsTheBody(body: String, description: String) {
     #expect(failure(401, Data(body.utf8)).errorDescription == description)
 }
+
+@Test func readsTheGoogleErrorReason() {
+    let body = #"{"error":{"code":403,"message":"Rate Limit Exceeded","errors":[{"reason":"rateLimitExceeded","message":"Rate Limit Exceeded"}]}}"#
+    #expect(failure(403, Data(body.utf8), provider: "Google").errorDescription == "Google: 403 rateLimitExceeded: Rate Limit Exceeded")
+    let status = #"{"error":{"code":404,"message":"Not Found","status":"NOT_FOUND"}}"#
+    #expect(failure(404, Data(status.utf8)).reason == "NOT_FOUND")
+}
+
+@Test func queryEncodesAPlus() {
+    let url = withQuery(URL(string: "https://example.com/x")!, ["text": "a+b c"])
+    #expect(url.absoluteString == "https://example.com/x?text=a%2Bb%20c")
+}
+
+@Test func rateLimitWaitDoublesHonorsRetryAfterAndGivesUp() {
+    #expect(rateLimitWait(429, nil, attempt: 0) == .seconds(1))
+    #expect(rateLimitWait(403, "userRateLimitExceeded", attempt: 5) == .seconds(32))
+    #expect(rateLimitWait(403, "rateLimitExceeded", attempt: 6) == nil)
+    #expect(rateLimitWait(429, "quotaExceeded", attempt: 0) == nil)
+    #expect(rateLimitWait(500, nil, attempt: 0) == nil)
+    #expect(rateLimitWait(429, nil, attempt: 0, retryAfter: "7") == .seconds(7))
+    #expect(rateLimitWait(429, nil, attempt: 3, retryAfter: "2") == .seconds(8))
+    #expect(rateLimitWait(429, nil, attempt: 0, retryAfter: "86400") == .seconds(60))
+}

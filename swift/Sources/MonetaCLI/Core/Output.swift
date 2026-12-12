@@ -25,6 +25,72 @@ func textLine(_ text: String) -> String {
     printable(text).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: "\\n")
 }
 
+func field(_ text: String) -> String {
+    text.replacingOccurrences(of: "\t", with: "\\t")
+}
+
+private func list(_ items: [String]) -> String {
+    items.isEmpty ? "-" : items.joined(separator: ",")
+}
+
+extension CalendarListEntry {
+    var line: String {
+        let flags = [("primary", primary), ("selected", selected), ("hidden", hidden)].filter { $0.1 == true }.map(\.0)
+        return [id, accessRole?.rawValue ?? "-", list(flags), colorId ?? "-", field(summaryOverride ?? summary)].joined(separator: "\t")
+    }
+
+    var details: [String] {
+        [
+            line,
+            "timezone\t\(timeZone ?? "-")",
+            "description\t\(field(description ?? "-"))",
+            "colors\t\(backgroundColor ?? "-")\t\(foregroundColor ?? "-")",
+            "reminders\t\(list((defaultReminders ?? []).map(\.text)))",
+            "notifications\t\(list((notificationSettings?.notifications ?? []).map(\.type.rawValue)))",
+        ]
+    }
+}
+
+extension Reminder {
+    var text: String { "\(method.rawValue):\(minutes)" }
+}
+
 extension Account {
     var line: String { [id, kind.rawValue, email, status].joined(separator: "\t") }
+}
+
+extension AclRule {
+    var line: String { "\(id)\t\(role.rawValue)" }
+}
+
+extension Palette {
+    var lines: [String] {
+        [("calendar", calendar), ("event", event)].flatMap { kind, swatches in
+            swatches.sorted { (Int($0.key) ?? 0) < (Int($1.key) ?? 0) }.map { "\(kind)\t\($0.key)\t\($0.value.background)\t\($0.value.foreground)" }
+        }
+    }
+}
+
+extension FreeBusy {
+    func lines(in zone: TimeZone) -> [String] {
+        var lines: [String] = []
+        for (id, entry) in calendars.sorted(by: { $0.key < $1.key }) {
+            if let failure = entry.errors?.first {
+                lines.append("\(id)\terror\t\(failure.reason)")
+            } else if entry.busy.isEmpty {
+                lines.append("\(id)\tfree")
+            }
+            for interval in entry.busy {
+                lines.append("\(id)\tbusy\t\(interval.start.formatted(in: zone))\t\(interval.end.formatted(in: zone))")
+            }
+        }
+        return lines
+    }
+}
+
+extension FreeTimes {
+    func lines(in zone: TimeZone) -> [String] {
+        slots.map { "free\t\($0.start.formatted(in: zone))\t\($0.end.formatted(in: zone))" }
+            + unknown.sorted { $0.key < $1.key }.map { "unknown\t\($0.key)\t\($0.value)" }
+    }
 }

@@ -127,6 +127,7 @@ extension Moneta {
             try writeKeychain(token)
         }
         session = .success(token)
+        tokens = [:]
     }
 }
 

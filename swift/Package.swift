@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Moneta",
-    platforms: [.macOS(.v15), .iOS(.v18)],
+    platforms: [.macOS(.v26), .iOS(.v26)],
     products: [
         .library(name: "Moneta", targets: ["Moneta"]),
         .executable(name: "moneta", targets: ["MonetaCLI"]),
