@@ -69,3 +69,16 @@ export async function expectSilence(socket: Socket): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, SILENCE_MS));
   expect(socket.queued()).toEqual([]);
 }
+
+export interface LinkedAccount {
+  session: string;
+  userKey: string;
+  accountId: string;
+}
+
+export async function setupAccount(kind: "google" | "microsoft" | "github"): Promise<LinkedAccount> {
+  const session = await signIn();
+  const linked = await authed(session, "/v1/dev/accounts", "POST", { kind, email: `${crypto.randomUUID()}@example.com`, refreshToken: "refresh-1" });
+  const { id: accountId } = (await linked.json()) as { id: string };
+  return { session, userKey: userKeyOf(session), accountId };
+}

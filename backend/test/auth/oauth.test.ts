@@ -1,4 +1,5 @@
 import { env, exports } from "cloudflare:workers";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { authorizationUrl } from "../../src/auth/oauth";
 
@@ -149,5 +150,21 @@ describe("link tickets", () => {
 
   it("are refused when malformed", async () => {
     expect((await send(startUrl("github", { intent: "link", return: RETURN_URL, ticket: "nope" }))).status).toBe(400);
+  });
+});
+
+describe("pending accounts", () => {
+  it("are deleted by the daily cleanup once their code expires", async () => {
+    const session = await devSession("dev:pending-cleanup");
+    const stub = env.USER.getByName(session.slice("mt_".length).split(".")[0] ?? "");
+    await runInDurableObject(stub, (instance) => instance.holdGrant("github", "gil-old@example.test", "old"));
+    await runInDurableObject(stub, (instance) => instance.holdGrant("github", "gil-new@example.test", "new"));
+    await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec("UPDATE pending_accounts SET created_at = 1 WHERE email = 'gil-old@example.test'");
+      state.storage.sql.exec("UPDATE jobs SET run_at = 1 WHERE kind = 'dailyCleanup'");
+    });
+    await runDurableObjectAlarm(stub);
+    const remaining = await runInDurableObject(stub, (_instance, state) => state.storage.sql.exec<{ email: string }>("SELECT email FROM pending_accounts").toArray());
+    expect(remaining.map((row) => row.email)).toEqual(["gil-new@example.test"]);
   });
 });

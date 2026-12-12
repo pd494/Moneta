@@ -27,7 +27,9 @@ describe("request body limits", () => {
     ["/v1/dev/session", false],
     ["/v1/dev/accounts", true],
     ["/v1/oauth/github/link-ticket", true],
+    [`/v1/accounts/${"a".repeat(32)}/watch`, true],
     ["/v1/records/patches", true],
+    ["/v1/hooks/graph", false],
     ["/v1/session", false],
   ])("refuses a body above the limit on %s (signed in: %s)", async (path, signedIn) => {
     const session = signedIn ? await signIn() : undefined;

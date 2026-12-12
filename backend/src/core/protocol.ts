@@ -14,9 +14,33 @@ export type RecordPatch = { patchId: string; kind: RecordKind; id: string } & ({
 export type PatchAck = { patchId: string; seq: Seq };
 export type StoredRecord = { kind: RecordKind; id: string; body: Record<string, Json>; seq: Seq; deletedAt: number | null };
 export type ChangesResponse = { seq: Seq; records: StoredRecord[]; more: boolean };
-export type SocketMessage = { type: "hello"; seq: Seq } | { type: "records"; seq: Seq; records: StoredRecord[] } | { type: "accountNeedsReauth"; accountId: AccountId };
+export type SocketMessage =
+  | { type: "hello"; seq: Seq }
+  | { type: "records"; seq: Seq; records: StoredRecord[] }
+  | { type: "calendarsDirty"; accountId: AccountId; calendars: RemoteCalendarId[] | "list" }
+  | { type: "accountNeedsReauth"; accountId: AccountId };
 
 export type AccountId = Brand<string, "AccountId">;
+export type RemoteCalendarId = Brand<string, "RemoteCalendarId">;
+export type ChannelId = Brand<string, "ChannelId">;
+export type SubscriptionId = Brand<string, "SubscriptionId">;
+
+export interface GoogleHook {
+  channelId: ChannelId;
+  userKey: UserKey;
+  token: string;
+  state: "sync" | "changed";
+}
+
+export type GraphEvent = "changed" | "reauthorizationRequired" | "subscriptionRemoved" | "missed";
+
+export interface GraphNotification {
+  subscriptionId: SubscriptionId;
+  clientState: string;
+  event: GraphEvent;
+}
+
+export type WatchResult = { ok: true; calendars: RemoteCalendarId[] } | { ok: false; reason: "notFound" | "notCalendar" | "needsReauth" | "providerUnavailable" };
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -55,6 +79,12 @@ const SIGN_IN_PROOF_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "localhost"];
 const ACCOUNT_ID_PATTERN = /^[0-9a-f]{32}$/;
 const EMAIL_PATTERN = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
+const CHANNEL_TOKEN_PATTERN = /^([0-9a-f]{64})\.[0-9a-f]{64}$/;
+const CHANNEL_ID_PATTERN = /^[A-Za-z0-9_+/=-]{1,64}$/;
+const SUBSCRIPTION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+const LIFECYCLE_EVENTS: readonly GraphEvent[] = ["reauthorizationRequired", "subscriptionRemoved", "missed"];
+const MAX_WATCHED_CALENDARS = 200;
+const MAX_CALENDAR_ID_LENGTH = 1024;
 const ACCOUNT_KINDS: readonly AccountKind[] = ["google", "microsoft", "github", "linear"];
 const SECRET_BYTES = 32;
 export const MAX_PATCHES_PER_REQUEST = 200;
@@ -71,6 +101,12 @@ export async function routingHmac(routingKey: string, message: string): Promise<
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", encoder.encode(routingKey), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return crypto.subtle.sign("HMAC", key, encoder.encode(message));
+}
+
+export function sameText(givenText: string, wantedText: string): boolean {
+  const given = new TextEncoder().encode(givenText);
+  const wanted = new TextEncoder().encode(wantedText);
+  return given.length === wanted.length && crypto.subtle.timingSafeEqual(given, wanted);
 }
 
 export function toHex(bytes: ArrayBuffer): string {
@@ -249,4 +285,46 @@ export function parsePatches(body: unknown): ParseResult<RecordPatch[]> {
     patches.push(patch.value);
   }
   return { ok: true, value: patches };
+}
+
+export function parseGoogleHook(headers: Headers): ParseResult<GoogleHook> {
+  const channelId = headers.get("x-goog-channel-id");
+  const token = headers.get("x-goog-channel-token") ?? "";
+  const userKey = CHANNEL_TOKEN_PATTERN.exec(token)?.[1];
+  if (channelId === null || !CHANNEL_ID_PATTERN.test(channelId)) return { ok: false, error: "malformed channel id" };
+  if (userKey === undefined) return { ok: false, error: "malformed channel token" };
+  const state = headers.get("x-goog-resource-state") === "sync" ? "sync" : "changed";
+  return { ok: true, value: { channelId: channelId as ChannelId, userKey: userKey as UserKey, token, state } };
+}
+
+export function parseWatchRequest(body: unknown): ParseResult<RemoteCalendarId[]> {
+  const calendars = isJsonObject(body) ? body["calendars"] : undefined;
+  if (!Array.isArray(calendars) || calendars.length > MAX_WATCHED_CALENDARS) {
+    return { ok: false, error: `calendars must be an array of at most ${MAX_WATCHED_CALENDARS} ids` };
+  }
+  const ids = new Set<string>();
+  for (const id of calendars) {
+    if (typeof id !== "string" || id === "" || id.length > MAX_CALENDAR_ID_LENGTH) return { ok: false, error: "calendars holds a malformed id" };
+    ids.add(id);
+  }
+  return { ok: true, value: [...ids] as RemoteCalendarId[] };
+}
+
+function parseGraphNotification(candidate: unknown): GraphNotification | undefined {
+  if (!isJsonObject(candidate)) return undefined;
+  const { subscriptionId, clientState, lifecycleEvent } = candidate;
+  if (typeof subscriptionId !== "string" || !SUBSCRIPTION_ID_PATTERN.test(subscriptionId) || typeof clientState !== "string") return undefined;
+  const event = lifecycleEvent === undefined ? "changed" : LIFECYCLE_EVENTS.find((known) => known === lifecycleEvent);
+  return event === undefined ? undefined : { subscriptionId: subscriptionId as SubscriptionId, clientState, event };
+}
+
+export function parseGraphNotifications(body: unknown): ParseResult<GraphNotification[]> {
+  const batch = isJsonObject(body) ? body["value"] : undefined;
+  if (!Array.isArray(batch)) return { ok: false, error: "body must be an object with a value array" };
+  const notifications: GraphNotification[] = [];
+  for (const candidate of batch) {
+    const notification = parseGraphNotification(candidate);
+    if (notification !== undefined) notifications.push(notification);
+  }
+  return { ok: true, value: notifications };
 }
