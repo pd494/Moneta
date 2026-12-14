@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+
+root=$(git rev-parse --show-toplevel)
+out=$root/ios/.build
+events=$out/events.jsonl
+cache=$HOME/Library/Caches/MonetaHotReload
+bundle=app.moneta.ios
+device=${DEVICE:-$(xcrun simctl list devices booted | grep -Eo '[0-9A-F-]{36}' | head -1 || true)}
+[ -n "$device" ] || { echo "Boot a simulator first." >&2; exit 1; }
+
+(cd "$root/ios/HotReload" && xcodebuild -quiet -scheme HotReload -configuration Debug \
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$cache" build)
+dylib=$cache/Build/Products/Debug-iphonesimulator/PackageFrameworks/HotReload.framework/HotReload
+
+rm -rf "$out/App.xcresult"
+xcodebuild -quiet -project "$root/ios/Moneta.xcodeproj" -scheme MonetaApp -configuration Debug \
+    -destination "id=$device" -derivedDataPath "$out/App" -resultBundlePath "$out/App.xcresult" \
+    OTHER_LDFLAGS='$(inherited) -Xlinker -interposable' EMIT_FRONTEND_COMMAND_LINES=YES \
+    COMPILATION_CACHE_ENABLE_CACHING=NO build
+buildlog=$(ls -t "$out"/App/Logs/Build/*.xcactivitylog | head -1)
+
+xcrun simctl install "$device" "$out/App/Build/Products/Debug-iphonesimulator/MonetaApp.app"
+: > "$events"
+SIMCTL_CHILD_DYLD_INSERT_LIBRARIES=$dylib \
+SIMCTL_CHILD_HOTRELOAD_LOG=$events \
+SIMCTL_CHILD_INJECTION_DIRECTORIES=$root \
+    nohup xcrun simctl launch --console-pty --terminate-running-process "$device" "$bundle" \
+    -HotReloadingBuildLogsDir "$buildlog" > "$out/console.log" 2>&1 &
+
+for _ in $(seq 100); do
+    grep -q '"event":"watching"' "$events" && break
+    sleep 0.2
+done
+grep -q '"event":"watching"' "$events" || { echo "Hot reload did not start. See the app console." >&2; exit 1; }
+date > "$out/warmup"
+sleep 1
+echo "Hot reload is watching $root"

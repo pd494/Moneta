@@ -1,0 +1,30 @@
+#!/bin/bash
+set -uo pipefail
+
+file=${1:?usage: ios/HotReload/wait <file.swift> [seconds]}
+seconds=${2:-30}
+events=$(git rev-parse --show-toplevel)/ios/.build/events.jsonl
+name=$(basename "$file")
+saved=$(stat -f %Fm "$file")
+
+for _ in $(seq $((seconds * 5))); do
+    result=$(jq -sc --arg file "$name" --argjson saved "$saved" '
+        [.[] | select(.file == $file)] as $events
+        | ($events | map(.event == "compiling" and .time >= $saved) | index(true)) as $start
+        | if $start then $events[$start + 1:] | map(select(.event == "reloaded" or .event == "failed")) | first // empty else empty end
+        ' "$events" 2>/dev/null)
+    case $(jq -r '.event' <<< "${result:-null}") in
+        reloaded)
+            echo "Reloaded $name in $(jq -r '.ms' <<< "$result") ms"
+            exit 0 ;;
+        failed)
+            echo "$name did not compile:"
+            jq -r '.errors[]' <<< "$result"
+            exit 1 ;;
+    esac
+    sleep 0.2
+done
+
+echo "No reload of $name after ${seconds}s." >&2
+echo "Hint: start the app with ios/HotReload/run from this worktree. Edits outside the app and the Moneta package need a rebuild." >&2
+exit 2
