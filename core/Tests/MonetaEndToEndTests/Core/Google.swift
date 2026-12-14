@@ -9,11 +9,11 @@ let hasSession = ProcessInfo.processInfo.environment["MONETA_SESSION_FILE"] != n
 
 let testCalendar = "c02b2cda2eb0eb7c6f918b8fd082d5464f21f7c4ecb163690d201fb3fbd156e6@group.calendar.google.com"
 
-func request(_ method: String, _ url: URL, bearer: String, body: String? = nil) async throws -> (status: Int, object: Object) {
+func request(_ method: String, _ url: URL, bearer: String?, body: String? = nil) async throws -> (status: Int, object: Object) {
     var request = URLRequest(url: url)
     request.httpMethod = method
     request.cachePolicy = .reloadIgnoringLocalCacheData
-    request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+    if let bearer { request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
     if let body {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(body.utf8)
@@ -31,17 +31,18 @@ func rejects<T>(_ status: Int, _ reason: String? = nil, _ run: () async throws -
     }
 }
 
+func accountID(_ kind: String, backend: URL, session: String) async throws -> String {
+    let me = try await request("GET", backend.appending(path: "v1/me"), bearer: session).object
+    let account = (me["accounts"] as? [Object] ?? []).first { $0["kind"] as? String == kind }
+    return try #require(account?["id"] as? String)
+}
+
 func mint(_ kind: String) async throws -> String {
     let environment = ProcessInfo.processInfo.environment
     let backend = try #require(environment["MONETA_BACKEND"].flatMap { URL(string: $0) })
     let session = try #require(try Moneta.storedSession(file: environment["MONETA_SESSION_FILE"]))
-    let me = try await request("GET", backend.appending(path: "v1/me"), bearer: session).object
-    var account: String?
-    for entry in me["accounts"] as? [Object] ?? [] where entry["kind"] as? String == kind {
-        account = entry["id"] as? String
-        break
-    }
-    let minted = try await request("POST", backend.appending(path: "v1/accounts/\(try #require(account))/token"), bearer: session).object
+    let account = try await accountID(kind, backend: backend, session: session)
+    let minted = try await request("POST", backend.appending(path: "v1/accounts/\(account)/token"), bearer: session).object
     return try #require(minted["accessToken"] as? String)
 }
 

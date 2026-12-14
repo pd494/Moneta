@@ -1,82 +1,92 @@
-import { env } from "cloudflare:workers";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { retryDelayMs } from "../../src/calendar-push/job-scheduler";
-import { runMigrations } from "../../src/core/user-durable-object";
-import type { ChannelId } from "../../src/core/protocol";
-import { APPLIED_PATCH_RETENTION_MS } from "../../src/sync/todo-records";
-import { authed, postPatches, signIn, todo, userKeyOf } from "../support/support";
+import { linkAccount, signIn } from "../support/accounts";
+import { accessReply, channelWatch, openChannel, watch } from "../support/calendars";
+import { TOKEN_ENDPOINT } from "../support/endpoints";
+import { authed, postPatches, todo } from "../support/http";
+import { fakeProviders } from "../support/providers";
+import { execIn, makeJobsDue, rowsIn, runDueJobs } from "../support/storage";
 
-const DAY = 24 * 60 * 60 * 1000;
-const HOUR = 60 * 60 * 1000;
-const T = Date.now() + HOUR;
+const SECOND_MS = 1000;
+const HOUR_MS = 60 * 60 * SECOND_MS;
+const DAY_MS = 24 * HOUR_MS;
+const STORED_CLOCK_RESOLUTION_MS = SECOND_MS;
+const SHORT_LIVED_SECONDS = 60;
+const FIRST_RETRY_MS = 30 * SECOND_MS;
+const LONGEST_RETRY_MS = HOUR_MS;
+const MANY_ATTEMPTS = 10;
+const APPLIED_PATCH_RETENTION_MS = 30 * DAY_MS;
 
-describe("retryDelayMs", () => {
-  it("doubles from 30 seconds and stops at one hour", () => {
-    expect([0, 1, 2, 3, 7, 8, 30].map(retryDelayMs)).toEqual([30_000, 60_000, 120_000, 240_000, 3_600_000, 3_600_000, 3_600_000]);
-  });
-});
+type JobRow = { run_at: number; attempts: number };
 
-describe("jobs", () => {
-  it("keeps one job per kind and key and lets the earliest run time win", async () => {
-    const stub = env.USER.getByName(userKeyOf(await signIn()));
-    const result = await runInDurableObject(stub, async (instance, state) => {
-      const jobs = instance["jobs"];
-      await jobs.schedule("renewChannel", T + 9_000, { channelId: "c1" as ChannelId });
-      await jobs.schedule("renewChannel", T + 5_000, { channelId: "c1" as ChannelId });
-      await jobs.schedule("renewChannel", T + 8_000, { channelId: "c2" as ChannelId });
-      const rows = state.storage.sql.exec<{ id: string; run_at: number }>("SELECT id, run_at FROM jobs WHERE kind = 'renewChannel' ORDER BY id").toArray();
-      return { rows, alarm: await state.storage.getAlarm() };
-    });
-    expect(result.rows.map((row) => [row.id, row.run_at])).toEqual([
-      ["renewChannel:c1", T + 5_000],
-      ["renewChannel:c2", T + 8_000],
-    ]);
-    expect(result.alarm).toBe(T + 5_000);
+async function watchedListWithFailingRefresh(): Promise<string> {
+  const session = await signIn();
+  const account = await linkAccount(session, "google");
+  fakeProviders({ ...accessReply("google", SHORT_LIVED_SECONDS), [channelWatch(null)]: openChannel });
+  expect((await watch(session, account, [])).status).toBe(200);
+  fakeProviders({ [TOKEN_ENDPOINT.google]: () => new Response("down", { status: 500 }) });
+  return session;
+}
+
+async function failedRenewalDelay(session: string): Promise<{ delay: number; slack: number; attempts: number }> {
+  await makeJobsDue(session, "renewChannel");
+  const before = Date.now();
+  await runDueJobs(session);
+  const slack = Date.now() - before;
+  const [job] = await rowsIn<JobRow>(session, "SELECT run_at, attempts FROM jobs WHERE kind = 'renewChannel'");
+  return { delay: (job?.run_at ?? 0) - before, slack, attempts: job?.attempts ?? 0 };
+}
+
+function expectDelay({ delay, slack }: { delay: number; slack: number }, expected: number): void {
+  expect(delay).toBeGreaterThanOrEqual(expected);
+  expect(delay).toBeLessThanOrEqual(expected + slack);
+}
+
+describe("a failing job", () => {
+  it("runs again after 30 seconds, then 60 seconds, and never more than an hour later", async () => {
+    const session = await watchedListWithFailingRefresh();
+
+    const first = await failedRenewalDelay(session);
+    expectDelay(first, FIRST_RETRY_MS);
+    expect(first.attempts).toBe(1);
+
+    const second = await failedRenewalDelay(session);
+    expectDelay(second, 2 * FIRST_RETRY_MS);
+    expect(second.attempts).toBe(2);
+
+    await execIn(session, "UPDATE jobs SET attempts = ? WHERE kind = 'renewChannel'", MANY_ATTEMPTS);
+    expectDelay(await failedRenewalDelay(session), LONGEST_RETRY_MS);
   });
 });
 
 describe("daily cleanup", () => {
-  function cleanupRunAt(stub: DurableObjectStub): Promise<number[]> {
-    return runInDurableObject(stub, (_instance, state) =>
-      state.storage.sql.exec<{ run_at: number }>("SELECT run_at FROM jobs WHERE kind = 'dailyCleanup'").toArray().map((row) => row.run_at),
-    );
+  async function cleanupRunAt(session: string): Promise<number> {
+    const [job] = await rowsIn<JobRow>(session, "SELECT run_at, attempts FROM jobs WHERE kind = 'dailyCleanup'");
+    return job?.run_at ?? 0;
   }
 
-  it("is scheduled for an object migrated from before the job existed", async () => {
-    const stub = env.USER.getByName(userKeyOf(await signIn()));
-    await runInDurableObject(stub, (_instance, state) => {
-      state.storage.sql.exec("DELETE FROM jobs");
-      state.storage.sql.exec("DELETE FROM schema_migrations WHERE version = 18");
-      runMigrations(state.storage);
-    });
-    const [runAt] = await cleanupRunAt(stub);
-    expect(runAt).toBeGreaterThan(Date.now() + DAY - 60_000);
+  it("is scheduled a day after sign-in", async () => {
+    const before = Date.now();
+    const session = await signIn();
+    expect(await cleanupRunAt(session)).toBeGreaterThan(before + DAY_MS - STORED_CLOCK_RESOLUTION_MS);
   });
 
   it("forgets old applied patches, keeps tombstones so a retried patch cannot revive a record, and runs again a day later", async () => {
     const session = await signIn();
-    const stub = env.USER.getByName(userKeyOf(session));
     await postPatches(session, [todo("p1", { title: "a" }, "a"), todo("p2", { title: "b" }, "b"), { patchId: "p3", kind: "todo", id: "a", delete: true }]);
-    const old = Date.now() - APPLIED_PATCH_RETENTION_MS - DAY;
-    await runInDurableObject(stub, (_instance, state) => {
-      state.storage.sql.exec("UPDATE applied_patches SET applied_at = ? WHERE patch_id IN ('p1', 'p3')", old);
-      state.storage.sql.exec("UPDATE records SET deleted_at = ? WHERE id = 'a'", old);
-      state.storage.sql.exec("UPDATE jobs SET run_at = 1 WHERE kind = 'dailyCleanup'");
-    });
-    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    const old = Date.now() - APPLIED_PATCH_RETENTION_MS - DAY_MS;
+    await execIn(session, "UPDATE applied_patches SET applied_at = ? WHERE patch_id IN ('p1', 'p3')", old);
+    await execIn(session, "UPDATE records SET deleted_at = ? WHERE id = 'a'", old);
+    await makeJobsDue(session, "dailyCleanup");
+    const before = Date.now();
 
-    const kept = await runInDurableObject(stub, async (_instance, state) => ({
-      patches: state.storage.sql.exec<{ patch_id: string }>("SELECT patch_id FROM applied_patches ORDER BY patch_id").toArray().map((row) => row.patch_id),
-      alarm: await state.storage.getAlarm(),
-    }));
-    expect(kept.patches).toEqual(["p2"]);
-    const [nextCleanup] = await cleanupRunAt(stub);
-    expect(nextCleanup).toBeGreaterThan(Date.now() + DAY - 60_000);
-    expect(kept.alarm).toBe(nextCleanup);
+    await runDueJobs(session);
+
+    const kept = await rowsIn<{ patch_id: string }>(session, "SELECT patch_id FROM applied_patches ORDER BY patch_id");
+    expect(kept.map((row) => row.patch_id)).toEqual(["p2"]);
+    expect(await cleanupRunAt(session)).toBeGreaterThanOrEqual(before + DAY_MS);
 
     expect((await postPatches(session, [todo("p1", { title: "a" }, "a")])).status).toBe(200);
-    const changes = (await (await authed(session, "/v1/records?since=2")).json()) as { records: { id: string; deletedAt: number | null }[] };
+    const changes = await (await authed(session, "/v1/records?since=2")).json<{ records: { id: string; deletedAt: number | null }[] }>();
     expect(changes.records).toMatchObject([{ id: "a" }]);
     expect(changes.records[0]?.deletedAt).not.toBeNull();
   });

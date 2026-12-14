@@ -1,56 +1,27 @@
-import type { Vault } from "../auth/token-vault";
-import type { Env } from "../core/worker";
-import { sendJson, serialQueue } from "./google-channels";
-import { RENEW_BEFORE_EXPIRY_MS, type Jobs } from "./job-scheduler";
-import {
-  routingHmac,
-  sameText,
-  toHex,
-  type AccountId,
-  type GraphNotification,
-  type RemoteCalendarId,
-  type SocketMessage,
-  type SubscriptionId,
-  type UserKey,
-  type WatchResult,
-} from "../core/protocol";
+import { z } from "zod";
+import { hmacHex, sameText } from "../core/crypto";
+import { formatTicket, parseTicket, type GraphNotification, type Refusal } from "../core/protocol";
+import type { UserDO } from "../core/user-durable-object";
+import { reconcile, RENEW_BEFORE_EXPIRY_MS, sendJson, serialQueue, type Opened } from "./calendar-watch";
 
-export const GRAPH_SUBSCRIPTION_MIGRATION_STATEMENTS: readonly string[] = [
-  `CREATE TABLE graph_subscriptions (
-     id TEXT PRIMARY KEY,
-     account_id TEXT NOT NULL,
-     calendar TEXT NOT NULL,
-     expires_at INTEGER NOT NULL,
-     UNIQUE (account_id, calendar)
-   )`,
-];
-
+const GRAPH_API = "https://graph.microsoft.com/v1.0";
 const MINUTE_MS = 60 * 1000;
 const GRAPH_MAX_SUBSCRIPTION_MINUTES = 4230;
 const SUBSCRIPTION_EXPIRY_MARGIN_MINUTES = 30;
 const SUBSCRIPTION_TTL_MS = (GRAPH_MAX_SUBSCRIPTION_MINUTES - SUBSCRIPTION_EXPIRY_MARGIN_MINUTES) * MINUTE_MS;
-const CLIENT_STATE_PATTERN = /^([0-9a-f]{64})\.[0-9a-f]{32}$/;
 const CLIENT_STATE_MAC_LENGTH = 32;
-const SELECT_SUBSCRIPTIONS = "SELECT id, account_id AS accountId, calendar, expires_at AS expiresAt FROM graph_subscriptions";
+const SELECT_SUBSCRIPTIONS = "SELECT id, account_id AS accountId, calendar FROM graph_subscriptions";
+const SubscriptionReply = z.object({ id: z.string(), expirationDateTime: z.string() });
 
-type Subscription = {
-  id: SubscriptionId;
-  accountId: AccountId;
-  calendar: RemoteCalendarId;
-  expiresAt: number;
-};
+type Subscription = { id: string; accountId: string; calendar: string };
 
-type SubscriptionReply = { id: SubscriptionId; expirationDateTime: string };
-
-async function signClientState(routingKey: string, userKey: UserKey): Promise<string> {
-  const mac = toHex(await routingHmac(routingKey, `${userKey}:graph`)).slice(0, CLIENT_STATE_MAC_LENGTH);
-  return `${userKey}.${mac}`;
+async function clientState(routingKey: string, userKey: string): Promise<string> {
+  return formatTicket(userKey, (await hmacHex(routingKey, `${userKey}:graph`)).slice(0, CLIENT_STATE_MAC_LENGTH));
 }
 
-export async function userKeyOfGenuineClientState(routingKey: string, clientState: string): Promise<UserKey | undefined> {
-  const userKey = CLIENT_STATE_PATTERN.exec(clientState)?.[1] as UserKey | undefined;
-  if (userKey === undefined) return undefined;
-  return sameText(clientState, await signClientState(routingKey, userKey)) ? userKey : undefined;
+export async function userKeyOfClientState(routingKey: string, state: string): Promise<string | undefined> {
+  const { userKey } = parseTicket(state);
+  return sameText(state, await clientState(routingKey, userKey)) ? userKey : undefined;
 }
 
 function expiryFromNow(): string {
@@ -58,146 +29,111 @@ function expiryFromNow(): string {
 }
 
 export class GraphSubscriptions {
-  private readonly sql: SqlStorage;
   private readonly serially = serialQueue();
 
-  constructor(
-    private readonly storage: DurableObjectStorage,
-    private readonly jobs: Jobs,
-    private readonly env: Env,
-    private readonly userKey: () => UserKey,
-    private readonly vault: Vault,
-    private readonly broadcast: (message: SocketMessage) => void,
-  ) {
-    this.sql = storage.sql;
+  constructor(private readonly user: UserDO) {}
+
+  async receive(notifications: readonly GraphNotification[]): Promise<void> {
+    const dirty = new Map<string, Set<string>>();
+    for (const { subscriptionId, lifecycleEvent } of notifications) {
+      const subscription = this.find(subscriptionId);
+      if (subscription === undefined) continue;
+      if (lifecycleEvent === "reauthorizationRequired" || lifecycleEvent === "subscriptionRemoved") {
+        await this.user.jobs.schedule("renewSubscription", subscriptionId, Date.now(), { subscriptionId });
+      } else {
+        const { accountId, calendar } = subscription;
+        dirty.set(accountId, (dirty.get(accountId) ?? new Set()).add(calendar));
+      }
+    }
+    for (const [accountId, calendars] of dirty) this.user.broadcast({ type: "calendarsDirty", accountId, calendars: [...calendars] }, null);
   }
 
-  watch(account: AccountId, calendars: readonly RemoteCalendarId[]): Promise<WatchResult> {
+  watch(accountId: string, calendars: readonly string[]): Promise<string[] | Refusal> {
     return this.serially(async () => {
-      const minted = await this.vault.mint(account);
-      if (!minted.ok) return minted;
-      const { accessToken } = minted.token;
-      const held = new Set<RemoteCalendarId>();
-      for (const subscription of this.forAccount(account)) {
-        if (calendars.includes(subscription.calendar)) {
-          held.add(subscription.calendar);
-          continue;
-        }
-        this.forget(subscription.id);
-        await this.send("DELETE", `/subscriptions/${subscription.id}`, accessToken);
-      }
-      const watched = calendars.filter((calendar) => held.has(calendar));
-      for (const calendar of calendars) {
-        if (held.has(calendar)) continue;
-        const created = await this.createRemote(calendar, accessToken);
-        if (created === "gone") continue;
-        if (created === undefined) return { ok: false, reason: "providerUnavailable" };
-        await this.adopt({ ...created, accountId: account, calendar });
-        watched.push(calendar);
-      }
-      return { ok: true, calendars: watched };
+      const minted = await this.user.vault.mint(accountId);
+      if (typeof minted === "string") return minted;
+      return reconcile(
+        this.forAccount(accountId),
+        calendars,
+        (calendar) => this.open(accountId, calendar, minted.accessToken),
+        (subscription) => this.stop(subscription, minted.accessToken),
+      );
     });
   }
 
-  async receive(notifications: readonly GraphNotification[]): Promise<void> {
-    const dirty = new Map<AccountId, Set<RemoteCalendarId>>();
-    for (const { subscriptionId, event } of notifications) {
-      const subscription = this.find(subscriptionId);
-      if (subscription === undefined) continue;
-      if (event === "reauthorizationRequired" || event === "subscriptionRemoved") {
-        await this.jobs.schedule("renewSubscription", Date.now(), { subscriptionId });
-      } else {
-        dirty.set(subscription.accountId, (dirty.get(subscription.accountId) ?? new Set()).add(subscription.calendar));
-      }
-    }
-    for (const [accountId, calendars] of dirty) this.broadcast({ type: "calendarsDirty", accountId, calendars: [...calendars] });
-  }
-
-  renew(subscriptionId: SubscriptionId): Promise<number | null> {
+  renew(id: string): Promise<number | null> {
     return this.serially(async () => {
-      const old = this.find(subscriptionId);
+      const old = this.find(id);
       if (old === undefined) return null;
-      const minted = await this.vault.mint(old.accountId);
-      if (!minted.ok && minted.reason !== "providerUnavailable") {
-        this.forget(old.id);
+      const minted = await this.user.vault.mint(old.accountId);
+      if (minted === "providerUnavailable") throw new Error(`cannot mint a token to renew ${id}`);
+      if (typeof minted === "string") {
+        this.forget(id);
         return null;
       }
-      if (!minted.ok) throw new Error(`cannot mint a token to renew subscription ${subscriptionId}: ${minted.reason}`);
-      const response = await this.send("PATCH", `/subscriptions/${old.id}`, minted.token.accessToken, { expirationDateTime: expiryFromNow() });
-      if (response?.status === 404) return this.recreate(old, minted.token.accessToken);
-      if (response === undefined || !response.ok) throw new Error(`provider refused to renew subscription ${subscriptionId}`);
-      const expiresAt = Date.parse((await response.json<SubscriptionReply>()).expirationDateTime);
-      this.sql.exec("UPDATE graph_subscriptions SET expires_at = ? WHERE id = ?", expiresAt, old.id);
+      const response = await sendJson(`${GRAPH_API}/subscriptions/${id}`, "PATCH", minted.accessToken, { expirationDateTime: expiryFromNow() });
+      if (response?.status === 404) {
+        const opened = await this.open(old.accountId, old.calendar, minted.accessToken, id);
+        if (opened === "providerUnavailable") throw new Error(`provider refused to renew ${id}`);
+        if (opened === "unwatchable") this.forget(id);
+        else this.user.broadcast({ type: "calendarsDirty", accountId: old.accountId, calendars: [old.calendar] }, null);
+        return null;
+      }
+      if (!response?.ok) throw new Error(`provider refused to renew subscription ${id}`);
+      const expiresAt = Date.parse(SubscriptionReply.pick({ expirationDateTime: true }).parse(await response.json()).expirationDateTime);
+      this.user.sql.exec("UPDATE graph_subscriptions SET expires_at = ? WHERE id = ?", expiresAt, id);
       return expiresAt - RENEW_BEFORE_EXPIRY_MS;
     });
   }
 
-  stopAll(account: AccountId): Promise<boolean> {
+  stopAll(accountId: string): Promise<boolean> {
     return this.serially(async () => {
-      const subscriptions = this.forAccount(account);
+      const subscriptions = this.forAccount(accountId);
       if (subscriptions.length === 0) return true;
-      const minted = await this.vault.mint(account);
-      if (!minted.ok && minted.reason === "providerUnavailable") return false;
-      for (const subscription of subscriptions) this.forget(subscription.id);
-      if (minted.ok) await Promise.all(subscriptions.map((subscription) => this.send("DELETE", `/subscriptions/${subscription.id}`, minted.token.accessToken)));
+      const minted = await this.user.vault.mint(accountId);
+      if (minted === "providerUnavailable") return false;
+      if (typeof minted === "string") this.user.sql.exec("DELETE FROM graph_subscriptions WHERE account_id = ?", accountId);
+      else await Promise.all(subscriptions.map((subscription) => this.stop(subscription, minted.accessToken)));
       return true;
     });
   }
 
-  private async recreate(old: Subscription, accessToken: string): Promise<null> {
-    const created = await this.createRemote(old.calendar, accessToken);
-    if (created === "gone") {
-      this.forget(old.id);
-      return null;
-    }
-    if (created === undefined) throw new Error(`provider refused to recreate subscription ${old.id}`);
-    await this.adopt({ ...created, accountId: old.accountId, calendar: old.calendar }, old.id);
-    this.broadcast({ type: "calendarsDirty", accountId: old.accountId, calendars: [old.calendar] });
-    return null;
-  }
-
-  private find(id: SubscriptionId): Subscription | undefined {
-    return this.sql.exec<Subscription>(`${SELECT_SUBSCRIPTIONS} WHERE id = ?`, id).toArray()[0];
-  }
-
-  private forAccount(account: AccountId): Subscription[] {
-    return this.sql.exec<Subscription>(`${SELECT_SUBSCRIPTIONS} WHERE account_id = ? ORDER BY calendar`, account).toArray();
-  }
-
-  private forget(id: SubscriptionId): void {
-    this.sql.exec("DELETE FROM graph_subscriptions WHERE id = ?", id);
-  }
-
-  private async adopt(subscription: Subscription, replacing?: SubscriptionId): Promise<void> {
-    this.storage.transactionSync(() => {
-      if (replacing !== undefined) this.forget(replacing);
-      this.sql.exec(
-        "INSERT INTO graph_subscriptions (id, account_id, calendar, expires_at) VALUES (?, ?, ?, ?)",
-        subscription.id,
-        subscription.accountId,
-        subscription.calendar,
-        subscription.expiresAt,
-      );
-    });
-    await this.jobs.schedule("renewSubscription", subscription.expiresAt - RENEW_BEFORE_EXPIRY_MS, { subscriptionId: subscription.id });
-  }
-
-  private async createRemote(calendar: RemoteCalendarId, accessToken: string): Promise<{ id: SubscriptionId; expiresAt: number } | "gone" | undefined> {
-    const response = await this.send("POST", "/subscriptions", accessToken, {
+  private async open(accountId: string, calendar: string, accessToken: string, replacing?: string): Promise<Opened> {
+    const notificationUrl = `${this.user.env.PUBLIC_BASE}/v1/hooks/graph`;
+    const response = await sendJson(`${GRAPH_API}/subscriptions`, "POST", accessToken, {
       changeType: "created,updated,deleted",
-      notificationUrl: `${this.env.PUBLIC_BASE}/v1/hooks/graph`,
-      lifecycleNotificationUrl: `${this.env.PUBLIC_BASE}/v1/hooks/graph`,
+      notificationUrl,
+      lifecycleNotificationUrl: notificationUrl,
       resource: `me/calendars/${encodeURIComponent(calendar)}/events`,
       expirationDateTime: expiryFromNow(),
-      clientState: await signClientState(this.env.ROUTING_KEY, this.userKey()),
+      clientState: await clientState(this.user.env.ROUTING_KEY, this.user.userKey()),
     });
-    if (response?.status === 404) return "gone";
-    if (response === undefined || !response.ok) return undefined;
-    const { id, expirationDateTime } = await response.json<SubscriptionReply>();
-    return { id, expiresAt: Date.parse(expirationDateTime) };
+    if (response?.status === 404) return "unwatchable";
+    if (!response?.ok) return "providerUnavailable";
+    const { id, expirationDateTime } = SubscriptionReply.parse(await response.json());
+    const expiresAt = Date.parse(expirationDateTime);
+    this.user.storage.transactionSync(() => {
+      if (replacing !== undefined) this.forget(replacing);
+      this.user.sql.exec("INSERT INTO graph_subscriptions (id, account_id, calendar, expires_at) VALUES (?, ?, ?, ?)", id, accountId, calendar, expiresAt);
+    });
+    await this.user.jobs.schedule("renewSubscription", id, expiresAt - RENEW_BEFORE_EXPIRY_MS, { subscriptionId: id });
+    return "opened";
   }
 
-  private send(method: "POST" | "PATCH" | "DELETE", path: string, accessToken: string, body?: unknown): Promise<Response | undefined> {
-    return sendJson(`${this.env.GRAPH_API_BASE}${path}`, method, accessToken, body);
+  private async stop(subscription: Subscription, accessToken: string): Promise<void> {
+    this.forget(subscription.id);
+    await sendJson(`${GRAPH_API}/subscriptions/${subscription.id}`, "DELETE", accessToken);
+  }
+
+  private find(id: string): Subscription | undefined {
+    return this.user.sql.exec<Subscription>(`${SELECT_SUBSCRIPTIONS} WHERE id = ?`, id).toArray()[0];
+  }
+
+  private forAccount(accountId: string): Subscription[] {
+    return this.user.sql.exec<Subscription>(`${SELECT_SUBSCRIPTIONS} WHERE account_id = ? ORDER BY id`, accountId).toArray();
+  }
+
+  private forget(id: string): void {
+    this.user.sql.exec("DELETE FROM graph_subscriptions WHERE id = ?", id);
   }
 }

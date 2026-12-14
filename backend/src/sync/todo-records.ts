@@ -1,30 +1,28 @@
-import type { ChangesResponse, PatchAck, RecordKind, RecordPatch, Seq, SocketMessage, StoredRecord } from "../core/protocol";
+import type { Patch, RecordKind, StoredRecord } from "../core/protocol";
+import type { UserDO } from "../core/user-durable-object";
 
 const PAGE_SIZE = 100;
-const FIRST_PULL: Seq = 0 as Seq;
-export const APPLIED_PATCH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const APPLIED_PATCH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
-type Row = { kind: RecordKind; id: string; body: string; seq: Seq; deleted_at: number | null };
+type Row = { kind: RecordKind; id: string; body: string; seq: number; deleted_at: number | null };
+export type Changes = { seq: number; records: StoredRecord[]; more: boolean };
 
 export class Records {
-  constructor(
-    private readonly storage: DurableObjectStorage,
-    private readonly broadcast: (message: SocketMessage, writerSession: string) => void,
-  ) {}
+  constructor(private readonly user: UserDO) {}
 
-  apply(patches: readonly RecordPatch[], now: number, writerSession: string): PatchAck[] {
+  apply(patches: readonly Patch[], now: number, writerSession: string): { patchId: string; seq: number }[] {
     const before = this.currentSeq();
-    const acks = this.storage.transactionSync(() => patches.map((patch) => ({ patchId: patch.patchId, seq: this.applyOne(patch, now) })));
+    const acks = this.user.storage.transactionSync(() => patches.map((patch) => ({ patchId: patch.patchId, seq: this.applyOne(patch, now) })));
     const records = this.rowsAfter(before);
-    if (records.length > 0) this.broadcast({ type: "records", seq: this.currentSeq(), records }, writerSession);
+    if (records.length > 0) this.user.broadcast({ type: "records", seq: this.currentSeq(), records }, writerSession);
     return acks;
   }
 
-  currentSeq(): Seq {
-    return this.storage.sql.exec<{ seq: Seq }>("SELECT seq FROM record_meta").one().seq;
+  currentSeq(): number {
+    return this.user.sql.exec<{ seq: number }>("SELECT COALESCE(MAX(seq), 0) AS seq FROM records").one().seq;
   }
 
-  since(since: Seq): ChangesResponse {
+  since(since: number): Changes {
     const page = this.rowsAfter(since, PAGE_SIZE + 1);
     const records = page.slice(0, PAGE_SIZE);
     const last = records.at(-1);
@@ -33,41 +31,33 @@ export class Records {
   }
 
   forgetAppliedPatches(now: number): void {
-    this.storage.sql.exec("DELETE FROM applied_patches WHERE applied_at < ?", now - APPLIED_PATCH_RETENTION_MS);
+    this.user.sql.exec("DELETE FROM applied_patches WHERE applied_at < ?", now - APPLIED_PATCH_RETENTION_MS);
   }
 
-  private rowsAfter(since: Seq, limit?: number): StoredRecord[] {
-    const conditions = since === FIRST_PULL ? "seq > ? AND deleted_at IS NULL" : "seq > ?";
-    const query = `SELECT kind, id, body, seq, deleted_at FROM records WHERE ${conditions} ORDER BY seq`;
-    const rows = limit === undefined ? this.storage.sql.exec<Row>(query, since) : this.storage.sql.exec<Row>(`${query} LIMIT ?`, since, limit);
-    return rows.toArray().map((row) => ({ kind: row.kind, id: row.id, body: JSON.parse(row.body), seq: row.seq, deletedAt: row.deleted_at }));
+  private rowsAfter(since: number, limit = -1): StoredRecord[] {
+    const live = since === 0 ? "AND deleted_at IS NULL" : "";
+    const rows = this.user.sql.exec<Row>(`SELECT kind, id, body, seq, deleted_at FROM records WHERE seq > ? ${live} ORDER BY seq LIMIT ?`, since, limit).toArray();
+    return rows.map((row) => ({ kind: row.kind, id: row.id, body: JSON.parse(row.body), seq: row.seq, deletedAt: row.deleted_at }));
   }
 
-  private applyOne(patch: RecordPatch, now: number): Seq {
-    const { sql } = this.storage;
-    const applied = sql.exec<{ seq: Seq }>("SELECT seq FROM applied_patches WHERE patch_id = ?", patch.patchId).toArray()[0];
+  private applyOne(patch: Patch, now: number): number {
+    const { sql } = this.user;
+    const applied = sql.exec<{ seq: number }>("SELECT seq FROM applied_patches WHERE patch_id = ?", patch.patchId).toArray()[0];
     if (applied !== undefined) return applied.seq;
-
     const existing = sql.exec<Row>("SELECT body, seq, deleted_at FROM records WHERE kind = ? AND id = ?", patch.kind, patch.id).toArray()[0];
     if (existing !== undefined && existing.deleted_at !== null) return this.remember(patch.patchId, existing.seq, now);
-
-    const seq = sql.exec<{ seq: Seq }>("UPDATE record_meta SET seq = seq + 1 RETURNING seq").one().seq;
-    const deleted = "delete" in patch;
-    const body = deleted ? {} : { ...(existing === undefined ? {} : JSON.parse(existing.body)), ...patch.set };
+    const seq = this.currentSeq() + 1;
+    const body = patch.delete ? {} : { ...(existing === undefined ? {} : JSON.parse(existing.body)), ...patch.set };
     sql.exec(
       `INSERT INTO records (kind, id, body, seq, deleted_at) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT (kind, id) DO UPDATE SET body = excluded.body, seq = excluded.seq, deleted_at = excluded.deleted_at`,
-      patch.kind,
-      patch.id,
-      JSON.stringify(body),
-      seq,
-      deleted ? now : null,
+      patch.kind, patch.id, JSON.stringify(body), seq, patch.delete ? now : null,
     );
     return this.remember(patch.patchId, seq, now);
   }
 
-  private remember(patchId: string, seq: Seq, now: number): Seq {
-    this.storage.sql.exec("INSERT INTO applied_patches (patch_id, seq, applied_at) VALUES (?, ?, ?)", patchId, seq, now);
+  private remember(patchId: string, seq: number, now: number): number {
+    this.user.sql.exec("INSERT INTO applied_patches (patch_id, seq, applied_at) VALUES (?, ?, ?)", patchId, seq, now);
     return seq;
   }
 }
