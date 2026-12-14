@@ -32,7 +32,13 @@ export class UserDO extends DurableObject<Env> {
   readonly jobs = new Jobs(this.storage, this.db, {
     renewChannel: ({ channelId }) => this.channels.renew(channelId),
     renewSubscription: ({ subscriptionId }) => this.subscriptions.renew(subscriptionId),
-    dailyCleanup: async () => this.cleanUp(Date.now()),
+    dailyCleanup: async () => {
+      const now = Date.now();
+      this.records.forgetAppliedPatches(now);
+      this.vault.discardExpiredPending(now);
+      this.endSessions(lt(sessions.lastUsedAt, now - SESSION_IDLE_MS));
+      return now + DAY_MS;
+    },
     pushDevice: (payload) => this.push.deliver(payload),
   });
 
@@ -68,7 +74,11 @@ export class UserDO extends DurableObject<Env> {
   async openSession(code: { secret: string; verifier: string }): Promise<{ session: string } | SignInRefusal> {
     if (!this.registered()) return "invalidCode";
     const redemption = await this.tickets.redeemSignInCode(code);
-    return redemption === "redeemed" ? { session: await this.startSession() } : redemption;
+    if (redemption !== "redeemed") return redemption;
+    const secret = randomSecret();
+    const now = Date.now();
+    this.db.insert(sessions).values({ id: SessionId.parse(crypto.randomUUID()), secretHash: await sha256(secret), createdAt: now, lastUsedAt: now }).run();
+    return { session: `mt_${formatTicket(this.userKey(), secret)}` };
   }
 
   async holdGrant(grant: Grant): Promise<{ id: AccountId; code: string }> {
@@ -132,13 +142,6 @@ export class UserDO extends DurableObject<Env> {
     await this.jobs.schedule("dailyCleanup", "", Date.now() + DAY_MS, {});
   }
 
-  private async startSession(): Promise<string> {
-    const secret = randomSecret();
-    const now = Date.now();
-    this.db.insert(sessions).values({ id: SessionId.parse(crypto.randomUUID()), secretHash: await sha256(secret), createdAt: now, lastUsedAt: now }).run();
-    return `mt_${formatTicket(this.userKey(), secret)}`;
-  }
-
   private async sessionFor(secret: string): Promise<SessionId | null> {
     if (!this.registered()) return null;
     const secretHash = await sha256(secret);
@@ -151,12 +154,5 @@ export class UserDO extends DurableObject<Env> {
     }
     if (idle > DAY_MS) this.db.update(sessions).set({ lastUsedAt: Date.now() }).where(eq(sessions.id, session.id)).run();
     return session.id;
-  }
-
-  private cleanUp(now: number): number {
-    this.records.forgetAppliedPatches(now);
-    this.vault.discardExpiredPending(now);
-    this.endSessions(lt(sessions.lastUsedAt, now - SESSION_IDLE_MS));
-    return now + DAY_MS;
   }
 }

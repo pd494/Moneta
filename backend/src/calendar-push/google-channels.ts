@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { hmacHex } from "../core/crypto";
-import { ChannelId, formatTicket, type AccountId, type Refusal, type Token, type UserKey } from "../core/protocol";
+import { ChannelId, formatTicket, type AccountId, type Token, type UserKey } from "../core/protocol";
 import { channels } from "../core/schema";
 import { CalendarWatch, type Opened } from "./calendar-watch";
 
@@ -12,7 +12,7 @@ const ChannelReply = z.object({ resourceId: z.string(), expiration: z.string() }
 
 type Channel = typeof channels.$inferSelect;
 
-export class GoogleChannels extends CalendarWatch {
+export class GoogleChannels extends CalendarWatch<Channel> {
   static secret(routingKey: string, userKey: UserKey, channelId: ChannelId): Promise<string> {
     return hmacHex({ key: routingKey, message: `${userKey}:${channelId}` });
   }
@@ -25,50 +25,18 @@ export class GoogleChannels extends CalendarWatch {
     return channel !== undefined;
   }
 
-  watch(accountId: AccountId, calendars: readonly string[]): Promise<string[] | Refusal> {
-    return this.serially(async () => {
-      const minted = await this.user.vault.mint(accountId);
-      if (typeof minted === "string") return minted;
-      const watched = await this.reconcile(
-        this.forAccount(accountId),
-        [null, ...calendars],
-        (calendar) => this.open(accountId, calendar, minted),
-        (channel) => this.stop(channel, minted),
-      );
-      return typeof watched === "string" ? watched : watched.filter((calendar) => calendar !== null);
-    });
+  protected override targets(calendars: readonly string[]): (string | null)[] {
+    return [null, ...calendars];
   }
 
-  renew(id: ChannelId): Promise<null> {
-    return this.serially(async () => {
-      const old = this.find(id);
-      if (old === undefined) return null;
-      const minted = await this.user.vault.mint(old.accountId);
-      if (minted === "providerUnavailable") throw new Error(`cannot mint a token to renew ${id}`);
-      if (typeof minted === "string") {
-        this.forget(id);
-        return null;
-      }
-      const opened = await this.open(old.accountId, old.calendar, minted, id);
-      if (opened === "providerUnavailable") throw new Error(`provider refused to renew ${id}`);
-      await this.stop(old, minted);
-      return null;
-    });
+  protected override async refresh(old: Channel, token: Token): Promise<null> {
+    const opened = await this.open(old.accountId, old.calendar, token, old.id);
+    if (opened === "providerUnavailable") throw new Error(`provider refused to renew ${old.id}`);
+    await this.stop(old, token);
+    return null;
   }
 
-  stopAll(accountId: AccountId): Promise<boolean> {
-    return this.serially(async () => {
-      const watched = this.forAccount(accountId);
-      if (watched.length === 0) return true;
-      const minted = await this.user.vault.mint(accountId);
-      if (minted === "providerUnavailable") return false;
-      if (typeof minted === "string") this.user.db.delete(channels).where(eq(channels.accountId, accountId)).run();
-      else await Promise.all(watched.map((channel) => this.stop(channel, minted)));
-      return true;
-    });
-  }
-
-  private async open(accountId: AccountId, calendar: string | null, token: Token, replacing?: ChannelId): Promise<Opened> {
+  protected override async open(accountId: AccountId, calendar: string | null, token: Token, replacing?: ChannelId): Promise<Opened> {
     const id = ChannelId.parse(crypto.randomUUID());
     const userKey = this.user.userKey();
     const path = calendar === null ? "/users/me/calendarList/watch" : `/calendars/${encodeURIComponent(calendar)}/events/watch`;
@@ -91,20 +59,24 @@ export class GoogleChannels extends CalendarWatch {
     return "opened";
   }
 
-  private async stop(channel: Channel, token: Token): Promise<void> {
+  protected override async stop(channel: Channel, token: Token): Promise<void> {
     this.forget(channel.id);
     await this.send(`${GOOGLE_CALENDAR_API}/channels/stop`, "POST", token, { id: channel.id, resourceId: channel.resourceId });
   }
 
-  private find(id: ChannelId): Channel | undefined {
+  protected override find(id: ChannelId): Channel | undefined {
     return this.user.db.select().from(channels).where(eq(channels.id, id)).get();
   }
 
-  private forAccount(accountId: AccountId): Channel[] {
+  protected override forAccount(accountId: AccountId): Channel[] {
     return this.user.db.select().from(channels).where(eq(channels.accountId, accountId)).orderBy(channels.id).all();
   }
 
-  private forget(id: ChannelId): void {
+  protected override forget(id: ChannelId): void {
     this.user.db.delete(channels).where(eq(channels.id, id)).run();
+  }
+
+  protected override forgetAccount(accountId: AccountId): void {
+    this.user.db.delete(channels).where(eq(channels.accountId, accountId)).run();
   }
 }

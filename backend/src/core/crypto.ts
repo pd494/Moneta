@@ -2,7 +2,7 @@ const encoder = new TextEncoder();
 const SECRET_BYTES = 32;
 const AES_GCM_IV_BYTES = 12;
 
-export type Sealed = { iv: ArrayBuffer; ciphertext: ArrayBuffer };
+type Sealed = { iv: ArrayBuffer; ciphertext: ArrayBuffer };
 
 export function encodeBase64Url(bytes: ArrayBuffer | Uint8Array): string {
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
