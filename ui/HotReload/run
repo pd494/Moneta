@@ -2,19 +2,19 @@
 set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)
-out=$root/ios/.build
+out=$root/ui/.build
 events=$out/events.jsonl
 cache=$HOME/Library/Caches/MonetaHotReload
 bundle=app.moneta.ios
 device=${DEVICE:-$(xcrun simctl list devices booted | grep -Eo '[0-9A-F-]{36}' | head -1 || true)}
 [ -n "$device" ] || { echo "Boot a simulator first." >&2; exit 1; }
 
-(cd "$root/ios/HotReload" && xcodebuild -quiet -scheme HotReload -configuration Debug \
+(cd "$root/ui/HotReload" && xcodebuild -quiet -scheme HotReload -configuration Debug \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$cache" build)
 dylib=$cache/Build/Products/Debug-iphonesimulator/PackageFrameworks/HotReload.framework/HotReload
 
 rm -rf "$out/App.xcresult"
-xcodebuild -quiet -project "$root/ios/Moneta.xcodeproj" -scheme MonetaApp -configuration Debug \
+xcodebuild -quiet -project "$root/ui/Moneta.xcodeproj" -scheme MonetaApp -configuration Debug \
     -destination "id=$device" -derivedDataPath "$out/App" -resultBundlePath "$out/App.xcresult" \
     OTHER_LDFLAGS='$(inherited) -Xlinker -interposable' EMIT_FRONTEND_COMMAND_LINES=YES \
     COMPILATION_CACHE_ENABLE_CACHING=NO build

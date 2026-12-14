@@ -1,9 +1,9 @@
 #!/bin/bash
 set -uo pipefail
 
-file=${1:?usage: ios/HotReload/wait <file.swift> [seconds]}
+file=${1:?usage: ui/HotReload/wait <file.swift> [seconds]}
 seconds=${2:-30}
-events=$(git rev-parse --show-toplevel)/ios/.build/events.jsonl
+events=$(git rev-parse --show-toplevel)/ui/.build/events.jsonl
 name=$(basename "$file")
 saved=$(stat -f %Fm "$file")
 
@@ -26,5 +26,5 @@ for _ in $(seq $((seconds * 5))); do
 done
 
 echo "No reload of $name after ${seconds}s." >&2
-echo "Hint: start the app with ios/HotReload/run from this worktree. Edits outside the app and the Moneta package need a rebuild." >&2
+echo "Hint: start the app with ui/HotReload/run from this worktree. Edits outside the app and the Moneta package need a rebuild." >&2
 exit 2
