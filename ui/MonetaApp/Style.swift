@@ -27,6 +27,7 @@ extension Color {
 
     static let violet = Color(light: 0x6F63D9, dark: 0x4B3FA8)
     static let nowLine = Color(0xFF3B30)
+    static let firstDay = Color.nowLine.opacity(0.15)
     static let cardInk = Color(0x1C1C1E)
     static let muted = Color(light: 0x6E6E73, dark: 0x98989D)
 }
