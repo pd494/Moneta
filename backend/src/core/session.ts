@@ -1,0 +1,79 @@
+import { RpcTarget } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
+import { sha256 } from "./crypto";
+import { formatTicket, type AccountId, type AccountKind, type Device, type DeviceToken, type Patch, type Refusal, type SessionId } from "./protocol";
+import { sessions } from "./schema";
+import type { UserDO } from "./user-durable-object";
+
+export class Session extends RpcTarget {
+  constructor(
+    private readonly user: UserDO,
+    private readonly id: SessionId,
+  ) {
+    super();
+  }
+
+  me() {
+    return { ...this.user.owner(), accounts: this.user.vault.list() };
+  }
+
+  signOut(): void {
+    this.user.endSessions(eq(sessions.id, this.id));
+  }
+
+  signOutEverywhere(): void {
+    this.user.endSessions();
+  }
+
+  async issueLinkTicket(provider: AccountKind): Promise<string> {
+    return formatTicket(this.user.userKey(), await this.user.tickets.issue(provider));
+  }
+
+  async confirmAccount(accountId: AccountId, secret: string): Promise<boolean> {
+    return this.user.vault.confirm(accountId, await sha256(secret));
+  }
+
+  mintToken(accountId: AccountId) {
+    return this.user.vault.mint(accountId);
+  }
+
+  async removeAccount(accountId: AccountId): Promise<boolean> {
+    const stopped = (await this.user.channels.stopAll(accountId)) && (await this.user.subscriptions.stopAll(accountId));
+    if (stopped) this.user.vault.remove(accountId);
+    return stopped;
+  }
+
+  async watch(accountId: AccountId, calendars: string[]): Promise<string[] | Refusal> {
+    const account = this.user.vault.list().find((candidate) => candidate.id === accountId);
+    if (account === undefined) return "notFound";
+    switch (account.kind) {
+      case "google":
+        return this.user.channels.watch(accountId, calendars);
+      case "microsoft":
+        return this.user.subscriptions.watch(accountId, calendars);
+      case "github":
+      case "linear":
+        return "notCalendar";
+      default: {
+        const _exhaustive: never = account.kind;
+        return _exhaustive;
+      }
+    }
+  }
+
+  applyPatches(patches: Patch[]) {
+    return this.user.records.apply(patches, Date.now(), this.id);
+  }
+
+  changesSince(since: number) {
+    return this.user.records.since(since);
+  }
+
+  registerDevice(device: Device): Promise<boolean> {
+    return this.user.push.register(device, this.id);
+  }
+
+  removeDevice(token: DeviceToken): void {
+    this.user.push.unregister(token);
+  }
+}

@@ -1,4 +1,6 @@
-import { DurableObject, RpcTarget } from "cloudflare:workers";
+import { DurableObject } from "cloudflare:workers";
+import { eq, lt, type SQL } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/durable-sqlite";
 import { LinkTickets, type SignInRefusal } from "../auth/account-link-tickets";
 import { Vault } from "../auth/token-vault";
 import { GoogleChannels } from "../calendar-push/google-channels";
@@ -7,8 +9,10 @@ import { Push } from "../push/device-push";
 import { Records } from "../sync/todo-records";
 import { randomSecret, sha256 } from "./crypto";
 import { Jobs } from "./job-scheduler";
-import { formatTicket, sessionToken, type AccountKind, type Device, type GraphNotification, type Patch, type Refusal, type SocketMessage } from "./protocol";
-import { SCHEMA } from "./schema";
+import { logError } from "./log";
+import { formatTicket, sessionToken, SessionId, type AccountId, type AccountKind, type ChannelId, type Grant, type GraphNotification, type SocketMessage, type UserKey } from "./protocol";
+import { SCHEMA, sessions, SINGLE_USER_ID, user } from "./schema";
+import { Session } from "./session";
 import type { Env } from "./worker";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -18,14 +22,14 @@ const POLICY_VIOLATION = 1008;
 export class UserDO extends DurableObject<Env> {
   declare readonly env: Env;
   readonly storage = this.ctx.storage;
-  readonly sql = this.ctx.storage.sql;
+  readonly db = drizzle(this.ctx.storage, { casing: "snake_case" });
   readonly records = new Records(this);
   readonly vault = new Vault(this);
-  readonly tickets = new LinkTickets(this.sql);
+  readonly tickets = new LinkTickets(this.db);
   readonly channels = new GoogleChannels(this);
   readonly subscriptions = new GraphSubscriptions(this);
   readonly push = new Push(this);
-  readonly jobs = new Jobs(this.storage, {
+  readonly jobs = new Jobs(this.storage, this.db, {
     renewChannel: ({ channelId }) => this.channels.renew(channelId),
     renewSubscription: ({ subscriptionId }) => this.subscriptions.renew(subscriptionId),
     dailyCleanup: async () => this.cleanUp(Date.now()),
@@ -42,7 +46,7 @@ export class UserDO extends DurableObject<Env> {
   }
 
   override async fetch(request: Request): Promise<Response> {
-    const token = sessionToken(request.headers.get("authorization") ?? undefined);
+    const token = sessionToken(request.headers.get("authorization"));
     const sessionId = token === undefined ? null : await this.sessionFor(token.secret);
     if (sessionId === null) return Response.json({ error: "invalid session" }, { status: 401 });
     const { 0: client, 1: server } = new WebSocketPair();
@@ -55,21 +59,21 @@ export class UserDO extends DurableObject<Env> {
     socket.close(POLICY_VIOLATION, "clients send only pings");
   }
 
-  async signInCode(userKey: string, identity: string, kind: AccountKind, email: string, refreshToken: string, challenge: string): Promise<string> {
+  async signInCode({ userKey, identity, grant, challenge }: { userKey: UserKey; identity: string; grant: Grant; challenge: string }): Promise<string> {
     await this.register(userKey, identity);
-    await this.vault.store(kind, email, refreshToken);
+    await this.vault.store(grant);
     return formatTicket(userKey, await this.tickets.issueSignInCode(challenge));
   }
 
-  async openSession(secret: string, verifier: string): Promise<{ session: string } | SignInRefusal> {
+  async openSession(code: { secret: string; verifier: string }): Promise<{ session: string } | SignInRefusal> {
     if (!this.registered()) return "invalidCode";
-    const redemption = await this.tickets.redeemSignInCode(secret, verifier);
+    const redemption = await this.tickets.redeemSignInCode(code);
     return redemption === "redeemed" ? { session: await this.startSession() } : redemption;
   }
 
-  async holdGrant(kind: AccountKind, email: string, refreshToken: string): Promise<{ id: string; code: string }> {
+  async holdGrant(grant: Grant): Promise<{ id: AccountId; code: string }> {
     const secret = randomSecret();
-    const id = await this.vault.hold(kind, email, refreshToken, await sha256(secret));
+    const id = await this.vault.hold(grant, await sha256(secret));
     return { id, code: formatTicket(this.userKey(), secret) };
   }
 
@@ -82,7 +86,7 @@ export class UserDO extends DurableObject<Env> {
     return sessionId === null ? null : new Session(this, sessionId);
   }
 
-  receiveGoogleHook(channelId: string, state: "sync" | "changed"): boolean {
+  receiveGoogleHook(channelId: ChannelId, state: "sync" | "changed"): boolean {
     return this.registered() && this.channels.receive(channelId, state);
   }
 
@@ -90,34 +94,40 @@ export class UserDO extends DurableObject<Env> {
     if (this.registered()) await this.subscriptions.receive(notifications);
   }
 
-  broadcast(message: SocketMessage, writerSession: string | null): void {
+  broadcast(message: SocketMessage, writerSession: SessionId | null): void {
     const sockets = this.ctx.getWebSockets();
     const quietSessions = new Set(sockets.flatMap((socket) => this.ctx.getTags(socket)));
     if (writerSession !== null) quietSessions.add(writerSession);
-    this.push.notify(message.type, quietSessions).catch((error: unknown) => console.error("scheduling pushes failed", error));
+    this.push.notify(message.type, quietSessions).catch((error: unknown) => logError("scheduling pushes failed", { type: message.type }, error));
     const payload = JSON.stringify(message);
     for (const socket of sockets) socket.send(payload);
   }
 
-  userKey(): string {
-    return this.sql.exec<{ user_key: string }>("SELECT user_key FROM user").one().user_key;
+  owner() {
+    const owner = this.db.select({ userKey: user.userKey, identity: user.identity }).from(user).get();
+    if (owner === undefined) throw new Error("the user is not registered");
+    return owner;
   }
 
-  endSessions(query: string, ...values: SqlStorageValue[]): void {
-    for (const { id } of this.sql.exec<{ id: string }>(`DELETE FROM sessions ${query} RETURNING id`, ...values)) {
+  userKey(): UserKey {
+    return this.owner().userKey;
+  }
+
+  endSessions(which?: SQL): void {
+    for (const { id } of this.db.delete(sessions).where(which).returning({ id: sessions.id }).all()) {
       this.push.unregisterSession(id);
       for (const socket of this.ctx.getWebSockets(id)) socket.close(POLICY_VIOLATION, "session ended");
     }
   }
 
   private registered(): boolean {
-    return this.sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'user'").toArray().length > 0;
+    return this.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user'").toArray().length > 0;
   }
 
-  private async register(userKey: string, identity: string): Promise<void> {
+  private async register(userKey: UserKey, identity: string): Promise<void> {
     this.storage.transactionSync(() => {
-      for (const statement of SCHEMA) this.sql.exec(statement);
-      this.sql.exec("INSERT OR IGNORE INTO user (id, user_key, identity, created_at) VALUES (1, ?, ?, ?)", userKey, identity, Date.now());
+      for (const statement of SCHEMA) this.storage.sql.exec(statement);
+      this.db.insert(user).values({ id: SINGLE_USER_ID, userKey, identity, createdAt: Date.now() }).onConflictDoNothing().run();
     });
     await this.jobs.schedule("dailyCleanup", "", Date.now() + DAY_MS, {});
   }
@@ -125,99 +135,28 @@ export class UserDO extends DurableObject<Env> {
   private async startSession(): Promise<string> {
     const secret = randomSecret();
     const now = Date.now();
-    this.sql.exec("INSERT INTO sessions (id, secret_hash, created_at, last_used_at) VALUES (?, ?, ?, ?)", crypto.randomUUID(), await sha256(secret), now, now);
+    this.db.insert(sessions).values({ id: SessionId.parse(crypto.randomUUID()), secretHash: await sha256(secret), createdAt: now, lastUsedAt: now }).run();
     return `mt_${formatTicket(this.userKey(), secret)}`;
   }
 
-  private async sessionFor(secret: string): Promise<string | null> {
+  private async sessionFor(secret: string): Promise<SessionId | null> {
     if (!this.registered()) return null;
     const secretHash = await sha256(secret);
-    const session = this.sql.exec<{ id: string; last_used_at: number }>("SELECT id, last_used_at FROM sessions WHERE secret_hash = ?", secretHash).toArray()[0];
+    const session = this.db.select({ id: sessions.id, lastUsedAt: sessions.lastUsedAt }).from(sessions).where(eq(sessions.secretHash, secretHash)).get();
     if (session === undefined) return null;
-    const idle = Date.now() - session.last_used_at;
+    const idle = Date.now() - session.lastUsedAt;
     if (idle > SESSION_IDLE_MS) {
-      this.endSessions("WHERE id = ?", session.id);
+      this.endSessions(eq(sessions.id, session.id));
       return null;
     }
-    if (idle > DAY_MS) this.sql.exec("UPDATE sessions SET last_used_at = ? WHERE id = ?", Date.now(), session.id);
+    if (idle > DAY_MS) this.db.update(sessions).set({ lastUsedAt: Date.now() }).where(eq(sessions.id, session.id)).run();
     return session.id;
   }
 
   private cleanUp(now: number): number {
     this.records.forgetAppliedPatches(now);
     this.vault.discardExpiredPending(now);
-    this.endSessions("WHERE last_used_at < ?", now - SESSION_IDLE_MS);
+    this.endSessions(lt(sessions.lastUsedAt, now - SESSION_IDLE_MS));
     return now + DAY_MS;
-  }
-}
-
-export class Session extends RpcTarget {
-  constructor(
-    private readonly user: UserDO,
-    private readonly id: string,
-  ) {
-    super();
-  }
-
-  me() {
-    const user = this.user.sql.exec<{ userKey: string; identity: string }>("SELECT user_key AS userKey, identity FROM user").one();
-    return { ...user, accounts: this.user.vault.list() };
-  }
-
-  signOut(): void {
-    this.user.endSessions("WHERE id = ?", this.id);
-  }
-
-  signOutEverywhere(): void {
-    this.user.endSessions("");
-  }
-
-  async issueLinkTicket(provider: AccountKind): Promise<string> {
-    return formatTicket(this.user.userKey(), await this.user.tickets.issue(provider));
-  }
-
-  async confirmAccount(accountId: string, secret: string): Promise<boolean> {
-    return this.user.vault.confirm(accountId, await sha256(secret));
-  }
-
-  mintToken(accountId: string) {
-    return this.user.vault.mint(accountId);
-  }
-
-  async removeAccount(accountId: string): Promise<boolean> {
-    const stopped = (await this.user.channels.stopAll(accountId)) && (await this.user.subscriptions.stopAll(accountId));
-    if (stopped) this.user.vault.remove(accountId);
-    return stopped;
-  }
-
-  async watch(accountId: string, calendars: string[]): Promise<string[] | Refusal> {
-    const account = this.user.vault.list().find((candidate) => candidate.id === accountId);
-    switch (account?.kind) {
-      case undefined:
-        return "notFound";
-      case "google":
-        return this.user.channels.watch(accountId, calendars);
-      case "microsoft":
-        return this.user.subscriptions.watch(accountId, calendars);
-      case "github":
-      case "linear":
-        return "notCalendar";
-    }
-  }
-
-  applyPatches(patches: Patch[]) {
-    return this.user.records.apply(patches, Date.now(), this.id);
-  }
-
-  changesSince(since: number) {
-    return this.user.records.since(since);
-  }
-
-  registerDevice(device: Device): boolean {
-    return this.user.push.register(device, this.id);
-  }
-
-  removeDevice(token: string): void {
-    this.user.push.unregister(token);
   }
 }

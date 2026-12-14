@@ -29,7 +29,7 @@ export function toHex(bytes: ArrayBuffer): string {
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function hmacHex(key: string, message: string): Promise<string> {
+export async function hmacHex({ key, message }: { key: string; message: string }): Promise<string> {
   const hmacKey = await crypto.subtle.importKey("raw", encoder.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return toHex(await crypto.subtle.sign("HMAC", hmacKey, encoder.encode(message)));
 }
@@ -47,13 +47,13 @@ function vaultKey(base64: string): Promise<CryptoKey> {
   return crypto.subtle.importKey("raw", decodeBase64Url(base64), "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
-export async function seal(key: string, aad: string, text: string): Promise<Sealed> {
+export async function seal({ key, aad, text }: { key: string; aad: string; text: string }): Promise<Sealed> {
   const iv = crypto.getRandomValues(new Uint8Array(AES_GCM_IV_BYTES));
   const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: encoder.encode(aad) }, await vaultKey(key), encoder.encode(text));
   return { iv: iv.buffer, ciphertext };
 }
 
-export async function open(key: string, aad: string, sealed: Sealed): Promise<string> {
+export async function open({ key, aad, sealed }: { key: string; aad: string; sealed: Sealed }): Promise<string> {
   const text = await crypto.subtle.decrypt({ name: "AES-GCM", iv: sealed.iv, additionalData: encoder.encode(aad) }, await vaultKey(key), sealed.ciphertext);
   return new TextDecoder().decode(text);
 }

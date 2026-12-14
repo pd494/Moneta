@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { decodeBase64Url, encodeBase64Url, hmacHex, open, pkceChallenge, randomSecret, seal } from "../core/crypto";
-import { Email, type AccountKind } from "../core/protocol";
+import { Email, UserKey, type AccountKind, type Grant } from "../core/protocol";
 import type { Env } from "../core/worker";
 
 const STATE_LIFETIME_MS = 10 * 60 * 1000;
@@ -38,120 +38,153 @@ const PROVIDERS = {
   },
 } as const satisfies Record<AccountKind, { authorizeUrl: string; tokenUrl: string; client: Uppercase<AccountKind>; params: Record<string, string> }>;
 
-const TokenReply = z.object({
-  access_token: z.string().optional(),
-  refresh_token: z.string().optional(),
-  id_token: z.string().optional(),
-  expires_in: z.number().optional(),
-  error: z.string().optional(),
-});
-const IdClaims = z.object({ sub: z.string().optional(), oid: z.string().optional(), email: Email, email_verified: z.boolean().optional() });
+const TokenReply = z.union([
+  z.object({ error: z.string() }),
+  z.object({ access_token: z.string().min(1), refresh_token: z.string().optional(), id_token: z.string().optional(), expires_in: z.number().optional() }),
+]);
 const GithubEmails = z.array(z.object({ email: z.unknown(), primary: z.boolean(), verified: z.boolean() }));
 const LinearViewer = z.object({ data: z.object({ viewer: z.object({ email: Email }) }) });
 
-const stateFields = { returnUrl: z.string(), verifier: z.string(), expiresAt: z.number() };
-const AuthorizationState = z.discriminatedUnion("intent", [
-  z.object({ intent: z.literal("signin"), challenge: z.string(), ...stateFields }),
-  z.object({ intent: z.literal("link"), userKey: z.string(), ...stateFields }),
-]);
+function idTokenOf<Claims extends z.ZodType>(claims: Claims) {
+  const payload = z.string().transform((token) => token.split(".")[1]).pipe(z.string());
+  return payload.transform((encoded): unknown => JSON.parse(new TextDecoder().decode(decodeBase64Url(encoded)))).pipe(claims);
+}
+const GoogleIdToken = idTokenOf(
+  z.object({ sub: z.string(), email: Email, email_verified: z.boolean().optional() }).refine((claims) => claims.email_verified !== false, "google email is not verified"),
+);
+const MicrosoftIdToken = idTokenOf(z.object({ oid: z.string(), email: Email }));
 
+const SignInFlow = z.object({ intent: z.literal("signin"), challenge: z.string() });
+const LinkFlow = z.object({ intent: z.literal("link"), userKey: UserKey });
+const stateFields = { returnUrl: z.string(), verifier: z.string(), expiresAt: z.number() };
+const AuthorizationState = z.discriminatedUnion("intent", [SignInFlow.extend(stateFields), LinkFlow.extend(stateFields)]);
+
+type TokenReply = z.infer<typeof TokenReply>;
+type TokenGrant = Exclude<TokenReply, { error: string }>;
 type AuthorizationState = z.infer<typeof AuthorizationState>;
-export type AuthorizationFlow = { intent: "signin"; challenge: string } | { intent: "link"; userKey: string };
+type AuthorizationFlow = z.infer<typeof SignInFlow> | z.infer<typeof LinkFlow>;
 type ProviderAccount = { email: string; subject: string | null };
 
-export async function requestToken(env: Env, kind: AccountKind, grant: Record<string, string>): Promise<z.infer<typeof TokenReply> & { ok: boolean }> {
-  const provider = PROVIDERS[kind];
-  const body = new URLSearchParams({ ...grant, client_id: env[`${provider.client}_CLIENT_ID`], client_secret: env[`${provider.client}_CLIENT_SECRET`] });
-  const response = await fetch(provider.tokenUrl, { method: "POST", body, headers: { accept: "application/json" } });
-  return { ...TokenReply.parse(await response.json()), ok: response.ok };
-}
+export class OAuth {
+  constructor(
+    private readonly env: Env,
+    private readonly kind: AccountKind,
+  ) {}
 
-function callbackUrl(origin: string, kind: AccountKind): string {
-  return `${origin}/v1/oauth/${kind}/callback`;
-}
-
-export async function authorizationUrl(env: Env, origin: string, kind: AccountKind, returnUrl: string, flow: AuthorizationFlow): Promise<string> {
-  const verifier = randomSecret();
-  const state: AuthorizationState = { ...flow, returnUrl, verifier, expiresAt: Date.now() + STATE_LIFETIME_MS };
-  const sealed = await seal(env.VAULT_KEY, `oauth-state:${kind}`, JSON.stringify(state));
-  const provider = PROVIDERS[kind];
-  const url = new URL(provider.authorizeUrl);
-  url.search = new URLSearchParams({
-    ...provider.params,
-    response_type: "code",
-    client_id: env[`${provider.client}_CLIENT_ID`],
-    redirect_uri: callbackUrl(origin, kind),
-    state: `${encodeBase64Url(sealed.iv)}.${encodeBase64Url(sealed.ciphertext)}`,
-    code_challenge: await pkceChallenge(verifier),
-    code_challenge_method: "S256",
-  }).toString();
-  return url.href;
-}
-
-export async function readState(env: Env, kind: AccountKind, raw: string): Promise<AuthorizationState | null> {
-  const [iv = "", ciphertext = ""] = raw.split(".");
-  try {
-    const sealed = { iv: decodeBase64Url(iv).buffer, ciphertext: decodeBase64Url(ciphertext).buffer };
-    const state = AuthorizationState.parse(JSON.parse(await open(env.VAULT_KEY, `oauth-state:${kind}`, sealed)));
-    return state.expiresAt > Date.now() ? state : null;
-  } catch {
-    return null;
+  async requestToken(grant: Record<string, string>): Promise<TokenReply> {
+    const provider = PROVIDERS[this.kind];
+    const body = new URLSearchParams({ ...grant, client_id: this.env[`${provider.client}_CLIENT_ID`], client_secret: this.env[`${provider.client}_CLIENT_SECRET`] });
+    const response = await fetch(provider.tokenUrl, { method: "POST", body, headers: { accept: "application/json" } });
+    const reply = TokenReply.parse(await response.json());
+    if (!response.ok && !("error" in reply)) throw new Error(`token endpoint answered ${response.status}`);
+    return reply;
   }
-}
 
-export async function completeAuthorization(env: Env, origin: string, kind: AccountKind, params: URLSearchParams, state: AuthorizationState): Promise<Record<string, string>> {
-  const providerError = params.get("error");
-  if (providerError !== null) return { error: providerError === ACCESS_DENIED ? ACCESS_DENIED : "provider_error" };
-  const code = params.get("code");
-  if (!code) return { error: "invalid_request" };
-  const exchange = await exchangeCode(env, origin, kind, code, state.verifier);
-  if (typeof exchange === "string") return { error: exchange };
-  const { account, grant } = exchange;
-  if (state.intent === "link") {
-    const held = await env.USER.getByName(state.userKey).holdGrant(kind, account.email, grant);
-    return { account: held.id, code: held.code };
+  async authorizationUrl({ origin, returnUrl, flow }: { origin: string; returnUrl: string; flow: AuthorizationFlow }): Promise<string> {
+    const verifier = randomSecret();
+    const state: AuthorizationState = { ...flow, returnUrl, verifier, expiresAt: Date.now() + STATE_LIFETIME_MS };
+    const sealed = await seal({ key: this.env.VAULT_KEY, aad: this.stateAad(), text: JSON.stringify(state) });
+    const provider = PROVIDERS[this.kind];
+    const url = new URL(provider.authorizeUrl);
+    url.search = new URLSearchParams({
+      ...provider.params,
+      response_type: "code",
+      client_id: this.env[`${provider.client}_CLIENT_ID`],
+      redirect_uri: this.callbackUrl(origin),
+      state: `${encodeBase64Url(sealed.iv)}.${encodeBase64Url(sealed.ciphertext)}`,
+      code_challenge: await pkceChallenge(verifier),
+      code_challenge_method: "S256",
+    }).toString();
+    return url.href;
   }
-  if (account.subject === null) return { error: "account_unreadable" };
-  const identity = `${kind}:${account.subject}`;
-  const userKey = await hmacHex(env.ROUTING_KEY, identity);
-  return { code: await env.USER.getByName(userKey).signInCode(userKey, identity, kind, account.email, grant, state.challenge) };
-}
 
-async function exchangeCode(env: Env, origin: string, kind: AccountKind, code: string, verifier: string): Promise<{ account: ProviderAccount; grant: string } | string> {
-  const grant = { grant_type: "authorization_code", code, redirect_uri: callbackUrl(origin, kind), code_verifier: verifier };
-  const tokens = await requestToken(env, kind, grant).catch(() => null);
-  if (!tokens?.ok || !tokens.access_token) return "exchange_failed";
-  if (!tokens.refresh_token) return "no_refresh_token";
-  try {
-    return { account: await readAccount(kind, tokens.access_token, tokens.id_token ?? ""), grant: tokens.refresh_token };
-  } catch {
-    return "account_unreadable";
+  async readState(raw: string | null): Promise<AuthorizationState | null> {
+    if (raw === null) return null;
+    const [iv, ciphertext] = raw.split(".");
+    if (iv === undefined || ciphertext === undefined) return null;
+    try {
+      const sealed = { iv: decodeBase64Url(iv).buffer, ciphertext: decodeBase64Url(ciphertext).buffer };
+      const json: unknown = JSON.parse(await open({ key: this.env.VAULT_KEY, aad: this.stateAad(), sealed }));
+      const state = AuthorizationState.parse(json);
+      return state.expiresAt > Date.now() ? state : null;
+    } catch {
+      return null;
+    }
   }
-}
 
-async function readAccount(kind: AccountKind, accessToken: string, idToken: string): Promise<ProviderAccount> {
-  if (kind === "github") return { email: await readGithubEmail(accessToken), subject: null };
-  if (kind === "linear") return { email: await readLinearEmail(accessToken), subject: null };
-  const payload = decodeBase64Url(idToken.split(".")[1] ?? "");
-  const claims = IdClaims.parse(JSON.parse(new TextDecoder().decode(payload)));
-  if (kind === "google" && claims.email_verified === false) throw new Error("google email is not verified");
-  const subject = kind === "google" ? claims.sub : claims.oid;
-  if (subject === undefined) throw new Error("id token has no subject");
-  return { email: claims.email, subject };
-}
+  async complete({ origin, params, state }: { origin: string; params: URLSearchParams; state: AuthorizationState }): Promise<Record<string, string>> {
+    const providerError = params.get("error");
+    if (providerError !== null) return { error: providerError === ACCESS_DENIED ? ACCESS_DENIED : "provider_error" };
+    const code = params.get("code");
+    if (!code) return { error: "invalid_request" };
+    const exchange = await this.exchangeCode({ origin, code, verifier: state.verifier });
+    if (typeof exchange === "string") return { error: exchange };
+    const { grant, subject } = exchange;
+    if (state.intent === "link") {
+      const held = await this.env.USER.getByName(state.userKey).holdGrant(grant);
+      return { account: held.id, code: held.code };
+    }
+    if (subject === null) return { error: "account_unreadable" };
+    const identity = `${this.kind}:${subject}`;
+    const userKey = UserKey.parse(await hmacHex({ key: this.env.ROUTING_KEY, message: identity }));
+    return { code: await this.env.USER.getByName(userKey).signInCode({ userKey, identity, grant, challenge: state.challenge }) };
+  }
 
-async function readGithubEmail(accessToken: string): Promise<string> {
-  const headers = { authorization: `Bearer ${accessToken}`, accept: "application/vnd.github+json", "user-agent": "moneta" };
-  const response = await fetch(`${GITHUB_API_BASE}/user/emails`, { headers });
-  const primary = GithubEmails.parse(await response.json()).find((entry) => entry.primary && entry.verified);
-  return Email.parse(primary?.email);
-}
+  private stateAad(): string {
+    return `oauth-state:${this.kind}`;
+  }
 
-async function readLinearEmail(accessToken: string): Promise<string> {
-  const response = await fetch(LINEAR_API_URL, {
-    method: "POST",
-    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
-    body: JSON.stringify({ query: "query { viewer { email } }" }),
-  });
-  return LinearViewer.parse(await response.json()).data.viewer.email;
+  private callbackUrl(origin: string): string {
+    return `${origin}/v1/oauth/${this.kind}/callback`;
+  }
+
+  private async exchangeCode({ origin, code, verifier }: { origin: string; code: string; verifier: string }): Promise<{ grant: Grant; subject: string | null } | string> {
+    const request = { grant_type: "authorization_code", code, redirect_uri: this.callbackUrl(origin), code_verifier: verifier };
+    const reply = await this.requestToken(request).catch(() => null);
+    if (reply === null || "error" in reply) return "exchange_failed";
+    if (!reply.refresh_token) return "no_refresh_token";
+    try {
+      const { email, subject } = await this.readAccount(reply);
+      return { grant: { kind: this.kind, email, refreshToken: reply.refresh_token }, subject };
+    } catch {
+      return "account_unreadable";
+    }
+  }
+
+  private async readAccount(reply: TokenGrant): Promise<ProviderAccount> {
+    switch (this.kind) {
+      case "google": {
+        const { email, sub } = GoogleIdToken.parse(reply.id_token);
+        return { email, subject: sub };
+      }
+      case "microsoft": {
+        const { email, oid } = MicrosoftIdToken.parse(reply.id_token);
+        return { email, subject: oid };
+      }
+      case "github":
+        return { email: await this.readGithubEmail(reply.access_token), subject: null };
+      case "linear":
+        return { email: await this.readLinearEmail(reply.access_token), subject: null };
+      default: {
+        const _exhaustive: never = this.kind;
+        return _exhaustive;
+      }
+    }
+  }
+
+  private async readGithubEmail(accessToken: string): Promise<string> {
+    const headers = { authorization: `Bearer ${accessToken}`, accept: "application/vnd.github+json", "user-agent": "moneta" };
+    const response = await fetch(`${GITHUB_API_BASE}/user/emails`, { headers });
+    const primary = GithubEmails.parse(await response.json()).find((entry) => entry.primary && entry.verified);
+    return Email.parse(primary?.email);
+  }
+
+  private async readLinearEmail(accessToken: string): Promise<string> {
+    const response = await fetch(LINEAR_API_URL, {
+      method: "POST",
+      headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ query: "query { viewer { email } }" }),
+    });
+    return LinearViewer.parse(await response.json()).data.viewer.email;
+  }
 }

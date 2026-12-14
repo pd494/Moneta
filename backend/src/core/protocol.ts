@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { records } from "./schema";
 
 export const ACCOUNT_KINDS = ["google", "microsoft", "github", "linear"] as const;
 export const SIGN_IN_KINDS: readonly AccountKind[] = ["google", "microsoft"];
@@ -9,10 +10,11 @@ const MAX_NOTIFICATIONS = 1000;
 const HMAC_HEX = "[0-9a-f]{64}";
 const SECRET = "[A-Za-z0-9_-]{43}";
 const TICKET = `${HMAC_HEX}\\.${SECRET}`;
-const AUTHORIZATION_PATTERN = new RegExp(`^(\\S+) mt_(${TICKET})$`);
+const AUTHORIZATION_PATTERN = /^(\S+) mt_(\S+)$/;
 const TICKET_PATTERN = new RegExp(`^${TICKET}$`);
 const PROOF_PATTERN = new RegExp(`^${SECRET}$`);
 const CHANNEL_TOKEN_PATTERN = new RegExp(`^${HMAC_HEX}\\.${HMAC_HEX}$`);
+const USER_KEY_PATTERN = new RegExp(`^${HMAC_HEX}$`);
 const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "localhost"];
 const BEARER_SCHEME = "bearer";
 const SIGN_IN_NEEDS_A_CHALLENGE = "sign-in needs a challenge";
@@ -23,28 +25,23 @@ const MINUTES_PER_DAY = 1440;
 
 export type AccountKind = (typeof ACCOUNT_KINDS)[number];
 export type Token = { accessToken: string; expiresAt: number };
+export type Grant = { kind: AccountKind; email: string; refreshToken: string };
 export type Refusal = "notFound" | "notCalendar" | "needsReauth" | "providerUnavailable";
-export type Ticket = { userKey: string; secret: string };
-export type StoredRecord = { kind: RecordKind; id: string; body: Record<string, unknown>; seq: number; deletedAt: number | null };
+export type StoredRecord = typeof records.$inferSelect;
 export type SocketMessage =
   | { type: "hello"; seq: number }
   | { type: "records"; seq: number; records: StoredRecord[] }
-  | { type: "calendarsDirty"; accountId: string; calendars: string[] | "list" }
-  | { type: "accountNeedsReauth"; accountId: string };
+  | { type: "calendarsDirty"; accountId: AccountId; calendars: string[] | "list" }
+  | { type: "accountNeedsReauth"; accountId: AccountId };
 
-export function formatTicket(userKey: string, secret: string): string {
+export function formatTicket(userKey: UserKey, secret: string): string {
   return `${userKey}.${secret}`;
 }
 
-export function parseTicket(text: string): Ticket {
-  const [userKey = "", secret = ""] = text.split(".");
-  return { userKey, secret };
-}
-
-export function sessionToken(header: string | undefined): Ticket | undefined {
-  const [, scheme, ticket] = AUTHORIZATION_PATTERN.exec(header ?? "") ?? [];
-  if (scheme?.toLowerCase() !== BEARER_SCHEME || ticket === undefined) return undefined;
-  return parseTicket(ticket);
+export function sessionToken(header: string | null | undefined): Ticket | undefined {
+  const match = header?.match(AUTHORIZATION_PATTERN);
+  if (match?.[1]?.toLowerCase() !== BEARER_SCHEME) return undefined;
+  return TicketText.safeParse(match[2]).data;
 }
 
 function isReturnUrl(raw: string): boolean {
@@ -56,15 +53,21 @@ function isReturnUrl(raw: string): boolean {
 }
 
 export const Provider = z.enum(ACCOUNT_KINDS);
-export const AccountId = z.string().regex(/^[0-9a-f]{32}$/, "malformed account id");
+export const UserKey = z.string().regex(USER_KEY_PATTERN).brand<"UserKey">();
+export const SessionId = z.uuid().brand<"SessionId">();
+export const AccountId = z.string().regex(/^[0-9a-f]{32}$/, "malformed account id").brand<"AccountId">();
+export const ChannelId = z.string().regex(/^[A-Za-z0-9_+/=-]{1,64}$/).brand<"ChannelId">();
+export const SubscriptionId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).brand<"SubscriptionId">();
 export const Email = z.string().regex(/^[^\s@]{1,64}@[^\s@]{1,255}$/);
 export const Since = z.string().regex(/^\d{1,15}$/, "since must be a non-negative integer").transform(Number);
-export const DeviceToken = z.string().toLowerCase().regex(/^[0-9a-f]{32,200}$/, "token must be 32 to 200 hex characters");
+export const DeviceToken = z.string().toLowerCase().regex(/^[0-9a-f]{32,200}$/, "token must be 32 to 200 hex characters").brand<"DeviceToken">();
 
 const Proof = z.string().regex(PROOF_PATTERN);
 const Challenge = z.string(SIGN_IN_NEEDS_A_CHALLENGE).regex(PROOF_PATTERN, SIGN_IN_NEEDS_A_CHALLENGE);
 const ReturnUrl = z.string().refine(isReturnUrl, "return must be a moneta:// or loopback http URL").transform((raw) => new URL(raw).href);
-const TicketText = z.string().regex(TICKET_PATTERN, "malformed code").transform(parseTicket);
+const Ticket = z.tuple([UserKey, z.string()]).transform(([userKey, secret]) => ({ userKey, secret }));
+const ticketOf = (text: z.ZodString) => text.transform((value) => value.split(".")).pipe(Ticket);
+const TicketText = ticketOf(z.string().regex(TICKET_PATTERN, "malformed code"));
 
 export const Start = z.discriminatedUnion("intent", [
   z.object({ intent: z.literal("signin"), return: ReturnUrl, challenge: Challenge }),
@@ -80,19 +83,18 @@ export const Device = z.object({ token: DeviceToken, environment: z.enum(DEVICE_
 
 export const GoogleHook = z
   .object({
-    "x-goog-channel-id": z.string().regex(/^[A-Za-z0-9_+/=-]{1,64}$/),
-    "x-goog-channel-token": z.string().regex(CHANNEL_TOKEN_PATTERN),
+    "x-goog-channel-id": ChannelId,
+    "x-goog-channel-token": ticketOf(z.string().regex(CHANNEL_TOKEN_PATTERN)),
     "x-goog-resource-state": z.string().optional(),
   })
   .transform((headers) => {
-    const token = headers["x-goog-channel-token"];
     const state: "sync" | "changed" = headers["x-goog-resource-state"] === "sync" ? "sync" : "changed";
-    return { channelId: headers["x-goog-channel-id"], token, userKey: parseTicket(token).userKey, state };
+    return { channelId: headers["x-goog-channel-id"], ticket: headers["x-goog-channel-token"], state };
   });
 
 const GraphNotification = z.object({
-  subscriptionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-  clientState: z.string(),
+  subscriptionId: SubscriptionId,
+  clientState: ticketOf(z.string()),
   lifecycleEvent: z.enum(["reauthorizationRequired", "subscriptionRemoved", "missed"]).optional(),
 });
 export const GraphHook = z
@@ -137,5 +139,13 @@ export const Patches = z.object({ patches: z.array(Patch).min(1).max(MAX_PATCHES
 
 export type RecordKind = Patch["kind"];
 export type Patch = z.infer<typeof Patch>;
+export type RecordBody = Exclude<Patch, { delete: true }>["set"];
+export type Ticket = z.infer<typeof Ticket>;
+export type UserKey = z.infer<typeof UserKey>;
+export type SessionId = z.infer<typeof SessionId>;
+export type AccountId = z.infer<typeof AccountId>;
+export type ChannelId = z.infer<typeof ChannelId>;
+export type SubscriptionId = z.infer<typeof SubscriptionId>;
+export type DeviceToken = z.infer<typeof DeviceToken>;
 export type Device = z.infer<typeof Device>;
 export type GraphNotification = z.infer<typeof GraphNotification>;
