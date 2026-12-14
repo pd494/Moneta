@@ -17,7 +17,7 @@ const Payloads = {
 export type JobKind = keyof typeof Payloads;
 export type Payloads = { [Kind in JobKind]: z.infer<(typeof Payloads)[Kind]> };
 const schemas: { [Kind in JobKind]: z.ZodType<Payloads[Kind]> } = Payloads;
-export type JobHandlers = { [Kind in JobKind]: (payload: Payloads[Kind]) => Promise<number | null> };
+type JobHandlers = { [Kind in JobKind]: (payload: Payloads[Kind]) => Promise<number | null> };
 type Job = typeof jobs.$inferSelect;
 
 export class Jobs {

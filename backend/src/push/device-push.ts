@@ -67,18 +67,14 @@ export class Push {
 
   private async providerToken(): Promise<string> {
     const now = Date.now();
-    if (this.apnsToken === undefined || now - this.apnsToken.issuedAt >= APNS_TOKEN_LIFETIME_MS) {
-      this.apnsToken = { jwt: await this.signProviderToken(now), issuedAt: now };
-    }
-    return this.apnsToken.jwt;
-  }
-
-  private async signProviderToken(now: number): Promise<string> {
+    if (this.apnsToken !== undefined && now - this.apnsToken.issuedAt < APNS_TOKEN_LIFETIME_MS) return this.apnsToken.jwt;
     const { APNS_TEAM_ID, APNS_KEY_ID, APNS_KEY } = this.user.env;
     const unsigned = `${encodeJson({ alg: "ES256", kid: APNS_KEY_ID })}.${encodeJson({ iss: APNS_TEAM_ID, iat: Math.floor(now / MS_PER_SECOND) })}`;
     const der = decodeBase64Url(APNS_KEY.replace(/-----[A-Z ]+-----|\s/g, ""));
     const key = await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
     const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(unsigned));
-    return `${unsigned}.${encodeBase64Url(signature)}`;
+    const jwt = `${unsigned}.${encodeBase64Url(signature)}`;
+    this.apnsToken = { jwt, issuedAt: now };
+    return jwt;
   }
 }

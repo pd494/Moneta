@@ -1,6 +1,6 @@
 import { and, eq, gt, lte } from "drizzle-orm";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
-import { open, seal, sha256, toHex, type Sealed } from "../core/crypto";
+import { open, seal, sha256, toHex } from "../core/crypto";
 import { AccountId, type Grant, type Refusal, type Token } from "../core/protocol";
 import { accounts, pendingAccounts } from "../core/schema";
 import type { UserDO } from "../core/user-durable-object";
@@ -14,11 +14,8 @@ const REAUTH_ERRORS: readonly string[] = ["invalid_grant", "bad_refresh_token"];
 
 type MintRefusal = Exclude<Refusal, "notCalendar">;
 type Account = typeof accounts.$inferSelect;
+type SealedGrant = Pick<Account, "id" | "kind" | "email" | "refreshCiphertext" | "refreshIv">;
 const SUMMARY = { id: accounts.id, kind: accounts.kind, email: accounts.email, status: accounts.status } as const;
-
-async function accountIdFor({ kind, email }: Pick<Grant, "kind" | "email">): Promise<AccountId> {
-  return AccountId.parse(toHex((await sha256(`${kind}:${email.toLowerCase()}`)).slice(0, ACCOUNT_ID_BYTES)));
-}
 
 export class Vault {
   private readonly inflight = new Map<AccountId, Promise<Token | MintRefusal>>();
@@ -26,25 +23,22 @@ export class Vault {
   constructor(private readonly user: UserDO) {}
 
   async hold(grant: Grant, codeHash: ArrayBuffer): Promise<AccountId> {
-    const id = await accountIdFor(grant);
-    const sealed = await this.seal(id, grant.refreshToken);
-    this.discardExpiredPending(Date.now());
-    const pending = { id, kind: grant.kind, email: grant.email, refreshCiphertext: sealed.ciphertext, refreshIv: sealed.iv, createdAt: Date.now(), codeHash };
+    const pending = { ...(await this.sealGrant(grant)), createdAt: Date.now(), codeHash };
+    this.discardExpiredPending(pending.createdAt);
     this.user.db.insert(pendingAccounts).values(pending).onConflictDoUpdate({ target: pendingAccounts.id, set: pending }).run();
-    return id;
+    return pending.id;
   }
 
   confirm(id: AccountId, codeHash: ArrayBuffer): boolean {
     const matching = and(eq(pendingAccounts.id, id), eq(pendingAccounts.codeHash, codeHash), gt(pendingAccounts.createdAt, Date.now() - CODE_LIFETIME_MS));
     const pending = this.user.db.delete(pendingAccounts).where(matching).returning().get();
     if (pending === undefined) return false;
-    this.upsert(id, pending, { ciphertext: pending.refreshCiphertext, iv: pending.refreshIv });
+    this.upsert(pending);
     return true;
   }
 
   async store(grant: Grant): Promise<void> {
-    const id = await accountIdFor(grant);
-    this.upsert(id, grant, await this.seal(id, grant.refreshToken));
+    this.upsert(await this.sealGrant(grant));
   }
 
   discardExpiredPending(now: number): void {
@@ -67,37 +61,38 @@ export class Vault {
     return started;
   }
 
-  private upsert(id: AccountId, { kind, email }: Pick<Grant, "kind" | "email">, refresh: Sealed): void {
-    const grant = { email, status: "active", refreshCiphertext: refresh.ciphertext, refreshIv: refresh.iv, accessToken: null, accessExpiresAt: null } satisfies Partial<Account>;
+  private async sealGrant({ kind, email, refreshToken }: Grant): Promise<SealedGrant> {
+    const id = AccountId.parse(toHex((await sha256(`${kind}:${email.toLowerCase()}`)).slice(0, ACCOUNT_ID_BYTES)));
+    return { id, kind, email, ...(await this.sealRefresh(id, refreshToken)) };
+  }
+
+  private upsert({ id, kind, email, refreshCiphertext, refreshIv }: SealedGrant): void {
+    const grant = { email, status: "active", refreshCiphertext, refreshIv, accessToken: null, accessExpiresAt: null } satisfies Partial<Account>;
     this.user.db.insert(accounts).values({ id, kind, createdAt: Date.now(), ...grant }).onConflictDoUpdate({ target: accounts.id, set: grant }).run();
   }
 
   private async settle(id: AccountId): Promise<Token | MintRefusal> {
-    for (;;) {
-      const account = this.user.db.select().from(accounts).where(eq(accounts.id, id)).get();
-      if (account === undefined) return "notFound";
-      if (account.status === "needsReauth") return "needsReauth";
-      const { accessToken, accessExpiresAt: expiresAt } = account;
-      if (accessToken !== null && expiresAt !== null && expiresAt - Date.now() > REUSE_MARGIN_MS) return { accessToken, expiresAt };
-      const refreshed = await this.refresh(account);
-      if (refreshed !== "grantReplaced") return refreshed;
-    }
+    const account = this.user.db.select().from(accounts).where(eq(accounts.id, id)).get();
+    if (account === undefined) return "notFound";
+    if (account.status === "needsReauth") return "needsReauth";
+    const { accessToken, accessExpiresAt: expiresAt } = account;
+    if (accessToken !== null && expiresAt !== null && expiresAt - Date.now() > REUSE_MARGIN_MS) return { accessToken, expiresAt };
+    return (await this.refresh(account)) ?? this.settle(id);
   }
 
-  private async refresh(account: Account): Promise<Token | MintRefusal | "grantReplaced"> {
+  private async refresh(account: Account): Promise<Token | MintRefusal | null> {
     const refreshToken = await open({ key: this.user.env.VAULT_KEY, aad: this.aad(account.id), sealed: { ciphertext: account.refreshCiphertext, iv: account.refreshIv } });
     const reply = await new OAuth(this.user.env, account.kind).requestToken({ grant_type: "refresh_token", refresh_token: refreshToken }).catch(() => null);
     if (reply === null) return "providerUnavailable";
     if ("error" in reply) return REAUTH_ERRORS.includes(reply.error) ? this.markNeedsReauth(account) : "providerUnavailable";
     if (!reply.expires_in) return "providerUnavailable";
     const token = { accessToken: reply.access_token, expiresAt: Date.now() + reply.expires_in * MS_PER_SECOND };
-    const rotated = reply.refresh_token ? await this.seal(account.id, reply.refresh_token) : null;
-    const refresh = rotated === null ? {} : { refreshCiphertext: rotated.ciphertext, refreshIv: rotated.iv };
-    return this.updateIfUnchanged(account, { accessToken: token.accessToken, accessExpiresAt: token.expiresAt, ...refresh }) ? token : "grantReplaced";
+    const rotated = reply.refresh_token ? await this.sealRefresh(account.id, reply.refresh_token) : {};
+    return this.updateIfUnchanged(account, { accessToken: token.accessToken, accessExpiresAt: token.expiresAt, ...rotated }) ? token : null;
   }
 
-  private markNeedsReauth(account: Account): "needsReauth" | "grantReplaced" {
-    if (!this.updateIfUnchanged(account, { status: "needsReauth", accessToken: null, accessExpiresAt: null })) return "grantReplaced";
+  private markNeedsReauth(account: Account): "needsReauth" | null {
+    if (!this.updateIfUnchanged(account, { status: "needsReauth", accessToken: null, accessExpiresAt: null })) return null;
     this.user.broadcast({ type: "accountNeedsReauth", accountId: account.id }, null);
     return "needsReauth";
   }
@@ -111,7 +106,8 @@ export class Vault {
     return `${this.user.userKey()}:${id}`;
   }
 
-  private seal(id: AccountId, text: string): Promise<Sealed> {
-    return seal({ key: this.user.env.VAULT_KEY, aad: this.aad(id), text });
+  private async sealRefresh(id: AccountId, refreshToken: string): Promise<Pick<Account, "refreshCiphertext" | "refreshIv">> {
+    const sealed = await seal({ key: this.user.env.VAULT_KEY, aad: this.aad(id), text: refreshToken });
+    return { refreshCiphertext: sealed.ciphertext, refreshIv: sealed.iv };
   }
 }

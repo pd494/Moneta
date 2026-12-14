@@ -62,13 +62,17 @@ const PROVIDER = `:provider{${ACCOUNT_KINDS.join("|")}}`;
 
 const refuse = (status: ContentfulStatusCode, error: string) => new HTTPException(status, { message: error });
 const limit = (maxSize: number) => bodyLimit({ maxSize, onError: () => { throw refuse(413, "payload too large"); } });
-const noContent = (c: Context) => c.body(null, 204);
 const providerOf = (c: Context) => Provider.parse(c.req.param("provider"));
 const accountIdOf = (c: Context) => valid(AccountId, c.req.param("id"));
 
-const authed = createMiddleware<App>(async (c, next) => {
+function tokenOf(c: Context) {
   const token = sessionToken(c.req.header("authorization"));
   if (token === undefined) throw refuse(401, "malformed session token");
+  return token;
+}
+
+const authed = createMiddleware<App>(async (c, next) => {
+  const token = tokenOf(c);
   const session = await c.env.USER.getByName(token.userKey).authenticate(token.secret);
   if (session === null) throw refuse(401, "invalid session");
   c.set("session", session);
@@ -90,15 +94,15 @@ async function body<Schema extends z.ZodType>(c: Context, schema: Schema) {
 }
 
 const REFUSALS = {
-  notFound: [404, "account not found"],
-  notCalendar: [400, "only google and microsoft accounts have calendar notifications"],
-  providerUnavailable: [502, "provider unavailable"],
-} as const satisfies Record<Exclude<Refusal, "needsReauth">, [ContentfulStatusCode, string]>;
+  notFound: [404, { error: "account not found" }],
+  notCalendar: [400, { error: "only google and microsoft accounts have calendar notifications" }],
+  needsReauth: [409, { reason: "needsReauth" }],
+  providerUnavailable: [502, { error: "provider unavailable" }],
+} as const satisfies Record<Refusal, [ContentfulStatusCode, object]>;
 
 function refused(c: Context, reason: Refusal) {
-  if (reason === "needsReauth") return c.json({ reason }, 409);
-  const [status, error] = REFUSALS[reason];
-  return c.json({ error }, status);
+  const [status, reply] = REFUSALS[reason];
+  return c.json(reply, status);
 }
 
 function redirect(c: Context, location: string) {
@@ -125,12 +129,12 @@ app.post("/v1/session", limit(MAX_JSON_BYTES), async (c) => {
 
 app.delete("/v1/session", authed, async (c) => {
   await c.var.session.signOut();
-  return noContent(c);
+  return c.body(null, 204);
 });
 
 app.delete("/v1/sessions", authed, async (c) => {
   await c.var.session.signOutEverywhere();
-  return noContent(c);
+  return c.body(null, 204);
 });
 
 app.post("/v1/records/patches", authed, limit(MAX_PATCH_BODY_BYTES), async (c) => {
@@ -149,7 +153,7 @@ app.post("/v1/accounts/:id/confirm", authed, limit(MAX_JSON_BYTES), async (c) =>
   const id = accountIdOf(c);
   const { code } = await body(c, Confirm);
   if (!(await c.var.session.confirmAccount(id, code.secret))) throw refuse(403, "invalid code");
-  return noContent(c);
+  return c.body(null, 204);
 });
 
 app.post("/v1/accounts/:id/watch", authed, limit(MAX_JSON_BYTES), async (c) => {
@@ -161,7 +165,7 @@ app.post("/v1/accounts/:id/watch", authed, limit(MAX_JSON_BYTES), async (c) => {
 
 app.delete("/v1/accounts/:id", authed, async (c) => {
   const removed = await c.var.session.removeAccount(accountIdOf(c));
-  return removed ? noContent(c) : refused(c, "providerUnavailable");
+  return removed ? c.body(null, 204) : refused(c, "providerUnavailable");
 });
 
 app.post("/v1/devices", authed, limit(MAX_JSON_BYTES), async (c) => {
@@ -173,22 +177,16 @@ app.post("/v1/devices", authed, limit(MAX_JSON_BYTES), async (c) => {
 
 app.delete("/v1/devices/:token", authed, async (c) => {
   await c.var.session.removeDevice(valid(DeviceToken, c.req.param("token")));
-  return noContent(c);
+  return c.body(null, 204);
 });
 
 app.get("/v1/socket", (c) => {
   if (c.req.header("upgrade")?.toLowerCase() !== "websocket") throw refuse(426, "websocket upgrade required");
-  const token = sessionToken(c.req.header("authorization"));
-  if (token === undefined) throw refuse(401, "malformed session token");
-  return c.env.USER.getByName(token.userKey).fetch(c.req.raw);
+  return c.env.USER.getByName(tokenOf(c).userKey).fetch(c.req.raw);
 });
 
 app.post("/v1/hooks/google", async (c) => {
-  const hook = GoogleHook.safeParse({
-    "x-goog-channel-id": c.req.header("x-goog-channel-id"),
-    "x-goog-channel-token": c.req.header("x-goog-channel-token"),
-    "x-goog-resource-state": c.req.header("x-goog-resource-state"),
-  }).data;
+  const hook = GoogleHook.safeParse(c.req.header()).data;
   const genuine = hook !== undefined && sameText(hook.ticket.secret, await GoogleChannels.secret(c.env.ROUTING_KEY, hook.ticket.userKey, hook.channelId));
   if (!genuine || !(await c.env.USER.getByName(hook.ticket.userKey).receiveGoogleHook(hook.channelId, hook.state))) throw refuse(404, "unknown channel");
   return c.body(null, 200);

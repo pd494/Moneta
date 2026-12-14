@@ -9,14 +9,8 @@ const MAX_NOTIFICATIONS = 1000;
 
 const HMAC_HEX = "[0-9a-f]{64}";
 const SECRET = "[A-Za-z0-9_-]{43}";
-const TICKET = `${HMAC_HEX}\\.${SECRET}`;
-const AUTHORIZATION_PATTERN = /^(\S+) mt_(\S+)$/;
-const TICKET_PATTERN = new RegExp(`^${TICKET}$`);
 const PROOF_PATTERN = new RegExp(`^${SECRET}$`);
-const CHANNEL_TOKEN_PATTERN = new RegExp(`^${HMAC_HEX}\\.${HMAC_HEX}$`);
-const USER_KEY_PATTERN = new RegExp(`^${HMAC_HEX}$`);
 const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "localhost"];
-const BEARER_SCHEME = "bearer";
 const SIGN_IN_NEEDS_A_CHALLENGE = "sign-in needs a challenge";
 const MAX_PATCHES = 200;
 const MAX_WATCHED_CALENDARS = 200;
@@ -39,9 +33,9 @@ export function formatTicket(userKey: UserKey, secret: string): string {
 }
 
 export function sessionToken(header: string | null | undefined): Ticket | undefined {
-  const match = header?.match(AUTHORIZATION_PATTERN);
-  if (match?.[1]?.toLowerCase() !== BEARER_SCHEME) return undefined;
-  return TicketText.safeParse(match[2]).data;
+  const match = header?.match(/^(\S+) mt_(\S+)$/);
+  if (match?.[1]?.toLowerCase() !== "bearer") return undefined;
+  return Ticket.safeParse(match[2]).data;
 }
 
 function isReturnUrl(raw: string): boolean {
@@ -53,7 +47,7 @@ function isReturnUrl(raw: string): boolean {
 }
 
 export const Provider = z.enum(ACCOUNT_KINDS);
-export const UserKey = z.string().regex(USER_KEY_PATTERN).brand<"UserKey">();
+export const UserKey = z.string().regex(new RegExp(`^${HMAC_HEX}$`)).brand<"UserKey">();
 export const SessionId = z.uuid().brand<"SessionId">();
 export const AccountId = z.string().regex(/^[0-9a-f]{32}$/, "malformed account id").brand<"AccountId">();
 export const ChannelId = z.string().regex(/^[A-Za-z0-9_+/=-]{1,64}$/).brand<"ChannelId">();
@@ -65,17 +59,20 @@ export const DeviceToken = z.string().toLowerCase().regex(/^[0-9a-f]{32,200}$/, 
 const Proof = z.string().regex(PROOF_PATTERN);
 const Challenge = z.string(SIGN_IN_NEEDS_A_CHALLENGE).regex(PROOF_PATTERN, SIGN_IN_NEEDS_A_CHALLENGE);
 const ReturnUrl = z.string().refine(isReturnUrl, "return must be a moneta:// or loopback http URL").transform((raw) => new URL(raw).href);
-const Ticket = z.tuple([UserKey, z.string()]).transform(([userKey, secret]) => ({ userKey, secret }));
-const ticketOf = (text: z.ZodString) => text.transform((value) => value.split(".")).pipe(Ticket);
-const TicketText = ticketOf(z.string().regex(TICKET_PATTERN, "malformed code"));
+const ticketOf = (text: z.ZodString) =>
+  text
+    .transform((value) => value.split("."))
+    .pipe(z.tuple([UserKey, z.string()]))
+    .transform(([userKey, secret]) => ({ userKey, secret }));
+const Ticket = ticketOf(z.string().regex(new RegExp(`^${HMAC_HEX}\\.${SECRET}$`), "malformed code"));
 
 export const Start = z.discriminatedUnion("intent", [
   z.object({ intent: z.literal("signin"), return: ReturnUrl, challenge: Challenge }),
-  z.object({ intent: z.literal("link"), return: ReturnUrl, ticket: TicketText }),
+  z.object({ intent: z.literal("link"), return: ReturnUrl, ticket: Ticket }),
 ]);
 export const LinkTicketRequest = z.object({ return: ReturnUrl });
-export const SessionRequest = z.object({ code: TicketText, verifier: Proof });
-export const Confirm = z.object({ code: TicketText });
+export const SessionRequest = z.object({ code: Ticket, verifier: Proof });
+export const Confirm = z.object({ code: Ticket });
 export const WatchRequest = z.object({
   calendars: z.array(z.string().min(1).max(MAX_CALENDAR_ID_LENGTH)).max(MAX_WATCHED_CALENDARS).transform((ids) => [...new Set(ids)]),
 });
@@ -84,7 +81,7 @@ export const Device = z.object({ token: DeviceToken, environment: z.enum(DEVICE_
 export const GoogleHook = z
   .object({
     "x-goog-channel-id": ChannelId,
-    "x-goog-channel-token": ticketOf(z.string().regex(CHANNEL_TOKEN_PATTERN)),
+    "x-goog-channel-token": ticketOf(z.string().regex(new RegExp(`^${HMAC_HEX}\\.${HMAC_HEX}$`))),
     "x-goog-resource-state": z.string().optional(),
   })
   .transform((headers) => {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { decodeBase64Url, encodeBase64Url, hmacHex, open, pkceChallenge, randomSecret, seal } from "../core/crypto";
-import { Email, UserKey, type AccountKind, type Grant } from "../core/protocol";
+import { Email, UserKey, type AccountKind } from "../core/protocol";
 import type { Env } from "../core/worker";
 
 const STATE_LIFETIME_MS = 10 * 60 * 1000;
@@ -54,15 +54,16 @@ const GoogleIdToken = idTokenOf(
 );
 const MicrosoftIdToken = idTokenOf(z.object({ oid: z.string(), email: Email }));
 
-const SignInFlow = z.object({ intent: z.literal("signin"), challenge: z.string() });
-const LinkFlow = z.object({ intent: z.literal("link"), userKey: UserKey });
-const stateFields = { returnUrl: z.string(), verifier: z.string(), expiresAt: z.number() };
-const AuthorizationState = z.discriminatedUnion("intent", [SignInFlow.extend(stateFields), LinkFlow.extend(stateFields)]);
+const AuthorizationFlow = z.discriminatedUnion("intent", [
+  z.object({ intent: z.literal("signin"), challenge: z.string() }),
+  z.object({ intent: z.literal("link"), userKey: UserKey }),
+]);
+const AuthorizationState = z.intersection(AuthorizationFlow, z.object({ returnUrl: z.string(), verifier: z.string(), expiresAt: z.number() }));
 
 type TokenReply = z.infer<typeof TokenReply>;
 type TokenGrant = Exclude<TokenReply, { error: string }>;
+type AuthorizationFlow = z.infer<typeof AuthorizationFlow>;
 type AuthorizationState = z.infer<typeof AuthorizationState>;
-type AuthorizationFlow = z.infer<typeof SignInFlow> | z.infer<typeof LinkFlow>;
 type ProviderAccount = { email: string; subject: string | null };
 
 export class OAuth {
@@ -117,15 +118,19 @@ export class OAuth {
     if (providerError !== null) return { error: providerError === ACCESS_DENIED ? ACCESS_DENIED : "provider_error" };
     const code = params.get("code");
     if (!code) return { error: "invalid_request" };
-    const exchange = await this.exchangeCode({ origin, code, verifier: state.verifier });
-    if (typeof exchange === "string") return { error: exchange };
-    const { grant, subject } = exchange;
+    const request = { grant_type: "authorization_code", code, redirect_uri: this.callbackUrl(origin), code_verifier: state.verifier };
+    const reply = await this.requestToken(request).catch(() => null);
+    if (reply === null || "error" in reply) return { error: "exchange_failed" };
+    if (!reply.refresh_token) return { error: "no_refresh_token" };
+    const account = await this.readAccount(reply).catch(() => null);
+    if (account === null) return { error: "account_unreadable" };
+    const grant = { kind: this.kind, email: account.email, refreshToken: reply.refresh_token };
     if (state.intent === "link") {
       const held = await this.env.USER.getByName(state.userKey).holdGrant(grant);
       return { account: held.id, code: held.code };
     }
-    if (subject === null) return { error: "account_unreadable" };
-    const identity = `${this.kind}:${subject}`;
+    if (account.subject === null) return { error: "account_unreadable" };
+    const identity = `${this.kind}:${account.subject}`;
     const userKey = UserKey.parse(await hmacHex({ key: this.env.ROUTING_KEY, message: identity }));
     return { code: await this.env.USER.getByName(userKey).signInCode({ userKey, identity, grant, challenge: state.challenge }) };
   }
@@ -136,19 +141,6 @@ export class OAuth {
 
   private callbackUrl(origin: string): string {
     return `${origin}/v1/oauth/${this.kind}/callback`;
-  }
-
-  private async exchangeCode({ origin, code, verifier }: { origin: string; code: string; verifier: string }): Promise<{ grant: Grant; subject: string | null } | string> {
-    const request = { grant_type: "authorization_code", code, redirect_uri: this.callbackUrl(origin), code_verifier: verifier };
-    const reply = await this.requestToken(request).catch(() => null);
-    if (reply === null || "error" in reply) return "exchange_failed";
-    if (!reply.refresh_token) return "no_refresh_token";
-    try {
-      const { email, subject } = await this.readAccount(reply);
-      return { grant: { kind: this.kind, email, refreshToken: reply.refresh_token }, subject };
-    } catch {
-      return "account_unreadable";
-    }
   }
 
   private async readAccount(reply: TokenGrant): Promise<ProviderAccount> {

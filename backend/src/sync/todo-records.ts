@@ -6,7 +6,7 @@ import type { UserDO } from "../core/user-durable-object";
 const PAGE_SIZE = 100;
 const APPLIED_PATCH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
-export type Changes = { seq: number; records: StoredRecord[]; more: boolean };
+type Changes = { seq: number; records: StoredRecord[]; more: boolean };
 
 export class Records {
   constructor(private readonly user: UserDO) {}
@@ -14,7 +14,7 @@ export class Records {
   apply(patches: readonly Patch[], now: number, writerSession: SessionId): { patchId: string; seq: number }[] {
     const before = this.currentSeq();
     const acks = this.user.storage.transactionSync(() => patches.map((patch) => ({ patchId: patch.patchId, seq: this.applyOne(patch, now) })));
-    const changed = this.rowsAfter(before);
+    const changed = this.rowsAfter(before).all();
     if (changed.length > 0) this.user.broadcast({ type: "records", seq: this.currentSeq(), records: changed }, writerSession);
     return acks;
   }
@@ -24,7 +24,7 @@ export class Records {
   }
 
   since(since: number): Changes {
-    const page = this.rowsAfter(since, PAGE_SIZE + 1);
+    const page = this.rowsAfter(since).limit(PAGE_SIZE + 1).all();
     const changed = page.slice(0, PAGE_SIZE);
     const last = changed.at(-1);
     if (page.length > PAGE_SIZE && last !== undefined) return { seq: last.seq, records: changed, more: true };
@@ -35,10 +35,9 @@ export class Records {
     this.user.db.delete(appliedPatches).where(lt(appliedPatches.appliedAt, now - APPLIED_PATCH_RETENTION_MS)).run();
   }
 
-  private rowsAfter(since: number, limit?: number): StoredRecord[] {
+  private rowsAfter(since: number) {
     const after = gt(records.seq, since);
-    const query = this.user.db.select().from(records).where(since === 0 ? and(after, isNull(records.deletedAt)) : after).orderBy(records.seq);
-    return limit === undefined ? query.all() : query.limit(limit).all();
+    return this.user.db.select().from(records).where(since === 0 ? and(after, isNull(records.deletedAt)) : after).orderBy(records.seq);
   }
 
   private applyOne(patch: Patch, now: number): number {
