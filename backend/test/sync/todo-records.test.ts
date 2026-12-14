@@ -1,6 +1,6 @@
-import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { authed, ORIGIN, postPatches, signIn, todo } from "../support/support";
+import { signIn } from "../support/accounts";
+import { authed, postPatches, send, todo } from "../support/http";
 
 type Changes = {
   seq: number;
@@ -13,13 +13,13 @@ const getChanges = (session: string, query: string) => authed(session, `/v1/reco
 async function acks(session: string, patches: unknown[]): Promise<number[]> {
   const response = await postPatches(session, patches);
   expect(response.status).toBe(200);
-  return ((await response.json()) as { acks: { seq: number }[] }).acks.map((ack) => ack.seq);
+  return (await response.json<{ acks: { seq: number }[] }>()).acks.map((ack) => ack.seq);
 }
 
 async function changes(session: string, query = "since=0"): Promise<Changes> {
   const response = await getChanges(session, query);
   expect(response.status).toBe(200);
-  return (await response.json()) as Changes;
+  return response.json<Changes>();
 }
 
 const remove = (patchId: string, id = "t-1") => ({ patchId, kind: "todo", id, delete: true });
@@ -40,6 +40,12 @@ describe("applying patches", () => {
     expect(await acks(session, [todo("same", { title: "original" }), todo("same", { title: "twice" })])).toEqual([1, 1]);
     expect(await acks(session, [todo("same", { title: "replayed" })])).toEqual([1]);
     expect((await changes(session)).records[0]?.body).toEqual({ title: "original" });
+  });
+
+  it("ignores unknown keys on the patch envelope", async () => {
+    const session = await signIn();
+    expect(await acks(session, [{ ...todo("a", { title: "kept" }), clientVersion: 3 }])).toEqual([1]);
+    expect((await changes(session)).records[0]?.body).toEqual({ title: "kept" });
   });
 
   it("stores nullable todo fields and clears them with null", async () => {
@@ -143,8 +149,8 @@ describe("authentication", () => {
   it("returns 401 without a session, and before 400 when the session is wrong", async () => {
     const session = await signIn();
     const forged = `${session.slice(0, -43)}${"A".repeat(43)}`;
-    expect((await exports.default.fetch(`${ORIGIN}/v1/records/patches`, { method: "POST", body: "{}" })).status).toBe(401);
-    expect((await exports.default.fetch(`${ORIGIN}/v1/records?since=0`)).status).toBe(401);
+    expect((await send("/v1/records/patches", { method: "POST", body: "{}" })).status).toBe(401);
+    expect((await send("/v1/records?since=0")).status).toBe(401);
     expect((await postPatches(forged, [])).status).toBe(401);
     expect((await getChanges(forged, "since=abc")).status).toBe(401);
   });

@@ -1,36 +1,36 @@
-import { env, exports } from "cloudflare:workers";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { authorizationUrl } from "../../src/auth/oauth";
+import {
+  authorizationState,
+  callback,
+  codeExchange,
+  confirmAccount,
+  finishAuthorization,
+  grantFor,
+  holdAccount,
+  linkAccount,
+  linkStart,
+  openSession,
+  signIn,
+  signInStart,
+} from "../support/accounts";
+import { encodeBase64Url, newPkce, sealState } from "../support/crypto";
+import { GITHUB_EMAILS, ORIGIN, RETURN_URL, TOKEN_ENDPOINT } from "../support/endpoints";
+import { authed, locationOf, me, send } from "../support/http";
+import { fakeProviders, formOf } from "../support/providers";
+import { execIn, makeJobsDue, rowsIn, runDueJobs } from "../support/storage";
 
-const ORIGIN = "https://moneta.test";
-const RETURN_URL = "http://127.0.0.1:9999/cb";
 const CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+const STATE_LIFETIME_MS = 10 * 60 * 1000;
+const CODE_LIFETIME_MS = 60 * 1000;
+const OTHER_VAULT_KEY = btoa("a-different-vault-key-32-bytes!!");
+const GOOGLE_SCOPE =
+  "openid email https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly https://www.googleapis.com/auth/directory.readonly";
 
-function send(url: string, init: RequestInit = {}): Promise<Response> {
-  return exports.default.fetch(url, { redirect: "manual", ...init });
-}
+const startGoogleSignIn = (returnUrl = RETURN_URL) => send(signInStart("google", CHALLENGE, returnUrl));
 
-function startUrl(provider: string, params: Record<string, string>): string {
-  return `${ORIGIN}/v1/oauth/${provider}/start?${new URLSearchParams(params)}`;
-}
-
-function locationOf(response: Response): URL {
-  expect(response.status).toBe(302);
-  return new URL(response.headers.get("location") ?? "");
-}
-
-async function devSession(identity: string): Promise<string> {
-  const response = await send(`${ORIGIN}/v1/dev/session`, { method: "POST", body: JSON.stringify({ identity }) });
-  return ((await response.json()) as { session: string }).session;
-}
-
-async function linkTicketUrl(session: string, provider: string, returnUrl = RETURN_URL): Promise<Response> {
-  return send(`${ORIGIN}/v1/oauth/${provider}/link-ticket`, { method: "POST", headers: { authorization: `Bearer ${session}` }, body: JSON.stringify({ return: returnUrl }) });
-}
-
-async function ticketStart(session: string, provider: string): Promise<string> {
-  return ((await (await linkTicketUrl(session, provider)).json()) as { url: string }).url;
+async function sha256Base64Url(text: string): Promise<string> {
+  return encodeBase64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
 }
 
 describe("starting an authorization", () => {
@@ -43,15 +43,16 @@ describe("starting an authorization", () => {
     ["a javascript URL", "javascript:alert(1)"],
     ["an unparseable URL", "not a url"],
   ])("rejects %s", async (_name, returnUrl) => {
-    expect((await send(startUrl("google", { intent: "signin", challenge: CHALLENGE, return: returnUrl }))).status).toBe(400);
+    expect((await startGoogleSignIn(returnUrl)).status).toBe(400);
   });
 
   it("rejects a missing return URL, an unknown intent, an unknown provider and sign-in with GitHub or Linear", async () => {
-    expect((await send(startUrl("google", { intent: "signin", challenge: CHALLENGE }))).status).toBe(400);
-    expect((await send(startUrl("google", { intent: "delete", return: RETURN_URL }))).status).toBe(400);
-    expect((await send(startUrl("dropbox", { intent: "signin", challenge: CHALLENGE, return: RETURN_URL }))).status).toBe(404);
-    expect((await send(startUrl("github", { intent: "signin", challenge: CHALLENGE, return: RETURN_URL }))).status).toBe(400);
-    expect((await send(startUrl("linear", { intent: "signin", challenge: CHALLENGE, return: RETURN_URL }))).status).toBe(400);
+    const start = (provider: string, params: Record<string, string>) => send(`/v1/oauth/${provider}/start?${new URLSearchParams(params)}`);
+    expect((await start("google", { intent: "signin", challenge: CHALLENGE })).status).toBe(400);
+    expect((await start("google", { intent: "delete", return: RETURN_URL })).status).toBe(400);
+    expect((await send(signInStart("dropbox", CHALLENGE))).status).toBe(404);
+    expect((await send(signInStart("github", CHALLENGE))).status).toBe(400);
+    expect((await send(signInStart("linear", CHALLENGE))).status).toBe(400);
   });
 
   it.each([
@@ -59,112 +60,198 @@ describe("starting an authorization", () => {
     ["a short challenge", { challenge: "abc" }],
     ["a challenge with padding", { challenge: `${CHALLENGE.slice(0, 42)}=` }],
   ])("refuses sign-in with %s", async (_name, challenge) => {
-    const response = await send(startUrl("google", { intent: "signin", return: RETURN_URL, ...challenge }));
+    const response = await send(`/v1/oauth/google/start?${new URLSearchParams({ intent: "signin", return: RETURN_URL, ...challenge })}`);
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "sign-in needs a challenge" });
   });
 
-  it.each([["moneta://auth/callback"], ["http://127.0.0.1:9999/cb"], ["http://localhost:9999/cb"]])("accepts the return URL %s", async (returnUrl) => {
-    expect((await send(startUrl("google", { intent: "signin", challenge: CHALLENGE, return: returnUrl }))).status).toBe(302);
+  it.each(["moneta://auth/callback", "http://127.0.0.1:9999/cb", "http://localhost:9999/cb"])("accepts the return URL %s", async (returnUrl) => {
+    expect((await startGoogleSignIn(returnUrl)).status).toBe(302);
   });
 
   it("redirects Google to the authorize URL with PKCE, offline access and the calendar scope", async () => {
-    const authorizeUrl = locationOf(await send(startUrl("google", { intent: "signin", challenge: CHALLENGE, return: RETURN_URL })));
+    const response = await startGoogleSignIn();
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const authorizeUrl = locationOf(response);
     const { searchParams } = authorizeUrl;
     expect(`${authorizeUrl.origin}${authorizeUrl.pathname}`).toBe("https://accounts.google.com/o/oauth2/v2/auth");
-    expect(searchParams.get("code_challenge_method")).toBe("S256");
+    expect(Object.fromEntries(searchParams)).toMatchObject({
+      response_type: "code",
+      client_id: env.GOOGLE_CLIENT_ID,
+      code_challenge_method: "S256",
+      scope: GOOGLE_SCOPE,
+      access_type: "offline",
+      prompt: "consent",
+      redirect_uri: `${ORIGIN}/v1/oauth/google/callback`,
+    });
     expect(searchParams.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(searchParams.get("scope")).toBe("openid email https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly https://www.googleapis.com/auth/directory.readonly");
-    expect(searchParams.get("access_type")).toBe("offline");
-    expect(searchParams.get("prompt")).toBe("consent");
-    expect(searchParams.get("redirect_uri")).toBe(`${ORIGIN}/v1/oauth/google/callback`);
     expect(searchParams.get("state")).not.toContain("127.0.0.1");
   });
 
   it("asks Microsoft for offline access and calendar scopes", async () => {
-    const { searchParams } = locationOf(await send(startUrl("microsoft", { intent: "signin", challenge: CHALLENGE, return: RETURN_URL })));
+    const { searchParams } = locationOf(await send(signInStart("microsoft", CHALLENGE)));
     expect(searchParams.get("scope")).toBe("openid email profile offline_access Calendars.ReadWrite User.Read");
   });
 });
 
 describe("state protection", () => {
-  async function freshState(): Promise<string> {
-    return locationOf(await send(startUrl("google", { intent: "signin", challenge: CHALLENGE, return: RETURN_URL }))).searchParams.get("state") ?? "";
-  }
-
-  function callbackWith(state: string, provider = "google", error = "access_denied"): Promise<Response> {
-    return send(`${ORIGIN}/v1/oauth/${provider}/callback?error=${error}&state=${encodeURIComponent(state)}`);
-  }
-
-  it("reports any other provider error as a provider error", async () => {
-    const final = locationOf(await callbackWith(await freshState(), "google", "invalid_scope"));
-    expect(final.searchParams.get("error")).toBe("provider_error");
-  });
+  const freshState = () => authorizationState(signInStart("google", CHALLENGE));
+  const denied = (state: string, provider = "google", error = "access_denied") => callback(provider, { error, state });
+  const signInState = (expiresAt: number) => ({ intent: "signin", challenge: CHALLENGE, returnUrl: RETURN_URL, verifier: CHALLENGE, expiresAt });
 
   it("accepts an untouched state and reports a denial through the return URL", async () => {
-    const final = locationOf(await callbackWith(await freshState()));
+    const final = locationOf(await denied(await freshState()));
     expect(`${final.origin}${final.pathname}`).toBe(RETURN_URL);
     expect(final.searchParams.get("error")).toBe("access_denied");
+  });
+
+  it("reports any other provider error as a provider error", async () => {
+    expect(locationOf(await denied(await freshState(), "google", "invalid_scope")).searchParams.get("error")).toBe("provider_error");
+  });
+
+  it("accepts a state sealed under the vault key in the documented format", async () => {
+    const state = await sealState(env.VAULT_KEY, "google", signInState(Date.now() + STATE_LIFETIME_MS));
+    expect(locationOf(await denied(state)).searchParams.get("error")).toBe("access_denied");
   });
 
   it("rejects a state with one changed character", async () => {
     const state = await freshState();
     const dot = state.indexOf(".") + 1;
     const flipped = `${state.slice(0, dot)}${state[dot] === "A" ? "B" : "A"}${state.slice(dot + 1)}`;
-    expect((await callbackWith(flipped)).status).toBe(400);
+    expect((await denied(flipped)).status).toBe(400);
   });
 
   it.each([["a missing state", ""], ["a garbage state", "abc"], ["a state with extra parts", "a.b.c"]])("rejects %s", async (_name, state) => {
-    expect((await callbackWith(state)).status).toBe(400);
+    expect((await denied(state)).status).toBe(400);
   });
 
-  it("rejects a state sealed with another vault key", async () => {
-    const url = await authorizationUrl({ ...env, VAULT_KEY: btoa("a-different-vault-key-32-bytes!!") }, ORIGIN, "google", RETURN_URL, { intent: "signin", challenge: CHALLENGE });
-    expect((await callbackWith(new URL(url).searchParams.get("state") ?? "")).status).toBe(400);
+  it("rejects a state sealed with another vault key, an expired state and a state replayed on another provider", async () => {
+    expect((await denied(await sealState(OTHER_VAULT_KEY, "google", signInState(Date.now() + STATE_LIFETIME_MS)))).status).toBe(400);
+    expect((await denied(await sealState(env.VAULT_KEY, "google", signInState(Date.now() - 1)))).status).toBe(400);
+    expect((await denied(await freshState(), "microsoft")).status).toBe(400);
+  });
+});
+
+describe("sign-in callbacks", () => {
+  async function signInOutcome(provider: "google" | "microsoft", replies = codeExchange(provider, grantFor())) {
+    const { challenge } = await newPkce();
+    return finishAuthorization(provider, await authorizationState(signInStart(provider, challenge)), replies);
+  }
+
+  it("exchange the code with the PKCE verifier and sign in the Google subject with its account", async () => {
+    const { verifier, challenge } = await newPkce();
+    const authorizeUrl = locationOf(await send(signInStart("google", challenge)));
+    const grant = grantFor();
+    const calls = fakeProviders(codeExchange("google", grant));
+    const final = locationOf(await callback("google", { code: "the-code", state: authorizeUrl.searchParams.get("state") ?? "" }));
+    const sent = formOf(calls[0]);
+    expect(Object.fromEntries(sent)).toMatchObject({
+      grant_type: "authorization_code",
+      code: "the-code",
+      redirect_uri: `${ORIGIN}/v1/oauth/google/callback`,
+      client_id: env.GOOGLE_CLIENT_ID,
+      client_secret: env.GOOGLE_CLIENT_SECRET,
+    });
+    expect(await sha256Base64Url(sent.get("code_verifier") ?? "")).toBe(authorizeUrl.searchParams.get("code_challenge"));
+
+    const opened = await openSession({ code: final.searchParams.get("code"), verifier });
+    const { session } = await opened.json<{ session: string }>();
+    const profile = await me(session);
+    expect(profile.identity).toBe(`google:${grant.subject}`);
+    expect(profile.accounts).toMatchObject([{ kind: "google", email: grant.email, status: "active" }]);
   });
 
-  it("rejects a state replayed on another provider's callback", async () => {
-    expect((await callbackWith(await freshState(), "microsoft")).status).toBe(400);
+  it("sign in a Microsoft user by the oid claim", async () => {
+    const subject = crypto.randomUUID();
+    const session = await signIn({ kind: "microsoft", subject });
+    expect((await me(session)).identity).toBe(`microsoft:${subject}`);
+  });
+
+  it.each([
+    ["an unverified Google email", "account_unreadable", codeExchange("google", grantFor(), { sub: "s", email: "a@example.com", email_verified: false })],
+    ["an id token without an email", "account_unreadable", codeExchange("google", grantFor(), { sub: "s" })],
+    ["no refresh token", "no_refresh_token", { [TOKEN_ENDPOINT.google]: () => Response.json({ access_token: "a", expires_in: 1 }) }],
+    ["a refused code", "exchange_failed", { [TOKEN_ENDPOINT.google]: () => Response.json({ error: "invalid_grant" }, { status: 400 }) }],
+    ["an unreachable provider", "exchange_failed", { [TOKEN_ENDPOINT.google]: () => Promise.reject(new Error("offline")) }],
+  ])("report %s as %s", async (_name, error, replies) => {
+    expect((await signInOutcome("google", replies)).get("error")).toBe(error);
+  });
+
+  it("report a callback without a code as an invalid request", async () => {
+    const final = locationOf(await callback("google", { state: await authorizationState(signInStart("google", CHALLENGE)) }));
+    expect(final.searchParams.get("error")).toBe("invalid_request");
+  });
+});
+
+describe("linking an account", () => {
+  it.each(["github", "linear", "google", "microsoft"] as const)("adds a confirmed %s account", async (kind) => {
+    const session = await signIn();
+    const email = `${crypto.randomUUID()}@example.com`;
+    const account = await linkAccount(session, kind, { email });
+    expect((await me(session)).accounts).toContainEqual({ id: account, kind, email, status: "active" });
+  });
+
+  it("reads the GitHub email with the access token from the exchange", async () => {
+    const session = await signIn();
+    const state = await authorizationState(await linkStart(session, "github"));
+    const calls = fakeProviders(codeExchange("github", grantFor()));
+    await callback("github", { code: "c", state });
+    const emailsCall = calls.find((call) => call.key === GITHUB_EMAILS);
+    expect(emailsCall?.headers.get("authorization")).toBe("Bearer code-access");
+  });
+
+  it("refuses a wrong, reused or expired confirmation code with 403", async () => {
+    const session = await signIn();
+    const { account, code } = await holdAccount(session, "github");
+    const other = await holdAccount(session, "github");
+    expect((await confirmAccount(session, account, other.code)).status).toBe(403);
+    expect((await confirmAccount(session, account, code)).status).toBe(204);
+    expect((await confirmAccount(session, account, code)).status).toBe(403);
+
+    const late = await holdAccount(session, "linear");
+    await execIn(session, "UPDATE pending_accounts SET created_at = ?", Date.now() - CODE_LIFETIME_MS - 1);
+    expect((await confirmAccount(session, late.account, late.code)).status).toBe(403);
+    expect((await me(session)).accounts.map((summary) => summary.kind)).toEqual(["google", "github"]);
+  });
+
+  it("refuses a confirmation code of another user", async () => {
+    const [alice, bob] = [await signIn(), await signIn()];
+    const held = await holdAccount(alice, "github");
+    expect((await confirmAccount(bob, held.account, held.code)).status).toBe(403);
   });
 });
 
 describe("link tickets", () => {
   it("are refused without a session or a valid return URL", async () => {
-    const anonymous = await send(`${ORIGIN}/v1/oauth/github/link-ticket`, { method: "POST", body: JSON.stringify({ return: RETURN_URL }) });
-    expect(anonymous.status).toBe(401);
-    expect((await linkTicketUrl(await devSession("dev:link-return"), "github", "https://evil.example/")).status).toBe(400);
+    expect((await send("/v1/oauth/github/link-ticket", { method: "POST", body: JSON.stringify({ return: RETURN_URL }) })).status).toBe(401);
+    expect((await authed(await signIn(), "/v1/oauth/github/link-ticket", "POST", { return: "https://evil.example/" })).status).toBe(400);
   });
 
   it("start a link authorization once", async () => {
-    const url = await ticketStart(await devSession("dev:link-once"), "github");
-    const authorizeUrl = locationOf(await send(url));
+    const start = await linkStart(await signIn(), "github");
+    expect((await send(start, { method: "HEAD" })).status).toBe(404);
+    const authorizeUrl = locationOf(await send(start));
     expect(`${authorizeUrl.origin}${authorizeUrl.pathname}`).toBe("https://github.com/login/oauth/authorize");
     expect(authorizeUrl.searchParams.get("scope")).toBe("repo read:user user:email");
-    expect((await send(url)).status).toBe(401);
+    expect((await send(start)).status).toBe(401);
   });
 
-  it("are refused for another provider", async () => {
-    const url = await ticketStart(await devSession("dev:link-provider"), "github");
-    expect((await send(url.replace("/github/", "/linear/"))).status).toBe(401);
-  });
-
-  it("are refused when malformed", async () => {
-    expect((await send(startUrl("github", { intent: "link", return: RETURN_URL, ticket: "nope" }))).status).toBe(400);
+  it("are refused for another provider or when malformed", async () => {
+    const start = await linkStart(await signIn(), "github");
+    expect((await send(start.replace("/github/", "/linear/"))).status).toBe(401);
+    expect((await send(`/v1/oauth/github/start?${new URLSearchParams({ intent: "link", return: RETURN_URL, ticket: "nope" })}`)).status).toBe(400);
   });
 });
 
 describe("pending accounts", () => {
   it("are deleted by the daily cleanup once their code expires", async () => {
-    const session = await devSession("dev:pending-cleanup");
-    const stub = env.USER.getByName(session.slice("mt_".length).split(".")[0] ?? "");
-    await runInDurableObject(stub, (instance) => instance.holdGrant("github", "gil-old@example.test", "old"));
-    await runInDurableObject(stub, (instance) => instance.holdGrant("github", "gil-new@example.test", "new"));
-    await runInDurableObject(stub, (_instance, state) => {
-      state.storage.sql.exec("UPDATE pending_accounts SET created_at = 1 WHERE email = 'gil-old@example.test'");
-      state.storage.sql.exec("UPDATE jobs SET run_at = 1 WHERE kind = 'dailyCleanup'");
-    });
-    await runDurableObjectAlarm(stub);
-    const remaining = await runInDurableObject(stub, (_instance, state) => state.storage.sql.exec<{ email: string }>("SELECT email FROM pending_accounts").toArray());
+    const session = await signIn();
+    await holdAccount(session, "github", { email: "gil-old@example.test" });
+    await holdAccount(session, "github", { email: "gil-new@example.test" });
+    await execIn(session, "UPDATE pending_accounts SET created_at = 1 WHERE email = 'gil-old@example.test'");
+    await makeJobsDue(session, "dailyCleanup");
+    await runDueJobs(session);
+    const remaining = await rowsIn<{ email: string }>(session, "SELECT email FROM pending_accounts");
     expect(remaining.map((row) => row.email)).toEqual(["gil-new@example.test"]);
   });
 });

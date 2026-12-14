@@ -1,366 +1,250 @@
-import { authorizationUrl, exchangeCode, readState, type AuthorizationState } from "../auth/oauth";
-import { isGenuineChannelToken } from "../calendar-push/google-channels";
-import { userKeyOfGenuineClientState } from "../calendar-push/graph-subscriptions";
+import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { createMiddleware } from "hono/factory";
+import { HTTPException } from "hono/http-exception";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import type { z } from "zod";
+import { authorizationUrl, completeAuthorization, readState } from "../auth/oauth";
+import { channelToken } from "../calendar-push/google-channels";
+import { userKeyOfClientState } from "../calendar-push/graph-subscriptions";
+import { sameText } from "./crypto";
 import {
-  isAccountKind,
-  isJsonObject,
-  parseAccountId,
-  parseDevSessionRequest,
-  parseDevice,
-  parseDeviceToken,
-  parseGoogleHook,
-  parseGraphNotifications,
-  parseGrantRequest,
-  parseLinkTicket,
-  parsePatches,
-  parseReturnUrl,
-  parseSessionRequest,
-  parseSessionToken,
-  parseStartRequest,
-  parseWatchRequest,
-  userKeyFor,
-  type AccountKind,
+  ACCOUNT_KINDS,
+  AccountId,
+  Confirm,
+  Device,
+  DeviceToken,
+  GoogleHook,
+  GraphHook,
+  LinkTicketRequest,
+  Patches,
+  Provider,
+  SessionRequest,
+  SIGN_IN_KINDS,
+  Since,
+  Start,
+  WatchRequest,
+  sessionToken,
   type GraphNotification,
-  type Identity,
-  type Seq,
-  type UserKey,
-  type WatchResult,
+  type Refusal,
 } from "./protocol";
-import type { AuthedUser, OpenSessionResult, UserDO } from "./user-durable-object";
+import type { Session, UserDO } from "./user-durable-object";
 
 export { UserDO } from "./user-durable-object";
 
 export interface Env {
   USER: DurableObjectNamespace<UserDO>;
-  MONETA_ENV: "dev" | "staging" | "production";
   ROUTING_KEY: string;
   PUBLIC_BASE: string;
-  GOOGLE_CALENDAR_API_BASE: string;
-  GRAPH_API_BASE: string;
   VAULT_KEY: string;
-  GOOGLE_TOKEN_URL: string;
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
-  MICROSOFT_TOKEN_URL: string;
   MICROSOFT_CLIENT_ID: string;
   MICROSOFT_CLIENT_SECRET: string;
-  GOOGLE_AUTHORIZE_URL: string;
-  MICROSOFT_AUTHORIZE_URL: string;
-  GITHUB_AUTHORIZE_URL: string;
-  GITHUB_TOKEN_URL: string;
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
-  GITHUB_API_BASE: string;
-  LINEAR_AUTHORIZE_URL: string;
-  LINEAR_TOKEN_URL: string;
   LINEAR_CLIENT_ID: string;
   LINEAR_CLIENT_SECRET: string;
-  LINEAR_API_URL: string;
-  APNS_BASE: string;
-  APNS_SANDBOX_BASE: string;
-  APNS_TEAM_ID: string | undefined;
-  APNS_KEY_ID: string | undefined;
-  APNS_KEY: string | undefined;
+  APNS_TEAM_ID: string;
+  APNS_KEY_ID: string;
+  APNS_KEY: string;
   APNS_BUNDLE_IDS: string;
 }
 
-type Route = (request: Request, env: Env) => Promise<Response> | Response;
-type ParamRoute = (request: Request, env: Env, param: string) => Promise<Response> | Response;
+type App = { Bindings: Env; Variables: { session: Rpc.Stub<Session> } };
 
-const MAX_JSON_BYTES = 1024 * 1024;
-const ACCESS_DENIED = "access_denied";
-const MAX_NOTIFICATIONS = 1000;
-const MAX_PATCH_BODY_BYTES = 4 * 1024 * 1024;
-const SINCE_PATTERN = /^\d{1,15}$/;
+const MB = 1024 * 1024;
+const MAX_JSON_BYTES = MB;
+const MAX_PATCH_BODY_BYTES = 4 * MB;
+const PROVIDER = `:provider{${ACCOUNT_KINDS.join("|")}}`;
 
-const routes = new Map<string, Route>([
-  ["GET /v1/me", (request, env) => asUser(request, env, async (user) => Response.json(await user.me()))],
-  ["POST /v1/session", postSession],
-  ["DELETE /v1/session", (request, env) => asUser(request, env, async (user) => {
-    await user.signOut();
-    return new Response(null, { status: 204 });
-  })],
-  ["DELETE /v1/sessions", (request, env) => asUser(request, env, async (user) => {
-    await user.signOutEverywhere();
-    return new Response(null, { status: 204 });
-  })],
-  ["POST /v1/records/patches", postPatches],
-  ["GET /v1/records", getRecords],
-  ["POST /v1/devices", postDevice],
-  ["GET /v1/socket", openSocket],
-  ["POST /v1/hooks/google", postGoogleHook],
-  ["POST /v1/hooks/graph", postGraphHook],
-  ["POST /v1/dev/session", devSession],
-  ["POST /v1/dev/accounts", devAccount],
-]);
+const refuse = (status: ContentfulStatusCode, error: string) => new HTTPException(status, { message: error });
+const limit = (maxSize: number) => bodyLimit({ maxSize, onError: () => { throw refuse(413, "payload too large"); } });
+const noContent = (c: Context) => c.body(null, 204);
+const providerOf = (c: Context) => Provider.parse(c.req.param("provider"));
+const accountIdOf = (c: Context) => valid(AccountId, c.req.param("id"));
 
-const paramRoutes: readonly { method: string; pattern: RegExp; handle: ParamRoute }[] = [
-  { method: "POST", pattern: /^\/v1\/accounts\/([^/]+)\/token$/, handle: mintToken },
-  { method: "POST", pattern: /^\/v1\/accounts\/([^/]+)\/watch$/, handle: watchAccount },
-  { method: "POST", pattern: /^\/v1\/accounts\/([^/]+)\/confirm$/, handle: confirmAccount },
-  { method: "DELETE", pattern: /^\/v1\/devices\/([^/]+)$/, handle: deleteDevice },
-  { method: "DELETE", pattern: /^\/v1\/accounts\/([^/]+)$/, handle: deleteAccount },
-  { method: "GET", pattern: /^\/v1\/oauth\/([^/]+)\/start$/, handle: oauthStart },
-  { method: "POST", pattern: /^\/v1\/oauth\/([^/]+)\/link-ticket$/, handle: oauthLinkTicket },
-  { method: "GET", pattern: /^\/v1\/oauth\/([^/]+)\/callback$/, handle: oauthCallback },
-];
+const authed = createMiddleware<App>(async (c, next) => {
+  const token = sessionToken(c.req.header("authorization"));
+  if (token === undefined) throw refuse(401, "malformed session token");
+  const session = await c.env.USER.getByName(token.userKey).authenticate(token.secret);
+  if (session === null) throw refuse(401, "invalid session");
+  c.set("session", session);
+  await next();
+});
 
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    try {
-      return await dispatch(request, env);
-    } catch (error) {
-      if (error instanceof PayloadTooLarge) return failure("payload too large", 413);
-      if (error instanceof InvalidJson) return failure("body must be JSON", 400);
-      throw error;
-    }
-  },
-} satisfies ExportedHandler<Env>;
-
-async function dispatch(request: Request, env: Env): Promise<Response> {
-  const { pathname } = new URL(request.url);
-  const route = routes.get(`${request.method} ${pathname}`);
-  if (route !== undefined) return route(request, env);
-  for (const { method, pattern, handle } of paramRoutes) {
-    const param = request.method === method ? pattern.exec(pathname)?.[1] : undefined;
-    if (param !== undefined) return handle(request, env, param);
-  }
-  return failure("not found", 404);
+function valid<Schema extends z.ZodType>(schema: Schema, value: unknown) {
+  const parsed = schema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  const [issue] = parsed.error.issues;
+  throw refuse(400, issue?.message ?? "invalid request");
 }
 
-class PayloadTooLarge extends Error {}
-class InvalidJson extends Error {}
-
-async function readJson(request: Request, limit = MAX_JSON_BYTES): Promise<unknown> {
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of request.body ?? []) {
-    size += chunk.byteLength;
-    if (size > limit) throw new PayloadTooLarge();
-    chunks.push(chunk);
-  }
-  const text = await new Blob(chunks).text();
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new InvalidJson();
-  }
-}
-
-function failure(error: string, status: number): Response {
-  return Response.json({ error }, { status });
-}
-
-function refusal(reason: Extract<WatchResult, { ok: false }>["reason"]): Response {
-  if (reason === "needsReauth") return Response.json({ reason }, { status: 409 });
-  if (reason === "notFound") return failure("account not found", 404);
-  if (reason === "notCalendar") return failure("only google and microsoft accounts have calendar notifications", 400);
-  return failure("provider unavailable", 502);
-}
-
-function sessionRefusal(reason: Extract<OpenSessionResult, { ok: false }>["reason"]): Response {
-  if (reason === "wrongVerifier") return failure("verifier does not match", 400);
-  return failure("invalid code", 401);
-}
-
-async function asUser(request: Request, env: Env, run: (user: Rpc.Stub<AuthedUser>) => Promise<Response>): Promise<Response> {
-  const token = parseSessionToken(request.headers.get("authorization"));
-  if (!token.ok) return failure(token.error, 401);
-  const user = await env.USER.getByName(token.value.userKey).authenticate(token.value.secret);
-  if (user === null) return failure("invalid session", 401);
-  return run(user);
-}
-
-async function devSession(request: Request, env: Env): Promise<Response> {
-  if (env.MONETA_ENV !== "dev") return failure("dev sessions are disabled", 403);
-  const identity = parseDevSessionRequest(await readJson(request));
-  if (!identity.ok) return failure(identity.error, 400);
-  const userKey = await userKeyFor(env.ROUTING_KEY, identity.value);
-  const session = await env.USER.getByName(userKey).signIn(userKey, identity.value);
-  return Response.json({ session });
-}
-
-function openSocket(request: Request, env: Env): Promise<Response> | Response {
-  if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return failure("websocket upgrade required", 426);
-  const token = parseSessionToken(request.headers.get("authorization"));
-  if (!token.ok) return failure(token.error, 401);
-  return env.USER.getByName(token.value.userKey).fetch(request);
-}
-
-function postPatches(request: Request, env: Env): Promise<Response> {
-  return asUser(request, env, async (user) => {
-    const patches = parsePatches(await readJson(request, MAX_PATCH_BODY_BYTES));
-    if (!patches.ok) return failure(patches.error, 400);
-    return Response.json({ acks: await user.applyPatches(patches.value) });
+async function body<Schema extends z.ZodType>(c: Context, schema: Schema) {
+  const json: unknown = await c.req.json().catch(() => {
+    throw refuse(400, "body must be JSON");
   });
+  return valid(schema, json);
 }
 
-function getRecords(request: Request, env: Env): Promise<Response> {
-  const since = new URL(request.url).searchParams.get("since") ?? "0";
-  return asUser(request, env, async (user) => {
-    if (!SINCE_PATTERN.test(since)) return failure("since must be a non-negative integer", 400);
-    return new Response(await user.changesSince(Number(since) as Seq), { headers: { "content-type": "application/json" } });
-  });
+const REFUSALS = {
+  notFound: [404, "account not found"],
+  notCalendar: [400, "only google and microsoft accounts have calendar notifications"],
+  providerUnavailable: [502, "provider unavailable"],
+} as const satisfies Record<Exclude<Refusal, "needsReauth">, [ContentfulStatusCode, string]>;
+
+function refused(c: Context, reason: Refusal) {
+  if (reason === "needsReauth") return c.json({ reason }, 409);
+  const [status, error] = REFUSALS[reason];
+  return c.json({ error }, status);
 }
 
-async function devAccount(request: Request, env: Env): Promise<Response> {
-  if (env.MONETA_ENV !== "dev") return failure("dev accounts are disabled", 403);
-  return asUser(request, env, async (user) => {
-    const grant = parseGrantRequest(await readJson(request));
-    if (!grant.ok) return failure(grant.error, 400);
-    return Response.json({ id: await user.storeGrant(grant.value.kind, grant.value.email, grant.value.refreshToken) });
-  });
+function redirect(c: Context, location: string) {
+  c.header("cache-control", "no-store");
+  return c.redirect(location, 302);
 }
 
-function mintToken(request: Request, env: Env, rawId: string): Promise<Response> {
-  const id = parseAccountId(rawId);
-  return asUser(request, env, async (user) => {
-    if (!id.ok) return failure(id.error, 400);
-    const result = await user.mintToken(id.value);
-    return result.ok ? Response.json(result.token) : refusal(result.reason);
-  });
-}
+const app = new Hono<App>();
 
-async function postSession(request: Request, env: Env): Promise<Response> {
-  const signIn = parseSessionRequest(await readJson(request));
-  if (!signIn.ok) return failure(signIn.error, 400);
-  const { code, verifier } = signIn.value;
-  const opened = await env.USER.getByName(code.userKey).openSession(code.secret, verifier);
-  return opened.ok ? Response.json({ session: opened.session }) : sessionRefusal(opened.reason);
-}
+app.use(async (c, next) => {
+  if (c.req.method === "HEAD") return c.json({ error: "not found" }, 404);
+  await next();
+});
 
-function confirmAccount(request: Request, env: Env, rawId: string): Promise<Response> {
-  const id = parseAccountId(rawId);
-  return asUser(request, env, async (user) => {
-    const body = await readJson(request);
-    const code = parseLinkTicket(isJsonObject(body) ? body["code"] : null);
-    if (!id.ok) return failure(id.error, 400);
-    if (!code.ok) return failure(code.error, 400);
-    if (!(await user.confirmAccount(id.value, code.value.secret))) return failure("invalid code", 403);
-    return new Response(null, { status: 204 });
-  });
-}
+app.get("/v1/me", authed, async (c) => c.json(await c.var.session.me()));
 
-function deleteAccount(request: Request, env: Env, rawId: string): Promise<Response> {
-  const id = parseAccountId(rawId);
-  return asUser(request, env, async (user) => {
-    if (!id.ok) return failure(id.error, 400);
-    if (!(await user.removeAccount(id.value))) return refusal("providerUnavailable");
-    return new Response(null, { status: 204 });
-  });
-}
+app.post("/v1/session", limit(MAX_JSON_BYTES), async (c) => {
+  const { code, verifier } = await body(c, SessionRequest);
+  const opened = await c.env.USER.getByName(code.userKey).openSession(code.secret, verifier);
+  if (opened === "wrongVerifier") throw refuse(400, "verifier does not match");
+  if (opened === "invalidCode") throw refuse(401, "invalid code");
+  return c.json(opened);
+});
 
-function watchAccount(request: Request, env: Env, rawId: string): Promise<Response> {
-  const id = parseAccountId(rawId);
-  return asUser(request, env, async (user) => {
-    const calendars = parseWatchRequest(await readJson(request));
-    if (!id.ok) return failure(id.error, 400);
-    if (!calendars.ok) return failure(calendars.error, 400);
-    const result = await user.watch(id.value, calendars.value);
-    return result.ok ? Response.json({ calendars: result.calendars }) : refusal(result.reason);
-  });
-}
+app.delete("/v1/session", authed, async (c) => {
+  await c.var.session.signOut();
+  return noContent(c);
+});
 
-function postDevice(request: Request, env: Env): Promise<Response> {
-  return asUser(request, env, async (user) => {
-    const device = parseDevice(await readJson(request));
-    if (!device.ok) return failure(device.error, 400);
-    if (!env.APNS_BUNDLE_IDS.split(",").includes(device.value.bundleId)) return failure("bundleId is not allowed", 400);
-    if (!(await user.registerDevice(device.value))) return failure("device limit reached", 409);
-    return Response.json({ device: device.value });
-  });
-}
+app.delete("/v1/sessions", authed, async (c) => {
+  await c.var.session.signOutEverywhere();
+  return noContent(c);
+});
 
-function deleteDevice(request: Request, env: Env, rawToken: string): Promise<Response> {
-  const token = parseDeviceToken(rawToken);
-  return asUser(request, env, async (user) => {
-    if (!token.ok) return failure(token.error, 400);
-    await user.removeDevice(token.value);
-    return new Response(null, { status: 204 });
-  });
-}
+app.post("/v1/records/patches", authed, limit(MAX_PATCH_BODY_BYTES), async (c) => {
+  const { patches } = await body(c, Patches);
+  return c.json({ acks: await c.var.session.applyPatches(patches) });
+});
 
-async function postGoogleHook(request: Request, env: Env): Promise<Response> {
-  const hook = parseGoogleHook(request.headers);
-  if (!hook.ok || !(await isGenuineChannelToken(env.ROUTING_KEY, hook.value))) return failure("unknown channel", 404);
-  const known = await env.USER.getByName(hook.value.userKey).receiveGoogleHook(hook.value.channelId, hook.value.state);
-  return known ? new Response(null, { status: 200 }) : failure("unknown channel", 404);
-}
+app.get("/v1/records", authed, async (c) => c.json(await c.var.session.changesSince(valid(Since, c.req.query("since") ?? "0"))));
 
-async function postGraphHook(request: Request, env: Env): Promise<Response> {
-  const validationToken = new URL(request.url).searchParams.get("validationToken");
-  if (validationToken !== null) {
-    return new Response(validationToken, { headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
-  }
-  const parsed = parseGraphNotifications(await readJson(request));
-  if (!parsed.ok) return failure(parsed.error, 400);
-  if (parsed.value.length > MAX_NOTIFICATIONS) return failure("too many notifications", 400);
-  const byUser = new Map<UserKey, GraphNotification[]>();
-  for (const notification of parsed.value) {
-    const userKey = await userKeyOfGenuineClientState(env.ROUTING_KEY, notification.clientState);
+app.post("/v1/accounts/:id/token", authed, async (c) => {
+  const result = await c.var.session.mintToken(accountIdOf(c));
+  return typeof result === "string" ? refused(c, result) : c.json(result);
+});
+
+app.post("/v1/accounts/:id/confirm", authed, limit(MAX_JSON_BYTES), async (c) => {
+  const id = accountIdOf(c);
+  const { code } = await body(c, Confirm);
+  if (!(await c.var.session.confirmAccount(id, code.secret))) throw refuse(403, "invalid code");
+  return noContent(c);
+});
+
+app.post("/v1/accounts/:id/watch", authed, limit(MAX_JSON_BYTES), async (c) => {
+  const id = accountIdOf(c);
+  const { calendars } = await body(c, WatchRequest);
+  const result = await c.var.session.watch(id, calendars);
+  return typeof result === "string" ? refused(c, result) : c.json({ calendars: result });
+});
+
+app.delete("/v1/accounts/:id", authed, async (c) => {
+  const removed = await c.var.session.removeAccount(accountIdOf(c));
+  return removed ? noContent(c) : refused(c, "providerUnavailable");
+});
+
+app.post("/v1/devices", authed, limit(MAX_JSON_BYTES), async (c) => {
+  const device = await body(c, Device);
+  if (!c.env.APNS_BUNDLE_IDS.split(",").includes(device.bundleId)) throw refuse(400, "bundleId is not allowed");
+  if (!(await c.var.session.registerDevice(device))) throw refuse(409, "device limit reached");
+  return c.json({ device });
+});
+
+app.delete("/v1/devices/:token", authed, async (c) => {
+  await c.var.session.removeDevice(valid(DeviceToken, c.req.param("token")));
+  return noContent(c);
+});
+
+app.get("/v1/socket", (c) => {
+  if (c.req.header("upgrade")?.toLowerCase() !== "websocket") throw refuse(426, "websocket upgrade required");
+  const token = sessionToken(c.req.header("authorization"));
+  if (token === undefined) throw refuse(401, "malformed session token");
+  return c.env.USER.getByName(token.userKey).fetch(c.req.raw);
+});
+
+app.post("/v1/hooks/google", async (c) => {
+  const hook = GoogleHook.safeParse({
+    "x-goog-channel-id": c.req.header("x-goog-channel-id"),
+    "x-goog-channel-token": c.req.header("x-goog-channel-token"),
+    "x-goog-resource-state": c.req.header("x-goog-resource-state"),
+  }).data;
+  const genuine = hook !== undefined && sameText(hook.token, await channelToken(c.env.ROUTING_KEY, hook.userKey, hook.channelId));
+  if (!genuine || !(await c.env.USER.getByName(hook.userKey).receiveGoogleHook(hook.channelId, hook.state))) throw refuse(404, "unknown channel");
+  return c.body(null, 200);
+});
+
+app.post("/v1/hooks/graph", limit(MAX_JSON_BYTES), async (c) => {
+  const validationToken = c.req.query("validationToken");
+  if (validationToken !== undefined) return c.text(validationToken, 200, { "x-content-type-options": "nosniff" });
+  const byUser = new Map<string, GraphNotification[]>();
+  for (const notification of await body(c, GraphHook)) {
+    const userKey = await userKeyOfClientState(c.env.ROUTING_KEY, notification.clientState);
     if (userKey === undefined) continue;
-    const forUser = byUser.get(userKey) ?? [];
-    forUser.push(notification);
-    byUser.set(userKey, forUser);
+    const notifications = byUser.get(userKey) ?? [];
+    notifications.push(notification);
+    byUser.set(userKey, notifications);
   }
-  if (byUser.size === 0) return failure("unknown clientState", 401);
-  await Promise.all([...byUser].map(([userKey, notifications]) => env.USER.getByName(userKey).receiveGraphNotifications(notifications)));
-  return new Response(null, { status: 202 });
-}
+  if (byUser.size === 0) throw refuse(401, "unknown clientState");
+  await Promise.all([...byUser].map(([userKey, notifications]) => c.env.USER.getByName(userKey).receiveGraphNotifications(notifications)));
+  return c.body(null, 202);
+});
 
-function redirectTo(location: string): Response {
-  return new Response(null, { status: 302, headers: { location, "cache-control": "no-store" } });
-}
+app.get(`/v1/oauth/${PROVIDER}/start`, async (c) => {
+  const provider = providerOf(c);
+  const start = valid(Start, c.req.query());
+  const origin = new URL(c.req.url).origin;
+  if (start.intent === "signin") {
+    if (!SIGN_IN_KINDS.includes(provider)) throw refuse(400, `sign-in is not available for ${provider}`);
+    return redirect(c, await authorizationUrl(c.env, origin, provider, start.return, { intent: "signin", challenge: start.challenge }));
+  }
+  const { userKey, secret } = start.ticket;
+  if (!(await c.env.USER.getByName(userKey).redeemLinkTicket(secret, provider))) throw refuse(401, "invalid link ticket");
+  return redirect(c, await authorizationUrl(c.env, origin, provider, start.return, { intent: "link", userKey }));
+});
 
-async function oauthStart(request: Request, env: Env, provider: string): Promise<Response> {
-  if (!isAccountKind(provider)) return failure("not found", 404);
-  const { searchParams, origin } = new URL(request.url);
-  const start = parseStartRequest(provider, searchParams);
-  if (!start.ok) return failure(start.error, 400);
-  const { returnUrl } = start.value;
-  if (start.value.intent === "signin") return redirectTo(await authorizationUrl(env, origin, provider, returnUrl, { intent: "signin", challenge: start.value.challenge }));
-  const { ticket } = start.value;
-  if (!(await env.USER.getByName(ticket.userKey).redeemLinkTicket(ticket.secret, provider))) return failure("invalid link ticket", 401);
-  return redirectTo(await authorizationUrl(env, origin, provider, returnUrl, { intent: "link", userKey: ticket.userKey }));
-}
+app.post(`/v1/oauth/${PROVIDER}/link-ticket`, authed, limit(MAX_JSON_BYTES), async (c) => {
+  const provider = providerOf(c);
+  const { return: returnUrl } = await body(c, LinkTicketRequest);
+  const url = new URL(`/v1/oauth/${provider}/start`, c.req.url);
+  url.search = new URLSearchParams({ intent: "link", ticket: await c.var.session.issueLinkTicket(provider), return: returnUrl }).toString();
+  return c.json({ url: url.href });
+});
 
-async function oauthLinkTicket(request: Request, env: Env, provider: string): Promise<Response> {
-  if (!isAccountKind(provider)) return failure("not found", 404);
-  return asUser(request, env, async (user) => {
-    const body = await readJson(request);
-    const returnUrl = parseReturnUrl(isJsonObject(body) ? body["return"] : null);
-    if (!returnUrl.ok) return failure(returnUrl.error, 400);
-    const url = new URL(`/v1/oauth/${provider}/start`, request.url);
-    url.search = new URLSearchParams({ intent: "link", ticket: await user.issueLinkTicket(provider), return: returnUrl.value }).toString();
-    return Response.json({ url: url.href });
-  });
-}
-
-async function oauthCallback(request: Request, env: Env, provider: string): Promise<Response> {
-  if (!isAccountKind(provider)) return failure("not found", 404);
-  const { searchParams, origin } = new URL(request.url);
-  const state = await readState(env, provider, searchParams.get("state") ?? "");
-  if (state === null) return failure("invalid state", 400);
-  const outcome = await completeAuthorization(env, origin, provider, searchParams, state);
+app.get(`/v1/oauth/${PROVIDER}/callback`, async (c) => {
+  const provider = providerOf(c);
+  const { searchParams, origin } = new URL(c.req.url);
+  const state = await readState(c.env, provider, searchParams.get("state") ?? "");
+  if (state === null) throw refuse(400, "invalid state");
+  const outcome = await completeAuthorization(c.env, origin, provider, searchParams, state);
   const target = new URL(state.returnUrl);
   for (const [name, value] of Object.entries(outcome)) target.searchParams.set(name, value);
-  return redirectTo(target.href);
-}
+  return redirect(c, target.href);
+});
 
-async function completeAuthorization(env: Env, origin: string, provider: AccountKind, params: URLSearchParams, state: AuthorizationState): Promise<Record<string, string>> {
-  const providerError = params.get("error");
-  if (providerError !== null) return { error: providerError === ACCESS_DENIED ? ACCESS_DENIED : "provider_error" };
-  const code = params.get("code");
-  if (!code) return { error: "invalid_request" };
-  const exchange = await exchangeCode(env, origin, provider, code, state.verifier);
-  if (typeof exchange === "string") return { error: exchange };
-  const { account, grant } = exchange;
-  if (state.intent === "link") {
-    const held = await env.USER.getByName(state.userKey).holdGrant(provider, account.email, grant);
-    return { account: held.id, code: held.code };
-  }
-  if (account.subject === null) return { error: "account_unreadable" };
-  const identity = `${provider}:${account.subject}` as Identity;
-  const userKey = await userKeyFor(env.ROUTING_KEY, identity);
-  return { code: await env.USER.getByName(userKey).signInCode(userKey, identity, provider, account.email, grant, state.challenge) };
-}
+app.notFound((c) => c.json({ error: "not found" }, 404));
+
+app.onError((error, c) => {
+  if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
+  throw error;
+});
+
+export default app;

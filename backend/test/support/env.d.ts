@@ -2,7 +2,9 @@ import type { Env as WorkerEnv } from "../../src/core/worker";
 
 declare global {
   namespace Cloudflare {
-    interface Env extends WorkerEnv {}
+    interface Env extends WorkerEnv {
+      APNS_PUBLIC_KEY: string;
+    }
     interface GlobalProps {
       mainModule: typeof import("../../src/core/worker");
       durableNamespaces: "UserDO";
