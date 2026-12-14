@@ -1,55 +1,64 @@
+import { and, eq, lte, sql } from "drizzle-orm";
+import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
+import { z } from "zod";
+import { logError } from "./log";
+import { ChannelId, DeviceToken, SubscriptionId } from "./protocol";
+import { jobs } from "./schema";
+
 const FIRST_RETRY_MS = 30_000;
 const LONGEST_RETRY_MS = 60 * 60 * 1000;
 
-export type Payloads = {
-  renewChannel: { channelId: string };
-  renewSubscription: { subscriptionId: string };
-  dailyCleanup: Record<string, never>;
-  pushDevice: { token: string; type: string };
-};
-type JobKind = keyof Payloads;
+const Payloads = {
+  renewChannel: z.object({ channelId: ChannelId }),
+  renewSubscription: z.object({ subscriptionId: SubscriptionId }),
+  dailyCleanup: z.strictObject({}),
+  pushDevice: z.object({ token: DeviceToken, type: z.string() }),
+} as const;
+export type JobKind = keyof typeof Payloads;
+export type Payloads = { [Kind in JobKind]: z.infer<(typeof Payloads)[Kind]> };
+const schemas: { [Kind in JobKind]: z.ZodType<Payloads[Kind]> } = Payloads;
 export type JobHandlers = { [Kind in JobKind]: (payload: Payloads[Kind]) => Promise<number | null> };
-type JobRow = { id: string; kind: JobKind; payload: string; attempts: number; version: number };
-
-function retryDelayMs(attempts: number): number {
-  return Math.min(FIRST_RETRY_MS * 2 ** attempts, LONGEST_RETRY_MS);
-}
+type Job = typeof jobs.$inferSelect;
 
 export class Jobs {
   constructor(
     private readonly storage: DurableObjectStorage,
+    private readonly db: DrizzleSqliteDODatabase,
     private readonly handlers: JobHandlers,
   ) {}
 
   async schedule<Kind extends JobKind>(kind: Kind, key: string, runAt: number, payload: Payloads[Kind]): Promise<void> {
-    this.storage.sql.exec(
-      `INSERT INTO jobs (id, kind, run_at, payload, attempts) VALUES (?, ?, ?, ?, 0)
-       ON CONFLICT (id) DO UPDATE SET run_at = MIN(run_at, excluded.run_at), payload = excluded.payload, version = version + 1`,
-      `${kind}:${key}`, kind, runAt, JSON.stringify(payload),
-    );
+    const reschedule = { runAt: sql`MIN(${jobs.runAt}, ${runAt})`, payload, version: sql`${jobs.version} + 1` };
+    this.db.insert(jobs).values({ id: `${kind}:${key}`, kind, runAt, payload }).onConflictDoUpdate({ target: jobs.id, set: reschedule }).run();
     await this.arm();
   }
 
   async runDue(now: number): Promise<void> {
-    const due = this.storage.sql.exec<JobRow>("SELECT id, kind, payload, attempts, version FROM jobs WHERE run_at <= ? ORDER BY run_at, id", now).toArray();
+    const due = this.db.select().from(jobs).where(lte(jobs.runAt, now)).orderBy(jobs.runAt, jobs.id).all();
     for (const job of due) await this.run(job, now);
     await this.arm();
   }
 
   private async arm(): Promise<void> {
-    const { next } = this.storage.sql.exec<{ next: number | null }>("SELECT MIN(run_at) AS next FROM jobs").one();
-    if (next === null) await this.storage.deleteAlarm();
-    else await this.storage.setAlarm(next);
+    const next = this.db.select({ runAt: jobs.runAt }).from(jobs).orderBy(jobs.runAt).limit(1).get();
+    if (next === undefined) await this.storage.deleteAlarm();
+    else await this.storage.setAlarm(next.runAt);
   }
 
-  private async run(job: JobRow, now: number): Promise<void> {
+  private handle<Kind extends JobKind>(kind: Kind, payload: unknown): Promise<number | null> {
+    return this.handlers[kind](schemas[kind].parse(payload));
+  }
+
+  private async run(job: Job, now: number): Promise<void> {
+    const unchanged = and(eq(jobs.id, job.id), eq(jobs.version, job.version));
     try {
-      const nextRunAt = await this.handlers[job.kind](JSON.parse(job.payload));
-      if (nextRunAt === null) this.storage.sql.exec("DELETE FROM jobs WHERE id = ? AND version = ?", job.id, job.version);
-      else this.storage.sql.exec("UPDATE jobs SET run_at = ?, attempts = 0 WHERE id = ? AND version = ?", nextRunAt, job.id, job.version);
+      const nextRunAt = await this.handle(job.kind, job.payload);
+      if (nextRunAt === null) this.db.delete(jobs).where(unchanged).run();
+      else this.db.update(jobs).set({ runAt: nextRunAt, attempts: 0 }).where(unchanged).run();
     } catch (error) {
-      console.error(`job ${job.id} failed`, error);
-      this.storage.sql.exec("UPDATE jobs SET run_at = ?, attempts = attempts + 1 WHERE id = ? AND version = ?", now + retryDelayMs(job.attempts), job.id, job.version);
+      logError("job failed", { jobId: job.id, attempts: job.attempts }, error);
+      const delay = Math.min(FIRST_RETRY_MS * 2 ** job.attempts, LONGEST_RETRY_MS);
+      this.db.update(jobs).set({ runAt: now + delay, attempts: sql`${jobs.attempts} + 1` }).where(unchanged).run();
     }
   }
 }

@@ -4,9 +4,9 @@ import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { z } from "zod";
-import { authorizationUrl, completeAuthorization, readState } from "../auth/oauth";
-import { channelToken } from "../calendar-push/google-channels";
-import { userKeyOfClientState } from "../calendar-push/graph-subscriptions";
+import { OAuth } from "../auth/oauth";
+import { GoogleChannels } from "../calendar-push/google-channels";
+import { GraphSubscriptions } from "../calendar-push/graph-subscriptions";
 import { sameText } from "./crypto";
 import {
   ACCOUNT_KINDS,
@@ -27,8 +27,10 @@ import {
   sessionToken,
   type GraphNotification,
   type Refusal,
+  type UserKey,
 } from "./protocol";
-import type { Session, UserDO } from "./user-durable-object";
+import type { Session } from "./session";
+import type { UserDO } from "./user-durable-object";
 
 export { UserDO } from "./user-durable-object";
 
@@ -115,7 +117,7 @@ app.get("/v1/me", authed, async (c) => c.json(await c.var.session.me()));
 
 app.post("/v1/session", limit(MAX_JSON_BYTES), async (c) => {
   const { code, verifier } = await body(c, SessionRequest);
-  const opened = await c.env.USER.getByName(code.userKey).openSession(code.secret, verifier);
+  const opened = await c.env.USER.getByName(code.userKey).openSession({ secret: code.secret, verifier });
   if (opened === "wrongVerifier") throw refuse(400, "verifier does not match");
   if (opened === "invalidCode") throw refuse(401, "invalid code");
   return c.json(opened);
@@ -136,7 +138,7 @@ app.post("/v1/records/patches", authed, limit(MAX_PATCH_BODY_BYTES), async (c) =
   return c.json({ acks: await c.var.session.applyPatches(patches) });
 });
 
-app.get("/v1/records", authed, async (c) => c.json(await c.var.session.changesSince(valid(Since, c.req.query("since") ?? "0"))));
+app.get("/v1/records", authed, async (c) => c.json(await c.var.session.changesSince(valid(Since, c.req.query("since")))));
 
 app.post("/v1/accounts/:id/token", authed, async (c) => {
   const result = await c.var.session.mintToken(accountIdOf(c));
@@ -187,21 +189,19 @@ app.post("/v1/hooks/google", async (c) => {
     "x-goog-channel-token": c.req.header("x-goog-channel-token"),
     "x-goog-resource-state": c.req.header("x-goog-resource-state"),
   }).data;
-  const genuine = hook !== undefined && sameText(hook.token, await channelToken(c.env.ROUTING_KEY, hook.userKey, hook.channelId));
-  if (!genuine || !(await c.env.USER.getByName(hook.userKey).receiveGoogleHook(hook.channelId, hook.state))) throw refuse(404, "unknown channel");
+  const genuine = hook !== undefined && sameText(hook.ticket.secret, await GoogleChannels.secret(c.env.ROUTING_KEY, hook.ticket.userKey, hook.channelId));
+  if (!genuine || !(await c.env.USER.getByName(hook.ticket.userKey).receiveGoogleHook(hook.channelId, hook.state))) throw refuse(404, "unknown channel");
   return c.body(null, 200);
 });
 
 app.post("/v1/hooks/graph", limit(MAX_JSON_BYTES), async (c) => {
   const validationToken = c.req.query("validationToken");
   if (validationToken !== undefined) return c.text(validationToken, 200, { "x-content-type-options": "nosniff" });
-  const byUser = new Map<string, GraphNotification[]>();
+  const byUser = new Map<UserKey, GraphNotification[]>();
   for (const notification of await body(c, GraphHook)) {
-    const userKey = await userKeyOfClientState(c.env.ROUTING_KEY, notification.clientState);
-    if (userKey === undefined) continue;
-    const notifications = byUser.get(userKey) ?? [];
-    notifications.push(notification);
-    byUser.set(userKey, notifications);
+    if (!(await GraphSubscriptions.isGenuine(c.env.ROUTING_KEY, notification.clientState))) continue;
+    const { userKey } = notification.clientState;
+    byUser.set(userKey, [...(byUser.get(userKey) ?? []), notification]);
   }
   if (byUser.size === 0) throw refuse(401, "unknown clientState");
   await Promise.all([...byUser].map(([userKey, notifications]) => c.env.USER.getByName(userKey).receiveGraphNotifications(notifications)));
@@ -211,14 +211,15 @@ app.post("/v1/hooks/graph", limit(MAX_JSON_BYTES), async (c) => {
 app.get(`/v1/oauth/${PROVIDER}/start`, async (c) => {
   const provider = providerOf(c);
   const start = valid(Start, c.req.query());
+  const oauth = new OAuth(c.env, provider);
   const origin = new URL(c.req.url).origin;
   if (start.intent === "signin") {
     if (!SIGN_IN_KINDS.includes(provider)) throw refuse(400, `sign-in is not available for ${provider}`);
-    return redirect(c, await authorizationUrl(c.env, origin, provider, start.return, { intent: "signin", challenge: start.challenge }));
+    return redirect(c, await oauth.authorizationUrl({ origin, returnUrl: start.return, flow: { intent: "signin", challenge: start.challenge } }));
   }
   const { userKey, secret } = start.ticket;
   if (!(await c.env.USER.getByName(userKey).redeemLinkTicket(secret, provider))) throw refuse(401, "invalid link ticket");
-  return redirect(c, await authorizationUrl(c.env, origin, provider, start.return, { intent: "link", userKey }));
+  return redirect(c, await oauth.authorizationUrl({ origin, returnUrl: start.return, flow: { intent: "link", userKey } }));
 });
 
 app.post(`/v1/oauth/${PROVIDER}/link-ticket`, authed, limit(MAX_JSON_BYTES), async (c) => {
@@ -230,11 +231,11 @@ app.post(`/v1/oauth/${PROVIDER}/link-ticket`, authed, limit(MAX_JSON_BYTES), asy
 });
 
 app.get(`/v1/oauth/${PROVIDER}/callback`, async (c) => {
-  const provider = providerOf(c);
+  const oauth = new OAuth(c.env, providerOf(c));
   const { searchParams, origin } = new URL(c.req.url);
-  const state = await readState(c.env, provider, searchParams.get("state") ?? "");
+  const state = await oauth.readState(searchParams.get("state"));
   if (state === null) throw refuse(400, "invalid state");
-  const outcome = await completeAuthorization(c.env, origin, provider, searchParams, state);
+  const outcome = await oauth.complete({ origin, params: searchParams, state });
   const target = new URL(state.returnUrl);
   for (const [name, value] of Object.entries(outcome)) target.searchParams.set(name, value);
   return redirect(c, target.href);

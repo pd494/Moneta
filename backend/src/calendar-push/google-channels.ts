@@ -1,27 +1,23 @@
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { hmacHex } from "../core/crypto";
-import { formatTicket, type Refusal } from "../core/protocol";
-import type { UserDO } from "../core/user-durable-object";
-import { reconcile, RENEW_BEFORE_EXPIRY_MS, sendJson, serialQueue, type Opened } from "./calendar-watch";
+import { ChannelId, formatTicket, type AccountId, type Refusal, type Token, type UserKey } from "../core/protocol";
+import { channels } from "../core/schema";
+import { CalendarWatch, type Opened } from "./calendar-watch";
 
 const GOOGLE_CALENDAR_API = "https://www.googleapis.com/calendar/v3";
 const CHANNEL_TTL_SECONDS = 7 * 24 * 60 * 60;
 const PUSH_NOT_SUPPORTED = "pushNotSupportedForRequestedResource";
-const SELECT_CHANNELS = "SELECT id, account_id AS accountId, calendar, resource_id AS resourceId FROM channels";
 const ChannelReply = z.object({ resourceId: z.string(), expiration: z.string() });
 
-type Channel = { id: string; accountId: string; calendar: string | null; resourceId: string };
+type Channel = typeof channels.$inferSelect;
 
-export async function channelToken(routingKey: string, userKey: string, channelId: string): Promise<string> {
-  return formatTicket(userKey, await hmacHex(routingKey, `${userKey}:${channelId}`));
-}
+export class GoogleChannels extends CalendarWatch {
+  static secret(routingKey: string, userKey: UserKey, channelId: ChannelId): Promise<string> {
+    return hmacHex({ key: routingKey, message: `${userKey}:${channelId}` });
+  }
 
-export class GoogleChannels {
-  private readonly serially = serialQueue();
-
-  constructor(private readonly user: UserDO) {}
-
-  receive(channelId: string, state: "sync" | "changed"): boolean {
+  receive(channelId: ChannelId, state: "sync" | "changed"): boolean {
     const channel = this.find(channelId);
     if (channel !== undefined && state === "changed") {
       this.user.broadcast({ type: "calendarsDirty", accountId: channel.accountId, calendars: channel.calendar === null ? "list" : [channel.calendar] }, null);
@@ -29,21 +25,21 @@ export class GoogleChannels {
     return channel !== undefined;
   }
 
-  watch(accountId: string, calendars: readonly string[]): Promise<string[] | Refusal> {
+  watch(accountId: AccountId, calendars: readonly string[]): Promise<string[] | Refusal> {
     return this.serially(async () => {
       const minted = await this.user.vault.mint(accountId);
       if (typeof minted === "string") return minted;
-      const watched = await reconcile(
+      const watched = await this.reconcile(
         this.forAccount(accountId),
         [null, ...calendars],
-        (calendar) => this.open(accountId, calendar, minted.accessToken),
-        (channel) => this.stop(channel, minted.accessToken),
+        (calendar) => this.open(accountId, calendar, minted),
+        (channel) => this.stop(channel, minted),
       );
       return typeof watched === "string" ? watched : watched.filter((calendar) => calendar !== null);
     });
   }
 
-  renew(id: string): Promise<null> {
+  renew(id: ChannelId): Promise<null> {
     return this.serially(async () => {
       const old = this.find(id);
       if (old === undefined) return null;
@@ -53,33 +49,34 @@ export class GoogleChannels {
         this.forget(id);
         return null;
       }
-      const opened = await this.open(old.accountId, old.calendar, minted.accessToken, id);
+      const opened = await this.open(old.accountId, old.calendar, minted, id);
       if (opened === "providerUnavailable") throw new Error(`provider refused to renew ${id}`);
-      await this.stop(old, minted.accessToken);
+      await this.stop(old, minted);
       return null;
     });
   }
 
-  stopAll(accountId: string): Promise<boolean> {
+  stopAll(accountId: AccountId): Promise<boolean> {
     return this.serially(async () => {
-      const channels = this.forAccount(accountId);
-      if (channels.length === 0) return true;
+      const watched = this.forAccount(accountId);
+      if (watched.length === 0) return true;
       const minted = await this.user.vault.mint(accountId);
       if (minted === "providerUnavailable") return false;
-      if (typeof minted === "string") this.user.sql.exec("DELETE FROM channels WHERE account_id = ?", accountId);
-      else await Promise.all(channels.map((channel) => this.stop(channel, minted.accessToken)));
+      if (typeof minted === "string") this.user.db.delete(channels).where(eq(channels.accountId, accountId)).run();
+      else await Promise.all(watched.map((channel) => this.stop(channel, minted)));
       return true;
     });
   }
 
-  private async open(accountId: string, calendar: string | null, accessToken: string, replacing?: string): Promise<Opened> {
-    const id = crypto.randomUUID();
+  private async open(accountId: AccountId, calendar: string | null, token: Token, replacing?: ChannelId): Promise<Opened> {
+    const id = ChannelId.parse(crypto.randomUUID());
+    const userKey = this.user.userKey();
     const path = calendar === null ? "/users/me/calendarList/watch" : `/calendars/${encodeURIComponent(calendar)}/events/watch`;
-    const response = await sendJson(`${GOOGLE_CALENDAR_API}${path}`, "POST", accessToken, {
+    const response = await this.send(`${GOOGLE_CALENDAR_API}${path}`, "POST", token, {
       id,
       type: "web_hook",
       address: `${this.user.env.PUBLIC_BASE}/v1/hooks/google`,
-      token: await channelToken(this.user.env.ROUTING_KEY, this.user.userKey(), id),
+      token: formatTicket(userKey, await GoogleChannels.secret(this.user.env.ROUTING_KEY, userKey, id)),
       params: { ttl: String(CHANNEL_TTL_SECONDS) },
     });
     if (response === undefined) return "providerUnavailable";
@@ -88,27 +85,26 @@ export class GoogleChannels {
     const expiresAt = Number(expiration);
     this.user.storage.transactionSync(() => {
       if (replacing !== undefined) this.forget(replacing);
-      const query = "INSERT INTO channels (id, account_id, kind, calendar, resource_id, expires_at) VALUES (?, ?, ?, ?, ?, ?)";
-      this.user.sql.exec(query, id, accountId, calendar === null ? "list" : "events", calendar, resourceId, expiresAt);
+      this.user.db.insert(channels).values({ id, accountId, kind: calendar === null ? "list" : "events", calendar, resourceId, expiresAt }).run();
     });
-    await this.user.jobs.schedule("renewChannel", id, expiresAt - RENEW_BEFORE_EXPIRY_MS, { channelId: id });
+    await this.user.jobs.schedule("renewChannel", id, this.renewAt(expiresAt), { channelId: id });
     return "opened";
   }
 
-  private async stop(channel: Channel, accessToken: string): Promise<void> {
+  private async stop(channel: Channel, token: Token): Promise<void> {
     this.forget(channel.id);
-    await sendJson(`${GOOGLE_CALENDAR_API}/channels/stop`, "POST", accessToken, { id: channel.id, resourceId: channel.resourceId });
+    await this.send(`${GOOGLE_CALENDAR_API}/channels/stop`, "POST", token, { id: channel.id, resourceId: channel.resourceId });
   }
 
-  private find(id: string): Channel | undefined {
-    return this.user.sql.exec<Channel>(`${SELECT_CHANNELS} WHERE id = ?`, id).toArray()[0];
+  private find(id: ChannelId): Channel | undefined {
+    return this.user.db.select().from(channels).where(eq(channels.id, id)).get();
   }
 
-  private forAccount(accountId: string): Channel[] {
-    return this.user.sql.exec<Channel>(`${SELECT_CHANNELS} WHERE account_id = ? ORDER BY id`, accountId).toArray();
+  private forAccount(accountId: AccountId): Channel[] {
+    return this.user.db.select().from(channels).where(eq(channels.accountId, accountId)).orderBy(channels.id).all();
   }
 
-  private forget(id: string): void {
-    this.user.sql.exec("DELETE FROM channels WHERE id = ?", id);
+  private forget(id: ChannelId): void {
+    this.user.db.delete(channels).where(eq(channels.id, id)).run();
   }
 }
