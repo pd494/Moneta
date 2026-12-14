@@ -118,7 +118,7 @@ struct DayCalendar: View {
                     .offset(x: frame.eventX, y: frame.line(Double(index)))
             }
             ForEach(dayEvents, id: \.title) { event in
-                EventPill(title: event.title, tone: event.tone, duration: event.duration, height: frame.blockHeight(event.duration))
+                EventPill(title: event.title, tone: event.tone, duration: event.duration)
                     .slot(event.row, event.duration, in: frame)
             }
             clock

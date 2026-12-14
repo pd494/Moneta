@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct SignInScreen: View {
+    let signIn: () -> Void
+
     var body: some View {
         VStack(spacing: 0) {
             Text("Moneta")
@@ -16,12 +18,10 @@ struct SignInScreen: View {
                 .padding(.bottom, 14)
             CardBoard().zIndex(1)
             VStack(spacing: 10) {
-                SignInButton(title: "Continue with Google", primary: true) {
-                } icon: {
+                SignInButton(title: "Continue with Google", primary: true, action: signIn) {
                     Text("G").font(.allo(16, weight: 800))
                 }
-                SignInButton(title: "Continue with Outlook", primary: false) {
-                } icon: {
+                SignInButton(title: "Continue with Outlook", primary: false, action: signIn) {
                     Image(systemName: "envelope.fill").font(.system(size: 13.5, weight: .semibold))
                 }
             }
