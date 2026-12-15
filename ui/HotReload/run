@@ -4,7 +4,7 @@ set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 out=$root/ui/.build
 events=$out/events.jsonl
-cache=$HOME/Library/Caches/MonetaHotReload
+cache=$out/HotReload
 bundle=app.moneta.ios
 device=${DEVICE:-$(xcrun simctl list devices booted | grep -Eo '[0-9A-F-]{36}' | head -1 || true)}
 [ -n "$device" ] || { echo "Boot a simulator first." >&2; exit 1; }
@@ -25,8 +25,8 @@ xcrun simctl install "$device" "$out/App/Build/Products/Debug-iphonesimulator/Mo
 SIMCTL_CHILD_DYLD_INSERT_LIBRARIES=$dylib \
 SIMCTL_CHILD_HOTRELOAD_LOG=$events \
 SIMCTL_CHILD_INJECTION_DIRECTORIES=$root \
-    nohup xcrun simctl launch --console-pty --terminate-running-process "$device" "$bundle" \
-    -HotReloadingBuildLogsDir "$buildlog" > "$out/console.log" 2>&1 &
+    xcrun simctl launch --terminate-running-process --stdout="$out/console.log" --stderr="$out/console.log" \
+    "$device" "$bundle" -HotReloadingBuildLogsDir "$buildlog" > /dev/null
 
 for _ in $(seq 100); do
     grep -q '"event":"watching"' "$events" && break
