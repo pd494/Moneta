@@ -19,6 +19,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
+      - run: bunx wrangler deploy --dry-run --env staging --outdir dist
 
   unit:
     runs-on: xcode-27
@@ -30,8 +31,25 @@ jobs:
           key: swiftpm-${{ runner.os }}-${{ hashFiles('core/Package.resolved') }}
       - run: swift test --filter MonetaTests
         working-directory: core
-      - run: xcodebuild -project Moneta.xcodeproj -scheme MonetaApp -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+
+  app:
+    runs-on: xcode-27
+    defaults:
+      run:
         working-directory: ui
+    strategy:
+      matrix:
+        configuration: [Debug, Release]
+    steps:
+      - uses: actions/checkout@v7
+      - run: xcodebuild -project Moneta.xcodeproj -scheme MonetaApp -configuration ${{ matrix.configuration }} -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+
+  hotreload:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+      - run: xcodebuild -scheme HotReload -destination 'generic/platform=iOS Simulator' build
+        working-directory: ui/HotReload
 
   regression:
     runs-on: ubuntu-latest
