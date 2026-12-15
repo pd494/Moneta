@@ -14,6 +14,7 @@ private let missingCommand = try! Regex(#"Could not locate command for (\S+\.swi
 @_cdecl("hotreload_start")
 public func start() {
     guard let path = ProcessInfo.processInfo.environment["HOTRELOAD_LOG"] else { return }
+    signal(SIGPIPE, SIG_IGN)
     FileManager.default.createFile(atPath: path, contents: nil)
     log = FileHandle(forWritingAtPath: path)
     log?.seekToEndOfFile()
@@ -70,7 +71,11 @@ private func teeStandardOutput() {
 
 private func read(line: String) {
     guard line.hasPrefix(marker) else {
-        console?.write(Data((line + "\n").utf8))
+        do {
+            try console?.write(contentsOf: Data((line + "\n").utf8))
+        } catch {
+            console = nil
+        }
         if line.contains("Watching for source changes") {
             write(["event": "watching", "time": Date().timeIntervalSince1970])
         } else if line.range(of: #"^/.+:\d+:\d+: error: "#, options: .regularExpression) != nil {
@@ -93,7 +98,11 @@ private func read(line: String) {
 
 private func write(_ event: [String: Any]) {
     let json = try! JSONSerialization.data(withJSONObject: event, options: .sortedKeys)
-    log?.write(json + Data("\n".utf8))
+    do {
+        try log?.write(contentsOf: json + Data("\n".utf8))
+    } catch {
+        log = nil
+    }
 }
 
 private func refreshWindows() {
