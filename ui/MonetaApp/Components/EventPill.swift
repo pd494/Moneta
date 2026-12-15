@@ -1,85 +1,142 @@
 import SwiftUI
 
 struct EventPill: View {
-    private static let tall: CGFloat = 40
-    private static let top: CGFloat = 5
-
     let title: String
     let tone: Tone
-    let duration: String
-
-    private var label: String { title.isEmpty ? "(No title)" : title }
+    var detail = ""
+    var declined = false
+    var chip = false
+    let size: CGSize
 
     var body: some View {
-        GeometryReader { proxy in
-            let height = proxy.size.height
-            let narrow = proxy.size.width < 80
-            HStack(spacing: 0) {
-                tone.bar(height, slot: narrow ? 4 : Grid.bar)
-                if narrow {
-                    Text(label)
-                        .font(.allo(11, weight: 600))
-                        .foregroundStyle(tone.ink)
-                        .padding(.top, min(3, height * 0.1))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                } else if height >= Self.tall {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(label)
-                            .font(.allo(12, weight: 600))
-                            .foregroundStyle(tone.ink)
-                        Text(duration)
-                            .font(.allo(11, weight: 500))
-                            .foregroundStyle(tone.ink.opacity(0.6))
-                            .lineLimit(1)
-                    }
-                    .padding(.top, Self.top)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                } else {
-                    Text(label)
-                        .font(.allo(12, weight: 600))
-                        .foregroundStyle(tone.ink)
-                        .lineLimit(1)
-                    tone.length(duration)
+        let height = size.height
+        let narrow = size.width < 80
+        let (points, top, lines) = Self.text(size, chip: chip)
+        let weight: CGFloat = narrow ? 700 : 600
+        let font = Font.allo(points, weight: weight)
+        let room = max(0, size.width - Self.narrowEdge - Self.narrowBar - Self.narrowTrail)
+        HStack(spacing: 0) {
+            tone.bar(height, slot: narrow ? Self.narrowBar : Grid.bar)
+            Group {
+                if (chip || height < 24) && detail.isEmpty {
+                    Text(title).font(font).fixedSize()
+                } else if narrow {
+                    Text(Self.rows(title, in: room, font: .allo(points, weight: weight)).map(\.text).joined(separator: "\n"))
+                        .font(font)
+                        .fixedSize()
+                        .frame(width: room, height: max(0, height - Self.narrowTop(height)), alignment: .topLeading)
+                } else if lines > 0 {
+                    wide(font: font, uiFont: .allo(points, weight: weight), lines: lines)
                 }
             }
-            .padding(.leading, Grid.edge)
-            .padding(.trailing, narrow ? Grid.edge : Grid.trail)
-            .frame(width: proxy.size.width, height: height, alignment: .leading)
-            .background(tone.fill, in: .rect(cornerRadius: min(8, height / 4), style: .continuous))
-            .clipped()
+            .foregroundStyle(tone.ink)
+            .padding(.top, chip ? 0 : narrow ? Self.narrowTop(height) : top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: chip ? .leading : .topLeading)
         }
+        .padding(.leading, narrow ? Self.narrowEdge : Grid.edge)
+        .padding(.trailing, narrow ? Self.narrowTrail : Grid.trail)
+        .frame(width: size.width, height: height, alignment: .leading)
+        .strikethrough(declined)
+        .background(tone.block, in: .rect(cornerRadius: Self.radius(height), style: .continuous))
+        .clipped()
+        .opacity(declined ? 0.5 : 1)
         .hotReload()
+    }
+
+    private func wide(font: Font, uiFont: UIFont, lines: Int) -> some View {
+        let line = size.width - Grid.edge - Grid.bar - Grid.trail
+        let beside = Self.rows(title, in: line - Self.length(detail), font: uiFont)
+        let length = beside.count <= max(1, lines) && beside.allSatisfy { !$0.overflows } ? detail : ""
+        let rows = length == detail ? beside : Self.rows(title, in: line, font: uiFont)
+        return HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(title).font(font).lineLimit(rows.allSatisfy { !$0.overflows } ? lines : 1)
+            if !length.isEmpty { tone.length(length) }
+        }
+    }
+
+    private static let narrowEdge: CGFloat = 2.5
+    static let narrowBar: CGFloat = 3.75
+    static let narrowTrail: CGFloat = 2
+    static let narrowPoints: CGFloat = 10
+    private static let shortWord: CGFloat = 3
+
+    private static let readableGlyphs = "000"
+    private static let foldGlyphs = "+0"
+
+    static let readable = narrowEdge + narrowBar + narrowTrail + readableGlyphs.size(withAttributes: [.font: UIFont.allo(narrowPoints, weight: 700)]).width
+    static let foldWidth = narrowEdge + narrowTrail + foldGlyphs.size(withAttributes: [.font: UIFont.allo(narrowPoints, weight: 700)]).width
+
+    static var narrowest: CGFloat { narrowEdge + narrowBar + narrowTrail + shortWord * narrowPoints }
+
+    static func lead(_ width: CGFloat) -> CGFloat {
+        width < 80 ? narrowEdge + narrowBar : Grid.edge + Grid.bar
+    }
+
+    static func titleHeight(_ size: CGSize) -> CGFloat {
+        let (points, top, _) = text(size)
+        return top + points * 1.25
+    }
+
+    private static func length(_ detail: String) -> CGFloat {
+        detail.isEmpty ? 0 : Tone.spacing + detail.size(withAttributes: [.font: UIFont.allo(Tone.lengthPoints, weight: Tone.lengthWeight)]).width
+    }
+
+    private static func rows(_ title: String, in room: CGFloat, font: UIFont) -> [(text: String, overflows: Bool)] {
+        func width(_ text: String) -> CGFloat { text.size(withAttributes: [.font: font]).width }
+        var pieces: [String] = []
+        var cursor = title.startIndex
+        title.enumerateSubstrings(in: title.startIndex..., options: [.byWords, .substringNotRequired]) { _, _, enclosing, _ in
+            pieces.append(String(title[cursor..<enclosing.upperBound]))
+            cursor = enclosing.upperBound
+        }
+        if cursor < title.endIndex { pieces.append(String(title[cursor...])) }
+        var rows: [String] = []
+        for piece in pieces {
+            if let last = rows.last, width((last + piece).trimmingCharacters(in: .whitespaces)) <= room {
+                rows[rows.count - 1] = last + piece
+            } else {
+                rows.append(piece)
+            }
+        }
+        return rows.map { row in
+            let text = row.trimmingCharacters(in: .whitespaces)
+            return (text, width(text) > room)
+        }
+    }
+
+    static func radius(_ height: CGFloat) -> CGFloat { min(5, height / 4) }
+
+    static func narrowTop(_ height: CGFloat) -> CGFloat {
+        height < 24 ? max(0, (height - 12) / 2) : 3.5
+    }
+
+    static func text(_ size: CGSize, chip: Bool = false) -> (points: CGFloat, top: CGFloat, lines: Int) {
+        let height = size.height
+        let points: CGFloat = size.width < 80 ? narrowPoints : chip || height < 24 ? 12 : 14
+        let line = points * 1.25
+        let top = max(0, min((height - barHeight(height)) / 2 - 2, (height - line) / 2))
+        return (points, top, Int((height - top) / line))
     }
 }
 
-enum Tone {
-    case blue
-    case yellow
-    case green
+struct Tone: Hashable {
+    static let blue = Tone(hex: "#5496EE")
+    static let yellow = Tone(hex: "#E8AA25")
+    static let green = Tone(hex: "#42B780")
 
-    var fill: Color {
-        switch self {
-        case .blue: Color(0xDCEBFF)
-        case .yellow: Color(0xFFF0BB)
-        case .green: Color(0xD6F4E3)
-        }
+    static let spacing: CGFloat = 4
+    static let lengthPoints: CGFloat = 11
+    static let lengthWeight: CGFloat = 500
+
+    let faint: Color
+
+    init(hex: String?) {
+        faint = Color(hex.flatMap { UInt32($0.dropFirst(), radix: 16) } ?? 0x5496EE)
     }
 
-    var ink: Color {
-        switch self {
-        case .blue: Color(0x244E86)
-        case .yellow: Color(0x79530D)
-        case .green: Color(0x216549)
-        }
-    }
-
-    var faint: Color {
-        switch self {
-        case .blue: Color(0x5496EE)
-        case .yellow: Color(0xE8AA25)
-        case .green: Color(0x42B780)
-        }
-    }
+    var fill: Color { faint.mix(with: .white, by: 0.8) }
+    var block: Color { faint.mix(with: .white, by: 0.64) }
+    var ink: Color { faint.mix(with: .black, by: 0.55) }
 
     func bar(_ height: CGFloat, slot: CGFloat = Grid.bar) -> some View {
         Capsule()
@@ -90,9 +147,9 @@ enum Tone {
 
     @MainActor func length(_ duration: String) -> some View {
         Group {
-            Spacer(minLength: 4)
+            Spacer(minLength: Self.spacing)
             Text(duration)
-                .font(.allo(11, weight: 500))
+                .font(.allo(Self.lengthPoints, weight: Self.lengthWeight))
                 .foregroundStyle(ink.opacity(0.6))
                 .fixedSize()
         }

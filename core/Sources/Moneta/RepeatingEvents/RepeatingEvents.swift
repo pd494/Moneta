@@ -247,7 +247,7 @@ struct RepeatingEvents {
         guard let slot = instance.originalStartTime else { throw HTTPError(410, "missing original occurrence") }
         let rawMaster = try await events.google.request("GET", "calendars/\(segment(calendar))/events/\(segment(seriesID))", as: [String: JSON].self)
         guard rawMaster["status"]?.string != "cancelled" else { throw HTTPError(410, "the series was deleted") }
-        var series = try decodedEvent(rawMaster)
+        var series = try Event(rawMaster)
         series.calendar = calendar
         let zone = try await events.zone(of: series.start)
         let at = slot.instant(in: zone)
@@ -298,7 +298,7 @@ struct RepeatingEvents {
             query: ["iCalUID": uid, "showDeleted": "true", "maxResults": "2500"],
             as: [String: JSON].self)
         return try items.filter { $0["recurringEventId"]?.string == series.id }.map { raw in
-            let event = try decodedEvent(raw)
+            let event = try Event(raw)
             guard event.originalStartTime != nil else { throw HTTPError(410, "missing original occurrence") }
             return (event, raw)
         }
@@ -318,7 +318,7 @@ struct RepeatingEvents {
                 "timeMax": next.formatted(.iso8601),
             ]
             for raw in try await events.google.list("calendars/\(segment(calendar))/events/\(segment(id))/instances", query: query, as: [String: JSON].self) {
-                let item = try decodedEvent(raw)
+                let item = try Event(raw)
                 if seen.insert(item.id).inserted { result.append(item) }
             }
             cursor = next
@@ -360,14 +360,4 @@ struct RepeatingEvents {
         return body
     }
 
-    private func decodedEvent(_ raw: [String: JSON]) throws -> Event {
-        var item = raw
-        if item["status"]?.string == "cancelled", let slot = item["originalStartTime"] {
-            item["start"] = item["start"] ?? slot
-            item["end"] = item["end"] ?? slot
-        }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(Event.self, from: JSONEncoder().encode(item))
-    }
 }

@@ -1,17 +1,26 @@
 import SwiftUI
 
 @MainActor extension Font {
-    private static var allos: [[CGFloat]: Font] = [:]
-
     static func allo(_ size: CGFloat, weight: CGFloat) -> Font {
-        if let font = allos[[size, weight]] { return font }
+        Font(UIFont.allo(size, weight: weight) as CTFont)
+    }
+}
+
+@MainActor extension UIFont {
+    private static var allos: [[CGFloat]: UIFont] = [:]
+
+    static func allo(_ size: CGFloat, weight: CGFloat, digits: Bool = false) -> UIFont {
+        if let font = allos[[size, weight, digits ? 1 : 0]] { return font }
         let axes: [UInt32: CGFloat] = [0x7767_6874: weight, 0x6F70_737A: min(max(size, 9), 32)]
-        let descriptor = UIFontDescriptor(fontAttributes: [
+        var descriptor = UIFontDescriptor(fontAttributes: [
             .family: "Allo Variable",
             UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): axes,
         ])
-        let font = Font(UIFont(descriptor: descriptor, size: size) as CTFont)
-        allos[[size, weight]] = font
+        if digits {
+            descriptor = descriptor.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType, UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector]]])
+        }
+        let font = UIFont(descriptor: descriptor, size: size)
+        allos[[size, weight, digits ? 1 : 0]] = font
         return font
     }
 }
@@ -29,5 +38,7 @@ extension Color {
     static let nowLine = Color(0xFF3B30)
     static let firstDay = Color.nowLine.opacity(0.15)
     static let cardInk = Color(0x1C1C1E)
+    static let canvas = Color(0xFAFAFA)
+    static let gridLine = Color(0xEEEEEE)
     static let muted = Color(light: 0x6E6E73, dark: 0x98989D)
 }

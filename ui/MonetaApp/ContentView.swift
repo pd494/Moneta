@@ -1,17 +1,24 @@
 import SwiftUI
 
 struct ContentView: View {
-    @State private var signedIn = false
+    @State private var signedIn = moneta.backend.launchedSignedIn
 
     var body: some View {
         Group {
-            if signedIn {
+            if signedIn || EventStore.fixture != nil {
                 CalendarScreen()
             } else {
-                SignInScreen { signedIn = true }
+                SignInScreen()
             }
         }
         .animation(.spring(duration: 0.4), value: signedIn)
+        .task {
+            guard EventStore.fixture == nil else { return }
+            for await value in await moneta.backend.signedInChanges() {
+                signedIn = value
+                if !value { eventStore.clear() }
+            }
+        }
         .hotReload()
     }
 }

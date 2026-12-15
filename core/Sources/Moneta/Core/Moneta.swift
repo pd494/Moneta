@@ -1,9 +1,9 @@
 import Foundation
 
-package struct Moneta: Sendable {
-    package let backend: Backend
+public struct Moneta: Sendable {
+    public let backend: Backend
     package let calendars: Calendars
-    package let events: Events
+    public let events: Events
     package let contacts: Contacts
     package let findTime: FindTime
     package let agenda: Agenda
@@ -14,7 +14,7 @@ package struct Moneta: Sendable {
     package let todos: Todos
     package let capture: SentenceCapture
 
-    package init(backend url: URL, sessionFile: String? = ProcessInfo.processInfo.environment["MONETA_SESSION_FILE"]) {
+    public init(backend url: URL, sessionFile: String? = ProcessInfo.processInfo.environment["MONETA_SESSION_FILE"]) {
         backend = Backend(url: url, sessionFile: sessionFile)
         let google = Google(backend: backend)
         calendars = Calendars(google: google)

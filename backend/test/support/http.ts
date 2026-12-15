@@ -31,8 +31,8 @@ export function todo(patchId: string, set: Record<string, unknown>, id = "t-1") 
   return { patchId, kind: "todo", id, set };
 }
 
-export function mint(session: string, account: string): Promise<Response> {
-  return authed(session, `/v1/accounts/${account}/token`, "POST");
+export function mint(session: string, account: string, rejected?: string): Promise<Response> {
+  return authed(session, `/v1/accounts/${account}/token`, "POST", rejected === undefined ? undefined : { rejected });
 }
 
 export type Me = { userKey: string; identity: string; accounts: { id: string; kind: string; email: string; status: string }[] };

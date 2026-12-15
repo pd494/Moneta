@@ -36,7 +36,7 @@ private func list(_ items: [String]) -> String {
 extension CalendarListEntry {
     var line: String {
         let flags = [("primary", primary), ("selected", selected), ("hidden", hidden)].filter { $0.1 == true }.map(\.0)
-        return [id, accessRole?.rawValue ?? "-", list(flags), colorId ?? "-", field(summaryOverride ?? summary)].joined(separator: "\t")
+        return [id, accessRole?.rawValue ?? "-", list(flags), colorId ?? "-", field(name)].joined(separator: "\t")
     }
 
     var details: [String] {

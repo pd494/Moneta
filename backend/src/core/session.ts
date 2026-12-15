@@ -33,8 +33,8 @@ export class Session extends RpcTarget {
     return this.user.vault.confirm(accountId, await sha256(secret));
   }
 
-  mintToken(accountId: AccountId) {
-    return this.user.vault.mint(accountId);
+  mintToken(accountId: AccountId, rejected?: string) {
+    return this.user.vault.mint(accountId, rejected);
   }
 
   async removeAccount(accountId: AccountId): Promise<boolean> {

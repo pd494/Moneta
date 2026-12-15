@@ -17,6 +17,7 @@ import {
   GoogleHook,
   GraphHook,
   LinkTicketRequest,
+  MintRequest,
   Patches,
   Provider,
   SessionRequest,
@@ -144,8 +145,9 @@ app.post("/v1/records/patches", authed, limit(MAX_PATCH_BODY_BYTES), async (c) =
 
 app.get("/v1/records", authed, async (c) => c.json(await c.var.session.changesSince(valid(Since, c.req.query("since")))));
 
-app.post("/v1/accounts/:id/token", authed, async (c) => {
-  const result = await c.var.session.mintToken(accountIdOf(c));
+app.post("/v1/accounts/:id/token", authed, limit(MAX_JSON_BYTES), async (c) => {
+  const { rejected } = valid(MintRequest, await c.req.json().catch(() => ({})));
+  const result = await c.var.session.mintToken(accountIdOf(c), rejected);
   return typeof result === "string" ? refused(c, result) : c.json(result);
 });
 

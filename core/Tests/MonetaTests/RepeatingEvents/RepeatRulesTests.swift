@@ -405,9 +405,10 @@ func aRuleMatchesTheDatesGoogleShows(rule: String, start: String, on: [String], 
 
 @Test func boundsAndLocalClockArePartOfMembership() {
     let p = place("2067-03-11 02:30")
-    let fourth = at("2067-03-14 02:30", losAngeles)
-    #expect(!onRule("RRULE:FREQ=DAILY;COUNT=3", fourth, from: p))
-    #expect(!onRule("RRULE:FREQ=DAILY;UNTIL=20670313T103000Z", fourth, from: p))
+    let third = at("2067-03-14 02:30", losAngeles)
+    #expect(onRule("RRULE:FREQ=DAILY;COUNT=3", third, from: p))
+    #expect(!onRule("RRULE:FREQ=DAILY;COUNT=2", third, from: p))
+    #expect(!onRule("RRULE:FREQ=DAILY;UNTIL=20670313T103000Z", third, from: p))
     #expect(throws: HTTPError.self) {
         try edited(["RRULE:FREQ=DAILY"], from: p) {
             $0.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20670312T103000Z"]

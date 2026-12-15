@@ -1,6 +1,14 @@
 import Foundation
+import os
 
-package struct Events: Sendable {
+private let log = Logger(subsystem: "app.moneta", category: "events")
+
+public struct Events: Sendable {
+    public enum Arrival: Sendable {
+        case calendars([CalendarListEntry])
+        case events([Event], calendar: String)
+    }
+
     let google: Google
     let calendars: Calendars
 
@@ -20,13 +28,11 @@ package struct Events: Sendable {
         if let text { query["q"] = text }
         if let shared { query["sharedExtendedProperty"] = shared }
         if deleted { query["showDeleted"] = "true" }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
         var found: [Event] = []
         for id in ids {
-            for item in try await google.list("calendars/\(segment(id))/events", query: query, as: JSON.self) {
+            for item in try await google.list("calendars/\(segment(id))/events", query: query, as: [String: JSON].self) {
                 if item["status"]?.string == "cancelled", !deleted { continue }
-                var event = try decoder.decode(Event.self, from: JSONEncoder().encode(item))
+                var event = try Event(item)
                 if !showDeclined, event.declined { continue }
                 event.calendar = id
                 found.append(event)
@@ -35,6 +41,55 @@ package struct Events: Sendable {
         let zone = try await calendars.timeZone()
         found.sort { $0.start.instant(in: zone) < $1.start.instant(in: zone) }
         return found
+    }
+
+    public func everyCalendar() -> AsyncThrowingStream<Arrival, any Error> {
+        let (stream, continuation) = AsyncThrowingStream.makeStream(of: Arrival.self)
+        let task = Task {
+            do {
+                async let palette = try? calendars.colors()
+                let entries = try await calendars.list()
+                continuation.yield(.calendars(entries))
+                let colors = await palette?.event ?? [:]
+                await withDiscardingTaskGroup { group in
+                    for entry in entries {
+                        group.addTask {
+                            guard let items = await allItems(of: entry) else { return }
+                            continuation.yield(.events(items.compactMap { Self.parsed($0, in: entry, colors: colors) }, calendar: entry.id))
+                        }
+                    }
+                }
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return stream
+    }
+
+    private func allItems(of entry: CalendarListEntry) async -> [[String: JSON]]? {
+        for _ in 0..<2 {
+            do {
+                return try await google.list("calendars/\(segment(entry.id))/events", query: ["maxResults": "2500"], as: [String: JSON].self)
+            } catch {
+                log.error("Loading calendar \(entry.id) failed: \(error.localizedDescription)")
+            }
+        }
+        return nil
+    }
+
+    static func parsed(_ item: [String: JSON], in entry: CalendarListEntry, colors: [String: Palette.Swatch]) -> Event? {
+        var event: Event
+        do {
+            event = try Event(item)
+        } catch {
+            log.error("Skipped event \(item["id"]?.string ?? "-") in \(entry.id): \(error.localizedDescription)")
+            return nil
+        }
+        event.calendar = entry.id
+        event.color = event.colorId.flatMap { colors[$0]?.background } ?? entry.backgroundColor
+        return event
     }
 
     package func event(_ id: String, in calendar: String) async throws -> Event {
