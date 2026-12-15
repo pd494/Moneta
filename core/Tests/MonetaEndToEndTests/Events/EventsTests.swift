@@ -42,7 +42,7 @@ struct EventsTests {
     }
 
     func change(_ id: String, _ edit: EventEdit) async throws -> Event {
-        try await google.moneta.editEvent(id, in: testCalendar, edit)
+        try await google.moneta.events.edit(id, in: testCalendar, edit)
     }
 
     @Test func aTimedEventIsStoredWithItsZoneAndDefaultLength() async throws {
@@ -159,7 +159,7 @@ struct EventsTests {
 
     @Test func quickAddReadsASentenceThenAppliesTheOptions() async throws {
         try await google.scoped { made in
-            let trip = try await google.moneta.quickAdd("Moneta e2e Trip Friday to Sunday", in: testCalendar, edit { $0.location = "Lisbon" })
+            let trip = try await google.moneta.events.quickAdd("Moneta e2e Trip Friday to Sunday", in: testCalendar, edit { $0.location = "Lisbon" })
             await made.add(trip.id)
             let stored = try await google.event(trip.id)
             #expect(value(stored, "summary") == "Moneta e2e Trip" && value(stored, "location") == "Lisbon")
@@ -172,11 +172,11 @@ struct EventsTests {
             let day = try await google.create(made, "Moneta e2e window day", start: at("2027-10-07", la), edit { $0.allDay = true })
             let timed = try await google.create(made, "Moneta e2e window timed", start: at("2027-10-07 15:00", la))
             let window = (from: at("2027-10-07", la), to: at("2027-10-08", la))
-            let ours = try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to)
+            let ours = try await google.moneta.events.list(in: [testCalendar], from: window.from, to: window.to)
             #expect(ours.map(\.id) == [day.id, timed.id])
-            let selected = try await google.moneta.events(in: [], from: window.from, to: window.to)
+            let selected = try await google.moneta.events.list(in: [], from: window.from, to: window.to)
             #expect(selected.contains { $0.id == timed.id && $0.calendar == testCalendar })
-            #expect(try await google.moneta.events(in: [testCalendar], matching: "window timed").map(\.id) == [timed.id])
+            #expect(try await google.moneta.events.list(in: [testCalendar], matching: "window timed").map(\.id) == [timed.id])
         }
     }
 
@@ -197,15 +197,15 @@ struct EventsTests {
 
                 """
             }
-            let first = try await google.moneta.importEvents(calendar("Moneta e2e imported"), into: testCalendar)
+            let first = try await google.moneta.events.importICS(calendar("Moneta e2e imported"), into: testCalendar)
             for event in first { await made.add(event.id) }
             let stored = try await google.event(first[0].id)
             #expect(value(try await google.event(first[0].id, zone: ny), "start", "dateTime") == "2027-11-01T09:00:00-04:00")
             #expect(value(stored, "iCalUID") == uid)
 
-            let second = try await google.moneta.importEvents(calendar("Moneta e2e imported again"), into: testCalendar)
+            let second = try await google.moneta.events.importICS(calendar("Moneta e2e imported again"), into: testCalendar)
             #expect(second.map(\.id) == first.map(\.id))
-            let listing = try await google.get(google.eventPath() + "?iCalUID=\(google.moneta.segment(uid))")
+            let listing = try await google.get(google.eventPath() + "?iCalUID=\(segment(uid))")
             #expect((listing["items"] as? [Object])?.count == 1)
             #expect(value(try await google.event(first[0].id), "summary") == "Moneta e2e imported again")
         }
@@ -213,7 +213,7 @@ struct EventsTests {
 
     @Test func anEventMovesToAnotherCalendar() async throws {
         var other: String?
-        for entry in try await google.moneta.calendars() where entry.summary == "Moneta e2e" && entry.accessRole == .owner {
+        for entry in try await google.moneta.calendars.list() where entry.summary == "Moneta e2e" && entry.accessRole == .owner {
             other = entry.id
         }
         guard let other else {
@@ -230,17 +230,17 @@ struct EventsTests {
     }
 
     @Test func anEventMovesToPrimaryAndBackThenChangesAndIsDeleted() async throws {
-        let primary = try #require(try await google.moneta.calendars().first { $0.primary == true }?.id)
+        let primary = try #require(try await google.moneta.calendars.list().first { $0.primary == true }?.id)
         try await google.scoped { made in
             let event = try await google.create(made, "Moneta e2e round trip", start: at("2068-10-08 09:00", la))
             do {
                 _ = try await change(event.id, edit { $0.calendar = primary })
-                let back = try await google.moneta.editEvent(event.id, in: primary, edit { $0.calendar = testCalendar; $0.title = "Moneta e2e back" })
+                let back = try await google.moneta.events.edit(event.id, in: primary, edit { $0.calendar = testCalendar; $0.title = "Moneta e2e back" })
                 #expect(back.calendar == testCalendar)
                 _ = try await change(event.id, edit { $0.location = "Room 9" })
                 #expect(value(try await google.event(event.id), "summary") == "Moneta e2e back")
                 #expect(value(try await google.event(event.id), "location") == "Room 9")
-                try await google.moneta.deleteEvent(event.id, in: testCalendar)
+                try await google.moneta.events.delete(event.id, in: testCalendar)
                 #expect(value(try await google.event(event.id), "status") == "cancelled")
             } catch {
                 let status = try await google.call("DELETE", google.eventPath(event.id, in: primary) + "?sendUpdates=none").status
@@ -252,7 +252,7 @@ struct EventsTests {
 
     func starts(of uid: String) async throws -> [String] {
         var starts: [String] = []
-        for item in try await google.items(google.eventPath() + "?singleEvents=true&orderBy=startTime&iCalUID=\(google.moneta.segment(uid))") {
+        for item in try await google.items(google.eventPath() + "?singleEvents=true&orderBy=startTime&iCalUID=\(segment(uid))") {
             starts.append(value(item, "start", "dateTime") ?? value(item, "start", "date") ?? "")
         }
         return starts
@@ -271,22 +271,22 @@ struct EventsTests {
                 END:VEVENT
 
                 """
-            let series = try await google.moneta.importEvents(daily, into: testCalendar)[0]
+            let series = try await google.moneta.events.importICS(daily, into: testCalendar)[0]
             await made.add(series.id)
-            let instances = try await google.moneta.events(in: [testCalendar], from: at("2032-03-01", la), to: at("2032-03-06", la))
+            let instances = try await google.moneta.events.list(in: [testCalendar], from: at("2032-03-01", la), to: at("2032-03-06", la))
                 .filter { $0.recurringEventId == series.id }
             _ = try await change(instances[1].id, edit { $0.start = at("2032-03-02 11:00", self.la) })
-            try await google.moneta.deleteEvent(instances[2].id, in: testCalendar)
+            try await google.moneta.events.delete(instances[2].id, in: testCalendar)
             let before = try await starts(of: uid)
             #expect(before == ["2032-03-01T09:00:00-08:00", "2032-03-02T11:00:00-08:00", "2032-03-04T09:00:00-08:00"])
 
-            let mine = try await google.moneta.events(in: [testCalendar], deleted: true).filter { $0.iCalUID == uid }
-            let text = try formatICalendar(mine)
+            let mine = try await google.moneta.events.list(in: [testCalendar], deleted: true).filter { $0.iCalUID == uid }
+            let text = try ICS.format(mine)
             #expect(text.contains("EXDATE;TZID=America/Los_Angeles:20320303T090000\r\n"))
             #expect(text.contains("RECURRENCE-ID;TZID=America/Los_Angeles:20320302T090000\r\n"))
 
             let copyUID = "moneta-e2e-\(UUID().uuidString)@example.com"
-            let copy = try await google.moneta.importEvents(text.replacingOccurrences(of: uid, with: copyUID), into: testCalendar)
+            let copy = try await google.moneta.events.importICS(text.replacingOccurrences(of: uid, with: copyUID), into: testCalendar)
             await made.add(copy[0].id)
             #expect(try await starts(of: copyUID) == before)
         }
@@ -307,7 +307,7 @@ struct EventsTests {
     @Test func quickAddWithAZoneReadsTheTypedTimeInThatZone() async throws {
         try await google.scoped { made in
             let paris = TimeZone(identifier: "Europe/Paris")
-            let dinner = try await google.moneta.quickAdd(
+            let dinner = try await google.moneta.events.quickAdd(
                 "Moneta e2e Dinner at 7pm on March 20 2032", in: testCalendar, edit { $0.startZone = paris; $0.endZone = paris })
             await made.add(dinner.id)
             let stored = try await google.event(dinner.id, zone: "Europe/Paris")
@@ -340,15 +340,15 @@ struct EventsTests {
         try await google.scoped { made in
             let event = try await google.create(made, "Moneta e2e restore", start: at("2032-03-02 09:00", la))
             let window = (from: at("2032-03-02", la), to: at("2032-03-03", la))
-            try await google.moneta.deleteEvent(event.id, in: testCalendar)
+            try await google.moneta.events.delete(event.id, in: testCalendar)
             await rejects(410) { try await change(event.id, edit { $0.title = "x" }) }
-            let trash = try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to, deleted: true)
+            let trash = try await google.moneta.events.list(in: [testCalendar], from: window.from, to: window.to, deleted: true)
             #expect(trash.contains { $0.id == event.id && $0.status == "cancelled" })
-            #expect(try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to).isEmpty)
+            #expect(try await google.moneta.events.list(in: [testCalendar], from: window.from, to: window.to).isEmpty)
 
-            let restored = try await google.moneta.restoreEvent(event.id, in: testCalendar)
+            let restored = try await google.moneta.events.restore(event.id, in: testCalendar)
             #expect(restored.status == "confirmed")
-            #expect(try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to).map(\.id) == [event.id])
+            #expect(try await google.moneta.events.list(in: [testCalendar], from: window.from, to: window.to).map(\.id) == [event.id])
         }
     }
 
@@ -356,13 +356,13 @@ struct EventsTests {
         try await google.scoped { made in
             let ids = try await weekly(made, "Moneta e2e restore series", start: "2032-03-09 09:00")
             let window = (from: at("2032-03-09", la), to: at("2032-03-30", la))
-            try await google.moneta.deleteEvent(ids[2], in: testCalendar)
-            #expect(try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to).map(\.id) == [ids[1], ids[3]])
-            let trash = try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to, deleted: true)
+            try await google.moneta.events.delete(ids[2], in: testCalendar)
+            #expect(try await google.moneta.events.list(in: [testCalendar], from: window.from, to: window.to).map(\.id) == [ids[1], ids[3]])
+            let trash = try await google.moneta.events.list(in: [testCalendar], from: window.from, to: window.to, deleted: true)
             #expect(trash.filter { $0.recurringEventId == ids[0] && $0.status == "cancelled" }.map(\.id) == [ids[2]])
 
-            _ = try await google.moneta.restoreEvent(ids[2], in: testCalendar)
-            #expect(try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to).map(\.id) == Array(ids[1...3]))
+            _ = try await google.moneta.events.restore(ids[2], in: testCalendar)
+            #expect(try await google.moneta.events.list(in: [testCalendar], from: window.from, to: window.to).map(\.id) == Array(ids[1...3]))
         }
     }
 
@@ -370,15 +370,15 @@ struct EventsTests {
         try await google.scoped { made in
             let ids = try await weekly(made, "Moneta e2e restore deleted series", start: "2032-07-06 09:00")
             let window = (from: at("2032-07-06", la), to: at("2032-07-27", la))
-            try await google.moneta.deleteEvent(ids[0], in: testCalendar)
+            try await google.moneta.events.delete(ids[0], in: testCalendar)
             func live() async throws -> [String] {
-                try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to).filter { $0.recurringEventId == ids[0] }.map(\.id)
+                try await google.moneta.events.list(in: [testCalendar], from: window.from, to: window.to).filter { $0.recurringEventId == ids[0] }.map(\.id)
             }
             #expect(try await live().isEmpty)
-            let trash = try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to, deleted: true)
+            let trash = try await google.moneta.events.list(in: [testCalendar], from: window.from, to: window.to, deleted: true)
             #expect(trash.filter { $0.recurringEventId == ids[0] && $0.status == "cancelled" }.map(\.id) == Array(ids[1...3]))
 
-            let restored = try await google.moneta.restoreEvent(ids[2], in: testCalendar)
+            let restored = try await google.moneta.events.restore(ids[2], in: testCalendar)
             #expect(restored.id == ids[0] && restored.status == "confirmed")
             #expect(value(try await google.event(ids[0]), "status") == "confirmed")
             #expect(try await live() == Array(ids[1...3]))
@@ -392,12 +392,12 @@ struct EventsTests {
                 edit {
                     $0.location = "Room 9"; $0.description = "notes"; $0.colorId = "5"; $0.guests = [testCalendar, "alice@example.com"]; $0.meet = true
                 })
-            _ = try await google.moneta.respond(to: original.id, in: testCalendar, .accepted, comment: "see you")
+            _ = try await google.moneta.events.respond(to: original.id, in: testCalendar, .accepted, comment: "see you")
             let source = try await google.event(original.id)
             #expect(source["hangoutLink"] != nil)
             #expect(try await answer(original.id) == "accepted")
 
-            let copy = try await google.moneta.duplicateEvent(original.id, in: testCalendar)
+            let copy = try await google.moneta.events.duplicate(original.id, in: testCalendar)
             await made.add(copy.id)
             let stored = try await google.event(copy.id)
             #expect(copy.id != original.id)
@@ -410,21 +410,21 @@ struct EventsTests {
             let link = try #require(stored["hangoutLink"] as? String)
             #expect(link.hasPrefix("https://meet.google.com/") && link != value(source, "hangoutLink"))
 
-            try await google.moneta.deleteEvent(copy.id, in: testCalendar)
-            await rejects(410) { try await google.moneta.duplicateEvent(copy.id, in: testCalendar) }
-            await rejects(404) { try await google.moneta.duplicateEvent("nonexistent", in: testCalendar) }
+            try await google.moneta.events.delete(copy.id, in: testCalendar)
+            await rejects(410) { try await google.moneta.events.duplicate(copy.id, in: testCalendar) }
+            await rejects(404) { try await google.moneta.events.duplicate("nonexistent", in: testCalendar) }
         }
     }
 
     @Test func duplicatingOneInstanceMakesASingleEventAtThatTime() async throws {
         try await google.scoped { made in
             let ids = try await weekly(made, "Moneta e2e duplicate instance", start: "2032-04-13 09:00")
-            let copy = try await google.moneta.duplicateEvent(ids[2], in: testCalendar)
+            let copy = try await google.moneta.events.duplicate(ids[2], in: testCalendar)
             await made.add(copy.id)
             let stored = try await google.event(copy.id)
             #expect(value(stored, "start", "dateTime") == "2032-04-20T09:00:00-07:00")
             #expect(stored["recurringEventId"] == nil && stored["recurrence"] == nil)
-            let again = try await google.moneta.duplicateEvent(ids[2], in: testCalendar, to: testCalendar)
+            let again = try await google.moneta.events.duplicate(ids[2], in: testCalendar, to: testCalendar)
             await made.add(again.id)
             #expect(again.id != copy.id && again.calendar == testCalendar)
         }
@@ -436,11 +436,11 @@ struct EventsTests {
                 made, "Moneta e2e declined", start: at("2032-05-04 09:00", la), edit { $0.guests = [testCalendar]; $0.meet = false })
             let kept = try await google.create(
                 made, "Moneta e2e declined kept", start: at("2032-05-04 11:00", la), edit { $0.guests = [testCalendar]; $0.meet = false })
-            _ = try await google.moneta.respond(to: declined.id, in: testCalendar, .declined)
+            _ = try await google.moneta.events.respond(to: declined.id, in: testCalendar, .declined)
             let window = (from: at("2032-05-04", la), to: at("2032-05-05", la))
-            let listed = try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to, showDeclined: false)
+            let listed = try await google.moneta.events.list(in: [testCalendar], from: window.from, to: window.to, showDeclined: false)
             #expect(listed.map(\.id) == [kept.id])
-            let shown = try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to)
+            let shown = try await google.moneta.events.list(in: [testCalendar], from: window.from, to: window.to)
             #expect(shown.map(\.id) == [declined.id, kept.id])
         }
     }
@@ -478,9 +478,9 @@ struct EventsTests {
             await made.add(id)
             #expect(reply.object["hangoutLink"] == nil)
 
-            let event = try await google.moneta.event(id, in: testCalendar)
+            let event = try await google.moneta.events.event(id, in: testCalendar)
             #expect(event.hangoutLink == nil && event.videoLink == "https://zoom.us/j/123")
-            #expect(try await google.moneta.meetLink(of: id, in: testCalendar) == "https://zoom.us/j/123")
+            #expect(try await google.moneta.events.meetLink(of: id, in: testCalendar) == "https://zoom.us/j/123")
 
             _ = try await change(id, edit { $0.guests = ["alice@example.com"] })
             let stored = try await google.event(id)
@@ -493,25 +493,25 @@ struct EventsTests {
         try await google.scoped { made in
             let ids = try await weekly(made, "Moneta e2e respond scope", start: "2032-06-08 09:00")
             let start = try await answer(ids[1])
-            _ = try await google.moneta.respond(to: ids[1], in: testCalendar, .accepted, comment: "mine")
-            _ = try await google.moneta.respond(to: ids[3], in: testCalendar, .tentative)
+            _ = try await google.moneta.events.respond(to: ids[1], in: testCalendar, .accepted, comment: "mine")
+            _ = try await google.moneta.events.respond(to: ids[3], in: testCalendar, .tentative)
 
-            let shown = try await google.moneta.respond(to: ids[2], in: testCalendar, scope: .following, .declined)
+            let shown = try await google.moneta.events.respond(to: ids[2], in: testCalendar, scope: .following, .declined)
             #expect(shown.id == ids[2])
             #expect(try await answer(ids[1]) == "accepted")
             #expect(try await attendee(ids[1], testCalendar)?["comment"] as? String == "mine")
             #expect(try await answer(ids[2]) == "declined")
             #expect(try await answer(ids[3]) == "declined")
-            _ = try await google.moneta.respond(to: ids[1], in: testCalendar, .needsAction)
+            _ = try await google.moneta.events.respond(to: ids[1], in: testCalendar, .needsAction)
             #expect(try await answer(ids[1]) == start)
 
-            _ = try await google.moneta.respond(to: ids[2], in: testCalendar, scope: .this, .accepted, comment: "only this")
+            _ = try await google.moneta.events.respond(to: ids[2], in: testCalendar, scope: .this, .accepted, comment: "only this")
             #expect(try await answer(ids[2]) == "accepted")
             #expect(try await answer(ids[3]) == "declined")
             #expect(try await answer(ids[1]) == start)
             #expect(try await attendee(ids[2], testCalendar)?["comment"] as? String == "only this")
 
-            let master = try await google.moneta.respond(to: ids[3], in: testCalendar, scope: .all, .tentative)
+            let master = try await google.moneta.events.respond(to: ids[3], in: testCalendar, scope: .all, .tentative)
             #expect(master.id == ids[0])
             for id in ids { #expect(try await answer(id) == "tentative") }
         }
@@ -526,7 +526,7 @@ struct EventsTests {
                     $0.guests = [testCalendar, "alice@example.com"]; $0.meet = false
                 })
             let first = try await google.get(google.eventPath(event.id) + "/instances?maxResults=3")["items"].flatMap { $0 as? [Object] }?.compactMap { $0["id"] as? String } ?? []
-            _ = try await google.moneta.respond(to: first[1], in: testCalendar, scope: .following, .declined)
+            _ = try await google.moneta.events.respond(to: first[1], in: testCalendar, scope: .following, .declined)
             let later = try await google.items(google.eventPath(event.id) + "/instances?timeMin=2034-08-01T00:00:00Z&timeMax=2034-08-20T00:00:00Z")
             try #require(!later.isEmpty)
             for item in later { #expect(try await answer(try #require(item["id"] as? String)) == "declined") }
@@ -575,7 +575,7 @@ struct EventsTests {
                 END:VCALENDAR\r
 
                 """
-            let imported = try await google.moneta.importEvents(text, into: testCalendar)
+            let imported = try await google.moneta.events.importICS(text, into: testCalendar)
             await made.add(imported[0].id)
             let stored = try await google.event(imported[0].id)
             #expect(value(stored, "organizer", "email") == testCalendar)
@@ -587,7 +587,7 @@ struct EventsTests {
             #expect(overrides.sorted() == ["email:90", "popup:1440"])
 
             let window = (from: at("2032-06-22", la), to: at("2032-06-23", la))
-            let exported = try formatICalendar(try await google.moneta.events(in: [testCalendar], from: window.from, to: window.to))
+            let exported = try ICS.format(try await google.moneta.events.list(in: [testCalendar], from: window.from, to: window.to))
                 .replacingOccurrences(of: "\r\n ", with: "")
             #expect(exported.contains("ORGANIZER;CN=\"Moneta test\":mailto:\(testCalendar)\r\n"))
             #expect(exported.contains("ATTENDEE;ROLE=OPT-PARTICIPANT;PARTSTAT=DECLINED;CN=\"Sam\":mailto:sam@example.com\r\n"))
@@ -614,7 +614,7 @@ struct EventsTests {
             _ = try await google.create(
                 made, "Moneta e2e \(token) retro", start: at("2041-05-06 11:00", la),
                 edit { $0.guests = ["bob.filter@example.com"]; $0.meet = false; $0.location = "Hall"; $0.description = "SecretWord inside" })
-            let events = try await google.moneta.events(in: [testCalendar], from: at("2041-05-06", la), to: at("2041-05-07", la), matching: token)
+            let events = try await google.moneta.events.list(in: [testCalendar], from: at("2041-05-06", la), to: at("2041-05-07", la), matching: token)
 
             #expect(events.count == 2)
             #expect(events.filter { $0.matches(who: "ALICE.filter") }.map(\.id) == [plan.id])

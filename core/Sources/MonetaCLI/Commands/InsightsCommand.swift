@@ -17,7 +17,7 @@ struct InsightsCommand: AsyncParsableCommand {
         var end: Date?
         if let from { start = try await date(from, in: zone) }
         if let to { end = try await date(to, in: zone) }
-        let result = try await moneta.insights(in: calendar, from: start, to: end, zone: zone)
+        let result = try await moneta.insights.report(in: calendar, from: start, to: end, zone: zone)
         try out.emit(result, result.lines)
     }
 }

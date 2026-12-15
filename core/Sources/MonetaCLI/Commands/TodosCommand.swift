@@ -14,8 +14,8 @@ struct Todos: AsyncParsableCommand {
         @Flag(help: "Show the todos due today in every list, instead of one list.") var today = false
 
         func run() async throws {
-            let zone = try await moneta.timeZone()
-            let todos = try await today ? moneta.todosDueToday(in: zone) : moneta.todos(in: list)
+            let zone = try await moneta.calendars.timeZone()
+            let todos = try await today ? moneta.todos.dueToday(in: zone) : moneta.todos.all(in: list)
             let groups = Dictionary(grouping: todos) { $0.group(in: zone) }
             var lines: [String] = []
             for group in TodoGroup.allCases {
@@ -35,9 +35,9 @@ struct Todos: AsyncParsableCommand {
         @Argument var id: String
 
         func run() async throws {
-            let zone = try await moneta.timeZone()
-            let todo = try await moneta.todo(id)
-            let blocks = try await moneta.blocks(of: [todo])
+            let zone = try await moneta.calendars.timeZone()
+            let todo = try await moneta.todos.todo(id)
+            let blocks = try await moneta.timeBlocking.blocks(of: [todo])
             try out.emit(Shown(todo: todo, blocks: blocks), [todo.line(in: zone)] + blocks.map { "block\t\($0.calendar!)\t\($0.blockLine(in: zone))" })
         }
 
@@ -54,7 +54,7 @@ struct Todos: AsyncParsableCommand {
         @Argument var id: String
 
         func run() async throws {
-            try await block.schedule(try await moneta.todo(id), out)
+            try await block.schedule(try await moneta.todos.todo(id), out)
         }
     }
 
@@ -64,7 +64,7 @@ struct Todos: AsyncParsableCommand {
         @Argument var id: String
 
         func run() async throws {
-            try await moneta.unblock([try await moneta.todo(id)])
+            try await moneta.timeBlocking.unblock([try await moneta.todos.todo(id)])
             try out.emit(["unscheduled": id], ["unscheduled \(id)"])
         }
     }
@@ -78,11 +78,11 @@ struct Todos: AsyncParsableCommand {
         var text: String
 
         func run() async throws {
-            let zone = try await moneta.timeZone()
-            var todo = try await Todo(parsing: text, lists: try await moneta.todoLists(), in: zone)
+            let zone = try await moneta.calendars.timeZone()
+            var todo = try await Todo(parsing: text, lists: try await moneta.todos.lists(), in: zone)
             try await fields.apply(to: &todo, in: zone)
             if !out.json { print(textLine("parsed\t\(todo.line(in: zone))")) }
-            let added = try await moneta.addTodo(todo)
+            let added = try await moneta.todos.add(todo)
             try out.emit(added, ["added\t\(added.line(in: zone))"])
         }
     }
@@ -99,8 +99,8 @@ struct Todos: AsyncParsableCommand {
         }
 
         func run() async throws {
-            let zone = try await moneta.timeZone()
-            let edited = try await moneta.editTodo(id) { todo in
+            let zone = try await moneta.calendars.timeZone()
+            let edited = try await moneta.todos.edit(id) { todo in
                 if let title { todo.title = title }
                 try await fields.apply(to: &todo, in: zone)
                 for field in clear {
@@ -123,8 +123,8 @@ struct Todos: AsyncParsableCommand {
         @Argument(help: "A repeating todo moves to its next due date and stays open.") var id: String
 
         func run() async throws {
-            let zone = try await moneta.timeZone()
-            let done = try await moneta.completeTodo(id, in: zone)
+            let zone = try await moneta.calendars.timeZone()
+            let done = try await moneta.todos.complete(id, in: zone)
             try out.emit(done, ["done\t\(done.line(in: zone))"])
         }
     }
@@ -134,8 +134,8 @@ struct Todos: AsyncParsableCommand {
         @Argument var id: String
 
         func run() async throws {
-            let zone = try await moneta.timeZone()
-            let undone = try await moneta.editTodo(id) { $0.completedAt = nil }
+            let zone = try await moneta.calendars.timeZone()
+            let undone = try await moneta.todos.edit(id) { $0.completedAt = nil }
             try out.emit(undone, ["undone\t\(undone.line(in: zone))"])
         }
     }
@@ -145,8 +145,8 @@ struct Todos: AsyncParsableCommand {
         @Argument var id: String
 
         func run() async throws {
-            let zone = try await moneta.timeZone()
-            let copy = try await moneta.duplicateTodo(id)
+            let zone = try await moneta.calendars.timeZone()
+            let copy = try await moneta.todos.duplicate(id)
             try out.emit(copy, ["duplicated\t\(copy.line(in: zone))"])
         }
     }
@@ -157,7 +157,7 @@ struct Todos: AsyncParsableCommand {
         @Option(help: "Place after this todo. Leave out to place first.") var after: String?
 
         func run() async throws {
-            try await moneta.reorderTodo(id, after: after)
+            try await moneta.todos.reorder(id, after: after)
             try out.emit(["reordered": id], ["reordered \(id)"])
         }
     }
@@ -167,7 +167,7 @@ struct Todos: AsyncParsableCommand {
         @Argument var id: String
 
         func run() async throws {
-            try await moneta.deleteTodo(id)
+            try await moneta.todos.delete(id)
             try out.emit(["deleted": id], ["deleted \(id)"])
         }
     }
@@ -185,7 +185,7 @@ struct BlockFields: ParsableArguments {
         edit.start = try await date(at, in: zone)
         edit.allDay = allDay
         edit.startZone = zone
-        let event = try await moneta.block(todo, in: calendar, edit)
+        let event = try await moneta.timeBlocking.block(todo, in: calendar, edit)
         try out.emit(event, ["scheduled " + event.blockLine(in: zone)])
     }
 }
@@ -203,7 +203,7 @@ struct TodoFields: ParsableArguments {
     func apply(to todo: inout Todo, in zone: TimeZone) async throws {
         if let notes { todo.notes = notes }
         if let list {
-            let id = try await moneta.todoList(list).id
+            let id = try await moneta.todos.list(list).id
             if id != todo.listId { todo.parentId = nil }
             todo.listId = id
         }
@@ -213,7 +213,7 @@ struct TodoFields: ParsableArguments {
         if let priority { todo.priority = priority }
         if let `repeat` { todo.repeat = `repeat` }
         if let parent {
-            let parent = try await moneta.todo(parent)
+            let parent = try await moneta.todos.todo(parent)
             todo.parentId = parent.id
             todo.listId = parent.listId
         }
@@ -230,7 +230,7 @@ struct Lists: AsyncParsableCommand {
         @OptionGroup var out: Output
 
         func run() async throws {
-            let lists = try await moneta.todoLists()
+            let lists = try await moneta.todos.lists()
             try out.emit(lists, lists.map(\.line))
         }
     }
@@ -240,7 +240,7 @@ struct Lists: AsyncParsableCommand {
         @Argument var name: String
 
         func run() async throws {
-            let list = try await moneta.addTodoList(name: name)
+            let list = try await moneta.todos.addList(name: name)
             try out.emit(list, ["added\t\(list.line)"])
         }
     }
@@ -251,7 +251,7 @@ struct Lists: AsyncParsableCommand {
         @Argument var name: String
 
         func run() async throws {
-            let list = try await moneta.renameTodoList(id, to: name)
+            let list = try await moneta.todos.renameList(id, to: name)
             try out.emit(list, ["renamed\t\(list.line)"])
         }
     }
@@ -262,7 +262,7 @@ struct Lists: AsyncParsableCommand {
         @Option(help: "Place after this list. Leave out to place first.") var after: String?
 
         func run() async throws {
-            try await moneta.reorderTodoList(id, after: after)
+            try await moneta.todos.reorderList(id, after: after)
             try out.emit(["reordered": id], ["reordered \(id)"])
         }
     }
@@ -273,7 +273,7 @@ struct Lists: AsyncParsableCommand {
         @Argument var id: String
 
         func run() async throws {
-            try await moneta.deleteTodoList(id)
+            try await moneta.todos.deleteList(id)
             try out.emit(["deleted": id], ["deleted \(id)"])
         }
     }

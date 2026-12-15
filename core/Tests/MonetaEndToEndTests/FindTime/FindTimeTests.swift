@@ -13,7 +13,7 @@ struct FindTimeTests {
     }
 
     func withEvents(_ bodies: [String], _ check: () async throws -> Void) async throws {
-        let path = "calendars/\(google.moneta.segment(testCalendar))/events"
+        let path = "calendars/\(segment(testCalendar))/events"
         var ids: [String] = []
         do {
             for body in bodies {
@@ -46,7 +46,7 @@ struct FindTimeTests {
 
     @Test func theDefaultTimeZoneIsTheOneInGoogleSettings() async throws {
         let theirs = try await google.get("users/me/settings/timezone")["value"] as? String
-        #expect(try await google.moneta.timeZone().identifier == theirs)
+        #expect(try await google.moneta.calendars.timeZone().identifier == theirs)
     }
 
     @Test func busyTimesPrintAsGooglePrintsThemInEveryZone() async throws {
@@ -54,7 +54,7 @@ struct FindTimeTests {
         let end = start.addingTimeInterval(3600)
         try await withEvents([timed(start, end)]) {
             let (from, to) = (start.addingTimeInterval(-3600), end.addingTimeInterval(3600))
-            let busy = try await google.moneta.freeBusy(of: [testCalendar, unreadable], from: from, to: to)
+            let busy = try await google.moneta.findTime.freeBusy(of: [testCalendar, unreadable], from: from, to: to)
             #expect(busy.calendars[unreadable]?.errors?.first?.reason == "notFound")
             for name in ["Asia/Kolkata", "Pacific/Kiritimati", "Etc/GMT+12", "America/Los_Angeles", "UTC"] {
                 let zone = TimeZone(identifier: name)!
@@ -83,7 +83,7 @@ struct FindTimeTests {
             let busy = try await googleBusy([testCalendar, "primary"], from: at(0, 0), to: at(5, 0), in: zone).map {
                 (start: try Date($0.start, strategy: .iso8601), end: try Date($0.end, strategy: .iso8601))
             }
-            let times = try await google.moneta.findTime(
+            let times = try await google.moneta.findTime.slots(
                 of: [testCalendar, "primary", unreadable], from: at(0, 0), to: at(5, 0), length: 30, hours: .workday, days: weekdays, in: zone)
             #expect(times.unknown == [unreadable: "notFound"])
 
@@ -111,7 +111,7 @@ struct FindTimeTests {
             #expect(ours == theirs)
             #expect(!ours.contains(at(3, 9)))
 
-            let nobody = try await google.moneta.findTime(
+            let nobody = try await google.moneta.findTime.slots(
                 of: [unreadable], from: at(0, 0), to: at(5, 0), length: 30, hours: .workday, days: weekdays, in: zone)
             #expect(nobody.slots.isEmpty && nobody.unknown == [unreadable: "notFound"])
         }

@@ -14,7 +14,7 @@ struct BackendTests {
     @Test func accountsMatchTheBackend() async throws {
         let me = try await request("GET", google.backend.appending(path: "v1/me"), bearer: google.session).object
         let expected = (me["accounts"] as? [Object] ?? []).compactMap { $0["id"] as? String }
-        let actual = try await google.moneta.accounts().map(\.id)
+        let actual = try await google.moneta.backend.accounts().map(\.id)
         #expect(!actual.isEmpty)
         #expect(actual.sorted() == expected.sorted())
     }
@@ -24,7 +24,7 @@ struct BackendTests {
         defer { try? FileManager.default.removeItem(atPath: file) }
         let moneta = Moneta(backend: google.backend, sessionFile: file)
         let (starts, sink) = AsyncStream.makeStream(of: URL.self)
-        let signIn = Task { try await moneta.signIn { sink.yield($0) } }
+        let signIn = Task { try await moneta.backend.signIn { sink.yield($0) } }
         let start = try #require(await starts.first { _ in true })
         let returnURL = try loopback(start)
 
@@ -36,19 +36,19 @@ struct BackendTests {
         await #expect { try await signIn.value } throws: { ($0 as? HTTPError)?.status == 401 }
         #expect(!FileManager.default.fileExists(atPath: file))
 
-        try await moneta.store("mt_e2e.token")
+        try await moneta.backend.store("mt_e2e.token")
         #expect(try String(contentsOfFile: file, encoding: .utf8) == "mt_e2e.token")
         #expect(try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions] as? Int == 0o600)
-        try await moneta.signOut()
+        try await moneta.backend.signOut()
         #expect(!FileManager.default.fileExists(atPath: file))
-        try await moneta.store("mt_e2e.token")
-        try await moneta.signOut(everywhere: true)
+        try await moneta.backend.store("mt_e2e.token")
+        try await moneta.backend.signOut(everywhere: true)
         #expect(!FileManager.default.fileExists(atPath: file))
     }
 
     @Test func linkConfirmsTheAccountWithTheCodeFromTheLoopbackCallback() async throws {
         let (starts, sink) = AsyncStream.makeStream(of: URL.self)
-        let link = Task { try await google.moneta.link(.github) { sink.yield($0) } }
+        let link = Task { try await google.moneta.backend.link(.github) { sink.yield($0) } }
         let returnURL = try loopback(try #require(await starts.first { _ in true }))
         try await answer(returnURL, [URLQueryItem(name: "account", value: String(repeating: "0", count: 32)), URLQueryItem(name: "code", value: fakeCode)])
         await #expect { try await link.value } throws: { ($0 as? HTTPError)?.status == 403 }

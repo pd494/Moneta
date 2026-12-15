@@ -44,32 +44,38 @@ package struct Issue: Encodable {
     package let url: URL
 }
 
-extension Moneta {
-    package func searchIssues(_ text: String, state: Issue.Filter) async throws -> [Issue] {
-        let linked = Set(try await accounts().map(\.kind))
+package struct Issues: Sendable {
+    let backend: Backend
+    let github: GitHub
+    let linear: Linear
+
+    init(backend: Backend) {
+        self.backend = backend
+        github = GitHub(backend: backend)
+        linear = Linear(backend: backend)
+    }
+
+    package func search(_ text: String, state: Issue.Filter) async throws -> [Issue] {
+        let linked = Set(try await backend.accounts().map(\.kind))
         var found: [Issue] = []
         if linked.contains(.github) {
-            let github = try await searchGitHub("\(text) assignee:@me", state: state)
-                + searchGitHub("\(text) is:pr review-requested:@me", state: state)
+            let mine = try await github.search("\(text) assignee:@me", state: state)
+                + github.search("\(text) is:pr review-requested:@me", state: state)
             var seen = Set<URL>()
-            found = github.filter { seen.insert($0.url).inserted }
+            found = mine.filter { seen.insert($0.url).inserted }
         }
-        if linked.contains(.linear) { found += try await searchLinear(text, state: state) }
+        if linked.contains(.linear) { found += try await linear.search(text, state: state) }
         return found
     }
 
-    package func issue(_ reference: Issue.Reference, open: Bool? = nil) async throws -> Issue {
-        let issue = try await fetchIssue(reference, open: open)
-        if let open, let todo = try await todo(of: issue), (todo.completedAt != nil) == open {
-            _ = try await editTodo(todo.id) { $0.completedAt = open ? nil : .now }
-        }
-        return issue
+    package func issue(_ reference: Issue.Reference) async throws -> Issue {
+        try await issue(reference, open: nil)
     }
 
-    func fetchIssue(_ reference: Issue.Reference, open: Bool?) async throws -> Issue {
+    func issue(_ reference: Issue.Reference, open: Bool?) async throws -> Issue {
         switch reference {
-        case .github(let repo, let number): try await githubIssue(repo, number, open: open)
-        case .linear(let identifier): try await linearIssue(identifier, open: open)
+        case .github(let repo, let number): try await github.issue(repo, number, open: open)
+        case .linear(let identifier): try await linear.issue(identifier, open: open)
         }
     }
 }

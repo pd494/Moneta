@@ -60,26 +60,26 @@ struct TodosTests {
     }
 
     func inList(_ run: (TodoList) async throws -> Void) async throws {
-        let list = try await moneta.addTodoList(name: e2eName())
+        let list = try await moneta.todos.addList(name: e2eName())
         do {
             try await run(list)
         } catch {
-            try? await moneta.deleteTodoList(list.id)
+            try? await moneta.todos.deleteList(list.id)
             throw error
         }
-        try await moneta.deleteTodoList(list.id)
+        try await moneta.todos.deleteList(list.id)
         #expect(try await isDeleted("list", list.id))
     }
 
     func capture(_ text: String, in list: TodoList) async throws -> Todo {
         let todo = try await Todo(parsing: text, lists: [list], in: .current)
-        return try await moneta.addTodo(todo)
+        return try await moneta.todos.add(todo)
     }
 
     func subtodo(_ title: String, of parent: Todo) async throws -> Todo {
         var child = Todo(title: title, listId: parent.listId)
         child.parentId = parent.id
-        return try await moneta.addTodo(child)
+        return try await moneta.todos.add(child)
     }
 
     func raw(_ patch: String) async throws {
@@ -108,7 +108,7 @@ struct TodosTests {
     @Test func anEditSendsOnlyTheChangedFields() async throws {
         try await inList { list in
             let added = try await capture("plan trip tomorrow 9am for 60m !low @\(list.name)", in: list)
-            _ = try await moneta.editTodo(added.id) { todo in
+            _ = try await moneta.todos.edit(added.id) { todo in
                 try await raw(#"{"patchId":"e2e-\#(UUID().uuidString)","kind":"todo","id":"\#(added.id)","set":{"notes":"from another device"}}"#)
                 todo.title = "plan the trip"
                 todo.priority = .high
@@ -129,15 +129,15 @@ struct TodosTests {
     @Test func doneAndUndoneSetAndClearTheCompletionTime() async throws {
         try await inList { list in
             let added = try await capture("ship it @\(list.name)", in: list)
-            let finished = try await moneta.completeTodo(added.id, in: .current)
+            let finished = try await moneta.todos.complete(added.id, in: .current)
             #expect(finished.completedAt != nil)
             let completed = try #require(try await body("todo", added.id)["completedAt"] as? Int)
             #expect(abs(Double(completed) / 1000 - Date.now.timeIntervalSince1970) < 60)
-            #expect(try await moneta.todos(in: list.id).first?.group(in: .current) == .completed)
+            #expect(try await moneta.todos.all(in: list.id).first?.group(in: .current) == .completed)
 
-            _ = try await moneta.editTodo(added.id) { $0.completedAt = nil }
+            _ = try await moneta.todos.edit(added.id) { $0.completedAt = nil }
             #expect(try await body("todo", added.id)["completedAt"] is NSNull)
-            #expect(try await moneta.todos(in: list.id).first?.group(in: .current) == .noDate)
+            #expect(try await moneta.todos.all(in: list.id).first?.group(in: .current) == .noDate)
         }
     }
 
@@ -147,11 +147,11 @@ struct TodosTests {
             for title in ["one", "two", "three"] {
                 ids.append(try await capture("\(title) @\(list.name)", in: list).id)
             }
-            try await moneta.reorderTodo(ids[2], after: nil)
+            try await moneta.todos.reorder(ids[2], after: nil)
             #expect(try await storedOrder(in: list) == [ids[2], ids[0], ids[1]])
-            try await moneta.reorderTodo(ids[2], after: ids[0])
+            try await moneta.todos.reorder(ids[2], after: ids[0])
             #expect(try await storedOrder(in: list) == [ids[0], ids[2], ids[1]])
-            #expect(try await moneta.todos(in: list.id).map(\.id) == [ids[0], ids[2], ids[1]])
+            #expect(try await moneta.todos.all(in: list.id).map(\.id) == [ids[0], ids[2], ids[1]])
         }
     }
 
@@ -160,23 +160,23 @@ struct TodosTests {
             let first = try await capture("first @\(list.name)", in: list)
             let parent = try await capture("parent @\(list.name)", in: list)
             let child = try await subtodo("child", of: parent)
-            try await moneta.reorderTodo(parent.id, after: nil)
+            try await moneta.todos.reorder(parent.id, after: nil)
             #expect(try await storedOrder(in: list) == [parent.id, child.id, first.id])
-            await #expect(throws: HTTPError.self) { try await moneta.reorderTodo(parent.id, after: child.id) }
+            await #expect(throws: HTTPError.self) { try await moneta.todos.reorder(parent.id, after: child.id) }
         }
     }
 
     @Test func duplicatingCopiesTheSubtreeRightAfterTheOriginalsSubtodos() async throws {
         try await inList { list in
-            let parent = try await moneta.editTodo(try await capture("parent @\(list.name)", in: list).id) { $0.notes = "keep me" }
+            let parent = try await moneta.todos.edit(try await capture("parent @\(list.name)", in: list).id) { $0.notes = "keep me" }
             let a = try await subtodo("a", of: parent)
             let b = try await subtodo("b", of: parent)
             let grandchild = try await subtodo("grandchild", of: a)
-            _ = try await moneta.completeTodo(grandchild.id, in: .current)
+            _ = try await moneta.todos.complete(grandchild.id, in: .current)
             let last = try await capture("last @\(list.name)", in: list)
-            try await moneta.reorderTodo(b.id, after: parent.id)
+            try await moneta.todos.reorder(b.id, after: parent.id)
 
-            let copy = try await moneta.duplicateTodo(parent.id)
+            let copy = try await moneta.todos.duplicate(parent.id)
 
             let order = try await storedOrder(in: list)
             #expect(order.count == 9)
@@ -200,15 +200,15 @@ struct TodosTests {
     @Test func listsReorderAndRename() async throws {
         try await inList { first in
             try await inList { second in
-                try await moneta.reorderTodoList(second.id, after: nil)
-                let lists = try await moneta.todoLists()
+                try await moneta.todos.reorderList(second.id, after: nil)
+                let lists = try await moneta.todos.lists()
                 let positions = lists.map(\.id)
                 let second = try #require(positions.firstIndex(of: second.id))
                 #expect(second < (try #require(positions.firstIndex(of: first.id))))
 
-                let renamed = try await moneta.renameTodoList(first.id, to: "renamed \(first.name)")
+                let renamed = try await moneta.todos.renameList(first.id, to: "renamed \(first.name)")
                 #expect(try await body("list", first.id)["name"] as? String == renamed.name)
-                #expect(try await moneta.todoList(renamed.name.uppercased()).id == first.id)
+                #expect(try await moneta.todos.list(renamed.name.uppercased()).id == first.id)
             }
         }
     }
@@ -220,13 +220,13 @@ struct TodosTests {
                 let child = try await subtodo("child", of: parent)
                 let sibling = try await capture("already there @\(to.name)", in: to)
 
-                let moved = try await moneta.editTodo(parent.id) { $0.listId = to.id }
+                let moved = try await moneta.todos.edit(parent.id) { $0.listId = to.id }
 
                 #expect(try await body("todo", parent.id)["listId"] as? String == to.id)
                 #expect(try await body("todo", child.id)["listId"] as? String == to.id)
                 #expect(moved.orderKey > sibling.orderKey)
-                #expect(try await moneta.todos(in: from.id).isEmpty)
-                #expect(try await moneta.todos(in: to.id).count == 3)
+                #expect(try await moneta.todos.all(in: from.id).isEmpty)
+                #expect(try await moneta.todos.all(in: to.id).count == 3)
             }
         }
     }
@@ -238,22 +238,22 @@ struct TodosTests {
             let grandchild = try await subtodo("grandchild", of: child)
             let other = try await capture("other @\(list.name)", in: list)
 
-            try await moneta.deleteTodo(parent.id)
+            try await moneta.todos.delete(parent.id)
             #expect(try await isDeleted("todo", parent.id))
             #expect(try await isDeleted("todo", child.id))
             #expect(try await isDeleted("todo", grandchild.id))
-            #expect(try await moneta.todos(in: list.id).map(\.id) == [other.id])
+            #expect(try await moneta.todos.all(in: list.id).map(\.id) == [other.id])
         }
     }
 
     @Test func doneOnARepeatingTodoMovesItsDueAndOpensItsSubtodosAgain() async throws {
         try await inList { list in
             let repeating = try await capture("water plants every day @\(list.name)", in: list)
-            _ = try await moneta.editTodo(repeating.id) { $0.due = day(Calendar.current.date(byAdding: .day, value: -40, to: .now)!) }
+            _ = try await moneta.todos.edit(repeating.id) { $0.due = day(Calendar.current.date(byAdding: .day, value: -40, to: .now)!) }
             let child = try await subtodo("check soil", of: repeating)
-            _ = try await moneta.completeTodo(child.id, in: .current)
+            _ = try await moneta.todos.complete(child.id, in: .current)
 
-            let done = try await moneta.completeTodo(repeating.id, in: .current)
+            let done = try await moneta.todos.complete(repeating.id, in: .current)
 
             let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: .now))!
             let stored = try await body("todo", repeating.id)
@@ -264,8 +264,8 @@ struct TodosTests {
 
             let once = try await capture("one time @\(list.name)", in: list)
             let step = try await subtodo("step", of: once)
-            _ = try await moneta.completeTodo(step.id, in: .current)
-            _ = try await moneta.completeTodo(once.id, in: .current)
+            _ = try await moneta.todos.complete(step.id, in: .current)
+            _ = try await moneta.todos.complete(once.id, in: .current)
             #expect(try await body("todo", step.id)["completedAt"] is NSNumber)
         }
     }
@@ -277,7 +277,7 @@ struct TodosTests {
                 var todo = Todo(title: title, listId: list.id)
                 todo.due = days.map { day(Calendar.current.date(byAdding: .day, value: $0, to: startOfToday)!) }
                 if done { todo.completedAt = .now }
-                return try await moneta.addTodo(todo).id
+                return try await moneta.todos.add(todo).id
             }
             let overdue = try await add("overdue", -3)
             let today = try await add("today", 0)
@@ -286,7 +286,7 @@ struct TodosTests {
             let tomorrow = try await add("tomorrow", 1)
             let undated = try await add("undated", nil)
 
-            let shown = Set(try await moneta.todosDueToday(in: .current).map(\.id))
+            let shown = Set(try await moneta.todos.dueToday(in: .current).map(\.id))
             #expect(shown.intersection([overdue, today, doneToday, doneOverdue, tomorrow, undated]) == [overdue, today, doneToday])
         }
     }
@@ -309,10 +309,10 @@ struct TodosTests {
             let middle = try await subtodo("middle", of: top)
             let bottom = try await subtodo("bottom", of: middle)
 
-            await #expect(throws: HTTPError.self) { try await moneta.editTodo(top.id) { $0.parentId = top.id } }
-            await #expect(throws: HTTPError.self) { try await moneta.editTodo(top.id) { $0.parentId = bottom.id } }
+            await #expect(throws: HTTPError.self) { try await moneta.todos.edit(top.id) { $0.parentId = top.id } }
+            await #expect(throws: HTTPError.self) { try await moneta.todos.edit(top.id) { $0.parentId = bottom.id } }
             #expect(try await body("todo", top.id)["parentId"] == nil)
-            _ = try await moneta.editTodo(bottom.id) { $0.parentId = top.id }
+            _ = try await moneta.todos.edit(bottom.id) { $0.parentId = top.id }
             #expect(try await body("todo", bottom.id)["parentId"] as? String == top.id)
         }
     }
@@ -323,11 +323,11 @@ struct TodosTests {
             let broken = "e2e-broken-\(UUID().uuidString.prefix(8))"
             try await raw(#"{"patchId":"e2e-\#(UUID().uuidString)","kind":"todo","id":"\#(broken)","set":{"listId":"\#(list.id)","orderKey":"5"}}"#)
             do {
-                await #expect { try await moneta.todos(in: list.id) } throws: { error in
+                await #expect { try await moneta.todos.all(in: list.id) } throws: { error in
                     let message = (error as? HTTPError)?.message ?? ""
                     return message.contains("todo \(broken)")
                 }
-                await #expect(throws: HTTPError.self) { try await moneta.completeTodo(good.id, in: .current) }
+                await #expect(throws: HTTPError.self) { try await moneta.todos.complete(good.id, in: .current) }
             } catch {
                 try? await raw(#"{"patchId":"e2e-\#(UUID().uuidString)","kind":"todo","id":"\#(broken)","delete":true}"#)
                 throw error
@@ -337,7 +337,7 @@ struct TodosTests {
     }
 
     @Test func aListIsDeletedAfterAllItsTodos() async throws {
-        let list = try await moneta.addTodoList(name: e2eName())
+        let list = try await moneta.todos.addList(name: e2eName())
         var ids: [String] = []
         do {
             for index in 0..<201 {
@@ -350,12 +350,12 @@ struct TodosTests {
             try await raw(patches[..<200].joined(separator: ","))
             try await raw(patches[200])
         } catch {
-            try? await moneta.deleteTodoList(list.id)
+            try? await moneta.todos.deleteList(list.id)
             throw error
         }
 
         let before = try await changes().seq
-        try await moneta.deleteTodoList(list.id)
+        try await moneta.todos.deleteList(list.id)
 
         let records = try await changes(since: before).records
         let listDeletedAt = try #require(records["list/\(list.id)"]?["deletedAt"] as? Int)
@@ -366,39 +366,39 @@ struct TodosTests {
     }
 
     @Test func todosWithoutAListLandInTheInboxAndDueTodayShowsInToday() async throws {
-        let added = try await moneta.addTodo({
+        let added = try await moneta.todos.add({
             var todo = Todo(title: "\(e2eName()) inbox")
             todo.due = day(Calendar.current.startOfDay(for: .now))
             return todo
         }())
         do {
             #expect(try await body("todo", added.id)["listId"] as? String == "inbox")
-            #expect(try await moneta.todos(in: "Inbox").contains { $0.id == added.id })
-            #expect(try await moneta.todosDueToday(in: .current).contains { $0.id == added.id })
-            #expect(try await moneta.todosDueToday(in: .current).first { $0.id == added.id }?.group(in: .current) == .today)
+            #expect(try await moneta.todos.all(in: "Inbox").contains { $0.id == added.id })
+            #expect(try await moneta.todos.dueToday(in: .current).contains { $0.id == added.id })
+            #expect(try await moneta.todos.dueToday(in: .current).first { $0.id == added.id }?.group(in: .current) == .today)
         } catch {
-            try? await moneta.deleteTodo(added.id)
+            try? await moneta.todos.delete(added.id)
             throw error
         }
-        try await moneta.deleteTodo(added.id)
+        try await moneta.todos.delete(added.id)
         #expect(try await isDeleted("todo", added.id))
     }
 
     @Test func badInputFailsWithoutWriting() async throws {
-        await #expect(throws: HTTPError.self) { try await moneta.todo("no-such-todo") }
-        await #expect(throws: HTTPError.self) { try await moneta.todoList("no-such-list") }
-        await #expect(throws: HTTPError.self) { try await moneta.reorderTodo("no-such-todo", after: nil) }
-        await #expect(throws: HTTPError.self) { try await moneta.deleteTodo("no-such-todo") }
-        await #expect(throws: HTTPError.self) { try await moneta.deleteTodoList("inbox") }
-        await #expect(throws: HTTPError.self) { try await moneta.reorderTodoList("inbox", after: nil) }
-        await #expect(throws: HTTPError.self) { try await moneta.renameTodoList("Inbox", to: "Mine") }
+        await #expect(throws: HTTPError.self) { try await moneta.todos.todo("no-such-todo") }
+        await #expect(throws: HTTPError.self) { try await moneta.todos.list("no-such-list") }
+        await #expect(throws: HTTPError.self) { try await moneta.todos.reorder("no-such-todo", after: nil) }
+        await #expect(throws: HTTPError.self) { try await moneta.todos.delete("no-such-todo") }
+        await #expect(throws: HTTPError.self) { try await moneta.todos.deleteList("inbox") }
+        await #expect(throws: HTTPError.self) { try await moneta.todos.reorderList("inbox", after: nil) }
+        await #expect(throws: HTTPError.self) { try await moneta.todos.renameList("Inbox", to: "Mine") }
         for name in ["", "   ", " Inbox "] {
-            await #expect(throws: HTTPError.self) { try await moneta.addTodoList(name: name) }
+            await #expect(throws: HTTPError.self) { try await moneta.todos.addList(name: name) }
         }
         try await inList { list in
             let todo = try await capture("keep me @\(list.name)", in: list)
-            await #expect(throws: HTTPError.self) { try await moneta.editTodo(todo.id) { $0.title = "   " } }
-            await #expect(throws: HTTPError.self) { try await moneta.renameTodoList(list.id, to: "inbox") }
+            await #expect(throws: HTTPError.self) { try await moneta.todos.edit(todo.id) { $0.title = "   " } }
+            await #expect(throws: HTTPError.self) { try await moneta.todos.renameList(list.id, to: "inbox") }
             #expect(try await body("todo", todo.id)["title"] as? String == "keep me")
             #expect(try await body("list", list.id)["name"] as? String == list.name)
         }
@@ -412,13 +412,13 @@ private func e2eName() -> String {
 
 private let staleSweep = Task {
     let moneta = Moneta(backend: URL(string: ProcessInfo.processInfo.environment["MONETA_BACKEND"]!)!)
-    for list in try await moneta.todoLists() {
+    for list in try await moneta.todos.lists() {
         if isStale(list.name) {
-            try await moneta.deleteTodoList(list.id)
+            try await moneta.todos.deleteList(list.id)
             continue
         }
-        for todo in try await moneta.todos(in: list.id) where isStale(todo.title) {
-            try await moneta.deleteTodo(todo.id)
+        for todo in try await moneta.todos.all(in: list.id) where isStale(todo.title) {
+            try await moneta.todos.delete(todo.id)
         }
     }
 }

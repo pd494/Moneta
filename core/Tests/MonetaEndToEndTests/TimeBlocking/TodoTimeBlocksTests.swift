@@ -41,7 +41,7 @@ struct TimeBlockTests {
     }
 
     func found(_ key: String, _ value: String, in calendar: String = testCalendar) async throws -> [String] {
-        let query = "?sharedExtendedProperty=\(moneta.segment("\(key)=\(value)"))&showDeleted=false"
+        let query = "?sharedExtendedProperty=\(segment("\(key)=\(value)"))&showDeleted=false"
         return try await google.items(google.eventPath(in: calendar) + query).compactMap { $0["id"] as? String }.sorted()
     }
 
@@ -56,14 +56,14 @@ struct TimeBlockTests {
     }
 
     func keep(_ undo: Undo, _ todo: Todo) async throws -> Todo {
-        let added = try await moneta.addTodo(todo)
+        let added = try await moneta.todos.add(todo)
         let moneta = moneta
-        await undo.add { try? await moneta.deleteTodo(added.id) }
+        await undo.add { try? await moneta.todos.delete(added.id) }
         return added
     }
 
     func block(_ undo: Undo, _ todo: Todo, _ configure: (inout EventEdit) -> Void) async throws -> Event {
-        let event = try await moneta.block(todo, in: testCalendar, edit(configure))
+        let event = try await moneta.timeBlocking.block(todo, in: testCalendar, edit(configure))
         await track(undo, event.id)
         return event
     }
@@ -83,7 +83,7 @@ struct TimeBlockTests {
             #expect(value(stored, "start", "dateTime") == "2036-05-06T10:07:00-07:00")
             #expect(value(stored, "end", "dateTime") == "2036-05-06T10:52:00-07:00")
             #expect(try await properties(event.id) == ["monetaTodo": todo.id, "monetaBlock": "1"])
-            #expect(try await moneta.blocks(of: [todo]).map(\.id) == [event.id])
+            #expect(try await moneta.timeBlocking.blocks(of: [todo]).map(\.id) == [event.id])
 
             let unestimated = try await makeTodo(undo, "Moneta e2e no estimate")
             let short = try await block(undo, unestimated) { $0.start = at("2036-05-06 23:45", la) }
@@ -133,22 +133,22 @@ struct TimeBlockTests {
 
     @Test func theLinkSurvivesAMoveToAnotherCalendarAndSchedulingMovesTheBlockBetweenCalendars() async throws {
         try await scoped { undo in
-            let other = try #require(try await moneta.calendars().first { $0.primary == true }?.id)
+            let other = try #require(try await moneta.calendars.list().first { $0.primary == true }?.id)
             let todo = try await makeTodo(undo, "Moneta e2e calendar move")
             let event = try await block(undo, todo) { $0.start = at("2036-05-06 09:00", la) }
             let google = google
             await undo.add { _ = try? await google.call("DELETE", google.eventPath(event.id, in: other) + "?sendUpdates=none") }
 
-            _ = try await moneta.editEvent(event.id, in: testCalendar, edit { $0.calendar = other })
+            _ = try await moneta.events.edit(event.id, in: testCalendar, edit { $0.calendar = other })
             #expect(try await properties(event.id, in: other) == ["monetaTodo": todo.id, "monetaBlock": "1"])
-            #expect(try await moneta.blocks(of: [todo]).map(\.calendar) == [other])
+            #expect(try await moneta.timeBlocking.blocks(of: [todo]).map(\.calendar) == [other])
 
             let back = try await block(undo, todo) { $0.start = at("2036-05-07 09:00", la) }
             #expect(back.id == event.id)
             #expect(try await found("monetaTodo", todo.id) == [event.id])
             #expect(try await found("monetaTodo", todo.id, in: other) == [])
 
-            try await moneta.deleteTodo(todo.id)
+            try await moneta.todos.delete(todo.id)
             #expect(try await isCancelled(event.id))
         }
     }
@@ -164,7 +164,7 @@ struct TimeBlockTests {
                 $0.allDay = true
             }
 
-            _ = try await moneta.editTodo(todo.id) {
+            _ = try await moneta.todos.edit(todo.id) {
                 $0.title = "Moneta e2e after"
                 $0.estimateMinutes = 90
             }
@@ -173,11 +173,11 @@ struct TimeBlockTests {
             #expect(value(stored, "start", "dateTime") == "2036-05-06T10:07:00-07:00")
             #expect(value(stored, "end", "dateTime") == "2036-05-06T11:37:00-07:00")
 
-            _ = try await moneta.editTodo(todo.id) { $0.estimateMinutes = nil }
+            _ = try await moneta.todos.edit(todo.id) { $0.estimateMinutes = nil }
             stored = try await google.event(event.id)
             #expect(value(stored, "end", "dateTime") == "2036-05-06T10:37:00-07:00")
 
-            _ = try await moneta.editTodo(allDay.id) {
+            _ = try await moneta.todos.edit(allDay.id) {
                 $0.title = "Moneta e2e day after"
                 $0.estimateMinutes = 120
             }
@@ -194,10 +194,10 @@ struct TimeBlockTests {
             let first = try await block(undo, todo) { $0.start = at("2036-05-06 09:00", la) }
             let kept = try await block(undo, other) { $0.start = at("2036-05-06 09:00", la) }
 
-            try await moneta.unblock([todo])
+            try await moneta.timeBlocking.unblock([todo])
             #expect(try await isCancelled(first.id))
             #expect(try await !isCancelled(kept.id))
-            #expect(try await moneta.todo(todo.id).title == todo.title)
+            #expect(try await moneta.todos.todo(todo.id).title == todo.title)
         }
     }
 
@@ -206,23 +206,23 @@ struct TimeBlockTests {
             let parent = try await makeTodo(undo, "Moneta e2e parent")
             var child = Todo(title: "Moneta e2e child", listId: parent.listId)
             child.parentId = parent.id
-            child = try await moneta.addTodo(child)
+            child = try await moneta.todos.add(child)
             let one = try await block(undo, parent) { $0.start = at("2036-05-06 09:00", la) }
             let two = try await block(undo, child) { $0.start = at("2036-05-06 11:00", la) }
 
-            try await moneta.deleteTodo(parent.id)
+            try await moneta.todos.delete(parent.id)
             #expect(try await isCancelled(one.id))
             #expect(try await isCancelled(two.id))
-            await rejects(404) { try await moneta.todo(parent.id) }
-            await rejects(404) { try await moneta.todo(child.id) }
+            await rejects(404) { try await moneta.todos.todo(parent.id) }
+            await rejects(404) { try await moneta.todos.todo(child.id) }
         }
     }
 
     @Test func deletingAListDeletesTheBlocksOfItsTodosOnly() async throws {
         try await scoped { undo in
-            let list = try await moneta.addTodoList(name: "e2e\(UUID().uuidString.prefix(8))")
+            let list = try await moneta.todos.addList(name: "e2e\(UUID().uuidString.prefix(8))")
             let moneta = moneta
-            await undo.add { try? await moneta.deleteTodoList(list.id) }
+            await undo.add { try? await moneta.todos.deleteList(list.id) }
             let first = try await makeTodo(undo, "Moneta e2e in list", list: list.id)
             let second = try await makeTodo(undo, "Moneta e2e also in list", list: list.id)
             let outside = try await makeTodo(undo, "Moneta e2e outside list")
@@ -230,7 +230,7 @@ struct TimeBlockTests {
             let two = try await block(undo, second) { $0.start = at("2036-05-06 11:00", la) }
             let kept = try await block(undo, outside) { $0.start = at("2036-05-06 13:00", la) }
 
-            try await moneta.deleteTodoList(list.id)
+            try await moneta.todos.deleteList(list.id)
             #expect(try await isCancelled(one.id))
             #expect(try await isCancelled(two.id))
             #expect(try await !isCancelled(kept.id))
@@ -242,12 +242,12 @@ struct TimeBlockTests {
             let todo = try await makeTodo(undo, "Moneta e2e done", estimate: 30)
             let event = try await block(undo, todo) { $0.start = at("2036-05-06 09:00", la) }
 
-            _ = try await moneta.completeTodo(todo.id, in: .current)
+            _ = try await moneta.todos.complete(todo.id, in: .current)
             #expect(value(try await google.event(event.id), "status") == "confirmed")
             #expect(try await properties(event.id) == ["monetaTodo": todo.id, "monetaBlock": "1", "monetaDone": "true"])
-            #expect(try await moneta.event(event.id, in: testCalendar).done)
+            #expect(try await moneta.events.event(event.id, in: testCalendar).done)
 
-            _ = try await moneta.editTodo(todo.id) { $0.completedAt = nil }
+            _ = try await moneta.todos.edit(todo.id) { $0.completedAt = nil }
             #expect(try await properties(event.id) == ["monetaTodo": todo.id, "monetaBlock": "1"])
         }
     }
@@ -260,7 +260,7 @@ struct TimeBlockTests {
             let todo = try await keep(undo, repeating)
             let event = try await block(undo, todo) { $0.start = at("2036-05-06 09:00", la) }
 
-            let done = try await moneta.completeTodo(todo.id, in: .current)
+            let done = try await moneta.todos.complete(todo.id, in: .current)
             #expect(done.completedAt == nil)
             #expect(try await properties(event.id)["monetaDone"] == "true")
 
@@ -290,21 +290,21 @@ struct TimeBlockTests {
         let issue = try await gitHubIssue(token, "schedule")
         try await scoped { undo in
             await undo.add { _ = try? await hub(token, "PATCH", issue.path, ["state": "closed"]) }
-            let shown = try await moneta.issue(issue.reference)
-            let first = try await moneta.block(try await moneta.importIssue(shown), in: testCalendar, edit { $0.start = at("2036-06-10 14:03", la) })
+            let shown = try await moneta.issues.issue(issue.reference)
+            let first = try await moneta.timeBlocking.block(try await moneta.todos.importIssue(shown), in: testCalendar, edit { $0.start = at("2036-06-10 14:03", la) })
             await track(undo, first.id)
             let todoID = try #require(try await properties(first.id)["monetaTodo"])
             let moneta = moneta
-            await undo.add { try? await moneta.deleteTodo(todoID) }
+            await undo.add { try? await moneta.todos.delete(todoID) }
             #expect(value(try await google.event(first.id), "summary") == issue.title)
-            let todo = try await moneta.todo(todoID)
+            let todo = try await moneta.todos.todo(todoID)
             #expect(todo.title == issue.title)
             #expect(todo.source?.ref == shown.id)
             #expect(todo.source?.url == shown.url.absoluteString)
 
-            let second = try await moneta.block(try await moneta.importIssue(shown), in: testCalendar, edit { $0.start = at("2036-06-11 09:00", la) })
+            let second = try await moneta.timeBlocking.block(try await moneta.todos.importIssue(shown), in: testCalendar, edit { $0.start = at("2036-06-11 09:00", la) })
             #expect(second.id == first.id)
-            #expect(try await moneta.todos(in: "inbox").filter { $0.source?.ref == shown.id }.count == 1)
+            #expect(try await moneta.todos.all(in: "inbox").filter { $0.source?.ref == shown.id }.count == 1)
         }
     }
 
@@ -315,27 +315,27 @@ struct TimeBlockTests {
 
         try await scoped { undo in
             await undo.add { _ = try? await hub(token, "PATCH", issue.path, ["state": "closed"]) }
-            let todo = try await linked(undo, try await moneta.issue(issue.reference))
+            let todo = try await linked(undo, try await moneta.issues.issue(issue.reference))
             let event = try await block(undo, todo) { $0.start = at("2036-06-10 16:00", la) }
 
-            _ = try await moneta.issue(issue.reference, open: false)
-            #expect(try await moneta.todo(todo.id).completedAt != nil)
-            #expect(try await moneta.todo(todo.id).source?.state == "closed")
+            _ = try await moneta.todos.setIssue(issue.reference, open: false)
+            #expect(try await moneta.todos.todo(todo.id).completedAt != nil)
+            #expect(try await moneta.todos.todo(todo.id).source?.state == "closed")
             #expect(try await properties(event.id)["monetaDone"] == "true")
             #expect(value(try await google.event(event.id), "status") == "confirmed")
 
-            _ = try await moneta.issue(issue.reference, open: true)
+            _ = try await moneta.todos.setIssue(issue.reference, open: true)
             #expect(try await state() == "open")
-            #expect(try await moneta.todo(todo.id).completedAt == nil)
-            #expect(try await moneta.todo(todo.id).source?.state == "open")
+            #expect(try await moneta.todos.todo(todo.id).completedAt == nil)
+            #expect(try await moneta.todos.todo(todo.id).source?.state == "open")
             #expect(try await properties(event.id)["monetaDone"] == nil)
 
-            _ = try await moneta.completeTodo(todo.id, in: .current)
+            _ = try await moneta.todos.complete(todo.id, in: .current)
             #expect(try await state() == "closed")
-            #expect(try await moneta.todo(todo.id).source?.state == "closed")
+            #expect(try await moneta.todos.todo(todo.id).source?.state == "closed")
             #expect(try await properties(event.id)["monetaDone"] == "true")
 
-            _ = try await moneta.editTodo(todo.id) { $0.completedAt = nil }
+            _ = try await moneta.todos.edit(todo.id) { $0.completedAt = nil }
             #expect(try await state() == "open")
             #expect(try await properties(event.id)["monetaDone"] == nil)
         }
@@ -348,9 +348,9 @@ struct TimeBlockTests {
             todo.source = IssueSource(
                 provider: "github", ref: "\(repo)#999999999", url: "https://github.com/\(repo)/issues/999999999", title: todo.title, state: "open")
             todo = try await keep(undo, todo)
-            let done = try await moneta.completeTodo(todo.id, in: .current)
+            let done = try await moneta.todos.complete(todo.id, in: .current)
             #expect(done.completedAt != nil)
-            #expect(try await moneta.todo(todo.id).completedAt != nil)
+            #expect(try await moneta.todos.todo(todo.id).completedAt != nil)
         }
     }
 
@@ -368,11 +368,11 @@ struct TimeBlockTests {
 
         try await scoped { undo in
             await undo.add { _ = try? await graph(token, "mutation($id: String!) { issueDelete(id: $id) { success } }", ["id": uuid]) }
-            let todo = try await linked(undo, try await moneta.issue(.linear(identifier: identifier)))
+            let todo = try await linked(undo, try await moneta.issues.issue(.linear(identifier: identifier)))
             let event = try await block(undo, todo) { $0.start = at("2036-06-12 08:30", la) }
             _ = try await graph(token, "mutation($id: String!) { issueDelete(id: $id) { success } }", ["id": uuid])
 
-            let done = try await moneta.completeTodo(todo.id, in: .current)
+            let done = try await moneta.todos.complete(todo.id, in: .current)
             #expect(done.completedAt != nil)
             #expect(try await properties(event.id)["monetaDone"] == "true")
         }

@@ -54,7 +54,7 @@ extension EventsTests {
     @Test func rsvpChangesOnlyYourAnswerAndNeedsYouAsAGuest() async throws {
         try await google.scoped { made in
             let alone = try await google.create(made, "Moneta e2e alone", start: at("2034-03-03 10:00", la))
-            await rejects(404) { try await google.moneta.respond(to: alone.id, in: testCalendar, .declined) }
+            await rejects(404) { try await google.moneta.events.respond(to: alone.id, in: testCalendar, .declined) }
             #expect(try await google.event(alone.id)["attendees"] == nil)
 
             let event = try await google.create(
@@ -62,12 +62,12 @@ extension EventsTests {
             let mine = try await attendee(event.id, testCalendar)
             #expect(mine?["self"] as? Bool == true && mine?["organizer"] as? Bool == true)
 
-            _ = try await google.moneta.respond(to: event.id, in: testCalendar, .declined, comment: "Out that day")
+            _ = try await google.moneta.events.respond(to: event.id, in: testCalendar, .declined, comment: "Out that day")
             #expect(try await attendee(event.id, testCalendar)?["responseStatus"] as? String == "declined")
             #expect(try await attendee(event.id, testCalendar)?["comment"] as? String == "Out that day")
             #expect(try await attendee(event.id, "alice@example.com")?["responseStatus"] as? String == "needsAction")
 
-            _ = try await google.moneta.respond(to: event.id, in: testCalendar, .accepted)
+            _ = try await google.moneta.events.respond(to: event.id, in: testCalendar, .accepted)
             #expect(try await attendee(event.id, testCalendar)?["responseStatus"] as? String == "accepted")
             #expect(try await emails(event.id) == [testCalendar, "alice@example.com"].sorted())
         }
@@ -87,7 +87,7 @@ extension EventsTests {
 
             let event = try await google.create(made, "Moneta e2e meet", start: at("2034-03-04 10:00", la), edit { $0.meet = true })
             let first = try #require(try await conference(event.id))
-            #expect(try await google.moneta.meetLink(of: event.id, in: testCalendar) == first.link)
+            #expect(try await google.moneta.events.meetLink(of: event.id, in: testCalendar) == first.link)
 
             _ = try await change(event.id, edit { $0.meet = true })
             #expect(try await conference(event.id)?.id == first.id)
@@ -95,7 +95,7 @@ extension EventsTests {
             _ = try await change(event.id, edit { $0.meet = false })
             #expect(try await google.event(event.id)["conferenceData"] == nil)
             #expect(try await google.event(event.id)["hangoutLink"] == nil)
-            await rejects(404) { try await google.moneta.meetLink(of: event.id, in: testCalendar) }
+            await rejects(404) { try await google.moneta.events.meetLink(of: event.id, in: testCalendar) }
 
             _ = try await change(event.id, edit { $0.meet = true })
             let third = try #require(try await conference(event.id))
@@ -108,7 +108,7 @@ extension EventsTests {
             let ids = try await weekly(made, "Moneta e2e split guests meet", start: "2034-05-02 09:00", guests: ["alice@example.com"], meet: true)
             let (master, instances) = (ids[0], Array(ids[1...]))
             let link = try #require(try await google.event(master)["hangoutLink"] as? String)
-            let renamed = try await google.moneta.editEvent(instances[1], in: testCalendar, scope: .following, edit { $0.title = "Moneta e2e split guests renamed" })
+            let renamed = try await google.moneta.events.edit(instances[1], in: testCalendar, scope: .following, edit { $0.title = "Moneta e2e split guests renamed" })
             await made.add(renamed.id)
             #expect(renamed.id != master)
             let stored = try await google.event(renamed.id)
@@ -132,9 +132,9 @@ extension EventsTests {
     @Test func rsvpOnACancelledInstanceFailsWithGoneAndChangesNothing() async throws {
         try await google.scoped { made in
             let instances = Array(try await weekly(made, "Moneta e2e cancelled rsvp", start: "2034-05-02 09:00").dropFirst())
-            try await google.moneta.deleteEvent(instances[1], in: testCalendar)
+            try await google.moneta.events.delete(instances[1], in: testCalendar)
             #expect(try await google.event(instances[1])["status"] as? String == "cancelled")
-            await rejects(410) { try await google.moneta.respond(to: instances[1], in: testCalendar, .declined) }
+            await rejects(410) { try await google.moneta.events.respond(to: instances[1], in: testCalendar, .declined) }
             await rejects(410) { try await change(instances[1], edit { $0.title = "Moneta e2e cancelled rsvp renamed" }) }
             #expect(try await google.event(instances[1])["status"] as? String == "cancelled")
             #expect(try await attendee(instances[0], testCalendar)?["responseStatus"] as? String != "declined")

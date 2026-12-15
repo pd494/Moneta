@@ -23,7 +23,7 @@ struct Calendars: AsyncParsableCommand {
         @OptionGroup var out: Output
 
         func run() async throws {
-            let calendars = try await moneta.calendars()
+            let calendars = try await moneta.calendars.list()
             try out.emit(calendars, calendars.map(\.line))
         }
     }
@@ -33,7 +33,7 @@ struct Calendars: AsyncParsableCommand {
         @OptionGroup var target: CalendarArgument
 
         func run() async throws {
-            let entry = try await moneta.calendar(target.id)
+            let entry = try await moneta.calendars.calendar(target.id)
             try out.emit(entry, entry.details)
         }
     }
@@ -45,7 +45,7 @@ struct Calendars: AsyncParsableCommand {
         @Option var timeZone: String?
 
         func run() async throws {
-            let calendar = try await moneta.createCalendar(name: name, description: about, timeZone: timeZone)
+            let calendar = try await moneta.calendars.create(name: name, description: about, timeZone: timeZone)
             try out.emit(calendar, ["created \(calendar.line)"])
         }
     }
@@ -69,7 +69,7 @@ struct Calendars: AsyncParsableCommand {
         func run() async throws {
             let reminders = noReminders ? [] : reminder.isEmpty ? nil : reminder
             let notifications = noNotifications ? [] : notify.isEmpty ? nil : notify
-            let entry = try await moneta.editCalendar(
+            let entry = try await moneta.calendars.edit(
                 target.id, name: name, description: about, timeZone: timeZone, colorID: colorId, backgroundColor: backgroundColor,
                 foregroundColor: foregroundColor, hidden: hidden, selected: selected, reminders: reminders, notifications: notifications)
             try out.emit(entry, ["edited"] + entry.details)
@@ -81,7 +81,7 @@ struct Calendars: AsyncParsableCommand {
         @OptionGroup var target: CalendarArgument
 
         func run() async throws {
-            try await moneta.deleteCalendar(target.id)
+            try await moneta.calendars.delete(target.id)
             try out.emit(["deleted": target.id], ["deleted \(target.id)"])
         }
     }
@@ -96,7 +96,7 @@ struct Calendars: AsyncParsableCommand {
         }
 
         func run() async throws {
-            try await moneta.clearPrimary()
+            try await moneta.calendars.clearPrimary()
             try out.emit(["cleared": "primary"], ["cleared primary"])
         }
     }
@@ -106,7 +106,7 @@ struct Calendars: AsyncParsableCommand {
         @OptionGroup var target: CalendarArgument
 
         func run() async throws {
-            let entry = try await moneta.subscribe(target.id)
+            let entry = try await moneta.calendars.subscribe(target.id)
             try out.emit(entry, ["subscribed \(entry.line)"])
         }
     }
@@ -116,7 +116,7 @@ struct Calendars: AsyncParsableCommand {
         @OptionGroup var target: CalendarArgument
 
         func run() async throws {
-            try await moneta.unsubscribe(target.id)
+            try await moneta.calendars.unsubscribe(target.id)
             try out.emit(["unsubscribed": target.id], ["unsubscribed \(target.id)"])
         }
     }
@@ -126,7 +126,7 @@ struct Calendars: AsyncParsableCommand {
         @OptionGroup var target: CalendarArgument
 
         func run() async throws {
-            let rules = try await moneta.sharing(target.id)
+            let rules = try await moneta.calendars.sharing(target.id)
             try out.emit(rules, rules.map(\.line))
         }
     }
@@ -138,7 +138,7 @@ struct Calendars: AsyncParsableCommand {
         @Option var role: Role = .reader
 
         func run() async throws {
-            let rule = try await moneta.share(target.id, with: who, as: role)
+            let rule = try await moneta.calendars.share(target.id, with: who, as: role)
             try out.emit(rule, [rule.line])
         }
     }
@@ -149,7 +149,7 @@ struct Calendars: AsyncParsableCommand {
         @Argument var who: AclRule.Scope
 
         func run() async throws {
-            try await moneta.unshare(target.id, from: who)
+            try await moneta.calendars.unshare(target.id, from: who)
             try out.emit(["unshared": target.id], ["unshared \(target.id)\t\(who.ruleID)"])
         }
     }
@@ -159,7 +159,7 @@ struct Colors: AsyncParsableCommand {
     @OptionGroup var out: Output
 
     func run() async throws {
-        let colors = try await moneta.colors()
+        let colors = try await moneta.calendars.colors()
         try out.emit(colors, colors.lines)
     }
 }
@@ -168,7 +168,7 @@ struct Settings: AsyncParsableCommand {
     @OptionGroup var out: Output
 
     func run() async throws {
-        let settings = try await moneta.settings()
+        let settings = try await moneta.calendars.settings()
         try out.emit(settings, settings.map { "\($0.id)\t\($0.value)" })
     }
 }
@@ -198,7 +198,7 @@ struct FreeBusyCommand: AsyncParsableCommand {
 
     func run() async throws {
         let (zone, start, end) = try await window.resolve()
-        let busy = try await moneta.freeBusy(of: calendars, from: start, to: end)
+        let busy = try await moneta.findTime.freeBusy(of: calendars, from: start, to: end)
         try out.emit(busy, busy.lines(in: zone))
     }
 }
@@ -218,7 +218,7 @@ struct FindTime: AsyncParsableCommand {
 
     func run() async throws {
         let (zone, start, end) = try await window.resolve()
-        let times = try await moneta.findTime(of: calendars, from: start, to: end, length: length, hours: hours ?? .workday, days: Set(days), in: zone)
+        let times = try await moneta.findTime.slots(of: calendars, from: start, to: end, length: length, hours: hours ?? .workday, days: Set(days), in: zone)
         try out.emit(times, times.lines(in: zone))
     }
 }

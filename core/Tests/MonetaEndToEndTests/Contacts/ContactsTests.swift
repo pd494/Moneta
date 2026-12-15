@@ -23,7 +23,7 @@ struct ContactsTests {
     }
 
     func found(_ text: String, photoSize: Int? = nil) async throws -> [Contact] {
-        try await google.moneta.contacts(matching: text, photoSize: photoSize)
+        try await google.moneta.contacts.search(text, photoSize: photoSize)
     }
 
     @Test func searchMatchesGoogleWithSavedContactsFirst() async throws {
@@ -31,7 +31,7 @@ struct ContactsTests {
         let person = (connections["connections"] as? [Object])?.first
         let address = try #require((person?["emailAddresses"] as? [Object])?.first?["value"] as? String)
         for text in [String(address.prefix(4)), address.uppercased()] {
-            let query = "query=\(google.moneta.segment(text))&readMask=names,emailAddresses&pageSize=30"
+            let query = "query=\(segment(text))&readMask=names,emailAddresses&pageSize=30"
             let saved = try await emails("people:searchContacts?\(query)")
             let result = try await found(text).map { $0.email.lowercased() }
             #expect(result.contains(address.lowercased()))

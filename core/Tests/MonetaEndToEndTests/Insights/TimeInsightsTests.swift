@@ -25,9 +25,9 @@ struct InsightsEndToEndTests {
             let declined = try await meeting("declined", "2041-03-04 15:00", "2041-03-04 16:00", [testCalendar, "ann@example.com"])
             _ = try await meeting("pending", "2041-03-04 17:00", "2041-03-04 19:00", [testCalendar, "ann@example.com"])
             _ = try await meeting("spring", "2041-03-09 23:00", "2041-03-10 05:00", ["sam@example.com"])
-            _ = try await google.moneta.respond(to: declined.id, in: testCalendar, .declined)
+            _ = try await google.moneta.events.respond(to: declined.id, in: testCalendar, .declined)
 
-            let result = try await google.moneta.insights(in: [testCalendar], from: at("2041-03-04", la), to: at("2041-03-10 03:00", la), zone: zone)
+            let result = try await google.moneta.insights.report(in: [testCalendar], from: at("2041-03-04", la), to: at("2041-03-10 03:00", la), zone: zone)
             #expect(result.meetingHours == 6)
             #expect(result.oneOnOneHours == 4.5)
             #expect(result.groupHours == 1.5)
@@ -36,7 +36,7 @@ struct InsightsEndToEndTests {
             #expect(result.people.map(\.name) == ["sam@example.com", "kim@example.com", "lee@example.com"])
             #expect(result.people.map(\.hours) == [4.5, 2, 2])
 
-            let entry = try await google.get("users/me/calendarList/\(google.moneta.segment(testCalendar))")
+            let entry = try await google.get("users/me/calendarList/\(segment(testCalendar))")
             let palette = try await google.get("colors")
             #expect(result.colors.map(\.name) == [value(entry, "backgroundColor"), value(palette, "event", "5", "background")])
             #expect(result.colors.map(\.hours) == [5, 1.5])

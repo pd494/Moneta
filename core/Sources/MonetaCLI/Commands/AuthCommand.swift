@@ -15,7 +15,7 @@ struct Auth: AsyncParsableCommand {
         @Flag(help: "Print the sign-in URL instead of opening a browser.") var noOpen = false
 
         func run() async throws {
-            let accounts = try await moneta.signIn { [noOpen] in show($0, open: !noOpen) }
+            let accounts = try await moneta.backend.signIn { [noOpen] in show($0, open: !noOpen) }
             try out.emit(accounts, accounts.map(\.line))
         }
     }
@@ -25,7 +25,7 @@ struct Auth: AsyncParsableCommand {
         @Flag(help: "End every session of this user.") var all = false
 
         func run() async throws {
-            try await moneta.signOut(everywhere: all)
+            try await moneta.backend.signOut(everywhere: all)
             try out.emit(["signedIn": false], ["signed out"])
         }
     }
@@ -36,7 +36,7 @@ struct Auth: AsyncParsableCommand {
         func run() async throws {
             var signedIn = true
             do {
-                _ = try await moneta.accounts()
+                _ = try await moneta.backend.accounts()
             } catch let error as HTTPError where error.status == 401 {
                 signedIn = false
             }
@@ -54,7 +54,7 @@ struct Accounts: AsyncParsableCommand {
         @OptionGroup var out: Output
 
         func run() async throws {
-            let accounts = try await moneta.accounts()
+            let accounts = try await moneta.backend.accounts()
             try out.emit(accounts, accounts.map(\.line))
         }
     }
@@ -65,7 +65,7 @@ struct Accounts: AsyncParsableCommand {
         @Flag(help: "Print the link URL instead of opening a browser.") var noOpen = false
 
         func run() async throws {
-            let account = try await moneta.link(kind) { [noOpen] in show($0, open: !noOpen) }
+            let account = try await moneta.backend.link(kind) { [noOpen] in show($0, open: !noOpen) }
             try out.emit(account, ["linked \(account.line)"])
         }
     }

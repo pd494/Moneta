@@ -16,7 +16,7 @@ struct Issues: AsyncParsableCommand {
         @Option var state: Issue.Filter = .open
 
         func run() async throws {
-            let issues = try await moneta.searchIssues(text, state: state)
+            let issues = try await moneta.issues.search(text, state: state)
             try out.emit(issues, issues.map(\.line))
         }
     }
@@ -26,7 +26,7 @@ struct Issues: AsyncParsableCommand {
         @Argument(help: "owner/repo#12, ENG-42 or a GitHub or Linear URL.") var issue: Issue.Reference
 
         func run() async throws {
-            let issue = try await moneta.issue(issue)
+            let issue = try await moneta.issues.issue(issue)
             try out.emit(issue, [issue.line])
         }
     }
@@ -36,7 +36,7 @@ struct Issues: AsyncParsableCommand {
         @Argument var issue: Issue.Reference
 
         func run() async throws {
-            let issue = try await moneta.issue(issue, open: false)
+            let issue = try await moneta.todos.setIssue(issue, open: false)
             try out.emit(issue, ["closed \(issue.line)"])
         }
     }
@@ -46,7 +46,7 @@ struct Issues: AsyncParsableCommand {
         @Argument var issue: Issue.Reference
 
         func run() async throws {
-            let issue = try await moneta.issue(issue, open: true)
+            let issue = try await moneta.todos.setIssue(issue, open: true)
             try out.emit(issue, ["reopened \(issue.line)"])
         }
     }
@@ -58,8 +58,8 @@ struct Issues: AsyncParsableCommand {
         @Option(help: "A list name or id.") var list = "inbox"
 
         func run() async throws {
-            let todo = try await moneta.importIssue(try await moneta.issue(issue), into: list)
-            try out.emit(todo, ["imported\t\(todo.line)"])
+            let todo = try await moneta.todos.importIssue(try await moneta.issues.issue(issue), into: list)
+            try out.emit(todo, ["imported\t\(todo.line(in: .current))"])
         }
     }
 
@@ -70,7 +70,7 @@ struct Issues: AsyncParsableCommand {
         @Argument var issue: Issue.Reference
 
         func run() async throws {
-            try await block.schedule(try await moneta.importIssue(try await moneta.issue(issue)), out)
+            try await block.schedule(try await moneta.todos.importIssue(try await moneta.issues.issue(issue)), out)
         }
     }
 
@@ -80,8 +80,8 @@ struct Issues: AsyncParsableCommand {
         @Argument var issue: Issue.Reference
 
         func run() async throws {
-            let issue = try await moneta.issue(issue)
-            if let todo = try await moneta.todo(of: issue) { try await moneta.unblock([todo]) }
+            let issue = try await moneta.issues.issue(issue)
+            if let todo = try await moneta.todos.todo(of: issue) { try await moneta.timeBlocking.unblock([todo]) }
             try out.emit(["unscheduled": issue.id], ["unscheduled \(issue.id)"])
         }
     }

@@ -14,7 +14,7 @@ func allDay(_ day: String) -> String { #"{"date":"\#(day)"}"# }
 func shown(_ events: [Event], _ view: AgendaView, _ day: String, _ zone: TimeZone = losAngeles) -> [[String]] {
     let calendar = Calendar.gregorian(zone)
     let days = view.days(around: at(day, zone), in: calendar)
-    return bucket(events, into: days, calendar).map { $0.events.map(\.id) }
+    return Agenda.bucket(events, into: days, calendar).map { $0.events.map(\.id) }
 }
 
 @Test func aTimedEventAcrossMidnightShowsOnBothDays() throws {
@@ -79,7 +79,7 @@ func shown(_ events: [Event], _ view: AgendaView, _ day: String, _ zone: TimeZon
 
 @Test func aDayIsNamedByItsDateInTheViewZone() throws {
     let days = AgendaView.threeDay.days(around: at("2035-03-06", tokyo), in: Calendar.gregorian(tokyo))
-    #expect(bucket([], into: days, Calendar.gregorian(tokyo)).map(\.date) == ["2035-03-06", "2035-03-07", "2035-03-08"])
+    #expect(Agenda.bucket([], into: days, Calendar.gregorian(tokyo)).map(\.date) == ["2035-03-06", "2035-03-07", "2035-03-08"])
 }
 
 @Test(arguments: [(0, "2035-03-04"), (1, "2035-03-05"), (6, "2035-03-03")])
@@ -97,10 +97,10 @@ func aMonthShowsTheWholeWeeksThatCoverIt(weekStart: Int, first: String, count: I
 }
 
 @Test func watchReconnectsAfterANetworkDropOrAServerErrorOnly() {
-    #expect(reconnects(after: URLError(.networkConnectionLost)))
-    #expect(reconnects(after: HTTPError(503, "backend error", reason: "backendError", provider: "Google")))
-    #expect(reconnects(after: HTTPError(500, "internal")))
-    #expect(!reconnects(after: HTTPError(401, "signed out")))
-    #expect(!reconnects(after: HTTPError(404, "not found")))
-    #expect(!reconnects(after: CancellationError()))
+    #expect(LiveUpdates.reconnects(after: URLError(.networkConnectionLost)))
+    #expect(LiveUpdates.reconnects(after: HTTPError(503, "backend error", reason: "backendError", provider: "Google")))
+    #expect(LiveUpdates.reconnects(after: HTTPError(500, "internal")))
+    #expect(!LiveUpdates.reconnects(after: HTTPError(401, "signed out")))
+    #expect(!LiveUpdates.reconnects(after: HTTPError(404, "not found")))
+    #expect(!LiveUpdates.reconnects(after: CancellationError()))
 }

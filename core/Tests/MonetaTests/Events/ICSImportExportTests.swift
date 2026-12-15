@@ -32,7 +32,7 @@ let sample = """
     """
 
 @Test func readsTimedAllDayAndUTCEvents() throws {
-    let events = try parseICalendar(sample, defaultZone: losAngeles)
+    let events = try ICS(defaultZone: losAngeles).parse(sample)
     #expect(events.count == 3)
     #expect(events[0]["iCalUID"]?.string == "one@example.com")
     #expect(events[0]["summary"]?.string == "Standup, daily")
@@ -48,7 +48,7 @@ let sample = """
 
 @Test func aFloatingTimeUsesTheDefaultZoneAndADayWithoutEndLastsOneDay() throws {
     let text = "BEGIN:VEVENT\nUID:a\nDTSTART:20270601T120000\nEND:VEVENT\nBEGIN:VEVENT\nUID:b\nDTSTART;VALUE=DATE:20271231\nEND:VEVENT\n"
-    let events = try parseICalendar(text, defaultZone: losAngeles)
+    let events = try ICS(defaultZone: losAngeles).parse(text)
     #expect(events[0]["start"]?["timeZone"]?.string == "America/Los_Angeles")
     #expect(events[1]["end"]?["date"]?.string == "2028-01-01")
 }
@@ -61,11 +61,11 @@ let sample = """
         {"id":"b","summary":"Day","start":{"date":"2027-07-04"},"end":{"date":"2027-07-05"},"recurrence":["RRULE:FREQ=DAILY"]}]
         """
     let events = try decode([Event].self, json)
-    let text = try formatICalendar(events)
+    let text = try ICS.format(events)
     for line in text.components(separatedBy: "\r\n") { #expect(line.utf8.count <= 75) }
     #expect(text.contains("DTSTART;TZID=America/New_York:20270314T090000\r\n"))
     #expect(text.contains("DTSTART;VALUE=DATE:20270704\r\n"))
-    let read = try parseICalendar(text, defaultZone: losAngeles)
+    let read = try ICS(defaultZone: losAngeles).parse(text)
     #expect(read[0]["iCalUID"]?.string == "a@google.com")
     #expect(read[0]["summary"]?.string == events[0].summary)
     #expect(read[0]["start"]?["dateTime"]?.string == "2027-03-14T09:00:00")
@@ -75,7 +75,7 @@ let sample = """
 
 @Test func readsADurationAndARecurrenceID() throws {
     let text = "BEGIN:VEVENT\nUID:a\nRECURRENCE-ID;TZID=America/New_York:20270602T090000\nDTSTART:20270601T230000Z\nDURATION:P1DT1H30M\nEND:VEVENT\n"
-    let event = try parseICalendar(text, defaultZone: losAngeles)[0]
+    let event = try ICS(defaultZone: losAngeles).parse(text)[0]
     #expect(event["end"]?["dateTime"]?.string == "2027-06-03T00:30:00Z")
     #expect(event["start"]?["timeZone"]?.string == "UTC")
     #expect(event["originalStartTime"]?["dateTime"]?.string == "2027-06-02T09:00:00")
@@ -85,16 +85,16 @@ let sample = """
     let outlook = #"DTSTART;TZID="(UTC-05:00) Eastern Time (US & Canada)":20270601T090000"#
     let text = "BEGIN:VEVENT\nUID:a\nDTSTART:20270601T120000Z\nEND:VEVENT\nBEGIN:VEVENT\nUID:b\n\(outlook)\nEND:VEVENT\n"
     #expect {
-        try parseICalendar(text, defaultZone: losAngeles)
+        try ICS(defaultZone: losAngeles).parse(text)
     } throws: {
         ($0 as? HTTPError)?.message.contains(#""(UTC-05:00) Eastern Time (US & Canada)""#) == true
     }
     let exdate = "BEGIN:VEVENT\nUID:a\nDTSTART:20270601T120000Z\nEXDATE;TZID=Nowhere/Land:20270602T120000\nEND:VEVENT\n"
-    #expect(throws: HTTPError.self) { try parseICalendar(exdate, defaultZone: losAngeles) }
+    #expect(throws: HTTPError.self) { try ICS(defaultZone: losAngeles).parse(exdate) }
 }
 
 @Test func anEventWithoutAStartStopsTheFile() {
-    #expect(throws: HTTPError.self) { try parseICalendar("BEGIN:VEVENT\nUID:a\nSUMMARY:x\nEND:VEVENT\n", defaultZone: losAngeles) }
+    #expect(throws: HTTPError.self) { try ICS(defaultZone: losAngeles).parse("BEGIN:VEVENT\nUID:a\nSUMMARY:x\nEND:VEVENT\n") }
 }
 
 @Test func aCancelledInstanceStaysCancelled() throws {
@@ -107,7 +107,7 @@ let sample = """
         STATUS:CANCELLED
         END:VEVENT
         """
-    let events = try parseICalendar(text, defaultZone: losAngeles)
+    let events = try ICS(defaultZone: losAngeles).parse(text)
     #expect(events[0]["status"]?.string == "cancelled")
     #expect(events[0]["originalStartTime"]?["dateTime"]?.string == "2027-06-02T09:00:00")
 }
@@ -117,7 +117,7 @@ let sample = """
         [{"id":"a","iCalUID":"u\\u001b[2J\\nBEGIN:VEVENT\\u009b","recurrence":["RRULE:FREQ=DAILY\\u0007"],
         "start":{"dateTime":"2027-07-04T09:00:00-07:00","timeZone":"America/Los_Angeles"},"end":{"dateTime":"2027-07-04T10:00:00-07:00","timeZone":"America/Los_Angeles"}}]
         """
-    let text = try formatICalendar(try decode([Event].self, json))
+    let text = try ICS.format(try decode([Event].self, json))
     #expect(text.contains("UID:u[2JBEGIN:VEVENT\r\n"))
     #expect(text.contains("RRULE:FREQ=DAILY\r\n"))
     #expect(text.components(separatedBy: "BEGIN:VEVENT").count == 3)
@@ -146,7 +146,7 @@ let sample = """
         SUMMARY:Planning
         END:VEVENT
         """
-    let event = try parseICalendar(ics, defaultZone: losAngeles)[0]
+    let event = try ICS(defaultZone: losAngeles).parse(ics)[0]
     #expect(event["summary"]?.string == "Planning" && event["description"] == nil)
     #expect(event["organizer"] == nil)
     #expect(try text(event["attendees"]) == #"[{"displayName":"Sam","email":"sam@example.com","responseStatus":"accepted"},{"email":"pat@example.com","optional":true,"responseStatus":"needsAction"}]"#)
@@ -160,18 +160,18 @@ let sample = """
         "reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":10},{"method":"email","minutes":1440}]}},
         {"id":"d","summary":"Default","start":{"date":"2027-03-15"},"end":{"date":"2027-03-16"},"reminders":{"useDefault":true}}]
         """
-    let ics = try formatICalendar(try decode([Event].self, json)).replacingOccurrences(of: "\r\n ", with: "")
+    let ics = try ICS.format(try decode([Event].self, json)).replacingOccurrences(of: "\r\n ", with: "")
     #expect(ics.contains("BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Reminders\r\nTRIGGER:-PT10M\r\nEND:VALARM\r\n"))
     #expect(ics.contains("BEGIN:VALARM\r\nACTION:EMAIL\r\nDESCRIPTION:Reminders\r\nSUMMARY:Reminders\r\nTRIGGER:-PT1440M\r\nEND:VALARM\r\n"))
     #expect(ics.components(separatedBy: "BEGIN:VALARM").count == 3)
-    let read = try parseICalendar(ics, defaultZone: losAngeles)
+    let read = try ICS(defaultZone: losAngeles).parse(ics)
     #expect(try text(read[0]["reminders"]) == #"{"overrides":[{"method":"popup","minutes":10},{"method":"email","minutes":1440}],"useDefault":false}"#)
     #expect(read[1]["reminders"] == nil)
 }
 
 private func reminders(_ alarms: [String], start: String = "DTSTART:20270601T120000Z\nDTEND:20270601T130000Z") throws -> String? {
     let body = alarms.map { "BEGIN:VALARM\nTRIGGER\($0)\nEND:VALARM\n" }.joined()
-    let event = try parseICalendar("BEGIN:VEVENT\nUID:a\n\(start)\n\(body)END:VEVENT\n", defaultZone: losAngeles)[0]
+    let event = try ICS(defaultZone: losAngeles).parse("BEGIN:VEVENT\nUID:a\n\(start)\n\(body)END:VEVENT\n")[0]
     return try event["reminders"].map { try text($0) }
 }
 
@@ -202,7 +202,7 @@ private func reminders(_ alarms: [String], start: String = "DTSTART:20270601T120
         RRULE:FREQ=DAILY
         END:VEVENT
         """
-    let events = try parseICalendar(text, defaultZone: losAngeles)
+    let events = try ICS(defaultZone: losAngeles).parse(text)
     #expect(events.map { $0["originalStartTime"] == nil } == [true, false])
 }
 
@@ -212,7 +212,7 @@ private func reminders(_ alarms: [String], start: String = "DTSTART:20270601T120
         {"id":"b","start":{"dateTime":"2027-03-20T13:00:00Z","timeZone":"Asia/Kolkata"},"end":{"dateTime":"2027-03-20T14:00:00Z","timeZone":"Asia/Kolkata"}},
         {"id":"c","start":{"dateTime":"2027-03-21T13:00:00Z"},"end":{"dateTime":"2027-03-21T14:00:00Z"}}]
         """
-    let ics = try formatICalendar(try decode([Event].self, json))
+    let ics = try ICS.format(try decode([Event].self, json))
     let newYork = """
         BEGIN:VTIMEZONE\r
         TZID:America/New_York\r
@@ -237,5 +237,5 @@ private func reminders(_ alarms: [String], start: String = "DTSTART:20270601T120
     let zonesEnd = try #require(ics.range(of: "END:VTIMEZONE"))
     let firstEvent = try #require(ics.range(of: "BEGIN:VEVENT"))
     #expect(zonesEnd.lowerBound < firstEvent.lowerBound)
-    #expect(try parseICalendar(ics, defaultZone: losAngeles).count == 3)
+    #expect(try ICS(defaultZone: losAngeles).parse(ics).count == 3)
 }

@@ -14,11 +14,11 @@ struct CaptureTests {
     }
 
     func captured(_ text: String, as kind: Capture.Kind? = nil, in zone: TimeZone) async throws -> Capture {
-        try await google.moneta.capture(text, as: kind, in: zone)
+        try await google.moneta.capture.parse(text, as: kind, in: zone)
     }
 
     func write(_ capture: Capture, in zone: TimeZone, then check: (Object) async throws -> Void) async throws {
-        let event = try await google.moneta.createEvent(in: testCalendar, capture.event(in: zone))
+        let event = try await google.moneta.events.create(in: testCalendar, capture.event(in: zone))
         let path = google.eventPath(event.id)
         do {
             try await check(try await google.event(event.id, zone: zone.identifier))
@@ -40,9 +40,9 @@ struct CaptureTests {
             #expect(value(stored, "end", "dateTime") == "2037-03-02T14:30:00-05:00")
             #expect(stored["recurrence"] as? [String] == ["RRULE:FREQ=WEEKLY"])
             #expect(stored["attendees"] == nil)
-            let id = google.moneta.segment(try #require(stored["id"] as? String))
+            let id = segment(try #require(stored["id"] as? String))
             let window = "timeMin=2037-03-09T00:00:00Z&timeMax=2037-03-10T00:00:00Z&timeZone=America/New_York"
-            let instances = try await google.items("calendars/\(google.moneta.segment(testCalendar))/events/\(id)/instances?\(window)")
+            let instances = try await google.items("calendars/\(segment(testCalendar))/events/\(id)/instances?\(window)")
             #expect(instances.count == 1)
             #expect(value(instances[0], "start", "dateTime") == "2037-03-09T14:00:00-04:00")
         }
@@ -94,20 +94,20 @@ struct CaptureTests {
     }
 
     @Test func aTodoSentenceIsStoredWithItsFields() async throws {
-        let capture = try await google.moneta.capture("capture e2e todo March 9 2037 for 20m !low", in: ny)
+        let capture = try await google.moneta.capture.parse("capture e2e todo March 9 2037 for 20m !low", in: ny)
         #expect(capture.kind == .todo)
-        let added = try await google.moneta.addTodo(capture.todo)
+        let added = try await google.moneta.todos.add(capture.todo)
         do {
-            let todo = try await google.moneta.todo(added.id)
+            let todo = try await google.moneta.todos.todo(added.id)
             #expect(todo.title == "capture e2e todo")
             #expect(todo.estimateMinutes == 20)
             #expect(todo.priority == .low)
             #expect(todo.due?.text(in: ny) == "2037-03-09")
         } catch {
-            try? await google.moneta.deleteTodo(added.id)
+            try? await google.moneta.todos.delete(added.id)
             throw error
         }
-        try await google.moneta.deleteTodo(added.id)
+        try await google.moneta.todos.delete(added.id)
     }
 
     @Test func aNameThatMatchesOneContactIsTheGuestTheCliWouldAdd() async throws {
@@ -121,8 +121,8 @@ struct CaptureTests {
         }
         var chosen: Contact?
         for contact in contacts {
-            guard let name = contact.name, name.contains(" "), personNames(in: "coffee with \(name)") == [name] else { continue }
-            if guest(named: name, among: contacts)?.email == contact.email {
+            guard let name = contact.name, name.contains(" "), SentenceCapture.personNames(in: "coffee with \(name)") == [name] else { continue }
+            if SentenceCapture.guest(named: name, among: contacts)?.email == contact.email {
                 chosen = contact
                 break
             }

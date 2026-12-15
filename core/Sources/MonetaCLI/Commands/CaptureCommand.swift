@@ -18,7 +18,7 @@ struct CaptureCommand: AsyncParsableCommand {
 
     func run() async throws {
         let zone = try await chosenOrGoogleZone(timeZone)
-        let capture = try await moneta.capture(text, as: kind, in: zone)
+        let capture = try await moneta.capture.parse(text, as: kind, in: zone)
         let lines = capture.lines(calendar: calendar, in: zone)
         if dryRun {
             try out.emit(capture, lines)
@@ -27,10 +27,10 @@ struct CaptureCommand: AsyncParsableCommand {
         if !out.json { lines.forEach { print(textLine("parsed\t\($0)")) } }
         switch capture.kind {
         case .event:
-            let event = try await moneta.createEvent(in: calendar, capture.event(in: zone))
+            let event = try await moneta.events.create(in: calendar, capture.event(in: zone))
             try out.emit(event, ["added\t" + event.line(in: zone)])
         case .todo:
-            let todo = try await moneta.addTodo(capture.todo)
+            let todo = try await moneta.todos.add(capture.todo)
             try out.emit(todo, ["added\t\(todo.line(in: zone))"])
         }
     }
