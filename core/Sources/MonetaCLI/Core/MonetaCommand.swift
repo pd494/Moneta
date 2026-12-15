@@ -13,7 +13,7 @@ struct Root: AsyncParsableCommand {
 
 func chosenOrGoogleZone(_ chosen: TimeZone?) async throws -> TimeZone {
     if let chosen { return chosen }
-    return try await moneta.timeZone()
+    return try await moneta.calendars.timeZone()
 }
 
 func date(_ text: String, in zone: TimeZone, now: Date = .now) async throws -> Date {

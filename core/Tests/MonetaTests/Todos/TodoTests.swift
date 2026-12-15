@@ -127,30 +127,30 @@ private func key(_ value: Int) -> String {
 
 @Test func placingAfterAnItemUsesTheGapAfterIt() async throws {
     let items = [("a", key(10)), ("b", key(50)), ("c", key(90))]
-    #expect(order(items + [("x", "")], applying: try orderKeys(placing: ["x"], after: "a", among: items)) == ["a", "x", "b", "c"])
-    #expect(order(items, applying: try orderKeys(placing: ["c"], after: nil, among: items)) == ["c", "a", "b"])
-    #expect(order(items, applying: try orderKeys(placing: ["a"], after: "c", among: items)) == ["b", "c", "a"])
-    #expect(try orderKeys(placing: ["x"], after: "a", among: items).count == 1)
-    #expect(throws: HTTPError.self) { try orderKeys(placing: ["a"], after: "zz", among: items) }
-    #expect(try orderKeys(placing: ["c"], after: nil, among: items).values.allSatisfy { !$0.hasPrefix("-") })
+    #expect(order(items + [("x", "")], applying: try Todos.orderKeys(placing: ["x"], after: "a", among: items)) == ["a", "x", "b", "c"])
+    #expect(order(items, applying: try Todos.orderKeys(placing: ["c"], after: nil, among: items)) == ["c", "a", "b"])
+    #expect(order(items, applying: try Todos.orderKeys(placing: ["a"], after: "c", among: items)) == ["b", "c", "a"])
+    #expect(try Todos.orderKeys(placing: ["x"], after: "a", among: items).count == 1)
+    #expect(throws: HTTPError.self) { try Todos.orderKeys(placing: ["a"], after: "zz", among: items) }
+    #expect(try Todos.orderKeys(placing: ["c"], after: nil, among: items).values.allSatisfy { !$0.hasPrefix("-") })
 }
 
 @Test func placingAfterAnItemWorksWhenKeysTie() async throws {
     let items = [("a", key(5)), ("b", key(5)), ("c", key(5)), ("d", key(9))]
-    #expect(order(items + [("x", "")], applying: try orderKeys(placing: ["x"], after: "a", among: items)) == ["a", "x", "b", "c", "d"])
-    #expect(order(items + [("x", "")], applying: try orderKeys(placing: ["x"], after: "b", among: items)) == ["a", "b", "x", "c", "d"])
-    #expect(order(items + [("x", "")], applying: try orderKeys(placing: ["x"], after: "c", among: items)) == ["a", "b", "c", "x", "d"])
-    #expect(order(items, applying: try orderKeys(placing: ["c"], after: nil, among: items)) == ["c", "a", "b", "d"])
-    #expect(order(items, applying: try orderKeys(placing: ["a"], after: "b", among: items)) == ["b", "a", "c", "d"])
+    #expect(order(items + [("x", "")], applying: try Todos.orderKeys(placing: ["x"], after: "a", among: items)) == ["a", "x", "b", "c", "d"])
+    #expect(order(items + [("x", "")], applying: try Todos.orderKeys(placing: ["x"], after: "b", among: items)) == ["a", "b", "x", "c", "d"])
+    #expect(order(items + [("x", "")], applying: try Todos.orderKeys(placing: ["x"], after: "c", among: items)) == ["a", "b", "c", "x", "d"])
+    #expect(order(items, applying: try Todos.orderKeys(placing: ["c"], after: nil, among: items)) == ["c", "a", "b", "d"])
+    #expect(order(items, applying: try Todos.orderKeys(placing: ["a"], after: "b", among: items)) == ["b", "a", "c", "d"])
 }
 
 @Test func aKeyThatIsNotANumberGetsTheItemsRekeyed() async throws {
     let items = [("a", "a0"), ("b", key(5)), ("c", key(9))]
     let placed = items + [("x", "")]
-    #expect(order(placed, applying: try orderKeys(placing: ["x"], after: "c", among: items)) == ["b", "c", "x", "a"])
-    #expect(order(placed, applying: try orderKeys(placing: ["x"], after: "a", among: items)) == ["b", "c", "a", "x"])
-    #expect(order(placed, applying: try orderKeys(placing: ["x"], after: nil, among: items)) == ["x", "b", "c", "a"])
-    #expect(order(items, applying: try orderKeys(placing: ["a"], after: "b", among: items)) == ["b", "a", "c"])
+    #expect(order(placed, applying: try Todos.orderKeys(placing: ["x"], after: "c", among: items)) == ["b", "c", "x", "a"])
+    #expect(order(placed, applying: try Todos.orderKeys(placing: ["x"], after: "a", among: items)) == ["b", "c", "a", "x"])
+    #expect(order(placed, applying: try Todos.orderKeys(placing: ["x"], after: nil, among: items)) == ["x", "b", "c", "a"])
+    #expect(order(items, applying: try Todos.orderKeys(placing: ["a"], after: "b", among: items)) == ["b", "a", "c"])
 }
 
 @Test func placingSeveralItemsKeepsThemTogetherAfterOne() async throws {
@@ -159,9 +159,9 @@ private func key(_ value: Int) -> String {
     let wide = [("a", key(base)), ("b", key(base + 1 << 40)), ("c", key(base + 1 << 41))]
     for items in [tight, wide] {
         let placed = items + [("x", ""), ("y", ""), ("z", "")]
-        #expect(order(placed, applying: try orderKeys(placing: ["x", "y", "z"], after: "a", among: items)) == ["a", "x", "y", "z", "b", "c"])
-        #expect(order(placed, applying: try orderKeys(placing: ["x", "y", "z"], after: nil, among: items)) == ["x", "y", "z", "a", "b", "c"])
-        #expect(order(placed, applying: try orderKeys(placing: ["x", "y", "z"], after: "c", among: items)) == ["a", "b", "c", "x", "y", "z"])
+        #expect(order(placed, applying: try Todos.orderKeys(placing: ["x", "y", "z"], after: "a", among: items)) == ["a", "x", "y", "z", "b", "c"])
+        #expect(order(placed, applying: try Todos.orderKeys(placing: ["x", "y", "z"], after: nil, among: items)) == ["x", "y", "z", "a", "b", "c"])
+        #expect(order(placed, applying: try Todos.orderKeys(placing: ["x", "y", "z"], after: "c", among: items)) == ["a", "b", "c", "x", "y", "z"])
     }
 }
 
@@ -172,7 +172,7 @@ private func key(_ value: Int) -> String {
         let id = "n\(step)"
         items.append((id, ""))
         expected.insert(id, at: 1)
-        for (moved, key) in try orderKeys(placing: [id], after: "first", among: items) { items[items.firstIndex { $0.id == moved }!].orderKey = key }
+        for (moved, key) in try Todos.orderKeys(placing: [id], after: "first", among: items) { items[items.firstIndex { $0.id == moved }!].orderKey = key }
         #expect(order(items, applying: [:]) == expected)
     }
     #expect(Set(items.map(\.orderKey)).count == items.count)
@@ -352,16 +352,16 @@ func repeatPhrasesAreCaptured(text: String, title: String, rule: String) async t
 }
 
 @Test func anEstimateIsOneMinuteTo24Hours() async throws {
-    try validate(try #require(await parse("long haul for 24h")))
-    try validate(try #require(await parse("long haul for 1440m")))
+    try try #require(await parse("long haul for 24h")).validate()
+    try try #require(await parse("long haul for 1440m")).validate()
     for text in ["long haul for 25h", "long haul for 1441 minutes", "long haul for 9999h"] {
         let todo = try #require(await parse(text))
-        #expect { try validate(todo) } throws: { ($0 as? HTTPError)?.message == "an estimate is 1 minute to 24 hours" }
+        #expect { try todo.validate() } throws: { ($0 as? HTTPError)?.message == "an estimate is 1 minute to 24 hours" }
     }
     for minutes in [0, -30] {
         var todo = Todo(title: "x")
         todo.estimateMinutes = minutes
-        #expect(throws: HTTPError.self) { try validate(todo) }
+        #expect(throws: HTTPError.self) { try todo.validate() }
     }
 }
 

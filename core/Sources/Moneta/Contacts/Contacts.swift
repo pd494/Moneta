@@ -41,13 +41,20 @@ private struct Matches: Decodable {
     let people: [Person]?
 }
 
-extension Moneta {
-    package func contacts(matching text: String, photoSize: Int? = nil) async throws -> [Contact] {
+package actor Contacts {
+    private let google: Google
+    private var warm = false
+
+    init(google: Google) {
+        self.google = google
+    }
+
+    package func search(_ text: String, photoSize: Int? = nil) async throws -> [Contact] {
         let mine = "people:searchContacts?sources=READ_SOURCE_TYPE_PROFILE&sources=READ_SOURCE_TYPE_CONTACT"
         let directory = "people:searchDirectoryPeople?sources=DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_CONTACT"
-        if !contactsWarm {
+        if !warm {
             for path in [mine, "otherContacts:search"] { _ = try await people(path, for: "") }
-            contactsWarm = true
+            warm = true
         }
         async let saved = people(mine, for: text)
         async let shared = people(directory, for: text)
@@ -74,7 +81,7 @@ extension Moneta {
 
     private func people(_ path: String, for text: String) async throws -> [Person] {
         let query = ["query": text, "readMask": "names,emailAddresses,photos", "pageSize": "30"]
-        let matches = try await google("GET", path, query: query, base: "https://people.googleapis.com/v1/", as: Matches.self)
+        let matches = try await google.request("GET", path, query: query, base: "https://people.googleapis.com/v1/", as: Matches.self)
         return matches.people ?? matches.results?.map(\.person) ?? []
     }
 }

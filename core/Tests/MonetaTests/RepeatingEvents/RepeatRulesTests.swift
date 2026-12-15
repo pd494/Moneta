@@ -11,7 +11,7 @@ func place(_ text: String, _ zone: TimeZone = losAngeles, allDay: Bool = false) 
 }
 
 func onRule(_ rule: String, _ date: Date, from placement: Placement) -> Bool {
-    ruleSlots(rule, from: placement, through: date).last == date
+    RepeatRules(lines: [rule], placement: placement).slots(of: rule, through: date).last == date
 }
 
 func edited(
@@ -19,7 +19,7 @@ func edited(
 ) throws -> (lines: [String], start: Date) {
     var edit = EventEdit()
     configure(&edit)
-    return try editRules(lines, from: old, to: new ?? old, edit)
+    return try RepeatRules(lines: lines, placement: old).edited(to: new ?? old, edit)
 }
 
 @Test(arguments: [
@@ -137,7 +137,7 @@ func movingTheStartShiftsWeekdaysMonthDaysAndMonths(rule: String, from: String, 
         "RRULE:FREQ=DAILY", "EXDATE;TZID=America/New_York:20310308T023000,20310309T023000", "EXDATE:20310310T093000Z", "EXDATE;VALUE=DATE:20310311",
     ]
     #expect(
-        dateLines("EXDATE", in: lines, zone: losAngeles)
+        RepeatRules.dateLines("EXDATE", in: lines, zone: losAngeles)
             == [at("2031-03-08 02:30", newYork), at("2031-03-09 02:30", newYork), at("2031-03-10 02:30", losAngeles), at("2031-03-11", losAngeles)])
 }
 
@@ -242,7 +242,7 @@ func draggingAnInstanceShiftsTheRuleByTheWeekOrDayOfTheDrop(
 @Test func shiftingToAnotherZoneAcrossDSTKeepsTheTargetWallClock() {
     let seriesStart = at("2048-03-06 09:00", newYork)
     let slot = at("2048-03-11 09:00", newYork)
-    let moved = shifted(seriesStart, from: slot, in: newYork, to: at("2048-03-11 09:00", london), in: london)
+    let moved = RepeatRules.shifted(seriesStart, from: slot, in: newYork, to: at("2048-03-11 09:00", london), in: london)
     #expect(moved == at("2048-03-06 09:00", london))
 }
 
@@ -264,7 +264,7 @@ func draggingAnInstanceShiftsTheRuleByTheWeekOrDayOfTheDrop(
         "attendees": .array([["email": .string("a@example.com")], ["email": .string("b@example.com")]]),
         "guestsCanModify": .bool(true),
     ]
-    let diff = overrides(of: item, from: master)
+    let diff = RepeatingEvents.overrides(of: item, from: master)
     #expect(diff["summary"] == nil)
     #expect(diff["description"] == .null)
     #expect(diff["colorId"] == .string("5"))
@@ -288,7 +288,7 @@ func draggingAnInstanceShiftsTheRuleByTheWeekOrDayOfTheDrop(
             ["email": .string("b@example.com"), "optional": .bool(true), "responseStatus": .string("tentative"), "comment": .string("maybe")],
         ]),
     ]
-    let diff = overrides(of: added, from: master)
+    let diff = RepeatingEvents.overrides(of: added, from: master)
     #expect(
         diff["attendees"] == .array([
             ["email": .string("a@example.com"), "displayName": .string("A")],
@@ -300,7 +300,7 @@ func draggingAnInstanceShiftsTheRuleByTheWeekOrDayOfTheDrop(
             ["email": .string("a@example.com"), "displayName": .string("A"), "responseStatus": .string("accepted")],
         ]),
     ]
-    #expect(overrides(of: rsvpOnly, from: master)["attendees"] == nil)
+    #expect(RepeatingEvents.overrides(of: rsvpOnly, from: master)["attendees"] == nil)
 }
 
 @Test func clonedMasterStripsGuestResponseStatus() {
@@ -313,7 +313,7 @@ func draggingAnInstanceShiftsTheRuleByTheWeekOrDayOfTheDrop(
             ["email": .string("b@example.com"), "optional": .bool(true), "responseStatus": .string("declined")],
         ]),
     ]
-    let cloned = clonedMaster(raw, start: ["date": .string("2056-05-05")], end: ["date": .string("2056-05-06")], recurrence: .array([]))
+    let cloned = RepeatingEvents.clonedMaster(raw, start: ["date": .string("2056-05-05")], end: ["date": .string("2056-05-06")], recurrence: .array([]))
     #expect(cloned["id"] == nil)
     #expect(cloned["iCalUID"] == nil)
     #expect(
@@ -370,7 +370,7 @@ func aRuleMatchesTheDatesGoogleShows(rule: String, start: String, on: [String], 
     let movedBefore = try item("s_4", start: "2061-01-07T17:00:00Z", original: "2061-01-15T17:00:00Z")
     let cancelled = try item("s_3", start: "2061-01-07T17:00:00Z", original: "2061-01-07T17:00:00Z", status: "cancelled")
     let slot = at("2061-01-10 09:00", losAngeles)
-    let result = earlierInstances(before: slot, from: [normal, movedBefore], exceptions: [normal, movedPast, movedBefore, cancelled], in: losAngeles)
+    let result = Events.earlierInstances(before: slot, from: [normal, movedBefore], exceptions: [normal, movedPast, movedBefore, cancelled], in: losAngeles)
     #expect(result.map(\.id) == ["s_1", "s_2"])
 }
 
@@ -399,7 +399,7 @@ func aRuleMatchesTheDatesGoogleShows(rule: String, start: String, on: [String], 
         "RDATE",
     ]
     #expect(
-        dateLines("RDATE", in: lines, zone: losAngeles)
+        RepeatRules.dateLines("RDATE", in: lines, zone: losAngeles)
             == [at("2063-01-05 09:00", losAngeles), at("2063-01-06 09:00", losAngeles), at("2063-01-07 09:00", losAngeles)])
 }
 
@@ -413,7 +413,7 @@ func aRuleMatchesTheDatesGoogleShows(rule: String, start: String, on: [String], 
             $0.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20670312T103000Z"]
         }
     }
-    #expect(shifted(p.start, from: at("2067-03-13 03:30", losAngeles), in: losAngeles,
+    #expect(RepeatRules.shifted(p.start, from: at("2067-03-13 03:30", losAngeles), in: losAngeles,
                     to: at("2067-03-13 04:30", losAngeles), in: losAngeles) == at("2067-03-11 04:30", losAngeles))
 }
 
@@ -446,14 +446,14 @@ func aRuleMatchesTheDatesGoogleShows(rule: String, start: String, on: [String], 
     let current = try decode(Event.self, json)
     var edit = EventEdit()
     edit.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=SU"]
-    let result = try times(of: edit, current: current, userZone: losAngeles, defaultLength: 30)
+    let result = try edit.times(current: current, userZone: losAngeles, defaultLength: 30)
     #expect(result.start["dateTime"]?.string == "2026-03-08T09:30:00Z")
     #expect(result.end["dateTime"]?.string == "2026-03-08T11:30:00Z")
 }
 
 @Test func splittingOnTheSecondRulePreservesBothCounts() throws {
     let rules = ["RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=4", "RRULE:FREQ=WEEKLY;BYDAY=WE;COUNT=5"]
-    let split = try splitRules(rules, from: place("2031-01-06 09:00"), at: at("2031-01-15 09:00", losAngeles), cancelled: [], moving: false)
+    let split = try RepeatRules(lines: rules, placement: place("2031-01-06 09:00")).split(at: at("2031-01-15 09:00", losAngeles), cancelled: [], moving: false)
     #expect(split.earlier == ["RRULE:FREQ=WEEKLY;UNTIL=20310115T165959Z;BYDAY=MO", "RRULE:FREQ=WEEKLY;UNTIL=20310115T165959Z;BYDAY=WE"])
     #expect(split.following == ["RRULE:FREQ=WEEKLY;COUNT=2;BYDAY=MO", "RRULE:FREQ=WEEKLY;COUNT=4;BYDAY=WE"])
 }

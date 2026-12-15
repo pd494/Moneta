@@ -1,0 +1,303 @@
+import Foundation
+
+package struct Events: Sendable {
+    let google: Google
+    let calendars: Calendars
+
+    var repeating: RepeatingEvents { RepeatingEvents(events: self) }
+
+    package func list(in chosen: [String], from: Date? = nil, to: Date? = nil, matching text: String? = nil, shared: String? = nil, deleted: Bool = false, showDeclined: Bool = true
+    ) async throws -> [Event] {
+        var ids: [String] = []
+        for id in chosen where !ids.contains(id) { ids.append(id) }
+        if ids.isEmpty {
+            for entry in try await calendars.list() where entry.selected == true { ids.append(entry.id) }
+        }
+        var query = ["maxResults": "2500"]
+        if let from { query["timeMin"] = from.formatted(.iso8601) }
+        if let to { query["timeMax"] = to.formatted(.iso8601) }
+        if from != nil || to != nil { query["singleEvents"] = "true" }
+        if let text { query["q"] = text }
+        if let shared { query["sharedExtendedProperty"] = shared }
+        if deleted { query["showDeleted"] = "true" }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var found: [Event] = []
+        for id in ids {
+            for item in try await google.list("calendars/\(segment(id))/events", query: query, as: JSON.self) {
+                if item["status"]?.string == "cancelled", !deleted { continue }
+                var event = try decoder.decode(Event.self, from: JSONEncoder().encode(item))
+                if !showDeclined, event.declined { continue }
+                event.calendar = id
+                found.append(event)
+            }
+        }
+        let zone = try await calendars.timeZone()
+        found.sort { $0.start.instant(in: zone) < $1.start.instant(in: zone) }
+        return found
+    }
+
+    package func event(_ id: String, in calendar: String) async throws -> Event {
+        try await call("GET", calendar, "/\(segment(id))")
+    }
+
+    package func meetLink(of id: String, in calendar: String) async throws -> String {
+        guard let link = try await live(id, in: calendar).videoLink else { throw HTTPError(404, "the event has no video link") }
+        return link
+    }
+
+    package func create(in calendar: String, _ edit: EventEdit) async throws -> Event {
+        try await call("POST", calendar, body: .object(try await eventFields(of: edit.creating, current: nil)), write: true, notify: edit.notify)
+    }
+
+    package func restore(_ id: String, in calendar: String) async throws -> Event {
+        var target = id
+        if let series = try await event(id, in: calendar).recurringEventId, try await event(series, in: calendar).status == "cancelled" { target = series }
+        return try await update(target, in: calendar, fields: ["status": .string("confirmed")], notify: .none)
+    }
+
+    package func duplicate(_ id: String, in calendar: String, to destination: String? = nil, notify: Notify = .none) async throws -> Event {
+        let source = try await google.request("GET", "calendars/\(segment(calendar))/events/\(segment(id))", as: [String: JSON].self)
+        if source["status"]?.string == "cancelled" { throw HTTPError(410, "the event was deleted", reason: "deleted") }
+        return try await call("POST", destination ?? calendar, body: .object(Self.duplicated(source)), write: true, notify: notify)
+    }
+
+    package func quickAdd(_ text: String, in calendar: String, _ edit: EventEdit) async throws -> Event {
+        let added = try await call("POST", calendar, "/quickAdd", query: ["text": text], write: true)
+        var edit = edit
+        if let zone = edit.startZone, edit.start == nil, let from = added.start.zone {
+            let wall = Calendar.gregorian(from).dateComponents([.year, .month, .day, .hour, .minute], from: added.start.instant(in: from))
+            edit.start = Calendar.gregorian(zone).date(from: wall)
+        }
+        return try await patch(added, in: calendar, edit)
+    }
+
+    package func edit(_ id: String, in calendar: String, scope: Scope = .this, _ edit: EventEdit) async throws -> Event {
+        let instance = try await live(id, in: calendar)
+        guard let seriesID = instance.recurringEventId else {
+            if scope == .this { return try await patch(instance, in: calendar, edit) }
+            return try await repeating.applyToSeries(edit, dragged: instance, onto: instance, in: calendar)
+        }
+        switch scope {
+        case .this:
+            if edit.calendar != nil {
+                throw HTTPError(400, "a repeating event moves to another calendar only with --scope all or --scope following", reason: "invalid")
+            }
+            if edit.repeats { throw HTTPError(400, "a repeat change on one occurrence needs scope following or all", reason: "invalid") }
+            return try await patch(instance, in: calendar, edit)
+        case .following:
+            return try await repeating.editFollowing(instance, of: seriesID, in: calendar, edit)
+        case .all:
+            return try await repeating.applyToSeries(edit, dragged: instance, onto: live(seriesID, in: calendar), in: calendar)
+        }
+    }
+
+    package func respond(
+        to id: String, in calendar: String, scope: Scope = .this, _ response: Event.Response, comment: String? = nil, notify: Notify = .none
+    ) async throws -> Event {
+        let instance = try await live(id, in: calendar)
+        guard let seriesID = instance.recurringEventId, scope != .this else {
+            return try await answer(instance, in: calendar, response, comment: comment, notify: notify)
+        }
+        let series = try await live(seriesID, in: calendar)
+        var earlier: [Event] = []
+        if scope == .following {
+            let zone = try await zone(of: series.start)
+            let slot = instance.originalStartTime!.instant(in: zone)
+            let from = Calendar.gregorian(zone).adding(days: -1, to: series.start.instant(in: zone))
+            async let listed = repeating.instances(of: seriesID, in: calendar, from: from, to: slot)
+            async let stored = repeating.exceptions(of: series, in: calendar)
+            earlier = try await Self.earlierInstances(before: slot, from: listed, exceptions: stored.map(\.event), in: zone)
+        }
+        let answered = try await answer(series, in: calendar, response, comment: comment, notify: notify)
+        let seriesComment = answered.attendees?.first { $0.me == true }?.comment
+        for (index, item) in earlier.enumerated() {
+            guard let mine = item.attendees?.first(where: { $0.me == true }) else { continue }
+            if mine.responseStatus != response || mine.comment != seriesComment {
+                do {
+                    _ = try await saveAnswer(mine, to: item.id, in: calendar, notify: .none)
+                } catch {
+                    throw savedError(error, "The series answer was saved. Check the \(earlier.count - index) remaining earlier instances starting at \(item.id).")
+                }
+            }
+        }
+        return scope == .all ? answered : try await event(id, in: calendar)
+    }
+
+    func zone(of time: Event.Time) async throws -> TimeZone {
+        if let zone = time.zone { return zone }
+        return try await calendars.timeZone()
+    }
+
+    private func answer(_ target: Event, in calendar: String, _ response: Event.Response, comment: String?, notify: Notify) async throws -> Event {
+        guard var mine = target.attendees?.first(where: { $0.me == true }) else { throw HTTPError(404, "you are not a guest of this event") }
+        mine.responseStatus = response
+        if let comment { mine.comment = comment }
+        return try await saveAnswer(mine, to: target.id, in: calendar, notify: notify)
+    }
+
+    private func saveAnswer(_ mine: Event.Attendee, to id: String, in calendar: String, notify: Notify) async throws -> Event {
+        try await update(id, in: calendar, fields: ["attendeesOmitted": .bool(true), "attendees": .array([try JSON(mine)])], notify: notify)
+    }
+
+    package func delete(_ id: String, in calendar: String, scope: Scope = .this, notify: Notify = .none) async throws {
+        let instance = try await live(id, in: calendar)
+        guard let seriesID = instance.recurringEventId, scope != .this else {
+            return try await removeEventResource(instance, in: calendar, notify: notify)
+        }
+        guard scope == .following else {
+            return try await removeEventResource(live(seriesID, in: calendar), in: calendar, notify: notify)
+        }
+        let tail = try await repeating.split(instance, of: seriesID, in: calendar)
+        guard let earlierRules = tail.earlierRules else {
+            return try await removeEventResource(tail.series, in: calendar, notify: notify)
+        }
+        try await repeating.setRecurrence(earlierRules, of: tail.series, in: calendar, notify: notify)
+    }
+
+    func removeEventResource(_ event: Event, in calendar: String, notify: Notify) async throws {
+        try await google.request("DELETE", "calendars/\(segment(calendar))/events/\(segment(event.id))", query: ["sendUpdates": notify.updates])
+    }
+
+    package func importICS(_ text: String, into calendar: String) async throws -> [Event] {
+        var imported: [Event] = []
+        for body in try ICS(defaultZone: try await calendars.timeZone()).parse(text) {
+            imported.append(try await call("POST", calendar, "/import", body: body))
+        }
+        return imported
+    }
+
+    private func live(_ id: String, in calendar: String) async throws -> Event {
+        let event = try await event(id, in: calendar)
+        if event.status == "cancelled" { throw HTTPError(410, "the event was deleted", reason: "deleted") }
+        if event.recurringEventId != nil && event.originalStartTime == nil { throw HTTPError(410, "missing original occurrence") }
+        return event
+    }
+
+    func moveEvent(_ event: Event, from calendar: String, to destination: String, notify: Notify) async throws -> Event {
+        var moved = try await call("POST", calendar, "/\(segment(event.id))/move", query: ["destination": destination], write: true, notify: notify)
+        moved.calendar = destination
+        return moved
+    }
+
+    func patch(_ event: Event, in calendar: String, _ edit: EventEdit, seeded: [String: JSON] = [:]) async throws -> Event {
+        var event = event
+        var body = try await eventFields(of: edit, current: event)
+        for (key, value) in seeded where body[key] == nil { body[key] = value }
+        let place = edit.calendar ?? calendar
+        if place != calendar {
+            event = try await moveEvent(event, from: calendar, to: place, notify: edit.notify)
+        }
+        guard !body.isEmpty else { return event }
+        do {
+            return try await update(event.id, in: place, fields: body, notify: edit.notify)
+        } catch let updateError {
+            guard place != calendar else { throw updateError }
+            do {
+                _ = try await moveEvent(event, from: place, to: calendar, notify: edit.notify)
+            } catch {
+                throw savedError(updateError, "The event is on the destination calendar \(place). Moving it back failed: \(error.localizedDescription)")
+            }
+            throw updateError
+        }
+    }
+
+    func update(_ id: String, in calendar: String, fields: [String: JSON], notify: Notify) async throws -> Event {
+        try await call("PATCH", calendar, "/\(segment(id))", body: .object(fields), write: true, notify: notify)
+    }
+
+    func call(
+        _ method: String, _ calendar: String, _ path: String = "", query: [String: String] = [:], body: JSON? = nil, write: Bool = false,
+        notify: Notify = .none
+    ) async throws -> Event {
+        var query = query
+        if write {
+            query["sendUpdates"] = notify.updates
+            query["conferenceDataVersion"] = "1"
+            query["supportsAttachments"] = "true"
+        }
+        var event = try await google.request(method, "calendars/\(segment(calendar))/events" + path, query: query, body: body, as: Event.self)
+        event.calendar = calendar
+        return event
+    }
+
+    func eventFields(of edit: EventEdit, current: Event?) async throws -> [String: JSON] {
+        var autoMeet = false
+        if !edit.guests.isEmpty || !edit.optionalGuests.isEmpty {
+            autoMeet = try await calendars.autoAddsMeet()
+        }
+        var fields = try edit.details(current: current, autoMeet: autoMeet)
+        if let title = edit.title { fields["summary"] = .string(title) }
+        if let location = edit.location { fields["location"] = location.isEmpty ? .null : .string(location) }
+        if let description = edit.description { fields["description"] = description.isEmpty ? .null : .string(description) }
+        if let properties = edit.properties {
+            let kept = current == nil ? properties.filter { !$0.value.isEmpty } : properties
+            fields["extendedProperties"] = ["shared": .object(kept.mapValues { $0.isEmpty ? .null : .string($0) })]
+        }
+        if current == nil || edit.movesTime || edit.repeats {
+            async let zone = calendars.timeZone()
+            async let length = calendars.defaultEventLength()
+            let times = try edit.times(current: current, userZone: await zone, defaultLength: await length)
+            fields["start"] = times.start
+            fields["end"] = times.end
+            if let recurrence = times.recurrence { fields["recurrence"] = try JSON(recurrence) }
+            if current?.start.isDay == true, edit.allDay == false, edit.reminders == nil {
+                fields["reminders"] = ["useDefault": .bool(true), "overrides": .null]
+            }
+        }
+        return fields
+    }
+
+    static let copied: Set = [
+        "summary", "description", "location", "start", "end", "recurrence", "reminders", "colorId", "transparency", "visibility",
+        "guestsCanModify", "guestsCanInviteOthers", "guestsCanSeeOtherGuests", "attachments", "source",
+        "focusTimeProperties", "outOfOfficeProperties", "workingLocationProperties",
+    ]
+
+    static func guestMembership(_ value: JSON?) -> JSON? {
+        guard case .array(let guests)? = value else { return nil }
+        var copies: [JSON] = []
+        for guest in guests {
+            var copy: [String: JSON] = [:]
+            for key in ["email", "optional", "displayName"] { copy[key] = guest[key] }
+            copies.append(.object(copy))
+        }
+        return .array(copies)
+    }
+
+    static func duplicated(_ source: [String: JSON]) -> [String: JSON] {
+        var body = source.filter { copied.contains($0.key) }
+        if let kind = source["eventType"]?.string, ["focusTime", "outOfOffice", "workingLocation"].contains(kind) { body["eventType"] = .string(kind) }
+        if let guests = guestMembership(source["attendees"]) { body["attendees"] = guests }
+        if source["hangoutLink"] != nil { body["conferenceData"] = newMeet }
+        return body
+    }
+
+    static var newMeet: JSON {
+        ["createRequest": ["requestId": .string(UUID().uuidString), "conferenceSolutionKey": ["type": .string("hangoutsMeet")]]]
+    }
+
+    static func earlierInstances(before slot: Date, from listed: [Event], exceptions: [Event], in zone: TimeZone) -> [Event] {
+        var seen: Set<String> = []
+        var result: [Event] = []
+        for item in listed + exceptions
+        where item.status != "cancelled" && (item.originalStartTime ?? item.start).instant(in: zone) < slot && seen.insert(item.id).inserted {
+            result.append(item)
+        }
+        return result
+    }
+}
+
+extension Event.Time {
+    var wire: JSON {
+        if case .day(let day) = self { return ["date": .string(day.text), "dateTime": .null, "timeZone": .null] }
+        return Self.wire(instant(in: .gmt), in: zone ?? .gmt)
+    }
+
+    static func wire(_ date: Date, in zone: TimeZone) -> JSON {
+        let wall = Calendar.gregorian(zone)
+        let firstMatch = wall.date(from: wall.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date))!
+        let repeated = date.timeIntervalSince(firstMatch) >= 1
+        return ["dateTime": .string(date.formatted(.iso8601)), "timeZone": .string(repeated ? "UTC" : zone.identifier), "date": .null]
+    }
+}

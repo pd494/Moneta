@@ -14,8 +14,15 @@ private struct Stored: Decodable {
     let deletedAt: Double?
 }
 
-extension Moneta {
-    package func todoLists() async throws -> [TodoList] {
+private let patchesPerRequest = 200
+private let gap = 1 << 32
+
+package struct Todos: Sendable {
+    let backend: Backend
+    let issues: Issues
+    let timeBlocking: TimeBlocking
+
+    package func lists() async throws -> [TodoList] {
         var lists = try await records("list", as: TodoList.self)
         lists.sort { ($0.orderKey, $0.id) < ($1.orderKey, $1.id) }
         if !lists.contains(where: { $0.id == "inbox" }) {
@@ -24,25 +31,25 @@ extension Moneta {
         return lists
     }
 
-    package func todoList(_ nameOrID: String) async throws -> TodoList {
-        for list in try await todoLists() where list.id == nameOrID || list.name.lowercased() == nameOrID.lowercased() {
+    package func list(_ nameOrID: String) async throws -> TodoList {
+        for list in try await lists() where list.id == nameOrID || list.name.lowercased() == nameOrID.lowercased() {
             return list
         }
         throw HTTPError(404, "no list named \(nameOrID)")
     }
 
-    package func addTodoList(name: String) async throws -> TodoList {
+    package func addList(name: String) async throws -> TodoList {
         try check(listName: name)
-        var list = TodoList(id: newID(), name: name, orderKey: "")
-        let siblings = try await todoLists().filter { $0.id != "inbox" }.map { ($0.id, $0.orderKey) }
+        var list = TodoList(id: Todo.newID(), name: name, orderKey: "")
+        let siblings = try await lists().filter { $0.id != "inbox" }.map { ($0.id, $0.orderKey) }
         var keys = try appendedKeys([list.id], to: siblings)
         list.orderKey = keys.removeValue(forKey: list.id)!
         try await write([set("list", list.id, try fields(list))] + keyPatches("list", keys))
         return list
     }
 
-    package func renameTodoList(_ id: String, to name: String) async throws -> TodoList {
-        var list = try await todoList(id)
+    package func renameList(_ id: String, to name: String) async throws -> TodoList {
+        var list = try await list(id)
         guard list.id != "inbox" else { throw HTTPError(400, "Inbox is built in and cannot be renamed") }
         try check(listName: name)
         list.name = name
@@ -50,32 +57,32 @@ extension Moneta {
         return list
     }
 
-    package func reorderTodoList(_ id: String, after previous: String?) async throws {
-        let lists = try await todoLists().filter { $0.id != "inbox" }
+    package func reorderList(_ id: String, after previous: String?) async throws {
+        let lists = try await lists().filter { $0.id != "inbox" }
         guard lists.contains(where: { $0.id == id }) else { throw HTTPError(404, "no list \(id)") }
-        let keys = try orderKeys(placing: [id], after: previous, among: lists.map { ($0.id, $0.orderKey) })
+        let keys = try Self.orderKeys(placing: [id], after: previous, among: lists.map { ($0.id, $0.orderKey) })
         try await write(keyPatches("list", keys))
     }
 
-    package func deleteTodoList(_ id: String) async throws {
-        let list = try await todoList(id)
+    package func deleteList(_ id: String) async throws {
+        let list = try await list(id)
         guard list.id != "inbox" else { throw HTTPError(400, "Inbox cannot be deleted") }
         let todos = try await records("todo", as: Todo.self).filter { $0.listId == list.id }
         try await write(todos.map { remove("todo", $0.id) } + [remove("list", list.id)])
-        try await unblock(todos)
+        try await timeBlocking.unblock(todos)
     }
 
     package func todo(_ id: String) async throws -> Todo {
         try find(id, in: try await records("todo", as: Todo.self))
     }
 
-    package func todos(in list: String) async throws -> [Todo] {
-        let id = try await todoList(list).id
+    package func all(in list: String) async throws -> [Todo] {
+        let id = try await self.list(list).id
         let todos = try await records("todo", as: Todo.self).filter { $0.listId == id }
         return todos.sorted { ($0.orderKey, $0.id) < ($1.orderKey, $1.id) }
     }
 
-    package func todosDueToday(in zone: TimeZone) async throws -> [Todo] {
+    package func dueToday(in zone: TimeZone) async throws -> [Todo] {
         let calendar = Calendar.gregorian(zone)
         let today = calendar.startOfDay(for: .now)
         let tomorrow = calendar.adding(days: 1, to: today)
@@ -91,18 +98,26 @@ extension Moneta {
         try await records("todo", as: Todo.self).first { $0.source?.ref == issue.id }
     }
 
+    package func setIssue(_ reference: Issue.Reference, open: Bool) async throws -> Issue {
+        let issue = try await issues.issue(reference, open: open)
+        if let todo = try await todo(of: issue), (todo.completedAt != nil) == open {
+            _ = try await edit(todo.id) { $0.completedAt = open ? nil : .now }
+        }
+        return issue
+    }
+
     package func importIssue(_ issue: Issue, into list: String = "inbox") async throws -> Todo {
         if let existing = try await todo(of: issue) { return existing }
-        var todo = Todo(title: issue.title, listId: try await todoList(list).id)
+        var todo = Todo(title: issue.title, listId: try await self.list(list).id)
         todo.source = IssueSource(
             provider: issue.kind == .linearIssue ? "linear" : "github", ref: issue.id, url: issue.url.absoluteString, title: issue.title,
             state: issue.isOpen ? "open" : "closed")
-        return try await addTodo(todo)
+        return try await add(todo)
     }
 
-    package func addTodo(_ todo: Todo) async throws -> Todo {
+    package func add(_ todo: Todo) async throws -> Todo {
         var todo = todo
-        try validate(todo)
+        try todo.validate()
         let all = try await records("todo", as: Todo.self)
         var keys = try appendedKeys([todo.id], to: all.filter { $0.listId == todo.listId }.map { ($0.id, $0.orderKey) })
         todo.orderKey = keys.removeValue(forKey: todo.id)!
@@ -110,19 +125,19 @@ extension Moneta {
         return todo
     }
 
-    package func editTodo(_ id: String, change: (inout Todo) async throws -> Void) async throws -> Todo {
+    package func edit(_ id: String, change: (inout Todo) async throws -> Void) async throws -> Todo {
         let all = try await records("todo", as: Todo.self)
         let old = try find(id, in: all)
-        let (todo, patches) = try await edit(old, in: all, change: change)
+        let (todo, patches) = try await changed(old, in: all, change: change)
         try await write(patches)
         try await applySideEffects(of: todo, from: old)
         return todo
     }
 
-    package func completeTodo(_ id: String, in zone: TimeZone) async throws -> Todo {
+    package func complete(_ id: String, in zone: TimeZone) async throws -> Todo {
         let all = try await records("todo", as: Todo.self)
         let old = try find(id, in: all)
-        var (todo, patches) = try await edit(old, in: all) { todo in
+        var (todo, patches) = try await changed(old, in: all) { todo in
             if let repeating = todo.repeat {
                 todo.due = try repeating.next(after: todo.due, in: zone)
             } else {
@@ -137,18 +152,18 @@ extension Moneta {
         }
         try await write(patches)
         try await applySideEffects(of: todo, from: old)
-        if repeated { try await markBlocks(todo, done: true) }
+        if repeated { try await timeBlocking.markBlocks(todo, done: true) }
         return todo
     }
 
-    package func duplicateTodo(_ id: String) async throws -> Todo {
+    package func duplicate(_ id: String) async throws -> Todo {
         let all = try await records("todo", as: Todo.self)
         let original = try find(id, in: all)
         let family = [original] + subtodos(of: id, in: all)
         var copies: [Todo] = []
         var newIDs: [String: String] = [:]
         for var copy in family {
-            let copyID = newID()
+            let copyID = Todo.newID()
             newIDs[copy.id] = copyID
             copy.id = copyID
             copy.completedAt = nil
@@ -158,7 +173,7 @@ extension Moneta {
         }
         let flat = family.sorted(by: inListOrder)
         let siblings = all.filter { $0.listId == original.listId }.map { ($0.id, $0.orderKey) }
-        var keys = try orderKeys(placing: flat.map { newIDs[$0.id]! }, after: flat.last!.id, among: siblings)
+        var keys = try Self.orderKeys(placing: flat.map { newIDs[$0.id]! }, after: flat.last!.id, among: siblings)
         var patches: [JSON] = []
         for index in copies.indices {
             copies[index].orderKey = keys.removeValue(forKey: copies[index].id)!
@@ -168,7 +183,7 @@ extension Moneta {
         return copies[0]
     }
 
-    package func reorderTodo(_ id: String, after previous: String?) async throws {
+    package func reorder(_ id: String, after previous: String?) async throws {
         let all = try await records("todo", as: Todo.self)
         let todo = try find(id, in: all)
         let family = ([todo] + subtodos(of: id, in: all)).sorted(by: inListOrder)
@@ -176,21 +191,21 @@ extension Moneta {
             throw HTTPError(400, "a todo cannot be placed after itself or its subtodos")
         }
         let siblings = all.filter { $0.listId == todo.listId }.map { ($0.id, $0.orderKey) }
-        try await write(keyPatches("todo", try orderKeys(placing: family.map(\.id), after: previous, among: siblings)))
+        try await write(keyPatches("todo", try Self.orderKeys(placing: family.map(\.id), after: previous, among: siblings)))
     }
 
-    package func deleteTodo(_ id: String) async throws {
+    package func delete(_ id: String) async throws {
         let all = try await records("todo", as: Todo.self)
         let todos = [try find(id, in: all)] + subtodos(of: id, in: all)
         try await write(todos.map { remove("todo", $0.id) })
-        try await unblock(todos)
+        try await timeBlocking.unblock(todos)
     }
 
-    private func edit(_ old: Todo, in all: [Todo], change: (inout Todo) async throws -> Void) async throws -> (Todo, [JSON]) {
+    private func changed(_ old: Todo, in all: [Todo], change: (inout Todo) async throws -> Void) async throws -> (Todo, [JSON]) {
         let id = old.id
         var todo = old
         try await change(&todo)
-        try validate(todo)
+        try todo.validate()
         if let parent = todo.parentId, parent == id || subtodos(of: id, in: all).contains(where: { $0.id == parent }) {
             throw HTTPError(400, "a todo cannot be under itself or its subtodos")
         }
@@ -221,16 +236,16 @@ extension Moneta {
     private func applySideEffects(of todo: Todo, from old: Todo) async throws {
         let done = todo.completedAt != nil
         if done != (old.completedAt != nil) {
-            if let source = todo.source, source.isIssue { try await setIssue(source, open: !done) }
-            try await markBlocks(todo, done: done)
+            if let source = todo.source, source.isIssue { try await setSource(source, open: !done) }
+            try await timeBlocking.markBlocks(todo, done: done)
         }
-        try await updateBlocks(todo, from: old)
+        try await timeBlocking.updateBlocks(todo, from: old)
     }
 
-    private func setIssue(_ source: IssueSource, open: Bool) async throws {
+    private func setSource(_ source: IssueSource, open: Bool) async throws {
         guard let reference = Issue.Reference(argument: source.url) else { throw HTTPError(400, "cannot read the issue link \(source.url)") }
         do {
-            _ = try await fetchIssue(reference, open: open)
+            _ = try await issues.issue(reference, open: open)
         } catch let error as HTTPError where error.status == 404 || error.status == 410 {
             return
         }
@@ -245,7 +260,7 @@ extension Moneta {
         var since = 0
         var more = true
         while more {
-            let page = try await backendSend("GET", "v1/records", query: ["since": String(since), "live": "1"], as: Changes.self)
+            let page = try await backend.request("GET", "v1/records", query: ["since": String(since), "live": "1"], as: Changes.self)
             for stored in page.records { latest[stored.kind + "/" + stored.id] = stored }
             since = page.seq
             more = page.more
@@ -265,106 +280,102 @@ extension Moneta {
     private func write(_ patches: [JSON]) async throws {
         for start in stride(from: 0, to: patches.count, by: patchesPerRequest) {
             let batch = Array(patches[start..<min(start + patchesPerRequest, patches.count)])
-            _ = try await backendSend("POST", "v1/records/patches", body: ["patches": .array(batch)], as: JSON.self)
+            _ = try await backend.request("POST", "v1/records/patches", body: ["patches": .array(batch)], as: JSON.self)
         }
     }
-}
 
-private let patchesPerRequest = 200
-
-private func set(_ kind: String, _ id: String, _ fields: [String: JSON]) -> JSON {
-    ["patchId": .string(UUID().uuidString), "kind": .string(kind), "id": .string(id), "set": .object(fields)]
-}
-
-private func remove(_ kind: String, _ id: String) -> JSON {
-    ["patchId": .string(UUID().uuidString), "kind": .string(kind), "id": .string(id), "delete": .bool(true)]
-}
-
-private func check(listName name: String) throws {
-    if name.allSatisfy(\.isWhitespace) { throw HTTPError(400, "a list needs a name") }
-    if name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "inbox" { throw HTTPError(400, "Inbox is built in") }
-}
-
-private func find(_ id: String, in todos: [Todo]) throws -> Todo {
-    guard let todo = todos.first(where: { $0.id == id }) else { throw HTTPError(404, "no todo \(id)") }
-    return todo
-}
-
-private func keyPatches(_ kind: String, _ keys: [String: String]) -> [JSON] {
-    keys.map { set(kind, $0, ["orderKey": .string($1)]) }
-}
-
-private func fields<T: Encodable>(_ value: T) throws -> [String: JSON] {
-    let encoder = JSONEncoder()
-    encoder.dateEncodingStrategy = .custom { date, encoder in
-        var container = encoder.singleValueContainer()
-        try container.encode(Int((date.timeIntervalSince1970 * 1000).rounded()))
+    private func set(_ kind: String, _ id: String, _ fields: [String: JSON]) -> JSON {
+        ["patchId": .string(UUID().uuidString), "kind": .string(kind), "id": .string(id), "set": .object(fields)]
     }
-    var fields = try JSONDecoder().decode([String: JSON].self, from: encoder.encode(value))
-    fields["id"] = nil
-    return fields
-}
 
-private func inListOrder(_ first: Todo, _ second: Todo) -> Bool {
-    (first.orderKey, first.id) < (second.orderKey, second.id)
-}
+    private func remove(_ kind: String, _ id: String) -> JSON {
+        ["patchId": .string(UUID().uuidString), "kind": .string(kind), "id": .string(id), "delete": .bool(true)]
+    }
 
-private func subtodos(of id: String, in todos: [Todo]) -> [Todo] {
-    var found: [Todo] = []
-    var parents: Set = [id]
-    let ordered = todos.sorted(by: inListOrder)
-    var grew = true
-    while grew {
-        grew = false
-        for todo in ordered where !parents.contains(todo.id) && todo.parentId.map(parents.contains) == true {
-            found.append(todo)
-            parents.insert(todo.id)
-            grew = true
+    private func check(listName name: String) throws {
+        if name.allSatisfy(\.isWhitespace) { throw HTTPError(400, "a list needs a name") }
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "inbox" { throw HTTPError(400, "Inbox is built in") }
+    }
+
+    private func find(_ id: String, in todos: [Todo]) throws -> Todo {
+        guard let todo = todos.first(where: { $0.id == id }) else { throw HTTPError(404, "no todo \(id)") }
+        return todo
+    }
+
+    private func keyPatches(_ kind: String, _ keys: [String: String]) -> [JSON] {
+        keys.map { set(kind, $0, ["orderKey": .string($1)]) }
+    }
+
+    private func fields<T: Encodable>(_ value: T) throws -> [String: JSON] {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            try container.encode(Int((date.timeIntervalSince1970 * 1000).rounded()))
         }
+        var fields = try JSONDecoder().decode([String: JSON].self, from: encoder.encode(value))
+        fields["id"] = nil
+        return fields
     }
-    return found
-}
 
-private let gap = 1 << 32
-
-private func orderKey(_ value: Int) -> String {
-    String(format: "%019ld", value)
-}
-
-private func appendedKeys(_ ids: [String], to siblings: [(id: String, orderKey: String)]) throws -> [String: String] {
-    let last = siblings.max { ($0.orderKey, $0.id) < ($1.orderKey, $1.id) }
-    return try orderKeys(placing: ids, after: last?.id, among: siblings)
-}
-
-func orderKeys(placing ids: [String], after previous: String?, among items: [(id: String, orderKey: String)]) throws -> [String: String] {
-    var others = items.filter { !ids.contains($0.id) }.sorted { ($0.orderKey, $0.id) < ($1.orderKey, $1.id) }
-    var index = 0
-    if let previous {
-        guard let found = others.firstIndex(where: { $0.id == previous }) else { throw HTTPError(404, "no item \(previous)") }
-        index = found + 1
+    private func inListOrder(_ first: Todo, _ second: Todo) -> Bool {
+        (first.orderKey, first.id) < (second.orderKey, second.id)
     }
-    let lower = index > 0 ? Int(others[index - 1].orderKey) : nil
-    let upper = index < others.count ? Int(others[index].orderKey) : nil
-    let readable = (index == 0 || lower != nil) && (index == others.count || upper != nil)
-    let count = ids.count
-    let (first, step) =
-        switch (lower, upper) {
-        case let (lower?, upper?): (lower, (upper - lower) / (count + 1))
-        case let (lower?, nil): (lower, gap)
-        case let (nil, upper?): (upper - (count + 1) * gap, gap)
-        case (nil, nil): (1 << 62 - gap, gap)
+
+    private func subtodos(of id: String, in todos: [Todo]) -> [Todo] {
+        var found: [Todo] = []
+        var parents: Set = [id]
+        let ordered = todos.sorted(by: inListOrder)
+        var grew = true
+        while grew {
+            grew = false
+            for todo in ordered where !parents.contains(todo.id) && todo.parentId.map(parents.contains) == true {
+                found.append(todo)
+                parents.insert(todo.id)
+                grew = true
+            }
         }
-    if readable && step > 0 && first >= 0 {
+        return found
+    }
+
+    private static func orderKey(_ value: Int) -> String {
+        String(format: "%019ld", value)
+    }
+
+    private func appendedKeys(_ ids: [String], to siblings: [(id: String, orderKey: String)]) throws -> [String: String] {
+        let last = siblings.max { ($0.orderKey, $0.id) < ($1.orderKey, $1.id) }
+        return try Self.orderKeys(placing: ids, after: last?.id, among: siblings)
+    }
+
+    static func orderKeys(placing ids: [String], after previous: String?, among items: [(id: String, orderKey: String)]) throws -> [String: String] {
+        var others = items.filter { !ids.contains($0.id) }.sorted { ($0.orderKey, $0.id) < ($1.orderKey, $1.id) }
+        var index = 0
+        if let previous {
+            guard let found = others.firstIndex(where: { $0.id == previous }) else { throw HTTPError(404, "no item \(previous)") }
+            index = found + 1
+        }
+        let lower = index > 0 ? Int(others[index - 1].orderKey) : nil
+        let upper = index < others.count ? Int(others[index].orderKey) : nil
+        let readable = (index == 0 || lower != nil) && (index == others.count || upper != nil)
+        let count = ids.count
+        let (first, step) =
+            switch (lower, upper) {
+            case let (lower?, upper?): (lower, (upper - lower) / (count + 1))
+            case let (lower?, nil): (lower, gap)
+            case let (nil, upper?): (upper - (count + 1) * gap, gap)
+            case (nil, nil): (1 << 62 - gap, gap)
+            }
+        if readable && step > 0 && first >= 0 {
+            var keys: [String: String] = [:]
+            for (position, id) in ids.enumerated() {
+                keys[id] = orderKey(first + (position + 1) * step)
+            }
+            return keys
+        }
+        others.insert(contentsOf: ids.map { ($0, "") }, at: index)
         var keys: [String: String] = [:]
-        for (position, id) in ids.enumerated() {
-            keys[id] = orderKey(first + (position + 1) * step)
+        for (position, item) in others.enumerated() {
+            keys[item.id] = orderKey((1 << 62) + position * gap)
         }
         return keys
     }
-    others.insert(contentsOf: ids.map { ($0, "") }, at: index)
-    var keys: [String: String] = [:]
-    for (position, item) in others.enumerated() {
-        keys[item.id] = orderKey((1 << 62) + position * gap)
-    }
-    return keys
 }

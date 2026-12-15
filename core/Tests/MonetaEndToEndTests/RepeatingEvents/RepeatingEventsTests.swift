@@ -20,7 +20,7 @@ struct RecurringTests {
 
     func listed(_ series: String, deleted: Bool = false, zone: String? = nil) async throws -> [Object] {
         var query = "?maxResults=250&showDeleted=\(deleted)"
-        if let zone { query += "&timeZone=\(google.moneta.segment(zone))" }
+        if let zone { query += "&timeZone=\(segment(zone))" }
         return try await google.items(google.eventPath(series) + "/instances" + query).sorted { value($0, "id")! < value($1, "id")! }
     }
 
@@ -80,13 +80,13 @@ struct RecurringTests {
         edit.recurrence = [rule]
         edit.allDay = allDay ? true : nil
         configure(&edit)
-        return try await google.moneta.createEvent(in: testCalendar, edit)
+        return try await google.moneta.events.create(in: testCalendar, edit)
     }
 
     let popupInThreeMinutes: NSDictionary = ["useDefault": false, "overrides": [["method": "popup", "minutes": 3]]]
 
     func change(_ id: String, _ scope: Scope, _ edit: EventEdit) async throws -> Event {
-        try await google.moneta.editEvent(id, in: testCalendar, scope: scope, edit)
+        try await google.moneta.events.edit(id, in: testCalendar, scope: scope, edit)
     }
 
     @Test func everyFriendlyRepeatFormIsStoredAsGoogleStoresIt() async throws {
@@ -173,7 +173,7 @@ struct RecurringTests {
         try await scoped {
             let event = try await series("Moneta e2e count 10", start: "2031-01-06 09:00", rule: "RRULE:FREQ=DAILY;COUNT=10")
             let all = try await ids(event.id)
-            try await google.moneta.deleteEvent(all[1], in: testCalendar)
+            try await google.moneta.events.delete(all[1], in: testCalendar)
             let tailId = try await change(all[2], .following, edit { $0.title = "Moneta e2e count tail" }).id
             #expect(tailId != event.id)
             #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;UNTIL=20310108T165959Z"])
@@ -213,7 +213,7 @@ struct RecurringTests {
             #expect(result.id == event.id)
             #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;COUNT=3"])
             #expect(try await titles(event.id) == Array(repeating: "Moneta e2e first renamed", count: 3))
-            try await google.moneta.deleteEvent(first, in: testCalendar, scope: .following)
+            try await google.moneta.events.delete(first, in: testCalendar, scope: .following)
             #expect(try await exists(event.id) == false)
         }
     }
@@ -224,7 +224,7 @@ struct RecurringTests {
             let all = try await ids(event.id)
             _ = try await change(all[0], .this, edit { $0.start = at("2031-05-05 11:00", la) })
             _ = try await change(all[2], .this, edit { $0.title = "Moneta e2e own" })
-            try await google.moneta.deleteEvent(all[3], in: testCalendar)
+            try await google.moneta.events.delete(all[3], in: testCalendar)
             let result = try await change(all[0], .following, edit { $0.title = "Moneta e2e first new" })
             #expect(result.id == event.id)
             #expect(try await dates(event.id) == ["2031-05-05", "2031-05-06", "2031-05-07", "2031-05-09"])
@@ -286,7 +286,7 @@ struct RecurringTests {
             let event = try await series(
                 "Moneta e2e kolkata", start: "2031-01-06 09:00", rule: "RRULE:FREQ=WEEKLY;COUNT=6;BYDAY=MO,WE", zone: kolkata)
             let wednesday = try await ids(event.id)[1]
-            let shown = try await google.moneta.event(wednesday, in: testCalendar)
+            let shown = try await google.moneta.events.event(wednesday, in: testCalendar)
             #expect(shown.start.instant(in: TimeZone(identifier: la)!) == at("2031-01-07 19:30", la))
 
             _ = try await change(wednesday, .all, edit { $0.start = at("2031-01-07 20:30", la) })
@@ -338,17 +338,17 @@ struct RecurringTests {
     @Test func deletingFollowingEndsTheSeriesAndDeletingAllRemovesIt() async throws {
         try await scoped {
             let counted = try await series("Moneta e2e delete count", start: "2031-01-06 09:00", rule: "RRULE:FREQ=DAILY;COUNT=5")
-            try await google.moneta.deleteEvent(try await ids(counted.id)[2], in: testCalendar, scope: .following)
+            try await google.moneta.events.delete(try await ids(counted.id)[2], in: testCalendar, scope: .following)
             #expect(try await rules(counted.id) == ["RRULE:FREQ=DAILY;UNTIL=20310108T165959Z"])
             #expect(try await starts(counted.id, zone: la).count == 2)
 
             let until = try await series(
                 "Moneta e2e delete until", start: "2031-02-03 09:00", rule: "RRULE:FREQ=DAILY;UNTIL=20310210T170000Z")
-            try await google.moneta.deleteEvent(try await ids(until.id)[2], in: testCalendar, scope: .following)
+            try await google.moneta.events.delete(try await ids(until.id)[2], in: testCalendar, scope: .following)
             #expect(try await rules(until.id) == ["RRULE:FREQ=DAILY;UNTIL=20310205T165959Z"])
             #expect(try await dates(until.id) == ["2031-02-03", "2031-02-04"])
 
-            try await google.moneta.deleteEvent(try await ids(until.id)[1], in: testCalendar, scope: .all)
+            try await google.moneta.events.delete(try await ids(until.id)[1], in: testCalendar, scope: .all)
             #expect(try await exists(until.id) == false)
         }
     }
@@ -375,7 +375,7 @@ struct RecurringTests {
         let all = try await ids(event.id)
         _ = try await change(all[5], .this, edit { $0.start = at("2031-05-10 14:00", la) })
         _ = try await change(all[6], .this, edit { $0.title = "Moneta e2e own"; $0.location = "Room 9" })
-        try await google.moneta.deleteEvent(all[7], in: testCalendar)
+        try await google.moneta.events.delete(all[7], in: testCalendar)
         return (event.id, try await change(all[3], .following, following).id)
     }
 
@@ -468,7 +468,7 @@ struct RecurringTests {
             #expect(try await rules(event.id) == [])
             #expect(value(try await google.event(event.id), "start", "dateTime") == "2031-01-07T09:00:00-08:00")
 
-            let plain = try await google.moneta.createEvent(
+            let plain = try await google.moneta.events.create(
                 in: testCalendar, edit { $0.title = "Moneta e2e plain"; $0.start = at("2031-02-05 09:00", la); $0.startZone = zone })
             let daily = RepeatPreset.daily.rule(starting: at("2031-02-05 09:00", la), in: zone)
             _ = try await change(plain.id, .this, edit { $0.recurrence = [daily]; $0.count = 3 })
@@ -537,7 +537,7 @@ struct RecurringTests {
         try await scoped {
             let event = try await series(
                 "Moneta e2e all-day to timed", start: "2031-09-01", rule: "RRULE:FREQ=WEEKLY;UNTIL=20310922;BYDAY=MO", allDay: true)
-            try await google.moneta.deleteEvent(try await ids(event.id)[2], in: testCalendar)
+            try await google.moneta.events.delete(try await ids(event.id)[2], in: testCalendar)
             _ = try await change(try await ids(event.id)[0], .all, edit {
                 $0.allDay = false
                 $0.start = at("2031-09-01 09:00", la)
@@ -556,7 +556,7 @@ struct RecurringTests {
             let event = try await series("Moneta e2e failed split", start: "2031-10-06 09:00", rule: "RRULE:FREQ=DAILY;COUNT=5")
             await rejects(404) { try await change(try await ids(event.id)[2], .following, edit { $0.calendar = "moneta-e2e-missing" }) }
             let window = "?timeMin=2031-10-01T00:00:00Z&timeMax=2031-11-01T00:00:00Z"
-            let masters = try await google.items("calendars/\(google.moneta.segment(testCalendar))/events" + window)
+            let masters = try await google.items("calendars/\(segment(testCalendar))/events" + window)
             #expect(masters.filter { value($0, "summary") == "Moneta e2e failed split" }.count == 1)
             #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;COUNT=5"])
         }
@@ -566,7 +566,7 @@ struct RecurringTests {
         try await scoped {
             let event = try await series("Moneta e2e deleted then all", start: "2031-11-03 09:00", rule: "RRULE:FREQ=WEEKLY;COUNT=4")
             let all = try await ids(event.id)
-            try await google.moneta.deleteEvent(all[2], in: testCalendar)
+            try await google.moneta.events.delete(all[2], in: testCalendar)
             _ = try await change(all[1], .all, edit { $0.start = at("2031-11-10 11:00", la) })
             #expect(try await starts(event.id, zone: la) == ["2031-11-03T11:00:00-08:00", "2031-11-10T11:00:00-08:00", "2031-11-24T11:00:00-08:00"])
             _ = try await change(try await ids(event.id)[1], .all, edit { $0.start = at("2031-11-11 11:00", la) })
@@ -577,7 +577,7 @@ struct RecurringTests {
     @Test func followingTwiceAcrossADeletedSlotKeepsGoogleCalendarsDates() async throws {
         try await scoped {
             let event = try await series("Moneta e2e exdate count", start: "2031-05-05 09:00", rule: "RRULE:FREQ=DAILY;COUNT=6")
-            try await google.moneta.deleteEvent(try await ids(event.id)[3], in: testCalendar)
+            try await google.moneta.events.delete(try await ids(event.id)[3], in: testCalendar)
             let first = try await change(try await ids(event.id)[2], .following, EventEdit()).id
             #expect(try await dates(first) == ["2031-05-07", "2031-05-09", "2031-05-10"])
             let second = try await change(try await ids(first)[2], .following, EventEdit()).id
@@ -648,7 +648,7 @@ struct RecurringTests {
             let removed = try await ids(event.id)[3]
             _ = try await change(removed, .following, EventEdit())
             for scope in [Scope.this, .following, .all] {
-                await rejects(410, "deleted") { try await google.moneta.deleteEvent(removed, in: testCalendar, scope: scope) }
+                await rejects(410, "deleted") { try await google.moneta.events.delete(removed, in: testCalendar, scope: scope) }
             }
         }
     }
@@ -658,7 +658,7 @@ struct RecurringTests {
             func tail(_ rule: String, deleting: Int, _ configure: (inout EventEdit) -> Void) async throws -> String {
                 let event = try await series("Moneta e2e options", start: "2031-01-06 09:00", rule: rule)
                 let all = try await ids(event.id)
-                try await google.moneta.deleteEvent(all[deleting], in: testCalendar)
+                try await google.moneta.events.delete(all[deleting], in: testCalendar)
                 return try await change(all[2], .following, edit(configure)).id
             }
             let daily = "RRULE:FREQ=DAILY;COUNT=12"
@@ -688,7 +688,7 @@ struct RecurringTests {
             let london = TimeZone(identifier: "Europe/London")
             let event = try await series("Moneta e2e london", start: "2031-03-03 09:00", rule: "RRULE:FREQ=DAILY;COUNT=10", zone: ny)
             let all = try await ids(event.id)
-            try await google.moneta.deleteEvent(all[7], in: testCalendar)
+            try await google.moneta.events.delete(all[7], in: testCalendar)
             let tail = try await change(all[1], .following, EventEdit()).id
             #expect(try await dates(tail).contains("2031-03-10") == false)
             _ = try await change(try await ids(tail)[0], .all, edit {
@@ -768,7 +768,7 @@ struct RecurringTests {
     }
 
     @Test func movingFollowingOrAllToAnotherCalendarMatchesGoogle() async throws {
-        let primary = try #require(try await google.moneta.calendars().first { $0.primary == true }?.id)
+        let primary = try #require(try await google.moneta.calendars.list().first { $0.primary == true }?.id)
         var moved: [String] = []
         func move(_ scope: Scope, _ configure: @escaping (inout EventEdit) -> Void) async throws -> (source: String, items: [Object]) {
             let event = try await series("Moneta e2e move after", start: "2031-05-05 09:00", rule: "RRULE:FREQ=DAILY;COUNT=6")
@@ -778,7 +778,7 @@ struct RecurringTests {
             let result = try await change(all[1], scope, edit { configure(&$0); $0.calendar = primary })
             moved.append(result.id)
             #expect(result.calendar == primary)
-            let path = google.eventPath(result.id, in: primary) + "/instances?maxResults=250&timeZone=\(google.moneta.segment(la))"
+            let path = google.eventPath(result.id, in: primary) + "/instances?maxResults=250&timeZone=\(segment(la))"
             return (event.id, try await google.items(path).sorted { value($0, "id")! < value($1, "id")! })
         }
         func checkAll() async throws {
@@ -1039,10 +1039,10 @@ struct RecurringTests {
 
             let second = try await series("Moneta e2e off-rule delete", start: "2052-09-03 11:00", rule: "RRULE:FREQ=WEEKLY;BYDAY=MO,FR;COUNT=4")
             let secondIds = try await ids(second.id)
-            try await google.moneta.deleteEvent(secondIds[2], in: testCalendar, scope: .following)
+            try await google.moneta.events.delete(secondIds[2], in: testCalendar, scope: .following)
             #expect(try await rules(second.id) == ["RRULE:FREQ=WEEKLY;UNTIL=20520909T175959Z;BYDAY=MO,FR"])
             #expect(try await dates(second.id) == ["2052-09-03", "2052-09-06"])
-            try await google.moneta.deleteEvent(secondIds[1], in: testCalendar, scope: .following)
+            try await google.moneta.events.delete(secondIds[1], in: testCalendar, scope: .following)
             #expect(try await dates(second.id) == ["2052-09-03"])
         }
     }
@@ -1105,13 +1105,13 @@ struct RecurringTests {
         try await scoped {
             let event = try await series("Moneta e2e drop exdate", start: "2054-06-01 09:00", rule: "RRULE:FREQ=DAILY;COUNT=7")
             let all = try await ids(event.id)
-            try await google.moneta.deleteEvent(all[2], in: testCalendar)
-            try await google.moneta.deleteEvent(all[5], in: testCalendar)
+            try await google.moneta.events.delete(all[2], in: testCalendar)
+            try await google.moneta.events.delete(all[5], in: testCalendar)
             let first = try await change(all[1], .following, EventEdit()).id
             let second = try await change(try await ids(first)[2], .following, EventEdit()).id
             let secondRules = try await rules(second)
             #expect(secondRules.filter { $0.hasPrefix("RRULE:") } == ["RRULE:FREQ=DAILY;COUNT=3"])
-            #expect(dateLines("EXDATE", in: secondRules, zone: TimeZone(identifier: la)!) == [at("2054-06-06 09:00", la)])
+            #expect(RepeatRules.dateLines("EXDATE", in: secondRules, zone: TimeZone(identifier: la)!) == [at("2054-06-06 09:00", la)])
             #expect(try await dates(second) == ["2054-06-05", "2054-06-07"])
         }
     }
@@ -1128,7 +1128,7 @@ struct RecurringTests {
     @Test func followingCountIgnoresStaleExdate() async throws {
         try await scoped {
             let event = try await series("Moneta e2e stale exdate", start: "2056-08-02 09:00", rule: "RRULE:FREQ=DAILY;COUNT=6")
-            try await google.moneta.setRecurrence(
+            try await google.moneta.events.repeating.setRecurrence(
                 ["RRULE:FREQ=DAILY;COUNT=6", "EXDATE;TZID=America/Los_Angeles:20560806T100000"], of: event, in: testCalendar)
             let aug5 = try await ids(event.id)[3]
             let tail = try await change(aug5, .following, edit { $0.title = "Moneta e2e stale tail" }).id
@@ -1140,20 +1140,20 @@ struct RecurringTests {
     @Test func followingDeleteOnRdateOnlySeries() async throws {
         try await scoped {
             let zone = TimeZone(identifier: la)!
-            let first = try await google.moneta.createEvent(
+            let first = try await google.moneta.events.create(
                 in: testCalendar, edit { $0.title = "Moneta e2e rdate"; $0.start = at("2056-06-01 09:00", la); $0.startZone = zone })
-            try await google.moneta.setRecurrence(
+            try await google.moneta.events.repeating.setRecurrence(
                 ["RDATE;TZID=America/Los_Angeles:20560605T090000,20560610T090000"], of: first, in: testCalendar)
             let slot0 = try await ids(first.id)[0]
-            try await google.moneta.deleteEvent(slot0, in: testCalendar, scope: .following)
+            try await google.moneta.events.delete(slot0, in: testCalendar, scope: .following)
             #expect(try await !exists(first.id))
 
-            let second = try await google.moneta.createEvent(
+            let second = try await google.moneta.events.create(
                 in: testCalendar, edit { $0.title = "Moneta e2e rdate cut"; $0.start = at("2056-06-01 11:00", la); $0.startZone = zone })
-            try await google.moneta.setRecurrence(
+            try await google.moneta.events.repeating.setRecurrence(
                 ["RDATE;TZID=America/Los_Angeles:20560605T110000,20560610T110000"], of: second, in: testCalendar)
             let slot1 = try await ids(second.id)[1]
-            try await google.moneta.deleteEvent(slot1, in: testCalendar, scope: .following)
+            try await google.moneta.events.delete(slot1, in: testCalendar, scope: .following)
             #expect(try await exists(second.id))
             #expect(try await rules(second.id) == [])
             #expect(value(try await google.event(second.id), "start", "dateTime") == "2056-06-01T11:00:00-07:00")
@@ -1176,16 +1176,16 @@ struct RecurringTests {
     @Test func followingFromOffClockRdateKeepsItsClockAndSlot() async throws {
         try await scoped {
             let zone = TimeZone(identifier: la)!
-            let only = try await google.moneta.createEvent(
+            let only = try await google.moneta.events.create(
                 in: testCalendar, edit { $0.title = "Moneta e2e rdate clock"; $0.start = at("2061-04-01 09:00", la); $0.startZone = zone })
-            try await google.moneta.setRecurrence(
+            try await google.moneta.events.repeating.setRecurrence(
                 ["RDATE;TZID=America/Los_Angeles:20610405T140000,20610410T110000"], of: only, in: testCalendar)
             let onlySlots = try await ids(only.id)
             let onlyTail = try await change(onlySlots[1], .following, edit { $0.title = "Moneta e2e rdate clock tail" }).id
             #expect(try await starts(onlyTail, zone: la) == ["2061-04-05T14:00:00-07:00", "2061-04-10T11:00:00-07:00"])
 
             let mixed = try await series("Moneta e2e rrule rdate", start: "2061-04-15 09:00", rule: "RRULE:FREQ=DAILY;COUNT=4")
-            try await google.moneta.setRecurrence(
+            try await google.moneta.events.repeating.setRecurrence(
                 ["RRULE:FREQ=DAILY;COUNT=4", "RDATE;TZID=America/Los_Angeles:20610416T140000"], of: mixed, in: testCalendar)
             let mixedSlots = try await ids(mixed.id)
             let mixedTail = try await change(mixedSlots[2], .following, edit { $0.title = "Moneta e2e rrule rdate tail" }).id
@@ -1200,7 +1200,7 @@ struct RecurringTests {
             let event = try await series("Moneta e2e reconfirm", start: "2061-05-01 09:00", rule: "RRULE:FREQ=DAILY;COUNT=6")
             let all = try await ids(event.id)
             _ = try await change(all[3], .this, edit { $0.start = at("2061-05-09 09:00", la) })
-            try await google.moneta.deleteEvent(all[3], in: testCalendar)
+            try await google.moneta.events.delete(all[3], in: testCalendar)
             _ = try await change(all[0], .all, edit { $0.start = at("2061-05-03 09:00", la) })
             #expect(try await dates(event.id) == ["2061-05-03", "2061-05-04", "2061-05-05", "2061-05-07", "2061-05-08"])
         }
@@ -1241,7 +1241,7 @@ struct RecurringTests {
                 "RRULE:FREQ=YEARLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;COUNT=2",
             ]
             func onRule(_ rule: String, _ date: Date) -> Bool {
-                ruleSlots(rule, from: placement, through: date).last == date
+                RepeatRules(lines: [rule], placement: placement).slots(of: rule, through: date).last == date
             }
             for rule in corpus {
                 let event = try await series("Moneta e2e corpus", start: "2063-01-05 09:00", rule: rule)
@@ -1255,10 +1255,10 @@ struct RecurringTests {
                 ruleEdit.recurrence = [rule]
                 if googleOnRule.isEmpty {
                     #expect(throws: HTTPError.self) {
-                        _ = try editRules(["RRULE:FREQ=DAILY"], from: placement, to: placement, ruleEdit)
+                        _ = try RepeatRules(lines: ["RRULE:FREQ=DAILY"], placement: placement).edited(to: placement, ruleEdit)
                     }
                 } else {
-                    let planned = try editRules(["RRULE:FREQ=DAILY"], from: placement, to: placement, ruleEdit)
+                    let planned = try RepeatRules(lines: ["RRULE:FREQ=DAILY"], placement: placement).edited(to: placement, ruleEdit)
                     #expect(planned.start == googleOnRule[0], "first match mismatch for \(rule)")
                     #expect(googleOnRule.allSatisfy { onRule(rule, $0) }, "onRule mismatch for \(rule)")
                 }

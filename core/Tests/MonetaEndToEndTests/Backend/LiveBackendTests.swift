@@ -40,7 +40,7 @@ struct LiveBackendTests {
     }
 
     func watchSelectedCalendars() async throws -> String {
-        let calendars = try await google.moneta.calendars()
+        let calendars = try await google.moneta.calendars.list()
         let primary = try #require(calendars.first { $0.primary == true }?.id)
         let selected = calendars.filter { $0.selected == true }.map(\.id)
         let watched = try await send("POST", "v1/accounts/\(account)/watch", ["calendars": selected + [primary]])

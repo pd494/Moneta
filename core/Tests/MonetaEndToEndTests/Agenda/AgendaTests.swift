@@ -43,8 +43,8 @@ struct AgendaEndToEndTests {
                 made, "Moneta e2e trip", start: at("2035-09-10", "America/Los_Angeles"),
                 edit { $0.end = at("2035-09-13", "America/Los_Angeles"); $0.allDay = true })
 
-            let calendar = try await google.moneta.weekCalendar(in: la)
-            let month = try await google.moneta.agenda(.month, around: at("2035-09-15", "America/Los_Angeles"), in: calendar, showDeclined: false)
+            let calendar = try await google.moneta.calendars.weekCalendar(in: la)
+            let month = try await google.moneta.agenda.days(.month, around: at("2035-09-15", "America/Los_Angeles"), in: calendar, showDeclined: false)
             #expect(days(month, showing: night.id) == ["2035-09-05", "2035-09-06"])
             #expect(days(month, showing: trip.id) == ["2035-09-10", "2035-09-11", "2035-09-12"])
         }
@@ -53,23 +53,23 @@ struct AgendaEndToEndTests {
     @Test func aWeekStartsOnTheDayInTheGoogleSetting() async throws {
         let setting = try await google.get("users/me/settings/weekStart")
         let weekStart = try #require(value(setting, "value").flatMap { Int($0) })
-        let calendar = try await google.moneta.weekCalendar(in: la)
-        let week = try await google.moneta.agenda(.week, around: at("2035-09-05", "America/Los_Angeles"), in: calendar, showDeclined: false)
+        let calendar = try await google.moneta.calendars.weekCalendar(in: la)
+        let week = try await google.moneta.agenda.days(.week, around: at("2035-09-05", "America/Los_Angeles"), in: calendar, showDeclined: false)
         #expect(week.count == 7)
         #expect(Calendar.gregorian(la).component(.weekday, from: at(week[0].date, "America/Los_Angeles")) == weekStart + 1)
     }
 
     @Test func watchRefreshesWhenGooglePushesAndOnATimerForACalendarGoogleDoesNotPushFor() async throws {
         try await google.scoped { made in
-            let me = try #require(try await google.moneta.accounts().first { $0.kind == .google }?.email)
+            let me = try #require(try await google.moneta.backend.accounts().first { $0.kind == .google }?.email)
             let seen = Seen()
             let moneta = google.moneta
             let week = at("2035-11-05", "America/Los_Angeles")
-            let calendar = try await moneta.weekCalendar(in: la)
+            let calendar = try await moneta.calendars.weekCalendar(in: la)
             let watching = Task {
                 do {
-                    try await moneta.watch({ notice in
-                        await seen.record(notice, try await moneta.agenda(.week, around: week, in: calendar, showDeclined: false))
+                    try await moneta.liveUpdates.watch({ notice in
+                        await seen.record(notice, try await moneta.agenda.days(.week, around: week, in: calendar, showDeclined: false))
                     }, onRetry: { _, _ in })
                 } catch {
                     await seen.fail(error)

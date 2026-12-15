@@ -77,11 +77,13 @@ private struct LinearUpdate: Decodable {
     let issueUpdate: LinearOne
 }
 
-extension Moneta {
-    func linear<Payload: Decodable>(_ query: String, _ variables: JSON, as type: Payload.Type) async throws -> Payload {
+struct Linear: Sendable {
+    let backend: Backend
+
+    private func request<Payload: Decodable>(_ query: String, _ variables: JSON, as type: Payload.Type) async throws -> Payload {
         let body: JSON = ["query": .string(query), "variables": variables]
         let reply = try await send(
-            "POST", URL(string: "https://api.linear.app/graphql")!, bearer: accessToken(for: .linear), provider: "Linear",
+            "POST", URL(string: "https://api.linear.app/graphql")!, bearer: backend.accessToken(for: .linear), provider: "Linear",
             body: body, as: LinearReply<Payload>.self)
         guard reply.errors == nil, let data = reply.data else {
             let message = reply.errors?.first?.message ?? "empty response"
@@ -90,7 +92,7 @@ extension Moneta {
         return data
     }
 
-    func searchLinear(_ text: String, state: Issue.Filter) async throws -> [Issue] {
+    func search(_ text: String, state: Issue.Filter) async throws -> [Issue] {
         var filter: [String: JSON] = ["assignee": ["isMe": ["eq": .bool(true)]]]
         let closed = JSON.array(closedStateTypes.map { .string($0) })
         if state == .open { filter["state"] = ["type": ["nin": closed]] }
@@ -108,16 +110,16 @@ extension Moneta {
         var after = JSON.null
         while true {
             let variables: JSON = ["filter": .object(filter), "first": .number(100), "after": after]
-            let page = try await linear(query, variables, as: LinearSearch.self).issues
+            let page = try await request(query, variables, as: LinearSearch.self).issues
             found += page.nodes.map(\.issue)
             guard page.pageInfo.hasNextPage, let cursor = page.pageInfo.endCursor else { return found }
             after = .string(cursor)
         }
     }
 
-    func linearIssue(_ identifier: String, open: Bool?) async throws -> Issue {
+    func issue(_ identifier: String, open: Bool?) async throws -> Issue {
         let query = "query($id: String!) { issue(id: $id) { \(fields) team { states { nodes { id type position } } } } }"
-        let current = try await linear(query, ["id": .string(identifier)], as: LinearOne.self).issue
+        let current = try await request(query, ["id": .string(identifier)], as: LinearOne.self).issue
         let shown = current.issue
         guard let open else { return shown }
         if let removal = current.removal { throw HTTPError(removal == "deleted" ? 410 : 409, "\(identifier) is \(removal)", provider: "Linear") }
@@ -126,6 +128,6 @@ extension Moneta {
         let candidates = team.states.nodes.filter { $0.type == wanted }
         guard let target = candidates.min(by: { $0.position < $1.position }) else { throw HTTPError(404, "the team has no \(wanted) state", provider: "Linear") }
         let mutation = "mutation($id: String!, $state: String!) { issueUpdate(id: $id, input: { stateId: $state }) { issue { \(fields) } } }"
-        return try await linear(mutation, ["id": .string(current.id), "state": .string(target.id)], as: LinearUpdate.self).issueUpdate.issue.issue
+        return try await request(mutation, ["id": .string(current.id), "state": .string(target.id)], as: LinearUpdate.self).issueUpdate.issue.issue
     }
 }

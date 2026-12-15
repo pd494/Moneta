@@ -109,7 +109,7 @@ struct Events: AsyncParsableCommand {
                 start = start ?? .now
                 end = end ?? Calendar.gregorian(zone).adding(days: 7, to: start!)
             }
-            var events = try await moneta.events(in: calendar, from: start, to: end, matching: query, deleted: deleted, showDeclined: showDeclined)
+            var events = try await moneta.events.list(in: calendar, from: start, to: end, matching: query, deleted: deleted, showDeclined: showDeclined)
             events.removeAll { !$0.matches(who: who, place: place, without: without) }
             if deleted { events.removeAll { $0.status != "cancelled" } }
             try out.emit(events, events.map { $0.line(in: zone) })
@@ -122,7 +122,7 @@ struct Events: AsyncParsableCommand {
         @Option var calendar: String
 
         func run() async throws {
-            print(try jsonText(try await moneta.event(id, in: calendar)))
+            print(try jsonText(try await moneta.events.event(id, in: calendar)))
         }
     }
 
@@ -141,7 +141,7 @@ struct Events: AsyncParsableCommand {
             var edit = try await fields.edit(start: start, title: title, in: zone)
             try await repeats.apply(to: &edit, start: edit.start!, in: zone)
             edit.kind = type
-            let event = try await moneta.createEvent(in: calendar, edit)
+            let event = try await moneta.events.create(in: calendar, edit)
             try out.emit(event, ["created " + event.line(in: zone)])
         }
     }
@@ -156,7 +156,7 @@ struct Events: AsyncParsableCommand {
 
         func run() async throws {
             let zone = try await chosenOrGoogleZone(fields.timeZone)
-            let event = try await moneta.quickAdd(text, in: calendar, try await fields.edit(start: start, in: zone))
+            let event = try await moneta.events.quickAdd(text, in: calendar, try await fields.edit(start: start, in: zone))
             try out.emit(event, ["added " + event.line(in: zone)])
         }
     }
@@ -177,11 +177,11 @@ struct Events: AsyncParsableCommand {
             var edit = try await fields.edit(start: start, title: title, in: zone)
             edit.calendar = moveTo
             if repeats.given {
-                let instance = try await moneta.event(id, in: calendar)
+                let instance = try await moneta.events.event(id, in: calendar)
                 let seriesZone = fields.timeZone ?? instance.start.zone ?? zone
                 try await repeats.apply(to: &edit, start: edit.start ?? instance.start.instant(in: seriesZone), in: seriesZone)
             }
-            let event = try await moneta.editEvent(id, in: calendar, scope: scope, edit)
+            let event = try await moneta.events.edit(id, in: calendar, scope: scope, edit)
             try out.emit(event, ["edited " + event.line(in: zone)])
         }
     }
@@ -197,8 +197,8 @@ struct Events: AsyncParsableCommand {
         @Option(help: "Email the organizer: all, external or none.") var notify: Notify = .none
 
         func run() async throws {
-            let event = try await moneta.respond(to: id, in: calendar, scope: scope, response, comment: comment, notify: notify)
-            try out.emit(event, ["responded " + event.line(in: try await moneta.timeZone())])
+            let event = try await moneta.events.respond(to: id, in: calendar, scope: scope, response, comment: comment, notify: notify)
+            try out.emit(event, ["responded " + event.line(in: try await moneta.calendars.timeZone())])
         }
     }
 
@@ -208,7 +208,7 @@ struct Events: AsyncParsableCommand {
         @Option var calendar: String
 
         func run() async throws {
-            print(textLine(try await moneta.meetLink(of: id, in: calendar)))
+            print(textLine(try await moneta.events.meetLink(of: id, in: calendar)))
         }
     }
 
@@ -220,7 +220,7 @@ struct Events: AsyncParsableCommand {
         @Option(help: "Email guests about the cancellation: all, external or none.") var notify: Notify = .none
 
         func run() async throws {
-            try await moneta.deleteEvent(id, in: calendar, scope: scope, notify: notify)
+            try await moneta.events.delete(id, in: calendar, scope: scope, notify: notify)
             try out.emit(["deleted": id], ["deleted \(id)"])
         }
     }
@@ -232,8 +232,8 @@ struct Events: AsyncParsableCommand {
         @Option var calendar: String
 
         func run() async throws {
-            let event = try await moneta.restoreEvent(id, in: calendar)
-            try out.emit(event, ["restored " + event.line(in: try await moneta.timeZone())])
+            let event = try await moneta.events.restore(id, in: calendar)
+            try out.emit(event, ["restored " + event.line(in: try await moneta.calendars.timeZone())])
         }
     }
 
@@ -246,8 +246,8 @@ struct Events: AsyncParsableCommand {
         @Option(help: "Email guests about the new event: all, external or none.") var notify: Notify = .none
 
         func run() async throws {
-            let event = try await moneta.duplicateEvent(id, in: calendar, to: to, notify: notify)
-            try out.emit(event, ["duplicated " + event.line(in: try await moneta.timeZone())])
+            let event = try await moneta.events.duplicate(id, in: calendar, to: to, notify: notify)
+            try out.emit(event, ["duplicated " + event.line(in: try await moneta.calendars.timeZone())])
         }
     }
 
@@ -258,8 +258,8 @@ struct Events: AsyncParsableCommand {
         @Option var calendar: String
 
         func run() async throws {
-            let events = try await moneta.importEvents(String(contentsOfFile: file, encoding: .utf8), into: calendar)
-            let zone = try await moneta.timeZone()
+            let events = try await moneta.events.importICS(String(contentsOfFile: file, encoding: .utf8), into: calendar)
+            let zone = try await moneta.calendars.timeZone()
             try out.emit(events, events.map { "imported " + $0.line(in: zone) })
         }
     }
@@ -269,7 +269,7 @@ struct Events: AsyncParsableCommand {
         @Option var calendar: String
 
         func run() async throws {
-            print(try formatICalendar(try await moneta.events(in: [calendar], deleted: true)), terminator: "")
+            print(try ICS.format(try await moneta.events.list(in: [calendar], deleted: true)), terminator: "")
         }
     }
 }

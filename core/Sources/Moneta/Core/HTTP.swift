@@ -18,6 +18,21 @@ package struct HTTPError: LocalizedError {
     }
 }
 
+struct NotedError: LocalizedError {
+    let errorDescription: String?
+}
+
+func savedError(_ error: any Error, _ note: String) -> any Error {
+    if let http = error as? HTTPError {
+        return HTTPError(http.status, http.message + "\n" + note, reason: http.reason, provider: http.provider)
+    }
+    return NotedError(errorDescription: error.localizedDescription + "\n" + note)
+}
+
+func segment(_ value: String) -> String {
+    value.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))) ?? value
+}
+
 package func printable(_ text: String) -> String {
     String(String.UnicodeScalarView(text.unicodeScalars.filter { $0 == "\t" || $0 == "\n" || $0.properties.generalCategory != .control }))
 }

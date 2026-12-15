@@ -16,29 +16,29 @@ func text(_ json: JSON?) throws -> String {
     focus.kind = .focusTime
     focus.autoDecline = .declineAllConflictingInvitations
     focus.chatStatus = .doNotDisturb
-    let focusFields = try details(of: focus, current: nil)
+    let focusFields = try focus.details(current: nil)
     #expect(focusFields["eventType"]?.string == "focusTime")
     #expect(try text(focusFields["focusTimeProperties"]) == #"{"autoDeclineMode":"declineAllConflictingInvitations","chatStatus":"doNotDisturb"}"#)
 
     var away = EventEdit()
     away.kind = .outOfOffice
     away.declineMessage = "Back Monday"
-    #expect(try text(details(of: away, current: nil)["outOfOfficeProperties"]) == #"{"declineMessage":"Back Monday"}"#)
+    #expect(try text(away.details(current: nil)["outOfOfficeProperties"]) == #"{"declineMessage":"Back Monday"}"#)
 
     var home = EventEdit()
     home.kind = .workingLocation
     home.workingLocation = .homeOffice
-    #expect(try text(details(of: home, current: nil)["workingLocationProperties"]) == #"{"customLocation":null,"homeOffice":{},"officeLocation":null,"type":"homeOffice"}"#)
+    #expect(try text(home.details(current: nil)["workingLocationProperties"]) == #"{"customLocation":null,"homeOffice":{},"officeLocation":null,"type":"homeOffice"}"#)
     home.workingLocation = .officeLocation
     home.workingLabel = "HQ"
-    #expect(try text(details(of: home, current: nil)["workingLocationProperties"]) == #"{"customLocation":null,"homeOffice":null,"officeLocation":{"label":"HQ"},"type":"officeLocation"}"#)
+    #expect(try text(home.details(current: nil)["workingLocationProperties"]) == #"{"customLocation":null,"homeOffice":null,"officeLocation":{"label":"HQ"},"type":"officeLocation"}"#)
 }
 
 func attachments(_ json: String, _ configure: (inout EventEdit) -> Void) throws -> [Event.Attachment] {
     let current = try decode(Event.self, #"{"id":"x","start":{"date":"2034-01-01"},"end":{"date":"2034-01-02"},"attachments":\#(json)}"#)
     var edit = EventEdit()
     configure(&edit)
-    let stored = try details(of: edit, current: current)["attachments"]
+    let stored = try edit.details(current: current)["attachments"]
     return try JSONDecoder().decode([Event.Attachment].self, from: JSONEncoder().encode(stored))
 }
 
@@ -57,7 +57,7 @@ let stored =
 @Test func typeOptionsOnADefaultEventAreRefused() throws {
     var edit = EventEdit()
     edit.chatStatus = .doNotDisturb
-    #expect(throws: HTTPError.self) { try details(of: edit, current: nil) }
+    #expect(throws: HTTPError.self) { try edit.details(current: nil) }
 }
 
 @Test func aBirthdayIsAnAllDayPrivateYearlyFreeEventWithBirthdayProperties() throws {
@@ -65,13 +65,13 @@ let stored =
     birthday.title = "Sam's birthday"
     birthday.start = at("2034-06-09 15:30", newYork)
     birthday.kind = .birthday
-    let edit = creating(birthday)
-    let fields = try details(of: edit, current: nil)
+    let edit = birthday.creating
+    let fields = try edit.details(current: nil)
     #expect(fields["eventType"]?.string == "birthday")
     #expect(try text(fields["birthdayProperties"]) == #"{"type":"birthday"}"#)
     #expect(fields["transparency"]?.string == "transparent")
     #expect(fields["visibility"]?.string == "private")
-    let times = try times(of: edit, current: nil, userZone: newYork, defaultLength: 60)
+    let times = try edit.times(current: nil, userZone: newYork, defaultLength: 60)
     #expect(times.start["date"]?.string == "2034-06-09" && times.end["date"]?.string == "2034-06-10")
     #expect(times.start["dateTime"] == .null)
     #expect(times.recurrence == ["RRULE:FREQ=YEARLY"])
@@ -81,7 +81,7 @@ let stored =
     var birthday = EventEdit()
     birthday.start = at("2032-02-29 09:00", newYork)
     birthday.kind = .birthday
-    let times = try times(of: creating(birthday), current: nil, userZone: newYork, defaultLength: 60)
+    let times = try birthday.creating.times(current: nil, userZone: newYork, defaultLength: 60)
     #expect(times.start["date"]?.string == "2032-02-29")
     #expect(times.recurrence == ["RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1"])
 }
@@ -95,7 +95,7 @@ let stored =
         "attendees":[{"email":"alice@example.com","displayName":"Alice","optional":true,"responseStatus":"accepted","comment":"yes",
         "self":true,"organizer":true,"additionalGuests":2},{"email":"bob@example.com","responseStatus":"declined"}]}
         """#)
-    let body = duplicated(source)
+    let body = Events.duplicated(source)
     for key in ["id", "iCalUID", "recurringEventId", "originalStartTime", "hangoutLink", "extendedProperties"] { #expect(body[key] == nil) }
     #expect(body["summary"]?.string == "Plan")
     #expect(try text(body["attendees"]) == #"[{"displayName":"Alice","email":"alice@example.com","optional":true},{"email":"bob@example.com"}]"#)
@@ -104,9 +104,9 @@ let stored =
 
 @Test func duplicatingAGmailEventDropsWhatGoogleRefusesOnInsert() throws {
     let source = try decode([String: JSON].self, #"{"id":"x","summary":"Flight","eventType":"fromGmail","endTimeUnspecified":true,"organizer":{"email":"a@example.com"},"start":{"dateTime":"2032-01-01T09:00:00Z"},"end":{"dateTime":"2032-01-01T10:00:00Z"}}"#)
-    #expect(duplicated(source).keys.sorted() == ["end", "start", "summary"])
+    #expect(Events.duplicated(source).keys.sorted() == ["end", "start", "summary"])
     let focus = try decode([String: JSON].self, #"{"eventType":"focusTime","focusTimeProperties":{"chatStatus":"doNotDisturb"}}"#)
-    #expect(duplicated(focus).keys.sorted() == ["eventType", "focusTimeProperties"])
+    #expect(Events.duplicated(focus).keys.sorted() == ["eventType", "focusTimeProperties"])
 }
 
 func repeatEdit(_ arguments: [String], starting day: String) async throws -> EventEdit {

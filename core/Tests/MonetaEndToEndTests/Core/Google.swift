@@ -40,7 +40,7 @@ func accountID(_ kind: String, backend: URL, session: String) async throws -> St
 func mint(_ kind: String) async throws -> String {
     let environment = ProcessInfo.processInfo.environment
     let backend = try #require(environment["MONETA_BACKEND"].flatMap { URL(string: $0) })
-    let session = try #require(try Moneta.storedSession(file: environment["MONETA_SESSION_FILE"]))
+    let session = try #require(await Backend(url: backend, sessionFile: environment["MONETA_SESSION_FILE"]).session)
     let account = try await accountID(kind, backend: backend, session: session)
     let minted = try await request("POST", backend.appending(path: "v1/accounts/\(account)/token"), bearer: session).object
     return try #require(minted["accessToken"] as? String)
@@ -75,9 +75,9 @@ struct Google {
     init() async throws {
         let environment = ProcessInfo.processInfo.environment
         backend = try #require(environment["MONETA_BACKEND"].flatMap { URL(string: $0) })
-        session = try #require(try Moneta.storedSession(file: environment["MONETA_SESSION_FILE"]))
         moneta = Moneta(backend: backend)
-        token = try await moneta.accessToken(for: .google)
+        session = try #require(await moneta.backend.session)
+        token = try await moneta.backend.accessToken(for: .google)
     }
 
     func call(
@@ -103,11 +103,11 @@ struct Google {
     }
 
     func eventPath(_ id: String? = nil, in calendar: String = testCalendar) -> String {
-        "calendars/\(moneta.segment(calendar))/events" + (id.map { "/\(moneta.segment($0))" } ?? "")
+        "calendars/\(segment(calendar))/events" + (id.map { "/\(segment($0))" } ?? "")
     }
 
     func event(_ id: String, in calendar: String = testCalendar, zone: String? = nil) async throws -> Object {
-        try await get(eventPath(id, in: calendar) + (zone.map { "?timeZone=\(moneta.segment($0))" } ?? ""))
+        try await get(eventPath(id, in: calendar) + (zone.map { "?timeZone=\(segment($0))" } ?? ""))
     }
 
     func stable(_ id: String) async throws -> NSDictionary {
@@ -143,7 +143,7 @@ struct Google {
         var edit = edit
         edit.title = title
         edit.start = start
-        let event = try await moneta.createEvent(in: testCalendar, edit)
+        let event = try await moneta.events.create(in: testCalendar, edit)
         await made.add(event.id)
         return event
     }

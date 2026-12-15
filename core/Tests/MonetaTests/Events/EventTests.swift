@@ -28,7 +28,7 @@ func timed(_ text: String, _ zone: TimeZone = newYork) -> String {
 }
 
 func plan(_ edit: EventEdit, current: Event? = nil, zone: TimeZone = newYork) throws -> [String: String] {
-    let times = try times(of: edit, current: current, userZone: zone, defaultLength: 60)
+    let times = try edit.times(current: current, userZone: zone, defaultLength: 60)
     var plan: [String: String] = [:]
     for (name, time) in [("start", times.start), ("end", times.end)] {
         plan[name] = time["date"]?.string ?? time["dateTime"]?.string
@@ -61,7 +61,7 @@ func plan(_ edit: EventEdit, current: Event? = nil, zone: TimeZone = newYork) th
     let current = try event(timed("2027-05-01 09:00"), #"{"dateTime":"2027-05-01T14:00:00Z","timeZone":"UTC"}"#)
     var edit = EventEdit()
     edit.start = at("2027-05-02 09:00", newYork)
-    let times = try times(of: edit, current: current, userZone: newYork, defaultLength: 60)
+    let times = try edit.times(current: current, userZone: newYork, defaultLength: 60)
     #expect(times.end["timeZone"]?.string.flatMap { TimeZone(identifier: $0) } == TimeZone(identifier: "UTC"))
     #expect(times.end["dateTime"]?.string == "2027-05-02T14:00:00Z")
 }

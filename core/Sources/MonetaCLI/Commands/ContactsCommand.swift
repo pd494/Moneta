@@ -10,7 +10,7 @@ struct Contacts: AsyncParsableCommand {
         @Option(help: "Photo size in pixels.") var size: Int?
 
         func run() async throws {
-            let contacts = try await moneta.contacts(matching: text, photoSize: size)
+            let contacts = try await moneta.contacts.search(text, photoSize: size)
             try out.emit(contacts, contacts.map(\.line))
         }
     }

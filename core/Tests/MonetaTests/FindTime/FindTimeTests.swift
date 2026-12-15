@@ -15,7 +15,7 @@ private func slots(
     _ window: (String, String), busy: [(String, String)] = [], length: Int = 30, hours: Hours = .workday,
     days: Set<Weekday> = everyDay, in zone: TimeZone = la
 ) -> [String] {
-    freeSlots(
+    FindTime.freeSlots(
         from: time(window.0), to: time(window.1), busy: busy.map { FreeBusy.Interval(start: time($0.0), end: time($0.1)) }, length: length, hours: hours, days: days, zone: zone
     ).map { "\($0.start.formatted(in: zone)) \($0.end.formatted(in: zone))" }
 }

@@ -1,0 +1,118 @@
+import Foundation
+
+package struct Calendars: Sendable {
+    let google: Google
+
+    package func list() async throws -> [CalendarListEntry] {
+        try await google.list("users/me/calendarList", query: ["showHidden": "true", "maxResults": "250"], as: CalendarListEntry.self)
+    }
+
+    package func calendar(_ id: String) async throws -> CalendarListEntry {
+        try await google.request("GET", "users/me/calendarList/\(segment(id))", as: CalendarListEntry.self)
+    }
+
+    package func create(name: String, description: String?, timeZone: String?) async throws -> CalendarListEntry {
+        var body: [String: JSON] = ["summary": .string(name)]
+        if let description { body["description"] = .string(description) }
+        if let timeZone { body["timeZone"] = .string(timeZone) }
+        return try await calendar(google.request("POST", "calendars", body: .object(body), as: CalendarListEntry.self).id)
+    }
+
+    package func edit(
+        _ id: String, name: String? = nil, description: String? = nil, timeZone: String? = nil, colorID: String? = nil,
+        backgroundColor: String? = nil, foregroundColor: String? = nil, hidden: Bool? = nil, selected: Bool? = nil,
+        reminders: [Reminder]? = nil, notifications: [CalendarNotification.Kind]? = nil
+    ) async throws -> CalendarListEntry {
+        var calendarFields: [String: JSON] = [:]
+        var listFields: [String: JSON] = [:]
+        if let name {
+            let owner = try await calendar(id).accessRole == .owner
+            if owner { calendarFields["summary"] = .string(name) }
+            listFields["summaryOverride"] = owner ? .null : .string(name)
+        }
+        if let description { calendarFields["description"] = description.isEmpty ? .null : .string(description) }
+        if let timeZone { calendarFields["timeZone"] = .string(timeZone) }
+        if let colorID { listFields["colorId"] = .string(colorID) }
+        if let backgroundColor { listFields["backgroundColor"] = .string(backgroundColor) }
+        if let foregroundColor { listFields["foregroundColor"] = .string(foregroundColor) }
+        if let hidden { listFields["hidden"] = .bool(hidden) }
+        if let selected { listFields["selected"] = .bool(selected) }
+        if let reminders { listFields["defaultReminders"] = try JSON(reminders) }
+        if let notifications {
+            listFields["notificationSettings"] = try JSON(["notifications": notifications.map { CalendarNotification(type: $0, method: "email") }])
+        }
+        if !calendarFields.isEmpty { try await google.request("PATCH", "calendars/\(segment(id))", body: .object(calendarFields)) }
+        let query = backgroundColor != nil || foregroundColor != nil ? ["colorRgbFormat": "true"] : [:]
+        return try await google.request("PATCH", "users/me/calendarList/\(segment(id))", query: query, body: .object(listFields), as: CalendarListEntry.self)
+    }
+
+    package func delete(_ id: String) async throws {
+        try await google.request("DELETE", "calendars/\(segment(id))")
+    }
+
+    package func clearPrimary() async throws {
+        try await google.request("POST", "calendars/primary/clear")
+    }
+
+    package func subscribe(_ id: String) async throws -> CalendarListEntry {
+        try await google.request("POST", "users/me/calendarList", body: ["id": .string(id)], as: CalendarListEntry.self)
+    }
+
+    package func unsubscribe(_ id: String) async throws {
+        try await google.request("DELETE", "users/me/calendarList/\(segment(id))")
+    }
+
+    package func sharing(_ id: String) async throws -> [AclRule] {
+        try await google.list("calendars/\(segment(id))/acl", as: AclRule.self)
+    }
+
+    package func share(_ id: String, with scope: AclRule.Scope, as role: Role) async throws -> AclRule {
+        try await google.request("POST", "calendars/\(segment(id))/acl", query: ["sendNotifications": "false"], body: ["role": .string(role.rawValue), "scope": JSON(scope)], as: AclRule.self)
+    }
+
+    package func unshare(_ id: String, from scope: AclRule.Scope) async throws {
+        try await google.request("DELETE", "calendars/\(segment(id))/acl/\(segment(scope.ruleID))", query: ["sendNotifications": "false"])
+    }
+
+    package func colors() async throws -> Palette {
+        try await google.request("GET", "colors", as: Palette.self)
+    }
+
+    package func timeZone() async throws -> TimeZone {
+        let value = try await setting("timezone")
+        guard let zone = TimeZone(identifier: value) else { throw HTTPError(502, "unknown time zone \(value)") }
+        return zone
+    }
+
+    package func weekCalendar(in zone: TimeZone) async throws -> Calendar {
+        let value = try await setting("weekStart")
+        guard let weekStart = Int(value), (0...6).contains(weekStart) else { throw HTTPError(502, "unknown week start \(value)") }
+        return .gregorian(zone, weekStart: weekStart)
+    }
+
+    func autoAddsMeet() async throws -> Bool {
+        try await setting("autoAddHangouts") == "true"
+    }
+
+    func defaultEventLength() async throws -> Int {
+        let value = try await setting("defaultEventLength")
+        guard let minutes = Int(value) else { throw HTTPError(502, "unknown default event length \(value)") }
+        return minutes
+    }
+
+    private func setting(_ id: String) async throws -> String {
+        try await google.request("GET", "users/me/settings/\(id)", as: Setting.self).value
+    }
+
+    package func settings() async throws -> [Setting] {
+        try await google.list("users/me/settings", as: Setting.self)
+    }
+}
+
+extension Calendar {
+    static func gregorian(_ zone: TimeZone, weekStart: Int) -> Calendar {
+        var calendar = Calendar.gregorian(zone)
+        calendar.firstWeekday = weekStart + 1
+        return calendar
+    }
+}

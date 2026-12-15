@@ -75,63 +75,65 @@ extension Date {
     }
 }
 
-extension Moneta {
+package struct FindTime: Sendable {
+    let google: Google
+
     package func freeBusy(of calendars: [String], from start: Date, to end: Date) async throws -> FreeBusy {
         let items = calendars.map { JSON.object(["id": .string($0)]) }
         let body: JSON = ["timeMin": .string(start.formatted(.iso8601)), "timeMax": .string(end.formatted(.iso8601)), "items": .array(items)]
-        return try await google("POST", "freeBusy", body: body, as: FreeBusy.self)
+        return try await google.request("POST", "freeBusy", body: body, as: FreeBusy.self)
     }
 
-    package func findTime(
+    package func slots(
         of calendars: [String], from start: Date, to end: Date, length: Int, hours: Hours, days: Set<Weekday>, in zone: TimeZone
     ) async throws -> FreeTimes {
         let reply = try await freeBusy(of: calendars, from: start, to: end)
         let readable = reply.calendars.values.filter { $0.errors?.first == nil }
         var unknown = reply.calendars.compactMapValues { $0.errors?.first?.reason }
         unknown.merge(reply.groups?.compactMapValues { $0.errors?.first?.reason } ?? [:]) { $1 }
-        let slots = readable.isEmpty ? [] : freeSlots(from: start, to: end, busy: readable.flatMap(\.busy), length: length, hours: hours, days: days, zone: zone)
+        let slots = readable.isEmpty ? [] : Self.freeSlots(from: start, to: end, busy: readable.flatMap(\.busy), length: length, hours: hours, days: days, zone: zone)
         return FreeTimes(slots: slots, unknown: unknown)
     }
-}
 
-func freeSlots(
-    from start: Date, to end: Date, busy: [FreeBusy.Interval], length: Int, hours: Hours, days: Set<Weekday>, zone: TimeZone
-) -> [FreeBusy.Interval] {
-    let calendar = Calendar.gregorian(zone)
-    let busy = busy.sorted { $0.start < $1.start }
-    let wraps = hours.end <= hours.start
-    var gaps: [FreeBusy.Interval] = []
+    static func freeSlots(
+        from start: Date, to end: Date, busy: [FreeBusy.Interval], length: Int, hours: Hours, days: Set<Weekday>, zone: TimeZone
+    ) -> [FreeBusy.Interval] {
+        let calendar = Calendar.gregorian(zone)
+        let busy = busy.sorted { $0.start < $1.start }
+        let wraps = hours.end <= hours.start
+        var gaps: [FreeBusy.Interval] = []
 
-    func add(_ start: Date, _ end: Date) {
-        if let last = gaps.last, last.end == start {
-            gaps[gaps.count - 1] = .init(start: last.start, end: end)
-        } else {
-            gaps.append(.init(start: start, end: end))
-        }
-    }
-
-    func clock(_ minutes: Int, on day: Date) -> Date {
-        calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day, matchingPolicy: .nextTime)!
-    }
-
-    var day = calendar.startOfDay(for: start)
-    if wraps { day = calendar.adding(days: -1, to: day) }
-    while day < end {
-        let next = calendar.adding(days: 1, to: day)
-        if days.contains(Weekday.allCases[calendar.component(.weekday, from: day) - 1]) {
-            let open = max(clock(hours.start, on: day), start)
-            let close = min(clock(hours.end, on: wraps ? next : day), end)
-            var cursor = open
-            for interval in busy where interval.end > cursor && interval.start < close {
-                if interval.start > cursor { add(cursor, interval.start) }
-                cursor = interval.end
+        func add(_ start: Date, _ end: Date) {
+            if let last = gaps.last, last.end == start {
+                gaps[gaps.count - 1] = .init(start: last.start, end: end)
+            } else {
+                gaps.append(.init(start: start, end: end))
             }
-            if close > cursor { add(cursor, close) }
         }
-        day = next
-    }
-    return gaps.compactMap { gap in
-        let aligned = Date(timeIntervalSince1970: (gap.start.timeIntervalSince1970 / 900).rounded(.up) * 900)
-        return gap.end.timeIntervalSince(aligned) >= Double(length) * 60 ? .init(start: aligned, end: gap.end) : nil
+
+        func clock(_ minutes: Int, on day: Date) -> Date {
+            calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day, matchingPolicy: .nextTime)!
+        }
+
+        var day = calendar.startOfDay(for: start)
+        if wraps { day = calendar.adding(days: -1, to: day) }
+        while day < end {
+            let next = calendar.adding(days: 1, to: day)
+            if days.contains(Weekday.allCases[calendar.component(.weekday, from: day) - 1]) {
+                let open = max(clock(hours.start, on: day), start)
+                let close = min(clock(hours.end, on: wraps ? next : day), end)
+                var cursor = open
+                for interval in busy where interval.end > cursor && interval.start < close {
+                    if interval.start > cursor { add(cursor, interval.start) }
+                    cursor = interval.end
+                }
+                if close > cursor { add(cursor, close) }
+            }
+            day = next
+        }
+        return gaps.compactMap { gap in
+            let aligned = Date(timeIntervalSince1970: (gap.start.timeIntervalSince1970 / 900).rounded(.up) * 900)
+            return gap.end.timeIntervalSince(aligned) >= Double(length) * 60 ? .init(start: aligned, end: gap.end) : nil
+        }
     }
 }

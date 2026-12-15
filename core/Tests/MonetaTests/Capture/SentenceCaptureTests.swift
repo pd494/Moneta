@@ -157,58 +157,58 @@ private func contact(_ name: String?, _ email: String, person: String? = nil) ->
 
 @Test func aMonthNameInTheDateIsNotAPersonName() async throws {
     let todo = try await parse("review April 9 2037 at 3pm")
-    #expect(personNames(in: todo.title).isEmpty)
+    #expect(SentenceCapture.personNames(in: todo.title).isEmpty)
 }
 
 @Test func namesAreFoundInTheTitle() async {
-    #expect(personNames(in: "meeting with Sam") == ["Sam"])
-    #expect(personNames(in: "lunch with Sam and Priya") == ["Sam", "Priya"])
-    #expect(personNames(in: "meeting with Sam Smith") == ["Sam Smith"])
-    #expect(personNames(in: "sync with Zoë") == ["Zoë"])
-    #expect(personNames(in: "pay Mark the rent") == ["Mark"])
+    #expect(SentenceCapture.personNames(in: "meeting with Sam") == ["Sam"])
+    #expect(SentenceCapture.personNames(in: "lunch with Sam and Priya") == ["Sam", "Priya"])
+    #expect(SentenceCapture.personNames(in: "meeting with Sam Smith") == ["Sam Smith"])
+    #expect(SentenceCapture.personNames(in: "sync with Zoë") == ["Zoë"])
+    #expect(SentenceCapture.personNames(in: "pay Mark the rent") == ["Mark"])
 }
 
 @Test func aLineWithoutANameOrAWordThatLooksLikeOneHasNoNames() async {
-    #expect(personNames(in: "standup").isEmpty)
-    #expect(personNames(in: "we will meet to mark the date").isEmpty)
-    #expect(personNames(in: "meet 李雷 tomorrow").isEmpty)
-    #expect(personNames(in: "").isEmpty)
+    #expect(SentenceCapture.personNames(in: "standup").isEmpty)
+    #expect(SentenceCapture.personNames(in: "we will meet to mark the date").isEmpty)
+    #expect(SentenceCapture.personNames(in: "meet 李雷 tomorrow").isEmpty)
+    #expect(SentenceCapture.personNames(in: "").isEmpty)
 }
 
 @Test func aGuestIsAContactWhoseNameHoldsEveryWord() async {
     let sam = contact("Sam Smith", "sam@example.com")
     let samantha = contact("Samantha Jones", "samantha@example.com")
-    #expect(guest(named: "Sam", among: [sam, samantha])?.email == "sam@example.com")
-    #expect(guest(named: "sam smith", among: [sam, samantha])?.email == "sam@example.com")
-    #expect(guest(named: "Smith Sam", among: [sam])?.email == "sam@example.com")
+    #expect(SentenceCapture.guest(named: "Sam", among: [sam, samantha])?.email == "sam@example.com")
+    #expect(SentenceCapture.guest(named: "sam smith", among: [sam, samantha])?.email == "sam@example.com")
+    #expect(SentenceCapture.guest(named: "Smith Sam", among: [sam])?.email == "sam@example.com")
 }
 
 @Test func aNameWithZeroOrManyMatchesIsNoGuest() async {
     let first = contact("Sam Smith", "sam@example.com")
     let second = contact("Sam Jones", "sam.jones@example.com")
-    #expect(guest(named: "Sam", among: [first, second]) == nil)
-    #expect(guest(named: "Priya", among: [first, second]) == nil)
-    #expect(guest(named: "Sam", among: []) == nil)
-    #expect(guest(named: "Sam", among: [contact(nil, "sam@example.com")]) == nil)
-    #expect(guest(named: "Sam", among: [first, contact("Sam Smith", "other@example.com")]) == nil)
+    #expect(SentenceCapture.guest(named: "Sam", among: [first, second]) == nil)
+    #expect(SentenceCapture.guest(named: "Priya", among: [first, second]) == nil)
+    #expect(SentenceCapture.guest(named: "Sam", among: []) == nil)
+    #expect(SentenceCapture.guest(named: "Sam", among: [contact(nil, "sam@example.com")]) == nil)
+    #expect(SentenceCapture.guest(named: "Sam", among: [first, contact("Sam Smith", "other@example.com")]) == nil)
 }
 
 @Test func aPersonWithTwoEmailsIsOneGuestWithTheFirstEmail() async {
     let work = contact("Sam Smith", "sam@work.example.com", person: "people/1")
     let home = contact("Sam Smith", "sam@home.example.com", person: "people/1")
-    #expect(guest(named: "Sam", among: [work, home])?.email == "sam@work.example.com")
-    #expect(guest(named: "Sam Smith", among: [home, work])?.email == "sam@home.example.com")
-    #expect(guest(named: "Sam", among: [work, home, contact("Sam Jones", "jones@example.com")]) == nil)
+    #expect(SentenceCapture.guest(named: "Sam", among: [work, home])?.email == "sam@work.example.com")
+    #expect(SentenceCapture.guest(named: "Sam Smith", among: [home, work])?.email == "sam@home.example.com")
+    #expect(SentenceCapture.guest(named: "Sam", among: [work, home, contact("Sam Jones", "jones@example.com")]) == nil)
 }
 
 @Test func contactNamesMatchAcrossCaseAndAccents() async {
     let jose = contact("José García", "jose@example.com")
     let zoe = contact("Zoë Müller", "zoe@example.com")
     let li = contact("李雷", "li@example.com")
-    #expect(guest(named: "Jose", among: [jose, zoe])?.email == "jose@example.com")
-    #expect(guest(named: "JOSÉ garcía", among: [jose, zoe])?.email == "jose@example.com")
-    #expect(guest(named: "Zoe Muller", among: [jose, zoe])?.email == "zoe@example.com")
-    #expect(guest(named: "李雷", among: [li, jose])?.email == "li@example.com")
+    #expect(SentenceCapture.guest(named: "Jose", among: [jose, zoe])?.email == "jose@example.com")
+    #expect(SentenceCapture.guest(named: "JOSÉ garcía", among: [jose, zoe])?.email == "jose@example.com")
+    #expect(SentenceCapture.guest(named: "Zoe Muller", among: [jose, zoe])?.email == "zoe@example.com")
+    #expect(SentenceCapture.guest(named: "李雷", among: [li, jose])?.email == "li@example.com")
 }
 
 @Test func aRepeatWordAtTheEndRepeatsTheTodo() async throws {
