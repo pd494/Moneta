@@ -13,23 +13,14 @@ struct MonthView: View {
             HStack(spacing: 0) {
                 ForEach(Array("MTWTFSS".enumerated()), id: \.offset) { letter in
                     Text(String(letter.element))
+                        .foregroundStyle(Color.muted)
                         .frame(maxWidth: .infinity)
                 }
             }
             .font(.allo(11, weight: 600))
-            .foregroundStyle(Color.muted)
             .padding(.bottom, 6)
             .overlay(alignment: .bottom) { Color.gridLine.frame(height: 1) }
             MonthGrid(selected: selected, shown: $shown, open: open)
-                .background {
-                    HStack(spacing: 0) {
-                        ForEach(0..<7, id: \.self) { weekday in
-                            Color.clear.overlay(alignment: .leading) {
-                                if weekday > 0 { Color.gridLine.frame(width: 1) }
-                            }
-                        }
-                    }
-                }
                 .ignoresSafeArea(edges: .bottom)
         }
         .hotReload()
@@ -49,36 +40,66 @@ private struct MonthGrid: UIViewRepresentable {
 }
 
 private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
-    private static let deepestZoom: CGFloat = 7 / 4
+    private static let compactRow: CGFloat = 119 / 440
+    private static let weeksShown: CGFloat = 4
+    private static let edge: CGFloat = 56
+    private static let scrollFastest: CGFloat = 480
+    private static let ghostShadow = (opacity: Float(0.18), radius: 10.0, y: 6.0)
+
+    private struct Carry {
+        let event: CalendarEvent
+        let source: MonthPill
+        let ghost: UIView
+        let home: CGRect
+        let grab: CGPoint
+        let grabDay: Date
+        var day: Date
+        var finger: CGPoint
+        var target: Date?
+        var landing: Int?
+    }
 
     private var parent: MonthGrid?
     private var seen: (selected: Date, shown: Date)?
     private var zoom: CGFloat = 1
+    private var flung = 0
     private var pinch: (zoom: CGFloat, offset: CGFloat, finger: CGFloat)?
     private var pinching = false
     private var placed = false
     private var visible: ClosedRange<Int>?
     private var rows: [Int: Row] = [:]
     private var spare: [Row] = []
+    private var carry: Carry?
+    private var autoscroll: CADisplayLink?
+    private let ticks = UISelectionFeedbackGenerator()
+    private let thump = UIImpactFeedbackGenerator(style: .medium)
 
     init() {
         super.init(frame: .zero)
         delegate = self
         showsVerticalScrollIndicator = false
+        decelerationRate = .fast
         contentInsetAdjustmentBehavior = .never
         overrideUserInterfaceStyle = .light
         addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched)))
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
+        hold.minimumPressDuration = LongPress.press
+        addGestureRecognizer(hold)
     }
 
     required init?(coder: NSCoder) { nil }
 
-    private var months: MonthRows { MonthRows(height: bounds.height / 7 * zoom) }
+    private var zooms: ClosedRange<CGFloat> { min(1, bounds.width * Self.compactRow / expanded)...1 }
+    private var expanded: CGFloat { bounds.height / Self.weeksShown }
+    private var months: MonthRows { MonthRows(height: expanded * zoom) }
+    private var column: CGFloat { bounds.width / 7 }
 
     func update(_ parent: MonthGrid) {
         self.parent = parent
         let now = (parent.selected, parent.shown)
         defer { seen = now }
+        landed(eventStore.drawn.version)
         guard let seen, placed else { return }
         if now.0 != seen.selected { reveal(now.0) }
         if now.1 != seen.shown { reveal(now.1) }
@@ -93,7 +114,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
         }
         if !placed {
             placed = true
-            contentOffset.y = months.top(of: page(containing: parent.selected, step: 7) - 1)
+            contentOffset.y = months.top(of: page(containing: parent.selected, step: 7))
         }
         let drawn = months.drawn(offset: contentOffset.y, viewport: bounds.height)
         let range = drawn.lowerBound - 2...drawn.upperBound + 2
@@ -102,18 +123,28 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
             row.isHidden = true
             spare.append(row)
         }
-        let pill = Self.pill(at: zoom)
         for week in range {
             let row = rows[week] ?? spare.popLast() ?? Row()
-            if row.superview == nil { addSubview(row) }
+            if row.superview == nil { insertSubview(row, at: 0) }
             row.isHidden = false
             rows[week] = row
-            row.show(week: week, top: months.top(of: week), height: months.height, width: bounds.width / 7, pill: pill)
+            row.show(week: week, top: months.top(of: week), height: months.height, width: column)
         }
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         scrolled()
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        flung = months.week(at: contentOffset.y + months.height / 2)
+    }
+
+    func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        let months = months
+        let reach = Int(Self.weeksShown)
+        let week = min(max(months.week(at: targetContentOffset.pointee.y + months.height / 2), flung - reach), flung + reach)
+        targetContentOffset.pointee.y = months.top(of: week)
     }
 
     private func scrolled() {
@@ -129,9 +160,141 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
         if !calendar.isDate(parent.shown, equalTo: thursday, toGranularity: .month) { parent.shown = thursday }
     }
 
+    private func day(at point: CGPoint) -> Date {
+        days(of: months.week(at: point.y), step: 7)[min(6, max(0, Int(point.x / column)))]
+    }
+
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         let point = tap.location(in: self)
-        parent?.open(days(of: months.week(at: point.y), step: 7)[min(6, Int(point.x / (bounds.width / 7)))])
+        let row = rows.values.first { !$0.isHidden && $0.frame.contains(point) }
+        guard let event = row?.pill(at: convert(point, to: row))?.event else { return parent?.open(day(at: point)) ?? () }
+        eventStore.open(event)
+    }
+
+    @objc private func held(_ hold: UILongPressGestureRecognizer) {
+        let point = hold.location(in: self)
+        switch hold.state {
+        case .began: lift(at: point)
+        case .changed: carryTo(point)
+        case .ended: drop()
+        default: putBack()
+        }
+    }
+
+    private func lift(at point: CGPoint) {
+        guard carry == nil else { return }
+        let row = rows.values.first { !$0.isHidden && $0.frame.contains(point) }
+        guard let row, let pill = row.pill(at: convert(point, to: row)), let event = pill.event else {
+            let start = calendar.startOfDay(for: day(at: point))
+            if eventStore.draft(from: start, to: calendar.date(byAdding: .day, value: 1, to: start)!, allDay: true) != nil { thump.impactOccurred() }
+            return
+        }
+        guard eventStore.editable(event) else { return }
+        thump.impactOccurred()
+        let home = pill.convert(pill.bounds, to: self)
+        let ghost = pill.snapshotView(afterScreenUpdates: false) ?? UIView()
+        ghost.frame = home
+        ghost.layer.shadowColor = UIColor.black.cgColor
+        ghost.layer.shadowOpacity = Self.ghostShadow.opacity
+        ghost.layer.shadowRadius = Self.ghostShadow.radius
+        ghost.layer.shadowOffset = CGSize(width: 0, height: Self.ghostShadow.y)
+        addSubview(ghost)
+        pill.mask = UIView()
+        let grabbed = day(at: point)
+        carry = Carry(event: event, source: pill, ghost: ghost, home: home, grab: CGPoint(x: point.x - home.midX, y: point.y - home.midY),
+                      grabDay: grabbed, day: grabbed, finger: point)
+        ticks.prepare()
+        UIView.animate(springDuration: 0.3, bounce: 0.3) { ghost.transform = CGAffineTransform(scaleX: TimeGrid.lift, y: TimeGrid.lift) }
+    }
+
+    private func carryTo(_ point: CGPoint) {
+        guard var carry else { return }
+        carry.finger = point
+        carry.ghost.center = CGPoint(x: point.x - carry.grab.x, y: point.y - carry.grab.y)
+        let target = day(at: point)
+        if target != carry.day { ticks.selectionChanged() }
+        carry.day = target
+        self.carry = carry
+        let near = point.y - contentOffset.y < Self.edge || contentOffset.y + bounds.height - point.y < Self.edge
+        if near, autoscroll == nil {
+            let link = CADisplayLink(target: self, selector: #selector(scrollStep(_:)))
+            link.add(to: .main, forMode: .common)
+            autoscroll = link
+        } else if !near {
+            stopScrolling()
+        }
+    }
+
+    @objc private func scrollStep(_ link: CADisplayLink) {
+        guard let finger = carry?.finger else { return stopScrolling() }
+        let up = min(max(1 - (finger.y - contentOffset.y) / Self.edge, 0), 1)
+        let down = min(max(1 - (contentOffset.y + bounds.height - finger.y) / Self.edge, 0), 1)
+        let frame = link.targetTimestamp - link.timestamp
+        let y = min(max(contentOffset.y + (down * down - up * up) * Self.scrollFastest * frame, 0), contentSize.height - bounds.height)
+        let moved = y - contentOffset.y
+        contentOffset.y = y
+        carryTo(CGPoint(x: finger.x, y: finger.y + moved))
+    }
+
+    private func stopScrolling() {
+        autoscroll?.invalidate()
+        autoscroll = nil
+    }
+
+    private func drop() {
+        stopScrolling()
+        guard let carry, carry.target == nil else { return }
+        let days = calendar.dateComponents([.day], from: carry.grabDay, to: carry.day).day!
+        guard days != 0 else { return putBack() }
+        let start = calendar.date(byAdding: .day, value: days, to: carry.event.start)!
+        self.carry?.target = start
+        let cell = CGRect(x: column * CGFloat(min(max(Int(carry.finger.x / column), 0), 6)), y: carry.ghost.frame.minY,
+                          width: column, height: carry.ghost.bounds.height)
+        UIView.animate(springDuration: 0.3, bounce: 0) {
+            carry.ghost.transform = .identity
+            carry.ghost.center = CGPoint(x: cell.minX + carry.home.width / 2 + Row.inset, y: cell.midY)
+        }
+        eventStore.move(carry.event, to: start, calendar.date(byAdding: .day, value: days, to: carry.event.end)!) { [weak self] stamp in
+            guard let self, let stamp else { return self?.putBack() ?? () }
+            self.carry?.landing = stamp
+            landed(eventStore.drawn.version)
+        }
+    }
+
+    private func landed(_ version: Int) {
+        guard let carry, let landing = carry.landing, let target = carry.target, version >= landing else { return }
+        self.carry?.landing = nil
+        for row in rows.values { row.restyle() }
+        setNeedsLayout()
+        layoutIfNeeded()
+        guard let pill = rows.values.lazy.compactMap({ $0.pill(showing: carry.event.id, at: target) }).first else { return finish() }
+        pill.mask = UIView()
+        UIView.animate(springDuration: 0.3, bounce: 0) {
+            carry.ghost.frame = pill.convert(pill.bounds, to: self)
+        } completion: { _ in
+            pill.mask = nil
+            self.finish()
+        }
+    }
+
+    private func putBack() {
+        stopScrolling()
+        guard let carry else { return }
+        UIView.animate(springDuration: 0.35, bounce: 0.2) {
+            carry.ghost.transform = .identity
+            carry.ghost.frame = carry.home
+        } completion: { _ in
+            self.finish()
+        }
+    }
+
+    private func finish() {
+        guard let carry else { return }
+        self.carry = nil
+        carry.ghost.removeFromSuperview()
+        carry.source.mask = nil
+        for row in rows.values { row.restyle() }
+        setNeedsLayout()
     }
 
     @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {
@@ -143,7 +306,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
         let start = pinch ?? (zoom, contentOffset.y, gesture.location(in: self).y - contentOffset.y)
         pinch = start
         pinching = true
-        zoom(to: Spring.rubberBand(start.zoom * gesture.scale, in: 1...Self.deepestZoom), keeping: start)
+        zoom(to: Spring.rubberBand(start.zoom * gesture.scale, in: zooms), keeping: start)
     }
 
     private func zoom(to value: CGFloat, keeping start: (zoom: CGFloat, offset: CGFloat, finger: CGFloat)) {
@@ -157,9 +320,9 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
         panGestureRecognizer.isEnabled = true
         guard let start = pinch else { return }
         pinch = nil
-        let target = min(max(zoom, 1), Self.deepestZoom)
+        let target = zoom > start.zoom ? zooms.upperBound : zoom < start.zoom ? zooms.lowerBound : start.zoom
         guard target != zoom else { return pinchEnded() }
-        Spring(from: zoom, velocity: 0, to: target, start: .now, response: 0.35, damping: 1).run { [weak self] value in
+        Spring(from: zoom, velocity: 0, to: target, start: .now, response: 0.45, damping: 1).run { [weak self] value in
             guard let self, pinch == nil else { return false }
             zoom(to: value, keeping: start)
             if value == target { pinchEnded() }
@@ -177,7 +340,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
         let months = months
         let target = page(containing: date, step: 7)
         guard !months.visible(offset: contentOffset.y, viewport: bounds.height).contains(target) else { return }
-        let y = months.top(of: target - 1)
+        let y = months.top(of: target)
         if abs(y - contentOffset.y) < 3 * bounds.height {
             setContentOffset(CGPoint(x: 0, y: y), animated: true)
         } else {
@@ -186,15 +349,16 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
             UIView.animate(withDuration: 0.15, delay: 0, options: .curveEaseOut) { self.alpha = 1 }
         }
     }
-
-    private static func pill(at zoom: CGFloat) -> CGFloat {
-        16 + 16 * (min(max(zoom, 1), deepestZoom) - 1) / (deepestZoom - 1)
-    }
 }
 
 private final class Row: UIView {
-    static let mark: CGFloat = 17
-    private static let gap: CGFloat = 2
+    static let header: CGFloat = 40
+    static let inset: CGFloat = 2
+    static let gap: CGFloat = 3
+    static let bar: CGFloat = 15
+    static let more: CGFloat = 13
+    private static let full: CGFloat = 157
+    private static let divider: CGFloat = 1
 
     private let line = UIView()
     private let marks = (0..<7).map { _ in DayMark() }
@@ -204,7 +368,7 @@ private final class Row: UIView {
     private var stale = false
     private var bars: [AllDayRow.Bar] = []
     private var timed: [[CalendarEvent]] = []
-    private var laid: (week: Int, top: CGFloat, height: CGFloat, width: CGFloat, pill: CGFloat)?
+    private var laid: (week: Int, top: CGFloat, height: CGFloat, width: CGFloat)?
 
     init() {
         super.init(frame: .zero)
@@ -214,7 +378,7 @@ private final class Row: UIView {
         marks.forEach(addSubview)
         for more in mores {
             more.textColor = UIColor(Color.muted)
-            more.font = .allo(11, weight: 600, digits: true)
+            more.font = .allo(10, weight: 600, digits: true)
             more.adjustsFontSizeToFitWidth = true
             more.minimumScaleFactor = 0.8
             addSubview(more)
@@ -223,55 +387,91 @@ private final class Row: UIView {
 
     required init?(coder: NSCoder) { nil }
 
-    func show(week: Int, top: CGFloat, height: CGFloat, width: CGFloat, pill: CGFloat) {
-        guard stale || laid?.week != week || laid?.top != top || laid?.height != height || laid?.width != width || laid?.pill != pill else { return }
-        laid = (week, top, height, width, pill)
+    func pill(at point: CGPoint) -> MonthPill? {
+        pills.last { !$0.isHidden && $0.alpha > 0 && $0.frame.insetBy(dx: -Self.inset, dy: -Self.gap / 2).contains(point) }
+    }
+
+    func pill(showing id: String, at start: Date) -> MonthPill? {
+        pills.first { !$0.isHidden && $0.event?.id == id && $0.event?.start == start }
+    }
+
+    func restyle() {
+        stale = true
+    }
+
+    func show(week: Int, top: CGFloat, height: CGFloat, width: CGFloat) {
+        guard stale || laid?.week != week || laid?.top != top || laid?.height != height || laid?.width != width else { return }
+        laid = (week, top, height, width)
         let scale = traitCollection.displayScale
         let snapped = (top * scale).rounded(.down) / scale
         let nudge = top - snapped
         frame = CGRect(x: 0, y: snapped, width: width * 7, height: height + nudge)
-        line.frame = CGRect(x: 0, y: nudge + ((height - 1) * scale).rounded() / scale, width: bounds.width, height: 1)
+        line.frame = CGRect(x: 0, y: nudge, width: bounds.width, height: Self.divider)
         let fresh = week != self.week
         if fresh || stale { load(week) }
-        let fit = max(0, Int((height - Self.mark) / (pill + Self.gap)))
-        var lanes = min(AllDayRow.laneCount(bars), fit)
+        let compact = height < width * 7 * Self.full / 440
+        let chip = width - 2 * Self.inset
+        let bottom = nudge + height - Self.gap
+        let first = nudge + Self.header
+        let pitch = Self.bar + Self.gap
+        func heights(_ events: [CalendarEvent]) -> [CGFloat] {
+            events.map { compact ? Self.bar : MonthPill.height(of: $0, width: chip) }
+        }
+        let tall = timed.map(heights)
+        var lanes = AllDayRow.laneCount(bars)
         var used: [Int] = []
+        var shownTimed: [Int] = []
         var hidden: [Int] = []
         repeat {
             let shownLanes = lanes
             used = timed.indices.map { day in
                 bars.filter { $0.lane < shownLanes && $0.first <= day && day <= $0.last }.map { $0.lane + 1 }.max() ?? 0
             }
-            hidden = timed.indices.map { day in
-                bars.count { $0.lane >= shownLanes && $0.first <= day && day <= $0.last } + max(0, timed[day].count - (fit - used[day]))
+            shownTimed = timed.indices.map { day in
+                var y = first + CGFloat(used[day]) * pitch
+                var count = 0
+                let overflow = bars.contains { $0.lane >= shownLanes && $0.first <= day && day <= $0.last }
+                for (index, chipHeight) in tall[day].enumerated() {
+                    let rest = overflow || index < tall[day].count - 1 ? Self.more : 0
+                    guard y + chipHeight + rest <= bottom else { break }
+                    y += chipHeight + Self.gap
+                    count += 1
+                }
+                return count
             }
-            if timed.indices.contains(where: { hidden[$0] > 0 && used[$0] >= fit }) && lanes > 0 { lanes -= 1 } else { break }
+            hidden = timed.indices.map { day in
+                bars.count { $0.lane >= shownLanes && $0.first <= day && day <= $0.last } + timed[day].count - shownTimed[day]
+            }
+            let crowded = timed.indices.contains { hidden[$0] > 0 && first + CGFloat(used[$0]) * pitch + Self.more > bottom }
+            if crowded && lanes > 0 { lanes -= 1 } else { break }
         } while true
-        let room = timed.indices.map { hidden[$0] > 0 ? fit - used[$0] - 1 : fit - used[$0] }
-        func cell(_ first: Int, _ span: Int, _ slot: Int) -> CGRect {
-            CGRect(x: width * CGFloat(first) + Self.gap, y: nudge + Self.mark + Self.gap + CGFloat(slot) * (pill + Self.gap),
-                   width: width * CGFloat(span) - 2 * Self.gap, height: pill)
-        }
         var index = 0
-        func place(_ first: Int, _ span: Int, _ slot: Int, shown: Bool) {
+        func place(_ rect: CGRect, shown: Bool) {
             let item = pills[index]
             index += 1
-            if shown || !item.isHidden { item.place(cell(first, span, slot)) }
-            item.reveal(shown, animated: !fresh)
+            if shown || !item.isHidden { item.place(rect) }
+            item.reveal(shown, compact: compact, animated: !fresh)
         }
         for bar in bars {
-            place(bar.first, bar.last - bar.first + 1, bar.lane, shown: bar.lane < lanes)
+            place(CGRect(x: width * CGFloat(bar.first) + Self.inset, y: first + CGFloat(bar.lane) * pitch,
+                         width: width * CGFloat(bar.last - bar.first + 1) - 2 * Self.inset, height: Self.bar), shown: bar.lane < lanes)
         }
+        var ends: [CGFloat] = []
         for (day, events) in timed.enumerated() {
-            for slot in events.indices { place(day, 1, used[day] + slot, shown: slot < room[day]) }
+            var y = first + CGFloat(used[day]) * pitch
+            for slot in events.indices {
+                place(CGRect(x: width * CGFloat(day) + Self.inset, y: y, width: chip, height: tall[day][slot]), shown: slot < shownTimed[day])
+                if slot < shownTimed[day] { y += tall[day][slot] + Self.gap }
+            }
+            ends.append(y)
         }
         for (day, mark) in marks.enumerated() {
-            mark.place(CGRect(x: width * CGFloat(day), y: nudge, width: width, height: Self.mark))
-            let count = bars.count { $0.lane >= lanes && $0.first <= day && day <= $0.last } + max(0, timed[day].count - max(0, room[day]))
-            let frame = cell(day, 1, fit - 1).insetBy(dx: Self.gap, dy: 0)
+            mark.place(CGRect(x: width * CGFloat(day), y: nudge, width: width, height: Self.header))
+            let count = hidden[day]
+            let frame = CGRect(x: width * CGFloat(day) + Self.inset * 2, y: min(ends[day], bottom - Self.more), width: chip - Self.inset, height: Self.more)
             let full = "+\(count) more"
             mores[day].text = count == 0 ? nil : full.size(withAttributes: [.font: mores[day].font!]).width <= frame.width ? full : "+\(count)"
-            mores[day].isHidden = count == 0 || fit == 0
+            mores[day].isHidden = count == 0
             mores[day].frame = frame
         }
     }
@@ -297,69 +497,81 @@ private final class Row: UIView {
             pills.append(pill)
         }
         for (pill, event) in zip(pills, events) { pill.show(event) }
-        for pill in pills.dropFirst(events.count) { pill.reveal(false, animated: false) }
+        for pill in pills.dropFirst(events.count) { pill.reveal(false, compact: false, animated: false) }
     }
 }
 
 private final class DayMark: PixelView {
+    private static let circle: CGFloat = 28
+    private static let size: CGFloat = 17
+    private static let middle: CGFloat = 18
+
     private let circle = UIView()
     private let number = UILabel()
-    private let month = UILabel()
-    private var round = false
 
     init() {
         super.init(frame: .zero)
-        circle.layer.cornerRadius = Row.mark / 2
-        month.textColor = UIColor(Color.nowLine)
-        for label in [number, month] {
-            label.font = .allo(11, weight: 600, digits: true)
-            addSubview(label)
-        }
-        insertSubview(circle, at: 0)
+        circle.layer.cornerRadius = Self.circle / 2
+        circle.backgroundColor = UIColor(Color.violet)
+        addSubview(circle)
+        addSubview(number)
     }
 
     required init?(coder: NSCoder) { nil }
 
     func show(_ date: Date) {
         let today = calendar.isDateInToday(date)
-        let first = !today && isFirstOfMonth(date)
-        round = today || first
         number.text = "\(calendar.component(.day, from: date))"
-        number.textColor = UIColor(today ? Color.white : first ? Color.nowLine : Color.cardInk)
-        circle.isHidden = !round
-        circle.backgroundColor = UIColor(today ? Color.violet : Color.firstDay)
-        month.text = first ? date.formatted(.dateTime.month(.abbreviated)) : nil
+        number.textColor = UIColor(today ? Color.white : Color.cardInk)
+        number.font = .allo(Self.size, weight: today ? 700 : 600, digits: true)
+        circle.isHidden = !today
         setNeedsLayout()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let height = Row.mark
-        circle.frame = snap(CGRect(x: 2, y: 0, width: height, height: height))
-        func place(_ label: UILabel, _ x: (CGFloat) -> CGFloat) {
-            let size = label.intrinsicContentSize
-            label.frame = snap(CGRect(x: x(size.width), y: (height - size.height) / 2, width: size.width, height: size.height))
-        }
-        place(number) { round ? 2 + (height - $0) / 2 : 5 }
-        place(month) { _ in 21 }
-        month.frame.size.width = min(month.frame.width, max(0, bounds.width - month.frame.minX - 2))
+        circle.frame = snap(CGRect(x: (bounds.width - Self.circle) / 2, y: Self.middle - Self.circle / 2, width: Self.circle, height: Self.circle))
+        let size = number.intrinsicContentSize
+        number.frame = snap(CGRect(x: (bounds.width - size.width) / 2, y: Self.middle - size.height / 2, width: size.width, height: size.height))
     }
 }
 
 private final class MonthPill: PixelView {
-    private let bar = UIView()
+    private static let radius: CGFloat = 4
+    private static let fade = 0.25
+    private static let declined: CGFloat = 0.5
+    private static let side: CGFloat = 4
+    private static let barEdge: CGFloat = 3
+    private static let barGap: CGFloat = 3
+    private static let top: CGFloat = 2
+    private static let bottom: CGFloat = 3
+    private static let titleLines = 2
+    private static let title = UIFont.allo(11, weight: 700)
+    private static let time = UIFont.allo(10.5, weight: 500, digits: true)
+
+    static func height(of event: CalendarEvent, width: CGFloat) -> CGFloat {
+        let lines = PillText.lines(of: event.label, font: title, width: width - barEdge - Tone.barWidth - barGap - side, most: titleLines).count
+        return top + CGFloat(lines) * title.lineHeight + time.lineHeight + bottom
+    }
+
     private let label = PillText()
-    private var event: CalendarEvent?
-    private var text: (width: CGFloat, points: CGFloat, lines: Int, height: CGFloat)?
+    private let clock = UILabel()
+    private let bar = UIView()
+    private(set) var event: CalendarEvent?
     private var showing = false
+    private var compact = false
 
     init() {
         super.init(frame: .zero)
         alpha = 0
         isHidden = true
         layer.cornerCurve = .continuous
-        addSubview(bar)
+        layer.cornerRadius = Self.radius
+        bar.layer.cornerCurve = .continuous
+        clock.font = Self.time
         addSubview(label)
+        addSubview(clock)
+        addSubview(bar)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -367,26 +579,36 @@ private final class MonthPill: PixelView {
     func show(_ event: CalendarEvent) {
         guard event != self.event else { return }
         self.event = event
-        text = nil
-        backgroundColor = UIColor(event.tone.fill)
+        backgroundColor = UIColor(event.tone.block)
         bar.backgroundColor = UIColor(event.tone.faint)
-        if showing { alpha = event.declined ? 0.5 : 1 }
+        clock.textColor = UIColor(event.tone.ink.opacity(0.6))
+        let minutes = calendar.component(.minute, from: event.start) != 0
+        clock.text = event.start.formatted(minutes ? .dateTime.hour().minute() : .dateTime.hour())
+        if showing { alpha = event.declined ? Self.declined : 1 }
         setNeedsLayout()
     }
 
-    func reveal(_ on: Bool, animated: Bool) {
+    func reveal(_ on: Bool, compact: Bool, animated: Bool) {
+        if compact != self.compact {
+            self.compact = compact
+            setNeedsLayout()
+            UIView.transition(with: self, duration: Self.fade, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.layoutIfNeeded() }
+        }
         guard on != showing else { return }
         showing = on
-        let alpha: CGFloat = on ? event?.declined == true ? 0.5 : 1 : 0
+        let alpha: CGFloat = on ? event?.declined == true ? Self.declined : 1 : 0
         guard animated else {
             layer.removeAllAnimations()
             self.alpha = alpha
+            transform = .identity
             isHidden = !on
             return
         }
         isHidden = false
-        UIView.animate(withDuration: on ? 0.15 : 0.12, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
+        if on { transform = CGAffineTransform(scaleX: 0.96, y: 0.96) }
+        UIView.animate(springDuration: on ? 0.25 : 0.18, bounce: 0, options: [.beginFromCurrentState]) {
             self.alpha = alpha
+            self.transform = .identity
         } completion: { _ in
             if !self.showing { self.isHidden = true }
         }
@@ -395,21 +617,19 @@ private final class MonthPill: PixelView {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let event else { return }
-        let (width, height) = (exact.width, exact.height)
-        let narrow = width < 80
-        let (points, top, lines) = EventPill.text(exact)
-        layer.cornerRadius = EventPill.radius(height)
-        let bar = barHeight(height)
-        self.bar.frame = snap(CGRect(x: Grid.edge, y: (height - bar) / 2, width: 2.25, height: bar))
-        self.bar.layer.cornerRadius = self.bar.bounds.width / 2
-        let left = Grid.edge + (narrow ? EventPill.narrowBar : Grid.bar)
-        let room = width - left - (narrow ? EventPill.narrowTrail : Grid.trail + 4)
-        if text?.width != room || text?.points != points || text?.lines != lines {
-            let tall = label.show(event.label, font: .allo(points, weight: 600), color: UIColor(event.tone.ink), struck: event.declined, width: room, lines: lines)
-            text = (room, points, lines, tall)
-        }
-        let origin = snap(CGRect(x: left, y: top, width: 0, height: 0)).origin
-        label.frame = CGRect(origin: origin, size: CGSize(width: room + 1, height: text?.height ?? 0))
+        let width = exact.width
+        let single = event.inAllDayRow || compact
+        clock.isHidden = single
+        let stripe = barHeight(exact.height)
+        bar.frame = snap(CGRect(x: Self.barEdge, y: (exact.height - stripe) / 2, width: Tone.barWidth, height: stripe))
+        bar.layer.cornerRadius = Tone.barWidth / 2
+        let lead = Self.barEdge + Tone.barWidth + Self.barGap
+        let room = max(0, width - lead - Self.side)
+        let color = UIColor(event.tone.ink)
+        let tall = label.show(event.label, font: Self.title, color: color, struck: event.declined, width: room, lines: single ? 1 : Self.titleLines)
+        let y = single ? (exact.height - tall) / 2 : Self.top
+        label.frame = CGRect(origin: snap(CGRect(x: lead, y: y, width: 0, height: 0)).origin, size: CGSize(width: room + 1, height: tall))
+        clock.frame = snap(CGRect(x: lead, y: Self.top + tall, width: room, height: Self.time.lineHeight))
     }
 }
 
@@ -427,22 +647,34 @@ private final class PillText: UIView {
 
     required init?(coder: NSCoder) { nil }
 
+    static func lines(of text: String, font: UIFont, width: CGFloat, most: Int) -> [CFRange] {
+        let string = text as NSString
+        let setter = CTTypesetterCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        var ranges: [CFRange] = []
+        var start = 0
+        while start < string.length && ranges.count < most {
+            var end = ranges.count == most - 1 ? string.length : start + CTTypesetterSuggestLineBreak(setter, start, width)
+            let space = CharacterSet.whitespacesAndNewlines
+            if end < string.length, let before = Unicode.Scalar(string.character(at: end - 1)), let after = Unicode.Scalar(string.character(at: end)),
+               !space.contains(before), !space.contains(after) {
+                end = string.length
+            }
+            ranges.append(CFRange(location: start, length: end - start))
+            start = end
+        }
+        return ranges
+    }
+
     func show(_ text: String, font: UIFont, color: UIColor, struck: Bool, width: CGFloat, lines count: Int) -> CGFloat {
         self.font = font
         self.color = color
         self.struck = struck
         let attributes: [NSAttributedString.Key: Any] = [.font: font, NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true]
-        let string = NSAttributedString(string: text, attributes: attributes)
-        let setter = CTTypesetterCreateWithAttributedString(string)
-        lines = []
-        var start = 0
-        while start < string.length && lines.count < count {
-            let last = lines.count == count - 1
-            let end = last ? string.length : start + CTTypesetterSuggestLineBreak(setter, start, width)
-            let line = CTTypesetterCreateLine(setter, CFRange(location: start, length: end - start))
+        let setter = CTTypesetterCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+        lines = Self.lines(of: text, font: font, width: width, most: count).map { range in
+            let line = CTTypesetterCreateLine(setter, range)
             let fits = CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line) <= width
-            lines.append(fits ? line : truncate(line, width: width, attributes: attributes))
-            start = end
+            return fits ? line : truncate(line, width: width, attributes: attributes)
         }
         setNeedsDisplay()
         return CGFloat(lines.count) * pitch

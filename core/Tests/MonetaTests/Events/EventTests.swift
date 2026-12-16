@@ -31,7 +31,7 @@ func plan(_ edit: EventEdit, current: Event? = nil, zone: TimeZone = newYork) th
     let times = try edit.times(current: current, userZone: zone, defaultLength: 60)
     var plan: [String: String] = [:]
     for (name, time) in [("start", times.start), ("end", times.end)] {
-        plan[name] = time["date"]?.string ?? time["dateTime"]?.string
+        plan[name] = time.wire["date"]?.string ?? time.wire["dateTime"]?.string
     }
     return plan
 }
@@ -62,8 +62,8 @@ func plan(_ edit: EventEdit, current: Event? = nil, zone: TimeZone = newYork) th
     var edit = EventEdit()
     edit.start = at("2027-05-02 09:00", newYork)
     let times = try edit.times(current: current, userZone: newYork, defaultLength: 60)
-    #expect(times.end["timeZone"]?.string.flatMap { TimeZone(identifier: $0) } == TimeZone(identifier: "UTC"))
-    #expect(times.end["dateTime"]?.string == "2027-05-02T14:00:00Z")
+    #expect(times.end.wire["timeZone"]?.string.flatMap { TimeZone(identifier: $0) } == TimeZone(identifier: "UTC"))
+    #expect(times.end.wire["dateTime"]?.string == "2027-05-02T14:00:00Z")
 }
 
 @Test func searchFiltersMatchLikeGoogleIgnoringCaseAndAccents() throws {

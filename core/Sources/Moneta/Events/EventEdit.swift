@@ -1,24 +1,25 @@
 import Foundation
 
-package enum Notify: String {
+public enum Notify: String, Sendable {
     case all, external, none
 
     var updates: String { self == .external ? "externalOnly" : rawValue }
 }
 
-package struct EventEdit {
-    package var title: String?
-    package var description: String?
-    package var location: String?
-    package var start: Date?
-    package var end: Date?
+public struct EventEdit: Sendable {
+    public var id: String?
+    public var title: String?
+    public var description: String?
+    public var location: String?
+    public var start: Date?
+    public var end: Date?
     package var length: Int?
-    package var allDay: Bool?
+    public var allDay: Bool?
     package var keepEnd = false
-    package var startZone: TimeZone?
-    package var endZone: TimeZone?
-    package var calendar: String?
-    package var recurrence: [String]?
+    public var startZone: TimeZone?
+    public var endZone: TimeZone?
+    public var calendar: String?
+    public var recurrence: [String]?
     package var every: Int?
     package var days: [String]?
     package var until: Date?
@@ -45,11 +46,11 @@ package struct EventEdit {
     package var workingLocation: Event.WorkingPlace?
     package var workingLabel: String?
     package var properties: [String: String]?
-    package var notify = Notify.none
+    public var notify = Notify.none
 
-    package init() {}
+    public init() {}
 
-    package var repeats: Bool { recurrence != nil || every != nil || days != nil || until != nil || count != nil }
+    public var repeats: Bool { recurrence != nil || every != nil || days != nil || until != nil || count != nil }
 
     var movesTime: Bool { start != nil || end != nil || length != nil || allDay != nil || startZone != nil || endZone != nil }
 
@@ -128,7 +129,7 @@ package struct EventEdit {
         return fields
     }
 
-    func times(current: Event?, userZone: TimeZone, defaultLength: Int) throws -> (start: JSON, end: JSON, recurrence: [String]?) {
+    func times(current: Event?, userZone: TimeZone, defaultLength: Int) throws -> (start: Event.Time, end: Event.Time, recurrence: [String]?) {
         var edit = self
         let startZone = edit.startZone ?? current?.start.zone ?? userZone
         let endZone = edit.endZone ?? current?.end.zone ?? startZone
@@ -174,14 +175,10 @@ package struct EventEdit {
             start = calendar.startOfDay(for: start)
             let lastDay = calendar.startOfDay(for: end - 1)
             end = max(calendar.adding(days: 1, to: lastDay), calendar.adding(days: 1, to: start))
-            let day = Date.ISO8601FormatStyle(timeZone: calendar.timeZone).year().month().day()
-            return (
-                ["date": .string(start.formatted(day)), "dateTime": .null, "timeZone": .null],
-                ["date": .string(end.formatted(day)), "dateTime": .null, "timeZone": .null],
-                recurrence
-            )
+            let day: Set<Calendar.Component> = [.year, .month, .day]
+            return (.day(calendar.dateComponents(day, from: start)), .day(calendar.dateComponents(day, from: end)), recurrence)
         }
-        return (Event.Time.wire(start, in: startZone), Event.Time.wire(end, in: endZone), recurrence)
+        return (.moment(start, zone: startZone.identifier), .moment(end, zone: endZone.identifier), recurrence)
     }
 
     private static func driveID(_ url: String) -> String {

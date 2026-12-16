@@ -23,7 +23,7 @@ func fixtureCalendars(_ data: String) -> LoadedCalendars {
          "start": ["date": "2026-12-16"], "end": ["date": "2026-12-17"]],
     ])
     }
-    var items = allDay
+    var items = allDay + (data == "empty" ? [] : oneOffs)
     for (weekday, rows) in timed {
         for (index, (title, hour, length, color)) in rows.enumerated() {
             let start = sunday.addingTimeInterval(Double(weekday - 1) * 86_400 + hour * 3600)
@@ -35,7 +35,7 @@ func fixtureCalendars(_ data: String) -> LoadedCalendars {
         }
     }
     let json: [String: Any] = [
-        "calendars": [["id": "fixture", "summary": "Fixture", "selected": true]],
+        "calendars": [["id": "fixture", "summary": "Fixture", "selected": true, "accessRole": "owner"]],
         "items": ["fixture": items.map { $0.merging(["calendar": "fixture"]) { $1 } }],
     ]
     return try! JSONDecoder().decode(LoadedCalendars.self, from: JSONSerialization.data(withJSONObject: json))
@@ -45,6 +45,17 @@ private let blue = "#5496EE"
 private let yellow = "#E8AA25"
 private let green = "#42B780"
 private let purple = "#9A84F0"
+
+private var oneOffs: [[String: Any]] {
+    [("dentist", "Dentist", 15, 11.0, 1.0, yellow), ("coffee", "Coffee with Sam", 16, 15.5, 0.5, green)].map { id, title, day, hour, length, color in
+        let start = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: day))!.addingTimeInterval(hour * 3600)
+        return [
+            "id": id, "summary": title, "color": color,
+            "start": ["dateTime": start.timeIntervalSinceReferenceDate, "timeZone": TimeZone.current.identifier],
+            "end": ["dateTime": start.timeIntervalSinceReferenceDate + length * 3600, "timeZone": TimeZone.current.identifier],
+        ]
+    }
+}
 
 private var conference: [String: Any] {
     ["id": "conference", "summary": "Conference", "color": green, "recurrence": ["RRULE:FREQ=WEEKLY"], "start": ["date": "2026-01-07"], "end": ["date": "2026-01-10"]]

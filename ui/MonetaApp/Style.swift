@@ -1,8 +1,8 @@
 import SwiftUI
 
 @MainActor extension Font {
-    static func allo(_ size: CGFloat, weight: CGFloat) -> Font {
-        Font(UIFont.allo(size, weight: weight) as CTFont)
+    static func allo(_ size: CGFloat, weight: CGFloat, digits: Bool = false) -> Font {
+        Font(UIFont.allo(size, weight: weight, digits: digits) as CTFont)
     }
 }
 

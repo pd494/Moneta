@@ -101,8 +101,16 @@ public struct Events: Sendable {
         return link
     }
 
-    package func create(in calendar: String, _ edit: EventEdit) async throws -> Event {
-        try await call("POST", calendar, body: .object(try await eventFields(of: edit.creating, current: nil)), write: true, notify: edit.notify)
+    public func create(in calendar: String, _ edit: EventEdit) async throws -> Event {
+        var fields = try await eventFields(of: edit.creating, current: nil)
+        guard let id = edit.id else { return try await call("POST", calendar, body: .object(fields), write: true, notify: edit.notify) }
+        fields["id"] = .string(id)
+        do {
+            return try await call("POST", calendar, body: .object(fields), write: true, notify: edit.notify)
+        } catch let error as HTTPError where error.status == 409 {
+            guard let stored = try? await event(id, in: calendar), stored.status != "cancelled" else { throw error }
+            return stored
+        }
     }
 
     package func restore(_ id: String, in calendar: String) async throws -> Event {
@@ -127,7 +135,7 @@ public struct Events: Sendable {
         return try await patch(added, in: calendar, edit)
     }
 
-    package func edit(_ id: String, in calendar: String, scope: Scope = .this, _ edit: EventEdit) async throws -> Event {
+    public func edit(_ id: String, in calendar: String, scope: Scope = .this, _ edit: EventEdit) async throws -> Event {
         let instance = try await live(id, in: calendar)
         guard let seriesID = instance.recurringEventId else {
             if scope == .this { return try await patch(instance, in: calendar, edit) }
@@ -195,7 +203,7 @@ public struct Events: Sendable {
         try await update(id, in: calendar, fields: ["attendeesOmitted": .bool(true), "attendees": .array([try JSON(mine)])], notify: notify)
     }
 
-    package func delete(_ id: String, in calendar: String, scope: Scope = .this, notify: Notify = .none) async throws {
+    public func delete(_ id: String, in calendar: String, scope: Scope = .this, notify: Notify = .none) async throws {
         let instance = try await live(id, in: calendar)
         guard let seriesID = instance.recurringEventId, scope != .this else {
             return try await removeEventResource(instance, in: calendar, notify: notify)
@@ -208,6 +216,10 @@ public struct Events: Sendable {
             return try await removeEventResource(tail.series, in: calendar, notify: notify)
         }
         try await repeating.setRecurrence(earlierRules, of: tail.series, in: calendar, notify: notify)
+    }
+
+    public static func gone(_ error: Error) -> Bool {
+        (error as? HTTPError).map { [404, 410].contains($0.status) } == true
     }
 
     func removeEventResource(_ event: Event, in calendar: String, notify: Notify) async throws {
@@ -293,8 +305,8 @@ public struct Events: Sendable {
             async let zone = calendars.timeZone()
             async let length = calendars.defaultEventLength()
             let times = try edit.times(current: current, userZone: await zone, defaultLength: await length)
-            fields["start"] = times.start
-            fields["end"] = times.end
+            fields["start"] = times.start.wire
+            fields["end"] = times.end.wire
             if let recurrence = times.recurrence { fields["recurrence"] = try JSON(recurrence) }
             if current?.start.isDay == true, edit.allDay == false, edit.reminders == nil {
                 fields["reminders"] = ["useDefault": .bool(true), "overrides": .null]

@@ -4,12 +4,12 @@ package let weekdayCodes = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]
 private let supportedKeys: Set = ["FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST", "BYDAY", "BYMONTHDAY"]
 private let utc = Calendar.gregorian(.gmt)
 
-package enum RepeatPreset: String {
+public enum RepeatPreset: String, Sendable {
     case daily, weekdays, weekly, monthly, yearly
     case monthlyWeekday = "monthly-weekday"
     case monthlyLastWeekday = "monthly-last-weekday"
 
-    package func rule(starting start: Date, in zone: TimeZone) -> String {
+    public func rule(starting start: Date, in zone: TimeZone) -> String {
         let calendar = Calendar.gregorian(zone)
         let day = calendar.component(.day, from: start)
         let weekday = weekdayCodes[calendar.component(.weekday, from: start) - 1]

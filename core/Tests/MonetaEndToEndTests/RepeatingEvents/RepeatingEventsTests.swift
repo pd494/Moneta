@@ -477,6 +477,22 @@ struct RecurringTests {
         }
     }
 
+    @Test func doesNotRepeatFromTheThirdEndsTheSeriesAndLeavesOneEventThatDay() async throws {
+        try await scoped {
+            let event = try await series("Moneta e2e stop", start: "2031-01-06 09:00", rule: "RRULE:FREQ=DAILY;COUNT=4")
+            let made = try await change(try await ids(event.id)[2], .following, edit { $0.recurrence = [] })
+            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;UNTIL=20310108T165959Z"])
+            #expect(try await dates(event.id) == ["2031-01-06", "2031-01-07"])
+            #expect(try await rules(made.id) == [])
+            #expect(value(try await google.event(made.id), "start", "dateTime") == "2031-01-08T09:00:00-08:00")
+
+            _ = try await change(try await ids(event.id)[1], .all, edit { $0.recurrence = [] })
+            #expect(try await rules(event.id) == [])
+            #expect(value(try await google.event(event.id), "start", "dateTime") == "2031-01-06T09:00:00-08:00")
+            #expect(try await exists(made.id))
+        }
+    }
+
     @Test func changingTheRepeatAndTheStartTogetherKeepsTheGivenRule() async throws {
         try await scoped {
             let event = try await series(
