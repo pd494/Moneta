@@ -19,12 +19,16 @@ struct EventPill: View {
             tone.bar(height, slot: narrow ? Self.narrowBar : Grid.bar)
             Group {
                 if (chip || height < 24) && detail.isEmpty {
-                    Text(title).font(font).fixedSize()
+                    Text(title).font(font).lineLimit(1)
                 } else if narrow {
-                    Text(Self.rows(title, in: room, font: .allo(points, weight: weight)).map(\.text).joined(separator: "\n"))
-                        .font(font)
-                        .fixedSize()
-                        .frame(width: room, height: max(0, height - Self.narrowTop(height)), alignment: .topLeading)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(Self.rows(title, in: room, font: .allo(points, weight: weight)).enumerated()), id: \.offset) { row in
+                            Text(row.element.text).lineLimit(1)
+                        }
+                    }
+                    .font(font)
+                    .frame(width: room, height: max(0, height - Self.narrowTop(height)), alignment: .topLeading)
+                    .clipped()
                 } else if lines > 0 {
                     wide(font: font, uiFont: .allo(points, weight: weight), lines: lines)
                 }
@@ -134,6 +138,8 @@ struct Tone: Hashable {
         faint = Color(hex.flatMap { UInt32($0.dropFirst(), radix: 16) } ?? 0x5496EE)
     }
 
+    static let barWidth: CGFloat = 2.25
+
     var fill: Color { faint.mix(with: .white, by: 0.8) }
     var block: Color { faint.mix(with: .white, by: 0.64) }
     var ink: Color { faint.mix(with: .black, by: 0.55) }
@@ -141,7 +147,7 @@ struct Tone: Hashable {
     func bar(_ height: CGFloat, slot: CGFloat = Grid.bar) -> some View {
         Capsule()
             .fill(faint)
-            .frame(width: 2.25, height: barHeight(height))
+            .frame(width: Self.barWidth, height: barHeight(height))
             .frame(width: slot, alignment: .leading)
     }
 

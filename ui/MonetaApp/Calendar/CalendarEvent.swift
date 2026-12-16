@@ -14,7 +14,7 @@ struct CalendarEvent: Hashable, Identifiable {
 
     var label: String { title.isEmpty ? "(No title)" : title }
 
-    var inAllDayRow: Bool { allDay || end.timeIntervalSince(start) >= 86_400 }
+    var inAllDayRow: Bool { allDay || end >= Calendar.current.date(byAdding: .day, value: 1, to: start)! }
 
     var duration: String {
         let minutes = Int(end.timeIntervalSince(start) / 60)

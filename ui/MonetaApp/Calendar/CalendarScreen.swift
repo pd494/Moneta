@@ -8,6 +8,8 @@ enum CalendarMode: String, CaseIterable {
 }
 
 struct CalendarScreen: View {
+    private static let failureShown = Duration.seconds(3)
+
     @State private var mode = CalendarMode.month
     @State private var selected = Calendar.current.startOfDay(for: .now)
     @State private var shown = Date.now
@@ -41,20 +43,42 @@ struct CalendarScreen: View {
                 selected = Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day))!
             }
         }
-        .sheet(item: Bindable(eventStore).opened) { event in
-            EventDetail(event: event, calendar: eventStore.loaded.calendars.first { $0.id == event.calendar })
+        .sheet(item: Bindable(eventStore).opened) { opened in
+            EventEditor(event: opened.event, new: opened.new)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened != nil) { _, open in open }
+        .scopeQuestion(shown: eventStore.opened == nil)
+        .overlay(alignment: .bottom) { failure }
+        .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
         .onChange(of: mode) { old, new in
             if new != .day { focus = nil }
             if old == .month, !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) {
                 selected = Calendar.current.dateInterval(of: .month, for: shown)!.start
             }
         }
+        .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
         .background(Color.canvas)
         .environment(\.colorScheme, .light)
         .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
         .hotReload()
+    }
+
+    @ViewBuilder private var failure: some View {
+        if let message = eventStore.failure {
+            Text(message)
+                .font(.allo(14, weight: 600))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .frame(height: 40)
+                .background(Color.cardInk, in: .capsule)
+                .padding(.bottom, 24)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .task(id: message) {
+                    try? await Task.sleep(for: Self.failureShown)
+                    withAnimation(.spring(duration: 0.3)) { eventStore.failure = nil }
+                }
+                .onTapGesture { withAnimation(.spring(duration: 0.3)) { eventStore.failure = nil } }
+        }
     }
 
     private func open(_ day: Date, at hour: Double? = nil) {

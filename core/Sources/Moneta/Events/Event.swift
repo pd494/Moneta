@@ -126,13 +126,13 @@ public struct Event: Codable, Sendable, Identifiable {
     }
 
     public internal(set) var id: String
-    public let status: String?
-    public let summary: String?
-    public let description: String?
-    public let location: String?
+    public internal(set) var status: String?
+    public internal(set) var summary: String?
+    public internal(set) var description: String?
+    public internal(set) var location: String?
     public internal(set) var start: Time
     public internal(set) var end: Time
-    package internal(set) var recurrence: [String]?
+    public internal(set) var recurrence: [String]?
     public internal(set) var recurringEventId: String?
     public internal(set) var originalStartTime: Time?
     package let iCalUID: String?
@@ -170,6 +170,10 @@ public struct Event: Codable, Sendable, Identifiable {
 
     public var videoLink: String? {
         hangoutLink ?? conferenceData?.entryPoints?.first { $0.entryPointType == "video" }?.uri
+    }
+
+    public var canChange: Bool {
+        attendees?.isEmpty != false || organizer?.me == true || guestsCanModify == true
     }
 
     public var declined: Bool {

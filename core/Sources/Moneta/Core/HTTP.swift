@@ -115,7 +115,13 @@ package func send<T: Decodable>(
     }
     var attempt = 0
     while true {
-        let (data, response) = try await URLSession.shared.data(for: request, delegate: KeepBearer())
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request, delegate: KeepBearer())
+        } catch URLError.networkConnectionLost where attempt == 0 {
+            attempt += 1
+            continue
+        }
         let http = response as? HTTPURLResponse
         let status = http?.statusCode ?? 0
         if (200..<300).contains(status) {

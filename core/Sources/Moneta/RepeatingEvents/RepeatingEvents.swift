@@ -1,6 +1,6 @@
 import Foundation
 
-package enum Scope: String {
+public enum Scope: String, Sendable {
     case this, following, all
 }
 
@@ -52,7 +52,7 @@ struct SeriesSplit {
     }
 }
 
-private extension Event {
+extension Event {
     func duration(in zone: TimeZone) -> Int {
         let from = start.instant(in: zone)
         let to = end.instant(in: zone)
@@ -141,7 +141,7 @@ struct RepeatingEvents {
     private func newSeriesFields(for split: SeriesSplit, startingAt instance: Event) async throws -> (body: [String: JSON], changed: Set<String>) {
         let draft = split.draft
         let zone = try await events.zone(of: draft.start)
-        let edit = seriesEdit(split.edit, dragged: instance, onto: draft, in: zone)
+        let edit = Self.seriesEdit(split.edit, dragged: instance, onto: draft, in: zone)
         let changes = try await events.eventFields(of: edit, current: draft)
         let start = draft.start.wire
         let end = draft.end.wire
@@ -149,6 +149,7 @@ struct RepeatingEvents {
         body.merge(split.seeded) { _, new in new }
         body.merge(changes) { _, new in new }
         if let guests = Events.guestMembership(changes["attendees"]) { body["attendees"] = guests }
+        if let id = split.edit.id { body["id"] = .string(id) }
         let timeChanged = body["start"] != start || body["end"] != end
         if draft.hangoutLink != nil, edit.meet != false, timeChanged {
             body["conferenceData"] = Events.newMeet
@@ -192,7 +193,7 @@ struct RepeatingEvents {
         _ = try await events.update(series.id, in: calendar, fields: ["recurrence": try JSON(rules)], notify: notify)
     }
 
-    private func seriesEdit(_ edit: EventEdit, dragged instance: Event, onto series: Event, in zone: TimeZone) -> EventEdit {
+    static func seriesEdit(_ edit: EventEdit, dragged instance: Event, onto series: Event, in zone: TimeZone) -> EventEdit {
         let slot = (instance.originalStartTime ?? instance.start).instant(in: zone)
         let seriesStart = series.start.instant(in: zone)
         var edit = edit
@@ -216,7 +217,7 @@ struct RepeatingEvents {
     ) async throws -> Event {
         let zone = try await events.zone(of: series.start)
         let seriesStart = series.start.instant(in: zone)
-        var edit = seriesEdit(edit, dragged: instance, onto: series, in: zone)
+        var edit = Self.seriesEdit(edit, dragged: instance, onto: series, in: zone)
         let moves = edit.start != nil || edit.allDay != nil || edit.startZone != nil
         var oldCancelled: [Date] = []
         if moves, series.recurrence?.isEmpty == false {

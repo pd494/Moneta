@@ -72,8 +72,8 @@ let stored =
     #expect(fields["transparency"]?.string == "transparent")
     #expect(fields["visibility"]?.string == "private")
     let times = try edit.times(current: nil, userZone: newYork, defaultLength: 60)
-    #expect(times.start["date"]?.string == "2034-06-09" && times.end["date"]?.string == "2034-06-10")
-    #expect(times.start["dateTime"] == .null)
+    #expect(times.start.wire["date"]?.string == "2034-06-09" && times.end.wire["date"]?.string == "2034-06-10")
+    #expect(times.start.wire["dateTime"] == .null)
     #expect(times.recurrence == ["RRULE:FREQ=YEARLY"])
 }
 
@@ -82,7 +82,7 @@ let stored =
     birthday.start = at("2032-02-29 09:00", newYork)
     birthday.kind = .birthday
     let times = try birthday.creating.times(current: nil, userZone: newYork, defaultLength: 60)
-    #expect(times.start["date"]?.string == "2032-02-29")
+    #expect(times.start.wire["date"]?.string == "2032-02-29")
     #expect(times.recurrence == ["RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1"])
 }
 

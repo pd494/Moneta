@@ -448,8 +448,8 @@ func aRuleMatchesTheDatesGoogleShows(rule: String, start: String, on: [String], 
     var edit = EventEdit()
     edit.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=SU"]
     let result = try edit.times(current: current, userZone: losAngeles, defaultLength: 30)
-    #expect(result.start["dateTime"]?.string == "2026-03-08T09:30:00Z")
-    #expect(result.end["dateTime"]?.string == "2026-03-08T11:30:00Z")
+    #expect(result.start.wire["dateTime"]?.string == "2026-03-08T09:30:00Z")
+    #expect(result.end.wire["dateTime"]?.string == "2026-03-08T11:30:00Z")
 }
 
 @Test func splittingOnTheSecondRulePreservesBothCounts() throws {
