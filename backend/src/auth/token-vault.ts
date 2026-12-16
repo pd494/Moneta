@@ -19,6 +19,7 @@ const SUMMARY = { id: accounts.id, kind: accounts.kind, email: accounts.email, s
 
 export class Vault {
   private readonly inflight = new Map<AccountId, Promise<Token | MintRefusal>>();
+  private readonly minted = new Map<AccountId, Token>();
 
   constructor(private readonly user: UserDO) {}
 
@@ -51,11 +52,13 @@ export class Vault {
 
   remove(id: AccountId): void {
     this.user.db.delete(accounts).where(eq(accounts.id, id)).run();
+    this.minted.delete(id);
   }
 
-  mint(id: AccountId): Promise<Token | MintRefusal> {
+  mint(id: AccountId, rejected?: string): Promise<Token | MintRefusal> {
     const running = this.inflight.get(id);
     if (running !== undefined) return running;
+    if (rejected !== undefined && this.minted.get(id)?.accessToken === rejected) this.minted.delete(id);
     const started = this.settle(id).finally(() => this.inflight.delete(id));
     this.inflight.set(id, started);
     return started;
@@ -67,16 +70,17 @@ export class Vault {
   }
 
   private upsert({ id, kind, email, refreshCiphertext, refreshIv }: SealedGrant): void {
-    const grant = { email, status: "active", refreshCiphertext, refreshIv, accessToken: null, accessExpiresAt: null } satisfies Partial<Account>;
+    const grant = { email, status: "active", refreshCiphertext, refreshIv } satisfies Partial<Account>;
     this.user.db.insert(accounts).values({ id, kind, createdAt: Date.now(), ...grant }).onConflictDoUpdate({ target: accounts.id, set: grant }).run();
+    this.minted.delete(id);
   }
 
   private async settle(id: AccountId): Promise<Token | MintRefusal> {
+    const minted = this.minted.get(id);
+    if (minted !== undefined && minted.expiresAt - Date.now() > REUSE_MARGIN_MS) return minted;
     const account = this.user.db.select().from(accounts).where(eq(accounts.id, id)).get();
     if (account === undefined) return "notFound";
     if (account.status === "needsReauth") return "needsReauth";
-    const { accessToken, accessExpiresAt: expiresAt } = account;
-    if (accessToken !== null && expiresAt !== null && expiresAt - Date.now() > REUSE_MARGIN_MS) return { accessToken, expiresAt };
     return (await this.refresh(account)) ?? this.settle(id);
   }
 
@@ -87,19 +91,29 @@ export class Vault {
     if ("error" in reply) return REAUTH_ERRORS.includes(reply.error) ? this.markNeedsReauth(account) : "providerUnavailable";
     if (!reply.expires_in) return "providerUnavailable";
     const token = { accessToken: reply.access_token, expiresAt: Date.now() + reply.expires_in * MS_PER_SECOND };
-    const rotated = reply.refresh_token ? await this.sealRefresh(account.id, reply.refresh_token) : {};
-    return this.updateIfUnchanged(account, { accessToken: token.accessToken, accessExpiresAt: token.expiresAt, ...rotated }) ? token : null;
+    const unchanged = reply.refresh_token ? this.updateIfUnchanged(account, await this.sealRefresh(account.id, reply.refresh_token)) : this.isUnchanged(account);
+    if (!unchanged) return null;
+    this.minted.set(account.id, token);
+    return token;
   }
 
   private markNeedsReauth(account: Account): "needsReauth" | null {
-    if (!this.updateIfUnchanged(account, { status: "needsReauth", accessToken: null, accessExpiresAt: null })) return null;
+    if (!this.updateIfUnchanged(account, { status: "needsReauth" })) return null;
+    this.minted.delete(account.id);
     this.user.broadcast({ type: "accountNeedsReauth", accountId: account.id }, null);
     return "needsReauth";
   }
 
   private updateIfUnchanged(account: Account, change: SQLiteUpdateSetSource<typeof accounts>): boolean {
-    const unchanged = and(eq(accounts.id, account.id), eq(accounts.refreshIv, account.refreshIv));
-    return this.user.db.update(accounts).set(change).where(unchanged).returning({ id: accounts.id }).get() !== undefined;
+    return this.user.db.update(accounts).set(change).where(this.sameGrant(account)).returning({ id: accounts.id }).get() !== undefined;
+  }
+
+  private isUnchanged(account: Account): boolean {
+    return this.user.db.select({ id: accounts.id }).from(accounts).where(this.sameGrant(account)).get() !== undefined;
+  }
+
+  private sameGrant(account: Account) {
+    return and(eq(accounts.id, account.id), eq(accounts.refreshIv, account.refreshIv));
   }
 
   private aad(id: AccountId): string {

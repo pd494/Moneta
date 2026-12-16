@@ -32,8 +32,8 @@ function refreshReplies(lifetimeSeconds = ACCESS_LIFETIME_SECONDS, extra: Record
   });
 }
 
-async function mintedToken(session: string, account: string): Promise<Token> {
-  const response = await mint(session, account);
+async function mintedToken(session: string, account: string, rejected?: string): Promise<Token> {
+  const response = await mint(session, account, rejected);
   expect(response.status).toBe(200);
   return response.json<Token>();
 }
@@ -57,6 +57,15 @@ describe("minting a token", () => {
       client_id: env.GOOGLE_CLIENT_ID,
       client_secret: env.GOOGLE_CLIENT_SECRET,
     });
+  });
+
+  it("refreshes again only when the client says the provider rejected the cached token", async () => {
+    const { session, account } = await googleAccount();
+    const calls = refreshReplies();
+    const first = await mintedToken(session, account);
+    expect((await mintedToken(session, account, "access-older")).accessToken).toBe("access-1");
+    expect((await mintedToken(session, account, first.accessToken)).accessToken).toBe("access-2");
+    expect(calls).toHaveLength(2);
   });
 
   it("refreshes a token that expires within five minutes and keeps a rotated grant", async () => {
@@ -144,13 +153,17 @@ describe("concurrent mints", () => {
   });
 });
 
-describe("refresh token storage", () => {
-  it("never stores the refresh token as plaintext", async () => {
-    const { session } = await googleAccount("refresh-plaintext-marker");
-    const rows = await rowsIn(session, "SELECT * FROM accounts");
-    const dump = rows.flatMap((row) => Object.values(row).map((value) => (value instanceof ArrayBuffer ? new TextDecoder("latin1").decode(value) : String(value))));
-    expect(rows).toHaveLength(2);
-    expect(dump.join("|")).not.toContain("refresh-plaintext-marker");
+describe("token storage", () => {
+  it("never stores the refresh token or a minted access token as plaintext", async () => {
+    const { session, account } = await googleAccount("refresh-plaintext-marker");
+    fakeProviders({ [TOKEN_ENDPOINT.google]: () => Response.json({ access_token: "access-plaintext-marker", expires_in: ACCESS_LIFETIME_SECONDS }) });
+    expect((await mintedToken(session, account)).accessToken).toBe("access-plaintext-marker");
+    const tables = await rowsIn<{ name: string }>(session, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '_cf_*' AND name NOT GLOB 'sqlite_*'");
+    const rows = (await Promise.all(tables.map(({ name }) => rowsIn(session, `SELECT * FROM "${name}"`)))).flat();
+    const dump = rows.flatMap((row) => Object.values(row).map((value) => (value instanceof ArrayBuffer ? new TextDecoder("latin1").decode(value) : String(value)))).join("|");
+    expect(dump).toContain(account);
+    expect(dump).not.toContain("refresh-plaintext-marker");
+    expect(dump).not.toContain("access-plaintext-marker");
   });
 
   it("binds each sealed grant to its account so a swapped ciphertext never reaches the provider", async () => {

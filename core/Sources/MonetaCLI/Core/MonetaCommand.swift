@@ -67,7 +67,7 @@ extension Event.Kind: ExpressibleByArgument {}
 extension Event.WorkingPlace: ExpressibleByArgument {}
 extension Event.Availability: EnumerableFlag {}
 extension Event.Response: EnumerableFlag {
-    package static func name(for value: Self) -> NameSpecification {
+    public static func name(for value: Self) -> NameSpecification {
         switch value {
         case .accepted: .customLong("accept")
         case .declined: .customLong("decline")

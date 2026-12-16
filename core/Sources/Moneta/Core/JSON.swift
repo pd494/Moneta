@@ -1,6 +1,6 @@
 import Foundation
 
-package enum JSON: Codable, Equatable, ExpressibleByDictionaryLiteral {
+package enum JSON: Codable, Equatable, Sendable, ExpressibleByDictionaryLiteral {
     case object([String: JSON])
     case array([JSON])
     case string(String)

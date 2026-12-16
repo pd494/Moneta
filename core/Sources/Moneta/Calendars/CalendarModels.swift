@@ -2,15 +2,15 @@ package enum Role: String, Codable {
     case none, freeBusyReader, reader, writer, owner
 }
 
-package struct Reminder: Codable {
-    package enum Method: String, Codable {
+public struct Reminder: Codable, Sendable {
+    public enum Method: String, Codable, Sendable {
         case popup, email
     }
 
-    package let method: Method
-    package let minutes: Int
+    public let method: Method
+    public let minutes: Int
 
-    package init?(argument: String) {
+    public init?(argument: String) {
         let parts = argument.split(separator: ":")
         guard parts.count == 2, let method = Method(rawValue: String(parts[0])), let minutes = Int(parts[1]) else { return nil }
         self.method = method
@@ -27,25 +27,27 @@ package struct CalendarNotification: Codable {
     package let method: String
 }
 
-package struct CalendarListEntry: Codable {
+public struct CalendarListEntry: Codable, Sendable {
     package struct NotificationSettings: Codable {
         package let notifications: [CalendarNotification]
     }
 
-    package let id: String
-    package let summary: String
+    public let id: String
+    public let summary: String
     package let summaryOverride: String?
     package let description: String?
     package let timeZone: String?
     package let colorId: String?
-    package let backgroundColor: String?
+    public let backgroundColor: String?
     package let foregroundColor: String?
-    package let defaultReminders: [Reminder]?
+    public let defaultReminders: [Reminder]?
     package let notificationSettings: NotificationSettings?
     package let accessRole: Role?
-    package let selected: Bool?
+    public let selected: Bool?
     package let primary: Bool?
     package let hidden: Bool?
+
+    public var name: String { summaryOverride ?? summary }
 }
 
 package struct Palette: Codable {

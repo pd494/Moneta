@@ -25,6 +25,73 @@ import Testing
     await #expect(throws: CancellationError.self) { try await signIn.value }
 }
 
+@Test func aSignInCallbackWithAnErrorThrowsAndStaysSignedOut() async throws {
+    let backend = backend(temporaryPath())
+    var start: URL?
+    await #expect { try await backend.signIn(returnURL: "moneta://auth") { start = $0; return URL(string: "moneta://auth?error=server_error")! } } throws: {
+        ($0 as? HTTPError)?.message == "sign-in failed: server_error"
+    }
+    await #expect(throws: CancellationError.self) { try await backend.signIn(returnURL: "moneta://auth") { _ in URL(string: "moneta://auth?error=access_denied")! } }
+    #expect(Backend.queryItems(of: try #require(start))["return"] == "moneta://auth")
+    #expect(await backend.session == nil)
+}
+
+@Test func theWatcherSeesTheSignedInStateAndANewWatcherReplacesIt() async throws {
+    let backend = backend(temporaryPath())
+    var first = await backend.signedInChanges().makeAsyncIterator()
+    #expect(await first.next() == false)
+    try await backend.store("mt_new")
+    #expect(await first.next() == true)
+    var second = await backend.signedInChanges().makeAsyncIterator()
+    #expect(await first.next() == nil)
+    #expect(await second.next() == true)
+    try await backend.store(nil)
+    #expect(await second.next() == false)
+}
+
+@Test func aSessionUnreadableAtLaunchIsReadAgainAndNeverReportedAsSignedOut() async throws {
+    let file = temporaryPath()
+    try FileManager.default.createDirectory(atPath: file, withIntermediateDirectories: false)
+    let backend = backend(file)
+    #expect(await backend.session == nil)
+    var changes = await backend.signedInChanges().makeAsyncIterator()
+    try FileManager.default.removeItem(atPath: file)
+    try Data("mt_later".utf8).write(to: URL(filePath: file))
+    defer { try? FileManager.default.removeItem(atPath: file) }
+    _ = try await backend.socketRequest()
+    #expect(await backend.session == "mt_later")
+    #expect(await changes.next() == true)
+}
+
+@Test func aSessionReadableByTheTimeTheWatcherStartsIsReportedSignedIn() async throws {
+    let file = temporaryPath()
+    try FileManager.default.createDirectory(atPath: file, withIntermediateDirectories: false)
+    let backend = backend(file)
+    try FileManager.default.removeItem(atPath: file)
+    try Data("mt_later".utf8).write(to: URL(filePath: file))
+    defer { try? FileManager.default.removeItem(atPath: file) }
+    var changes = await backend.signedInChanges().makeAsyncIterator()
+    #expect(await changes.next() == true)
+}
+
+@Test func aStaleBearerDoesNotEndTheNewSession() async throws {
+    let backend = backend(temporaryPath())
+    try await backend.store("mt_new")
+    try await backend.endSession("mt_old")
+    #expect(await backend.session == "mt_new")
+    try await backend.endSession("mt_new")
+    #expect(await backend.session == nil)
+}
+
+@Test func aSignOutTheServerDidNotConfirmKeepsTheSession() async throws {
+    let file = temporaryPath()
+    defer { try? FileManager.default.removeItem(atPath: file) }
+    let backend = Backend(url: URL(string: "http://127.0.0.1:1")!, sessionFile: file)
+    try await backend.store("mt_kept")
+    await #expect(throws: URLError.self) { try await backend.signOut() }
+    #expect(await backend.session == "mt_kept")
+}
+
 @Test func aMissingOrEmptySessionFileIsSignedOut() async throws {
     let file = temporaryPath()
     #expect(await backend(file).session == nil)
@@ -53,6 +120,45 @@ import Testing
     await #expect(throws: (any Error).self) { try await backend.store(nil) }
     #expect(await backend.session == "mt_old")
     #expect(FileManager.default.fileExists(atPath: file))
+}
+
+@Test func aTokenMintedAcrossASignOutIsNotCachedForTheNextUser() async throws {
+    let file = temporaryPath()
+    defer { try? FileManager.default.removeItem(atPath: file) }
+    let backend = Backend(url: URL(string: "https://\(StubbedServer.host)")!, sessionFile: file)
+    try await backend.store("mt_old")
+    StubbedServer.reply = { request in
+        let bearer = String(request.value(forHTTPHeaderField: "Authorization")!.dropFirst("Bearer ".count))
+        if request.url!.path() == "/v1/me" { return #"{"accounts":[{"id":"a1","kind":"google","email":"a@b.c","status":"ok"}]}"# }
+        if bearer == "mt_old" { try await backend.store("mt_new") }
+        return #"{"accessToken":"token-for-\#(bearer)","expiresAt":32503680000000}"#
+    }
+    URLProtocol.registerClass(StubbedServer.self)
+    defer { URLProtocol.unregisterClass(StubbedServer.self) }
+    #expect(try await backend.accessToken(for: .google) == "token-for-mt_old")
+    _ = try await backend.accounts()
+    #expect(try await backend.accessToken(for: .google) == "token-for-mt_new")
+}
+
+private final class StubbedServer: URLProtocol {
+    static let host = "stubbed.moneta.example.com"
+    nonisolated(unsafe) static var reply: @Sendable (URLRequest) async throws -> String = { _ in "" }
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host() == host }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        nonisolated(unsafe) let loading = self
+        Task { await loading.respond() }
+    }
+
+    private func respond() async {
+        let body = (try? await Self.reply(request)) ?? ""
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
 }
 
 private func backend(_ sessionFile: String) -> Backend {

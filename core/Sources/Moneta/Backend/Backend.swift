@@ -37,8 +37,8 @@ private let requestReadSeconds = 5
 private let requestBufferSize = 16384
 private let listenBacklog: Int32 = 4
 
-package actor Backend {
-    static let signedOut = HTTPError(401, "signed out: run moneta auth login")
+public actor Backend {
+    static let signedOut = HTTPError(401, "signed out: sign in again")
 
     let url: URL
     private let sessionFile: String?
@@ -46,6 +46,8 @@ package actor Backend {
     private var unreadableSession: (any Error)?
     private var linked: [Account]?
     private var tokens: [String: (value: String, expires: Date)] = [:]
+    private var signedInWatcher: AsyncStream<Bool>.Continuation?
+    public nonisolated let launchedSignedIn: Bool
 
     package init(url: URL, sessionFile: String?) {
         self.url = url
@@ -55,35 +57,49 @@ package actor Backend {
         } catch {
             unreadableSession = error
         }
+        launchedSignedIn = session != nil
+    }
+
+    public func signedInChanges() -> AsyncStream<Bool> {
+        readAgainIfUnreadable()
+        signedInWatcher?.finish()
+        let (changes, watcher) = AsyncStream.makeStream(of: Bool.self, bufferingPolicy: .bufferingNewest(1))
+        signedInWatcher = watcher
+        if unreadableSession == nil { watcher.yield(session != nil) }
+        return changes
     }
 
     package func accounts() async throws -> [Account] {
+        let sent = try bearer()
         let accounts = try await request("GET", "v1/me", as: Me.self).accounts
-        linked = accounts
+        if session == sent { linked = accounts }
         return accounts
     }
 
-    package func signIn(open: @Sendable (URL) -> Void) async throws -> [Account] {
+    package func signIn(open: @escaping @Sendable (URL) -> Void) async throws -> [Account] {
+        try await loopback(open: open) { returnURL, browse in try await signIn(returnURL: returnURL, browse: browse) }
+        return try await accounts()
+    }
+
+    public nonisolated func signIn(returnURL: String, browse: (URL) async throws -> URL) async throws {
         let verifier = Self.makeVerifier()
-        let reply = try await authorize(open: open) { returnURL in
-            url.appending(path: "v1/oauth/google/start").appending(queryItems: [
-                URLQueryItem(name: "intent", value: "signin"),
-                URLQueryItem(name: "return", value: returnURL),
-                URLQueryItem(name: "challenge", value: Self.challenge(for: verifier)),
-            ])
-        }
+        let start = url.appending(path: "v1/oauth/google/start").appending(queryItems: [
+            URLQueryItem(name: "intent", value: "signin"),
+            URLQueryItem(name: "return", value: returnURL),
+            URLQueryItem(name: "challenge", value: Self.challenge(for: verifier)),
+        ])
+        let reply = Self.queryItems(of: try await browse(start))
+        if reply["error"] == "access_denied" { throw CancellationError() }
         guard let code = reply["code"] else { throw HTTPError(400, "sign-in failed: \(reply["error"] ?? "no code returned")") }
         let body: JSON = ["code": .string(code), "verifier": .string(verifier)]
         let token = try await send("POST", url.appending(path: "v1/session"), bearer: nil, body: body, as: Session.self).session
-        let accounts = try await send("GET", url.appending(path: "v1/me"), bearer: token, as: Me.self).accounts
-        try store(token)
-        linked = accounts
-        return accounts
+        try await store(token)
     }
 
-    package func link(_ kind: AccountKind, open: @Sendable (URL) -> Void) async throws -> Account {
-        let reply = try await authorize(open: open) { returnURL in
-            try await request("POST", "v1/oauth/\(kind.rawValue)/link-ticket", body: ["return": .string(returnURL)], as: Ticket.self).url
+    package func link(_ kind: AccountKind, open: @escaping @Sendable (URL) -> Void) async throws -> Account {
+        let reply = try await loopback(open: open) { returnURL, browse in
+            let ticket = try await request("POST", "v1/oauth/\(kind.rawValue)/link-ticket", body: ["return": .string(returnURL)], as: Ticket.self)
+            return Self.queryItems(of: try await browse(ticket.url))
         }
         guard let id = reply["account"], let code = reply["code"] else { throw HTTPError(400, "link failed: \(reply["error"] ?? "no account returned")") }
         _ = try await request("POST", "v1/accounts/\(segment(id))/confirm", body: ["code": .string(code)], as: JSON?.self)
@@ -93,27 +109,41 @@ package actor Backend {
         return account
     }
 
-    package func signOut(everywhere: Bool = false) async throws {
+    public func signOut(everywhere: Bool = false) async throws {
+        let sent = try bearer()
         do {
-            _ = try await request("DELETE", everywhere ? "v1/sessions" : "v1/session", as: JSON?.self)
+            _ = try await send("DELETE", url.appending(path: everywhere ? "v1/sessions" : "v1/session"), bearer: sent, as: JSON?.self)
         } catch let error as HTTPError where error.status == 401 {}
-        try store(nil)
+        try endSession(sent)
     }
 
     nonisolated func request<T: Decodable>(
         _ method: String, _ path: String, query: [String: String] = [:], body: JSON? = nil, as type: T.Type
     ) async throws -> T {
         let session = try await bearer()
-        return try await send(method, url.appending(path: path), query: query, bearer: session, body: body, as: type)
+        do {
+            return try await send(method, url.appending(path: path), query: query, bearer: session, body: body, as: type)
+        } catch let error as HTTPError where error.status == 401 {
+            try await endSession(session)
+            throw error
+        }
     }
 
-    func accessToken(for kind: AccountKind) async throws -> String {
-        if let account = linked?.first(where: { $0.kind == kind }), let cached = tokens[account.id], cached.expires > .now.addingTimeInterval(60) {
+    func accessToken(for kind: AccountKind, replacing rejected: String? = nil) async throws -> String {
+        if let account = linked?.first(where: { $0.kind == kind }), let cached = tokens[account.id], cached.value != rejected, cached.expires > .now.addingTimeInterval(60) {
             return cached.value
         }
         guard let account = try await accounts().first(where: { $0.kind == kind }) else { throw HTTPError(404, "no \(kind.rawValue) account is linked") }
-        let minted = try await request("POST", "v1/accounts/\(account.id)/token", as: Minted.self)
-        tokens[account.id] = (minted.accessToken, Date(timeIntervalSince1970: minted.expiresAt / 1000))
+        let sent = try bearer()
+        let minted: Minted
+        do {
+            minted = try await request("POST", "v1/accounts/\(account.id)/token", body: rejected.map { ["rejected": .string($0)] }, as: Minted.self)
+        } catch let error as HTTPError where error.status == 409 && kind == .google {
+            _ = try? await send("DELETE", url.appending(path: "v1/session"), bearer: sent, as: JSON?.self)
+            try endSession(sent)
+            throw Self.signedOut
+        }
+        if session == sent { tokens[account.id] = (minted.accessToken, Date(timeIntervalSince1970: minted.expiresAt / 1000)) }
         return minted.accessToken
     }
 
@@ -136,11 +166,28 @@ package actor Backend {
         unreadableSession = nil
         tokens = [:]
         linked = nil
+        signedInWatcher?.yield(token != nil)
+    }
+
+    func endSession(_ bearer: String) throws {
+        if session == bearer { try store(nil) }
     }
 
     private func bearer() throws -> String {
+        readAgainIfUnreadable()
         guard let session else { throw unreadableSession ?? Self.signedOut }
         return session
+    }
+
+    private func readAgainIfUnreadable() {
+        guard session == nil, unreadableSession != nil else { return }
+        do {
+            session = try Self.storedSession(file: sessionFile)
+            unreadableSession = nil
+            if session != nil { signedInWatcher?.yield(true) }
+        } catch {
+            unreadableSession = error
+        }
     }
 
     static func makeVerifier() -> String {
@@ -163,7 +210,7 @@ package actor Backend {
     }
 
     private static func storedSession(file: String?) throws -> String? {
-        guard let file else { return keychainSession() }
+        guard let file else { return try keychainSession() }
         let text: String
         do {
             text = try String(contentsOfFile: file, encoding: .utf8)
@@ -175,10 +222,12 @@ package actor Backend {
         return token
     }
 
-    private static func keychainSession() -> String? {
+    private static func keychainSession() throws -> String? {
         var result: CFTypeRef?
         let query = keychainItem.merging([kSecReturnData as String: true]) { $1 }
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else { throw HTTPError(500, "keychain error \(status)") }
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -195,14 +244,18 @@ package actor Backend {
     }
 
     private func writeKeychain(_ token: String?) throws {
-        let deleted = SecItemDelete(Self.keychainItem as CFDictionary)
-        guard deleted == errSecSuccess || deleted == errSecItemNotFound else { throw HTTPError(500, "keychain error \(deleted)") }
-        guard let token else { return }
-        let added = SecItemAdd(Self.keychainItem.merging([kSecValueData as String: Data(token.utf8)]) { $1 } as CFDictionary, nil)
-        guard added == errSecSuccess else { throw HTTPError(500, "keychain error \(added)") }
+        guard let token else {
+            let deleted = SecItemDelete(Self.keychainItem as CFDictionary)
+            guard deleted == errSecSuccess || deleted == errSecItemNotFound else { throw HTTPError(500, "keychain error \(deleted)") }
+            return
+        }
+        let fields: [String: Any] = [kSecValueData as String: Data(token.utf8), kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        var status = SecItemUpdate(Self.keychainItem as CFDictionary, fields as CFDictionary)
+        if status == errSecItemNotFound { status = SecItemAdd(Self.keychainItem.merging(fields) { $1 } as CFDictionary, nil) }
+        guard status == errSecSuccess else { throw HTTPError(500, "keychain error \(status)") }
     }
 
-    private func authorize(open: @Sendable (URL) -> Void, start: (String) async throws -> URL) async throws -> [String: String] {
+    private func loopback<T>(open: @escaping @Sendable (URL) -> Void, _ body: (String, (URL) async throws -> URL) async throws -> T) async throws -> T {
         let listener = socket(AF_INET, SOCK_STREAM, 0)
         defer { close(listener) }
         var address = sockaddr_in()
@@ -218,11 +271,18 @@ package actor Backend {
         }
         guard listening else { throw HTTPError(500, "cannot listen on 127.0.0.1") }
         let path = "/" + UUID().uuidString
-        open(try await start("http://127.0.0.1:\(UInt16(bigEndian: address.sin_port))\(path)"))
-        return try await Self.awaitCallback(on: listener, path: path)
+        return try await body("http://127.0.0.1:\(UInt16(bigEndian: address.sin_port))\(path)") { start in
+            open(start)
+            return try await Self.awaitCallback(on: listener, path: path)
+        }
     }
 
-    @concurrent private static func awaitCallback(on listener: Int32, path: String) async throws -> [String: String] {
+    static func queryItems(of url: URL) -> [String: String] {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        return Dictionary(items.compactMap { item in item.value.map { (item.name, $0) } }) { $1 }
+    }
+
+    @concurrent private static func awaitCallback(on listener: Int32, path: String) async throws -> URL {
         let deadline = Date.now.addingTimeInterval(callbackTimeout)
         while true {
             try Task.checkCancellation()
@@ -231,11 +291,11 @@ package actor Backend {
             let ready = poll(&watch, 1, pollSliceMilliseconds)
             guard ready >= 0 else { throw HTTPError(500, "cannot wait for the browser: \(String(cString: strerror(errno)))") }
             if ready == 0 { continue }
-            if let items = answerCallback(accept(listener, nil, nil), path: path) { return items }
+            if let callback = answerCallback(accept(listener, nil, nil), path: path) { return callback }
         }
     }
 
-    private static func answerCallback(_ client: Int32, path: String) -> [String: String]? {
+    private static func answerCallback(_ client: Int32, path: String) -> URL? {
         defer { close(client) }
         var wait = timeval(tv_sec: requestReadSeconds, tv_usec: 0)
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
@@ -247,6 +307,6 @@ package actor Backend {
         let page = "HTTP/1.1 \(items.isEmpty ? "404 Not Found" : "200 OK")\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<!doctype html><title>Moneta</title><p>You can close this tab.</p>"
         _ = Darwin.send(client, page, page.utf8.count, 0)
         if items.isEmpty { return nil }
-        return Dictionary(items.compactMap { item in item.value.map { (item.name, $0) } }) { $1 }
+        return target?.url
     }
 }

@@ -49,8 +49,6 @@ export const accounts = sqliteTable("accounts", {
   status: text({ enum: ACCOUNT_STATUSES }).notNull(),
   refreshCiphertext: bytes().notNull(),
   refreshIv: bytes().notNull(),
-  accessToken: text(),
-  accessExpiresAt: integer(),
   createdAt: integer().notNull(),
 });
 
@@ -114,8 +112,7 @@ export const SCHEMA: readonly string[] = [
      kind TEXT NOT NULL CHECK (kind IN (${sqlList(ACCOUNT_KINDS)})),
      email TEXT NOT NULL,
      status TEXT NOT NULL CHECK (status IN (${sqlList(ACCOUNT_STATUSES)})),
-     refresh_ciphertext BLOB NOT NULL, refresh_iv BLOB NOT NULL, access_token TEXT, access_expires_at INTEGER, created_at INTEGER NOT NULL,
-     CHECK ((access_token IS NULL) = (access_expires_at IS NULL)))`,
+     refresh_ciphertext BLOB NOT NULL, refresh_iv BLOB NOT NULL, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS pending_accounts (
      id TEXT PRIMARY KEY, kind TEXT NOT NULL, email TEXT NOT NULL, refresh_ciphertext BLOB NOT NULL, refresh_iv BLOB NOT NULL, created_at INTEGER NOT NULL, code_hash BLOB NOT NULL)`,
   "CREATE TABLE IF NOT EXISTS link_tickets (secret_hash BLOB PRIMARY KEY, purpose TEXT NOT NULL, expires_at INTEGER NOT NULL, challenge TEXT)",

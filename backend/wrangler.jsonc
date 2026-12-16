@@ -17,7 +17,7 @@
         "GITHUB_CLIENT_SECRET": "dev-github-secret",
         "LINEAR_CLIENT_ID": "dev-linear-client",
         "LINEAR_CLIENT_SECRET": "dev-linear-secret",
-        "APNS_BUNDLE_IDS": "com.pd494.moneta"
+        "APNS_BUNDLE_IDS": "app.moneta.ios"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]
@@ -26,19 +26,21 @@
       "name": "moneta-staging",
       "vars": {
         "PUBLIC_BASE": "https://moneta-staging.prasanthdendukuri.workers.dev",
-        "APNS_BUNDLE_IDS": "com.pd494.moneta"
+        "APNS_BUNDLE_IDS": "app.moneta.ios"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [
         { "tag": "v1", "new_sqlite_classes": ["UserDO"] },
         { "tag": "v2", "new_sqlite_classes": ["FakeProviderDO"] },
-        { "tag": "v3", "deleted_classes": ["FakeProviderDO"] }
+        { "tag": "v3", "deleted_classes": ["FakeProviderDO"] },
+        { "tag": "v4", "deleted_classes": ["UserDO"] },
+        { "tag": "v5", "new_sqlite_classes": ["UserDO"] }
       ]
     },
     "production": {
       "vars": {
         "PUBLIC_BASE": "https://REPLACE-ME-production-public-base.invalid",
-        "APNS_BUNDLE_IDS": "com.pd494.moneta"
+        "APNS_BUNDLE_IDS": "app.moneta.ios"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]

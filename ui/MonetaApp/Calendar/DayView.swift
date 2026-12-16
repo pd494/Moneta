@@ -5,11 +5,12 @@ struct DayView: View {
     private static let dot: CGFloat = 4
 
     @Binding var selected: Date
+    var focus: Double?
 
     var body: some View {
         VStack(spacing: 0) {
             strip
-            TimeGrid(selected: $selected, step: 1)
+            TimeGrid(selected: $selected, step: 1, focus: focus)
         }
         .hotReload()
     }
@@ -27,11 +28,6 @@ struct DayView: View {
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color.cardInk.opacity(0.08))
-                .frame(height: 0.5)
-        }
     }
 
     private func cell(_ day: Date) -> some View {
@@ -55,7 +51,7 @@ struct DayView: View {
                     }
                 }
             HStack(spacing: 2) {
-                ForEach(sampleEvents(on: day).prefix(3), id: \.self) { event in
+                ForEach(eventStore.events(on: day).prefix(3), id: \.self) { event in
                     Circle()
                         .fill(event.tone.faint)
                         .frame(width: Self.dot, height: Self.dot)

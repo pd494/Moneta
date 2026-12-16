@@ -73,6 +73,7 @@ export const Start = z.discriminatedUnion("intent", [
 export const LinkTicketRequest = z.object({ return: ReturnUrl });
 export const SessionRequest = z.object({ code: Ticket, verifier: Proof });
 export const Confirm = z.object({ code: Ticket });
+export const MintRequest = z.object({ rejected: z.string().optional() });
 export const WatchRequest = z.object({
   calendars: z.array(z.string().min(1).max(MAX_CALENDAR_ID_LENGTH)).max(MAX_WATCHED_CALENDARS).transform((ids) => [...new Set(ids)]),
 });

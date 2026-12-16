@@ -1,5 +1,8 @@
 import CoreText
+import Moneta
 import SwiftUI
+
+let moneta = Moneta(backend: URL(string: "https://moneta-staging.prasanthdendukuri.workers.dev")!, sessionFile: nil)
 
 @main
 struct MonetaApp: App {

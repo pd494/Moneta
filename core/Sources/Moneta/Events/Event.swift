@@ -1,7 +1,7 @@
 import Foundation
 
-package struct Event: Codable {
-    package enum Time: Codable {
+public struct Event: Codable, Sendable, Identifiable {
+    public enum Time: Codable, Sendable {
         case day(DateComponents)
         case moment(Date, zone: String?)
 
@@ -9,7 +9,7 @@ package struct Event: Codable {
             case date, dateTime, timeZone
         }
 
-        package init(from decoder: any Decoder) throws {
+        public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: Keys.self)
             if let text = try container.decodeIfPresent(String.self, forKey: .date) {
                 let parts = text.split(separator: "-").compactMap { Int($0) }
@@ -23,7 +23,7 @@ package struct Event: Codable {
             }
         }
 
-        package func encode(to encoder: any Encoder) throws {
+        public func encode(to encoder: any Encoder) throws {
             var container = encoder.container(keyedBy: Keys.self)
             switch self {
             case .day(let day):
@@ -34,7 +34,7 @@ package struct Event: Codable {
             }
         }
 
-        package var isDay: Bool {
+        public var isDay: Bool {
             if case .day = self { true } else { false }
         }
 
@@ -42,7 +42,7 @@ package struct Event: Codable {
             if case .moment(_, let identifier?) = self { TimeZone(identifier: identifier) } else { nil }
         }
 
-        package func instant(in zone: TimeZone) -> Date {
+        public func instant(in zone: TimeZone) -> Date {
             switch self {
             case .day(let day): Calendar.gregorian(zone).date(from: day)!
             case .moment(let date, _): date
@@ -50,7 +50,7 @@ package struct Event: Codable {
         }
     }
 
-    package enum Response: String, Codable, CaseIterable {
+    public enum Response: String, Codable, Sendable, CaseIterable {
         case needsAction, accepted, declined, tentative
     }
 
@@ -75,17 +75,17 @@ package struct Event: Codable {
         case available, doNotDisturb
     }
 
-    package struct Attendee: Codable {
+    public struct Attendee: Codable, Sendable {
         private enum CodingKeys: String, CodingKey {
             case email, displayName, responseStatus, optional, organizer, comment, additionalGuests, resource
             case me = "self"
         }
 
-        package let email: String
-        package var displayName: String?
-        package var responseStatus: Response?
-        package var optional: Bool?
-        package var organizer: Bool?
+        public let email: String
+        public var displayName: String?
+        public var responseStatus: Response?
+        public var optional: Bool?
+        public var organizer: Bool?
         package var comment: String?
         package var additionalGuests: Int?
         package var resource: Bool?
@@ -111,9 +111,9 @@ package struct Event: Codable {
         package let entryPoints: [EntryPoint]?
     }
 
-    package struct Reminders: Codable {
-        package var useDefault: Bool
-        package var overrides: [Reminder]?
+    public struct Reminders: Codable, Sendable {
+        public var useDefault: Bool
+        public var overrides: [Reminder]?
 
         package init(useDefault: Bool, overrides: [Reminder]? = nil) {
             self.useDefault = useDefault
@@ -125,28 +125,28 @@ package struct Event: Codable {
         case homeOffice, officeLocation, customLocation
     }
 
-    package let id: String
-    package let status: String?
-    package let summary: String?
-    package let description: String?
-    package let location: String?
-    package internal(set) var start: Time
-    package internal(set) var end: Time
+    public internal(set) var id: String
+    public let status: String?
+    public let summary: String?
+    public let description: String?
+    public let location: String?
+    public internal(set) var start: Time
+    public internal(set) var end: Time
     package internal(set) var recurrence: [String]?
-    package let recurringEventId: String?
-    package let originalStartTime: Time?
+    public internal(set) var recurringEventId: String?
+    public internal(set) var originalStartTime: Time?
     package let iCalUID: String?
     package let htmlLink: String?
-    package let organizer: Attendee?
-    package let attendees: [Attendee]?
+    public let organizer: Attendee?
+    public let attendees: [Attendee]?
     package let guestsCanModify: Bool?
     package let guestsCanInviteOthers: Bool?
     package let guestsCanSeeOtherGuests: Bool?
     package let hangoutLink: String?
     package let conferenceData: Conference?
     package let attachments: [Attachment]?
-    package let reminders: Reminders?
-    package let colorId: String?
+    public let reminders: Reminders?
+    public let colorId: String?
     package let visibility: Visibility?
     package let transparency: Availability?
     package let eventType: Kind?
@@ -154,13 +154,25 @@ package struct Event: Codable {
     package let outOfOfficeProperties: JSON?
     package let workingLocationProperties: JSON?
     package let extendedProperties: [String: [String: String]]?
-    package var calendar: String?
+    public var calendar: String?
+    public internal(set) var color: String?
 
-    package var videoLink: String? {
+    init(_ raw: [String: JSON]) throws {
+        var item = raw
+        if item["status"]?.string == "cancelled", let slot = item["originalStartTime"] {
+            item["start"] = item["start"] ?? slot
+            item["end"] = item["end"] ?? slot
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        self = try decoder.decode(Event.self, from: JSONEncoder().encode(item))
+    }
+
+    public var videoLink: String? {
         hangoutLink ?? conferenceData?.entryPoints?.first { $0.entryPointType == "video" }?.uri
     }
 
-    package var declined: Bool {
+    public var declined: Bool {
         attendees?.contains { $0.me == true && $0.responseStatus == .declined } == true
     }
 

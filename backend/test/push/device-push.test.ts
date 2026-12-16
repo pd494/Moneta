@@ -8,7 +8,7 @@ import { fakeProviders, jsonOf, type ProviderCall, type ProviderReply } from "..
 import { connectGreeted } from "../support/socket";
 import { makeJobsDue, rowsIn, runDueJobs } from "../support/storage";
 
-const BUNDLE_ID = "com.pd494.moneta";
+const BUNDLE_ID = "app.moneta.ios";
 const PHONE = "a".repeat(64);
 const MAC = "b".repeat(64);
 const TABLET = "c".repeat(64);

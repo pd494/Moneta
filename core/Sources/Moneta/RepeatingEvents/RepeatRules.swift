@@ -36,7 +36,11 @@ struct Placement {
     }
 
     func instant(_ wall: Date) -> Date {
-        Calendar.gregorian(zone).date(from: utc.dateComponents([.year, .month, .day, .hour, .minute, .second], from: wall))!
+        let offset = zone.secondsFromGMT(for: wall)
+        if zone.secondsFromGMT(for: wall - 86_400) == offset, zone.secondsFromGMT(for: wall + 86_400) == offset {
+            return wall - TimeInterval(offset)
+        }
+        return Calendar.gregorian(zone).date(from: utc.dateComponents([.year, .month, .day, .hour, .minute, .second], from: wall))!
     }
 
     func compact(_ date: Date) -> String {
@@ -149,7 +153,7 @@ struct RepeatRules {
         return Self.dateLines("UNTIL", in: ["UNTIL:" + value], zone: zone).first
     }
 
-    func slots(of line: String, through last: Date) -> [Date] {
+    func slots(of line: String, from first: Date = .distantPast, through last: Date) -> [Date] {
         let parts = parts(of: line)
         let freq = entries("FREQ", in: parts).first
         let interval = entries("INTERVAL", in: parts).first.flatMap(Int.init) ?? 1
@@ -162,24 +166,67 @@ struct RepeatRules {
         let base = periodOf(anchor, freq: freq, wkst: wkst)
         let final = periodOf(utc.startOfDay(for: placement.wall(end)), freq: freq, wkst: wkst)
         let distance = periodOffset(from: base, to: final, freq: freq)
+        let target = periodOf(utc.adding(days: -1, to: utc.startOfDay(for: placement.wall(max(first, placement.start)))), freq: freq, wkst: wkst)
+        let skipped = count == nil ? (max(0, periodOffset(from: base, to: target, freq: freq)) + interval - 1) / interval * interval : 0
+        let clock = wall.timeIntervalSince(anchor)
+        let hours = placement.allDay ? [] : entries("BYHOUR", in: parts).compactMap(Int.init).sorted()
+        let minutes = placement.allDay ? [] : entries("BYMINUTE", in: parts).compactMap(Int.init).sorted()
+        let times = (hours.isEmpty ? [Int(clock) / 3_600] : hours).flatMap { hour in
+            (minutes.isEmpty ? [Int(clock) / 60 % 60] : minutes).map { TimeInterval(hour * 3_600 + $0 * 60) + clock.truncatingRemainder(dividingBy: 60) }
+        }
+        let cycle = TimeInterval(146_097 * interval) * 86_400
+        var quiet = anchor + cycle
         var slots: [Date] = []
-        for offset in stride(from: 0, through: distance, by: interval) {
+        var taken = 0
+        var previous: Date?
+        for offset in stride(from: skipped, through: distance, by: interval) {
             let period = stepPeriod(base, by: offset, freq: freq)
+            if count != nil, period > quiet { return slots }
             for day in periodDays(parts, period: period, anchor: anchor) where day >= anchor {
-                let slot = day == anchor ? placement.start : placement.instant(day + wall.timeIntervalSince(anchor))
-                if slot > end || slots.count == count { return slots }
-                if slots.last != slot { slots.append(slot) }
+                for time in times where day + time >= wall {
+                    let slot = day + time == wall ? placement.start : placement.instant(day + time)
+                    guard placement.wall(slot) == day + time else { continue }
+                    if slot > end || taken == count { return slots }
+                    guard slot != previous else { continue }
+                    previous = slot
+                    taken += 1
+                    quiet = day + cycle
+                    if slot >= first { slots.append(slot) }
+                }
             }
         }
         return slots
     }
 
-    func occurrences(through last: Date) -> Set<Date> {
-        var slots = Set([placement.start] + Self.dateLines("RDATE", in: lines, zone: placement.zone))
+    func occurrences(from first: Date = .distantPast, through last: Date) -> Set<Date> {
+        var slots = Set(([placement.start] + Self.dateLines("RDATE", in: lines, zone: placement.zone)).filter { $0 >= first })
         for line in lines where line.hasPrefix("RRULE:") {
-            slots.formUnion(self.slots(of: line, through: last))
+            slots.formUnion(self.slots(of: line, from: first, through: last))
+        }
+        for line in lines where line.hasPrefix("EXRULE:") {
+            slots.subtract(self.slots(of: line, from: first, through: last))
         }
         return slots
+    }
+
+    var first: Date {
+        (Self.dateLines("RDATE", in: lines, zone: placement.zone) + [placement.start]).min()!
+    }
+
+    var end: Date {
+        let rules = lines.filter { $0.hasPrefix("RRULE:") }.map { ruleEnd(parts(of: $0), in: placement.zone) ?? .distantFuture }
+        return (rules + Self.dateLines("RDATE", in: lines, zone: placement.zone) + [placement.start]).max()!
+    }
+
+    func countedAsUntil() -> RepeatRules {
+        RepeatRules(lines: lines.map { line in
+            let rule = parts(of: line)
+            guard line.hasPrefix("RRULE:"), !entries("COUNT", in: rule).isEmpty else { return line }
+            let last = slots(of: line, through: placement.instant(yearStart(10_000))).last ?? placement.start
+            var edit = EventEdit()
+            edit.until = placement.allDay ? Calendar.gregorian(placement.zone).adding(days: 1, to: last) : last + 1
+            return "RRULE:" + restricted(rule, edit, in: placement).joined(separator: ";")
+        }, placement: placement)
     }
 
     static func shifted(_ base: Date, from old: Date, in oldZone: TimeZone, to new: Date, in newZone: TimeZone) -> Date {
@@ -218,7 +265,7 @@ struct RepeatRules {
     }
 
     private func parts(of line: String) -> [String] {
-        line.dropFirst("RRULE:".count).split(separator: ";").map(String.init)
+        line.split(separator: ":", maxSplits: 1).last?.split(separator: ";").map(String.init) ?? []
     }
 
     private func entries(_ key: String, in parts: [String]) -> [String] {
@@ -312,8 +359,8 @@ struct RepeatRules {
 
     private func stepPeriod(_ period: Date, by n: Int, freq: String?) -> Date {
         switch freq {
-        case "DAILY": utc.adding(days: n, to: period)
-        case "WEEKLY": utc.adding(days: n * 7, to: period)
+        case "DAILY": period + TimeInterval(n) * 86_400
+        case "WEEKLY": period + TimeInterval(n) * 604_800
         case "MONTHLY": utc.date(byAdding: .month, value: n, to: period)!
         default: yearStart(utc.component(.year, from: period) + n)
         }
@@ -321,15 +368,16 @@ struct RepeatRules {
 
     private func periodOffset(from a: Date, to b: Date, freq: String?) -> Int {
         switch freq {
-        case "DAILY": utc.days(from: a, to: b)
-        case "WEEKLY": utc.days(from: a, to: b) / 7
-        case "MONTHLY": utc.dateComponents([.month], from: a, to: b).month!
+        case "DAILY": Int(b.timeIntervalSince(a) / 86_400)
+        case "WEEKLY": Int(b.timeIntervalSince(a) / 604_800)
+        case "MONTHLY":
+            utc.component(.year, from: b) * 12 + utc.component(.month, from: b) - utc.component(.year, from: a) * 12 - utc.component(.month, from: a)
         default: utc.component(.year, from: b) - utc.component(.year, from: a)
         }
     }
 
     private func daysInMonth(_ start: Date) -> [Date] {
-        (0..<utc.range(of: .day, in: .month, for: start)!.count).map { utc.adding(days: $0, to: start) }
+        (0..<utc.range(of: .day, in: .month, for: start)!.count).map { start + TimeInterval($0) * 86_400 }
     }
 
     private func matchesDay(_ day: Date, in values: [Int], of unit: Calendar.Component) -> Bool {
@@ -368,7 +416,7 @@ struct RepeatRules {
         case "DAILY":
             days = [period]
         case "WEEKLY":
-            days = (0..<7).map { utc.adding(days: $0, to: period) }
+            days = (0..<7).map { period + TimeInterval($0) * 86_400 }
             if weekdays.isEmpty { days = days.filter { matchesWeekday($0, in: [anchorWeekday], yearly: false, ignoreOrdinal: true) } }
         case "MONTHLY":
             if !months.isEmpty, !months.contains(utc.component(.month, from: period)) { return [] }
@@ -394,7 +442,7 @@ struct RepeatRules {
                     let doy = v > 0 ? v : (v < 0 ? length + v + 1 : 0)
                     return 1...length ~= doy ? utc.adding(days: doy - 1, to: period) : nil
                 }).sorted()
-            } else if months.isEmpty && monthDays.isEmpty && !weekdays.isEmpty {
+            } else if months.isEmpty && !(monthDays.isEmpty && weekdays.isEmpty) {
                 days = (0..<utc.range(of: .day, in: .year, for: period)!.count).map { utc.adding(days: $0, to: period) }
             } else {
                 let targetMonths = months.isEmpty ? [anchorMonth] : Set(months).sorted().filter { 1...12 ~= $0 }

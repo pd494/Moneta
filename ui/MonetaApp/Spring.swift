@@ -8,6 +8,20 @@ struct Spring: Equatable {
     var response: Double
     var damping: Double
 
+    static func rubberBand(_ value: CGFloat, in range: ClosedRange<CGFloat>) -> CGFloat {
+        let clamped = min(max(value, range.lowerBound), range.upperBound)
+        let over = log(value / clamped)
+        return clamped * exp(over * 0.55 / (1 + 0.55 * abs(over)))
+    }
+
+    @MainActor func run(_ apply: @escaping (Double) -> Bool) {
+        let end = start.addingTimeInterval(time(within: 0.0005))
+        Frames.run { now in
+            let done = now >= end
+            return apply(done ? to : value(at: now)) && !done
+        }
+    }
+
     func value(at date: Date) -> Double {
         state(max(0, date.timeIntervalSince(start))).value
     }
@@ -66,5 +80,23 @@ struct Glide: Equatable {
 
     var landing: Date {
         abs(y.from - y.to) > abs(x.from - x.to) ? y.start.addingTimeInterval(y.reach()) : x.start.addingTimeInterval(max(x.time(within: 2), y.time(within: 2)))
+    }
+}
+
+@MainActor private final class Frames: NSObject {
+    private let step: (Date) -> Bool
+
+    private init(_ step: @escaping (Date) -> Bool) {
+        self.step = step
+    }
+
+    static func run(_ step: @escaping (Date) -> Bool) {
+        let link = CADisplayLink(target: Frames(step), selector: #selector(tick))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        if !step(.now) { link.invalidate() }
     }
 }
