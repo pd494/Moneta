@@ -26,19 +26,19 @@ public struct EventEdit: Sendable {
     package var count: Int?
     package var anchor: Date?
     package var excluding: [Date] = []
-    package var guests: [String] = []
+    public var guests: [String] = []
     package var optionalGuests: [String] = []
-    package var removeGuests: [String] = []
+    public var removeGuests: [String] = []
     package var guestsCanModify: Bool?
     package var guestsCanInviteOthers: Bool?
     package var guestsCanSeeOtherGuests: Bool?
-    package var meet: Bool?
+    public var meet: Bool?
     package var attachments: [String] = []
     package var removeAttachments: [String] = []
-    package var reminders: Event.Reminders?
-    package var colorId: String?
-    package var visibility: Event.Visibility?
-    package var availability: Event.Availability?
+    public var reminders: Event.Reminders?
+    public var colorId: String?
+    public var visibility: Event.Visibility?
+    public var availability: Event.Availability?
     package var kind: Event.Kind?
     package var autoDecline: Event.AutoDecline?
     package var declineMessage: String?

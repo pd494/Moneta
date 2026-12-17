@@ -41,7 +41,9 @@ struct TimeGrid: View {
     private static let opening = 7.5
     private static let label: CGFloat = 14
     private static let space = "grid"
-    private static let sweepSlop: CGFloat = 6
+    private static let sweepSlop: CGFloat = 4
+    private static let grip: CGFloat = 22
+    private static let reveal: CGFloat = 14
     private static let edgeZone: CGFloat = 28
     private static let edgeDwell = Duration.milliseconds(600)
     private static let edgeRepeat = Duration.milliseconds(900)
@@ -53,7 +55,8 @@ struct TimeGrid: View {
     private static let frame = Duration.milliseconds(16)
     private static let liftedShadow = (opacity: 0.18, radius: 12.0, y: 6.0)
     private static let restingShadow = (opacity: 0.08, radius: 4.0, y: 2.0)
-    private static let grow = Duration.milliseconds(350)
+    private static let opensAfter = Duration.milliseconds(140)
+    private static let guidesLinger = Duration.milliseconds(250)
     private static let snap = Animation.spring(duration: 0.25, bounce: 0.3)
 
     static func gutter(_ step: Int) -> CGFloat { step == 1 ? 58 : 67 }
@@ -75,6 +78,12 @@ struct TimeGrid: View {
     @State private var paging: (direction: Int, task: Task<Void, Never>)?
     @State private var climbing: Task<Void, Never>?
     @State private var turns = 0
+    @State private var guides = false
+    @State private var settles = 0
+    @State private var pops = 0
+    @State private var flipped = false
+    @State private var resizing: EventDrag?
+    @State private var gridTop: CGFloat = 0
 
     private var scaled: CGFloat { Self.hour * zoom }
     private var single: Bool { step == 1 }
@@ -113,7 +122,12 @@ struct TimeGrid: View {
             allDayRow(allDay, dates: dates)
             grid
         }
-        .sensoryFeedback(.impact(weight: .medium), trigger: drag?.lifted == true) { _, lifted in lifted }
+        .sensoryFeedback(.impact(weight: .medium), trigger: drag?.lifted == true && drag?.row != nil) { _, lifted in lifted }
+        .sensoryFeedback(.impact(flexibility: .soft), trigger: pops)
+        .sensoryFeedback(.selection, trigger: eventStore.sketch.map { [$0.start, $0.end] }) { old, new in
+            old != nil && new != nil && (resizing != nil || drag?.row == nil && drag != nil)
+        }
+        .onChange(of: eventStore.cardTop) { reveal() }
         .sensoryFeedback(.selection, trigger: drag.map { [$0.start, $0.end] }) { old, new in old != nil && new != nil }
         .sensoryFeedback(.impact(weight: .light), trigger: turns)
         .onChange(of: eventStore.drawn.version) { _, version in landed(version) }
@@ -150,9 +164,12 @@ struct TimeGrid: View {
                       collapsed: collapsed, less: folds && allDayOpen && single, toggle: toggle,
                       more: { day in if single { toggle() } else { open(dates[day], nil) } }, centered: !single)
                 .frame(minHeight: lane, alignment: .top)
-                .overlay(alignment: .topLeading) { liftedBar(width: width, height: lane, dates: dates) }
+                .overlay(alignment: .topLeading) {
+                    liftedBar(width: width, height: lane, dates: dates)
+                    sketchBar(width: width, height: lane, dates: dates)
+                }
                 .contentShape(.rect)
-                .gesture(LongPress { state, point in
+                .gesture(LongPress(enabled: eventStore.opened == nil) { state, point in
                     held(state) { allDayHold(at: point, bars: bars, width: width, lane: lane, collapsed: collapsed, dates: dates) }
                         moved: { trackBar(point, width: width, start: start) }
                 })
@@ -200,14 +217,16 @@ struct TimeGrid: View {
                 .padding(.leading, gutter - Self.overhang)
                 .padding(.trailing, Self.trail(step))
                 liftedBlock
+                sketchLayer
             }
             .frame(height: 24 * scaled, alignment: .top)
             .coordinateSpace(.named(Self.space))
-            .gesture(LongPress { state, point in held(state) { gridHold(at: point) } moved: { trackGrid(point) } })
+            .gesture(LongPress(enabled: eventStore.opened == nil) { state, point in held(state) { gridHold(at: point) } moved: { trackGrid(point) } })
             .padding(.vertical, Self.edge)
         }
         .scrollPosition($position)
-        .scrollDisabled(drag != nil && drag?.selected == false)
+        .scrollDisabled(drag != nil && drag?.selected == false || eventStore.opened?.new == true)
+        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { gridTop = $0 }
         .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { offset = $1 }
         .onGeometryChange(for: CGSize.self, of: \.size) { viewport = $0 }
         .simultaneousGesture(TapGesture().onEnded { Task { if drag?.selected == true { clear() } } })
@@ -229,7 +248,7 @@ struct TimeGrid: View {
     }
 
     @ViewBuilder private var liftedBlock: some View {
-        if let drag, !drag.bar {
+        if let drag, !drag.bar, drag.row != nil {
             let days = shown.indices.filter { day in
                 let next = Calendar.current.date(byAdding: .day, value: 1, to: shown[day])!
                 return drag.start < next && (drag.end > shown[day] || drag.start >= shown[day])
@@ -261,6 +280,89 @@ struct TimeGrid: View {
             .animation(Self.snap, value: drag.lifted)
             .transition(.asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: drag.row == nil ? .scale(scale: 0.9).combined(with: .opacity) : .identity))
             .accessibilityLabel(drag.row == nil ? "New event" : event.label)
+    }
+
+    @ViewBuilder private var sketchLayer: some View {
+        if let sketch = eventStore.sketch, !sketch.allDay, eventStore.opened?.new != false,
+           let day = shown.firstIndex(where: { Calendar.current.isDate($0, inSameDayAs: sketch.start) }) {
+            let top = hours(sketch.start, in: shown[day])
+            let bottom = max(hours(sketch.end, in: shown[day]), top)
+            let left = gutter + CGFloat(day) * column
+            let lifted = resizing != nil || drag != nil && drag?.row == nil
+            DragGuides(tone: sketch.tone, start: sketch.start, end: sketch.end, top: top * scaled, bottom: bottom * scaled,
+                       column: left...left + column, guideStart: gutter - 5, width: viewport.width, height: 24 * scaled,
+                       flipped: flipped, side: single ? .inside : day >= step - 2 ? .left : .right, shown: guides)
+            NewEventBlock(title: sketch.title, tone: sketch.tone,
+                          size: CGSize(width: max(0, inner - 2), height: max((bottom - top) * scaled - 2 * GridPage.gap, GridPage.shortest)),
+                          lifted: lifted, saved: sketch.landing != nil, settles: settles)
+                .contentShape(.rect)
+                .gesture(eventStore.opened?.new == true ? resize(on: shown[day]) : nil)
+                .offset(x: left + Self.inset(step), y: top * scaled + GridPage.gap)
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { eventStore.sketchFrame = $0 }
+                .animation(DragGuides.follow, value: sketch.start)
+                .animation(DragGuides.follow, value: sketch.end)
+                .transition(.asymmetric(insertion: .identity, removal: .scale(scale: 0.9).combined(with: .opacity)))
+                .accessibilityHint(eventStore.opened == nil ? "" : "Drag its top or bottom edge to change the time")
+        }
+    }
+
+    @ViewBuilder private func sketchBar(width: CGFloat, height: CGFloat, dates: [Date]) -> some View {
+        if let sketch = eventStore.sketch, sketch.allDay, eventStore.opened?.new != false,
+           let first = dates.firstIndex(where: { $0 >= Calendar.current.startOfDay(for: sketch.start) && $0 < sketch.end }),
+           let last = dates.lastIndex(where: { $0 >= Calendar.current.startOfDay(for: sketch.start) && $0 < sketch.end }) {
+            NewEventBlock(title: sketch.title, tone: sketch.tone, size: CGSize(width: width * CGFloat(last - first + 1) - 4, height: height),
+                          lifted: drag?.bar == true && drag?.row == nil, saved: sketch.landing != nil, settles: settles, chip: true)
+                .offset(x: width * CGFloat(first) + 2)
+                .allowsHitTesting(false)
+                .transition(.asymmetric(insertion: .identity, removal: .opacity))
+        }
+    }
+
+    private func resize(on day: Date) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+            .onChanged { value in
+                guard let sketch = eventStore.sketch else { return }
+                if resizing == nil {
+                    let top = hours(sketch.start, in: day) * scaled, bottom = hours(sketch.end, in: day) * scaled
+                    let y = value.startLocation.y
+                    let toEnd = abs(y - bottom), toStart = abs(y - top)
+                    guard min(toEnd, toStart) <= Self.grip else { return }
+                    let handle: EventDrag.Handle = toEnd <= toStart ? .end : .start
+                    resizing = EventDrag(start: sketch.start, end: sketch.end, handle: handle,
+                                         at: EventDrag.time(on: day, hour: y / scaled, calendar: .current))
+                    flipped = handle == .start
+                    guides = true
+                }
+                guard let resizing else { return }
+                let (start, end) = resizing.times(at: EventDrag.time(on: day, hour: value.location.y / scaled, calendar: .current), on: day, calendar: .current)
+                eventStore.sketch?.start = start
+                eventStore.sketch?.end = end
+            }
+            .onEnded { _ in
+                guard resizing != nil else { return }
+                resizing = nil
+                settles += 1
+                fadeGuides()
+                reveal()
+            }
+    }
+
+    private func fadeGuides() {
+        Task {
+            try? await Task.sleep(for: Self.guidesLinger)
+            guard resizing == nil, drag?.row != nil || drag == nil else { return }
+            guides = false
+        }
+    }
+
+    private func reveal() {
+        guard eventStore.opened?.new == true, let cardTop = eventStore.cardTop, let sketch = eventStore.sketch, !sketch.allDay,
+              let day = shown.first(where: { Calendar.current.isDate($0, inSameDayAs: sketch.start) }) else { return }
+        let bottom = gridTop + Self.edge + hours(sketch.end, in: day) * scaled - offset
+        let over = bottom - (cardTop - Self.reveal)
+        guard over > 0 else { return }
+        let limit = 24 * scaled + 2 * Self.edge - viewport.height
+        withAnimation(EventEditor.rise) { position.scrollTo(y: min(offset + over, limit)) }
     }
 
     private func handle(_ edge: EventDrag.Handle) -> some View {
@@ -310,7 +412,7 @@ struct TimeGrid: View {
     }
 
     private func gridHold(at point: CGPoint) {
-        guard drag == nil else { return }
+        guard drag == nil, eventStore.opened == nil else { return }
         let (day, hour, fraction) = spot(point)
         let time = EventDrag.time(on: day, hour: hour, calendar: .current)
         let hit = GridPage.slots(on: day, width: inner, scaled: scaled).last { slot in
@@ -320,12 +422,11 @@ struct TimeGrid: View {
         guard let hit else {
             let held = EventDrag.held(at: time, calendar: .current)
             drag = GridDrag(rule: EventDrag(start: held.start, end: held.end, handle: .end, at: time), origin: point)
-            drag?.end = held.start + EventDrag.slot
-            Task {
-                try? await Task.sleep(for: Self.grow)
-                guard let growing = drag, growing.row == nil, !growing.swept, growing.landing == nil, growing.origin == point else { return }
-                withAnimation(Self.snap) { drag?.end = growing.rule.end }
-            }
+            eventStore.sketch = EventStore.Sketch(start: held.start, end: held.end, allDay: false, tone: eventStore.homeTone)
+            flipped = false
+            guides = false
+            Task { guides = true }
+            pops += 1
             return
         }
         guard eventStore.editable(hit.event) else { return }
@@ -355,7 +456,10 @@ struct TimeGrid: View {
             let time = EventDrag.time(on: anchor, hour: hour, calendar: .current)
             if moving.swept || abs(point.y - moving.origin.y) > Self.sweepSlop {
                 moving.swept = true
-                (moving.start, moving.end) = EventDrag.swept(from: moving.rule.start, to: time, calendar: .current)
+                let (start, end) = EventDrag.swept(from: moving.rule.start, to: time + EventDrag.slot / 2, calendar: .current)
+                flipped = start < moving.rule.start
+                eventStore.sketch?.start = start
+                eventStore.sketch?.end = end
             }
         } else {
             (moving.start, moving.end) = moving.rule.times(at: EventDrag.time(on: day, hour: hour, calendar: .current), on: day, calendar: .current)
@@ -392,15 +496,15 @@ struct TimeGrid: View {
     }
 
     private func allDayHold(at point: CGPoint, bars: [AllDayRow.Bar], width: CGFloat, lane: CGFloat, collapsed: Bool, dates: [Date]) {
-        guard drag == nil else { return }
+        guard drag == nil, eventStore.opened == nil else { return }
         let day = min(max(Int((point.x / width).rounded(.down)), 0), step - 1)
         let row = Int((point.y / (lane + 2)).rounded(.down))
         let hit = bars.first { $0.lane == row && $0.first <= day && day <= $0.last && (!collapsed || $0.lane < AllDayRow.collapsedLanes) }
         guard let hit else {
             let start = Calendar.current.startOfDay(for: dates[day])
-            if let landing = eventStore.draft(from: start, to: Calendar.current.date(byAdding: .day, value: 1, to: start)!, allDay: true) {
-                drag = GridDrag(rule: EventDrag(start: start, end: start, handle: .move, at: start), origin: point, bar: true, landing: landing)
-            }
+            eventStore.sketch = EventStore.Sketch(start: start, end: Calendar.current.date(byAdding: .day, value: 1, to: start)!, allDay: true, tone: eventStore.homeTone)
+            drag = GridDrag(rule: EventDrag(start: start, end: start, handle: .move, at: start), origin: point, bar: true)
+            pops += 1
             return
         }
         guard eventStore.editable(hit.event) else { return }
@@ -467,15 +571,14 @@ struct TimeGrid: View {
         climbing = nil
         guard var dropped = drag, dropped.landing == nil else { return }
         guard let row = dropped.row else {
-            let back = abs(dropped.point.y - dropped.origin.y) < scaled * EventDrag.slot / 3600
-            let made = dropped.swept ? !back : dropped.end == dropped.rule.end
-            guard made, let landing = eventStore.draft(from: dropped.start, to: dropped.end, allDay: false) else {
-                return withAnimation(Self.snap) { clear() }
+            drag = nil
+            settles += 1
+            fadeGuides()
+            Task {
+                try? await Task.sleep(for: Self.opensAfter)
+                guard eventStore.sketch != nil, eventStore.opened == nil else { return }
+                if !eventStore.draft() { withAnimation(.easeOut(duration: 0.25)) { eventStore.sketch = nil } }
             }
-            dropped.landing = landing
-            dropped.lifted = false
-            drag = dropped
-            landed(eventStore.drawn.version)
             return
         }
         guard dropped.start != dropped.rule.start || dropped.end != dropped.rule.end else {
@@ -526,6 +629,10 @@ struct TimeGrid: View {
     }
 
     private func clear() {
+        if let drag, drag.row == nil, eventStore.opened == nil {
+            eventStore.sketch = nil
+            guides = false
+        }
         paging?.task.cancel()
         paging = nil
         climbing?.cancel()
@@ -574,14 +681,19 @@ private struct GridDrag {
 }
 
 struct LongPress: UIGestureRecognizerRepresentable {
-    static let press = 0.25
+    static let press = 0.26
 
+    var enabled = true
     let changed: (UIGestureRecognizer.State, CGPoint) -> Void
 
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let hold = UILongPressGestureRecognizer()
         hold.minimumPressDuration = Self.press
         return hold
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        recognizer.isEnabled = enabled
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
@@ -641,23 +753,8 @@ private struct GridPage: View {
                     .onTapGesture { eventStore.open(slot.event) }
             }
             ForEach(folds(all), id: \.row) { fold in
-                let height = max((fold.bottom - fold.top) * scaled - 2 * Self.gap, Self.shortest)
-                Text("+\(fold.count)")
-                    .font(.allo(EventPill.narrowPoints, weight: 700))
-                    .monospacedDigit()
-                    .foregroundStyle(Color.muted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .padding(.top, EventPill.narrowTop(height))
-                    .frame(width: max(0, proxy.size.width * fold.width - 2), height: height, alignment: .top)
-                    .background(Color.cardInk.opacity(0.06), in: .rect(cornerRadius: EventPill.radius(height), style: .continuous))
-                    .background(Color.canvas, in: .rect(cornerRadius: EventPill.radius(height), style: .continuous))
-                    .contentShape(.rect)
-                    .offset(x: proxy.size.width * fold.left, y: fold.top * scaled + Self.gap)
+                foldLabel(fold, width: proxy.size.width)
                     .onTapGesture { open(day, fold.top) }
-                    .accessibilityElement()
-                    .accessibilityLabel("\(fold.count) more events")
-                    .accessibilityAddTraits(.isButton)
             }
         }
         .padding(.leading, TimeGrid.inset(step))
@@ -666,6 +763,26 @@ private struct GridPage: View {
             if step > 1 { Rectangle().fill(Color.gridLine).frame(width: TimeGrid.line) }
         }
         .overlay(alignment: .topLeading) { nowLine(day) }
+    }
+
+    private func foldLabel(_ fold: Fold, width: CGFloat) -> some View {
+        let height = max((fold.bottom - fold.top) * scaled - 2 * Self.gap, Self.shortest)
+        let shape = RoundedRectangle(cornerRadius: EventPill.radius(height), style: .continuous)
+        return Text("+\(fold.count)")
+            .font(.allo(EventPill.narrowPoints, weight: 700))
+            .monospacedDigit()
+            .foregroundStyle(Color.muted)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .padding(.top, EventPill.narrowTop(height))
+            .frame(width: max(0, width * fold.width - 2), height: height, alignment: .top)
+            .background(Color.cardInk.opacity(0.06), in: shape)
+            .background(Color.canvas, in: shape)
+            .contentShape(.rect)
+            .offset(x: width * fold.left, y: fold.top * scaled + Self.gap)
+            .accessibilityElement()
+            .accessibilityLabel("\(fold.count) more events")
+            .accessibilityAddTraits(.isButton)
     }
 
     private func nowLine(_ day: Date) -> some View {

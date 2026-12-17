@@ -54,11 +54,11 @@ public struct Event: Codable, Sendable, Identifiable {
         case needsAction, accepted, declined, tentative
     }
 
-    package enum Visibility: String, Codable {
+    public enum Visibility: String, Codable, Sendable {
         case `default`, `public`, `private`, confidential
     }
 
-    package enum Availability: String, Codable, CaseIterable {
+    public enum Availability: String, Codable, Sendable, CaseIterable {
         case busy = "opaque"
         case free = "transparent"
     }
@@ -115,7 +115,7 @@ public struct Event: Codable, Sendable, Identifiable {
         public var useDefault: Bool
         public var overrides: [Reminder]?
 
-        package init(useDefault: Bool, overrides: [Reminder]? = nil) {
+        public init(useDefault: Bool, overrides: [Reminder]? = nil) {
             self.useDefault = useDefault
             self.overrides = overrides
         }
@@ -147,8 +147,8 @@ public struct Event: Codable, Sendable, Identifiable {
     package let attachments: [Attachment]?
     public let reminders: Reminders?
     public let colorId: String?
-    package let visibility: Visibility?
-    package let transparency: Availability?
+    public let visibility: Visibility?
+    public let transparency: Availability?
     package let eventType: Kind?
     package let focusTimeProperties: JSON?
     package let outOfOfficeProperties: JSON?

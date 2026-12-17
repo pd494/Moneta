@@ -2,521 +2,647 @@ import Moneta
 import SwiftUI
 
 struct EventEditor: View {
-    private static let morning = 9
-    private static let presets: [RepeatPreset] = [.daily, .weekdays, .weekly, .monthly, .yearly]
-    private static let guestsShown = 5
-    private static let accepted = Color(0x34C759)
-    private static let wheel: CGFloat = 168
-    private static let side: CGFloat = 20
-    private static let touch: CGFloat = 44
-    private static let motion = Animation.spring(duration: 0.32, bounce: 0)
-    private static let ordinal = {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .ordinal
-        return formatter
-    }()
+    enum Page: Hashable {
+        case time, date, calendar, repeats, reminders, custom, meet, more, guests, place, notes
 
-    private enum Part { case date, start, end }
-    private enum Field { case title, location, notes }
-    private enum Repeat: Hashable { case never, preset(RepeatPreset), custom }
-
-    private struct Form: Equatable {
-        var title: String
-        var allDay: Bool
-        var start: Date
-        var end: Date
-        var repeats: Repeat
-        var calendar: String
-        var location: String
-        var notes: String
+        var typing: Bool { self == .guests || self == .place || self == .notes }
     }
 
-    let event: Event
-    let new: Bool
-    private let initial: Form
+    enum Field: Hashable { case title, guests, place, notes, reminder }
+
+    static let push = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.38)
+    static let rise = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.45)
+    static let column: CGFloat = 20
+    static let gap: CGFloat = 12
+    private static let indent = column + gap
+    private static let panelHeight: CGFloat = 336
+    private static let side: CGFloat = 8
+    private static let floor: CGFloat = 10
+    private static let morning = 9
+
+    let opened: EventStore.Opened
+    private let initial: EventForm
+    private let initialTimes: EventStore.Sketch
     private let rules: [String]
-    @State private var form: Form
-    @State private var part: Part?
-    @State private var height: CGFloat = 200
+    @State private var form: EventForm
+    @State private var page: Page?
     @State private var tall = false
+    @State private var shown = false
+    @State private var lift: CGFloat = 0
+    @State private var swipe: CGFloat = 0
+    @State private var space = CGSize.zero
+    @State private var contentHeight: CGFloat = 0
+    @State private var titleHint = "New event"
+    @State private var refocus: Field?
     @State private var finished = false
     @State private var confirmingDelete = false
+    @State private var editingEnd = false
+    @State private var month = Date.now
     @FocusState private var focus: Field?
-    @ScaledMetric private var scale: CGFloat = 1
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(event: Event, new: Bool) {
-        self.event = event
-        self.new = new
-        let drawn = CalendarEvent(event, in: .current)
+    init(opened: EventStore.Opened) {
+        self.opened = opened
+        let event = opened.event
+        let times = eventStore.sketch ?? EventStore.Sketch(start: .now, end: .now, allDay: false, tone: eventStore.homeTone)
         let rules = eventStore.rules(of: event)
-        let lines = rules.filter { $0.hasPrefix("RRULE:") }
-        let preset = Self.presets.first { [$0.rule(starting: drawn.start, in: .current)] == lines }
-        let form = Form(
-            title: event.summary ?? "", allDay: drawn.allDay, start: drawn.start,
-            end: drawn.allDay ? Calendar.current.date(byAdding: .day, value: -1, to: drawn.end)! : drawn.end,
-            repeats: lines.isEmpty ? .never : preset.map(Repeat.preset) ?? .custom,
-            calendar: event.calendar ?? "", location: event.location ?? "", notes: event.description.map(Self.plain) ?? "")
+        let form = EventForm(event, rules: rules, start: times.start, defaults: eventStore.calendar(of: event)?.defaultReminders ?? [])
         self.rules = rules
         initial = form
+        initialTimes = times
         _form = State(initialValue: form)
+        _month = State(initialValue: times.start)
     }
 
-    private var editable: Bool { eventStore.editable(event) }
-    private var repeating: Bool { event.recurringEventId != nil }
-    private var entry: CalendarListEntry? { eventStore.loaded.calendars.first { $0.id == form.calendar } }
-    private var tone: Tone { Tone(hex: entry?.backgroundColor) }
+    private var editable: Bool { opened.new || eventStore.editable(opened.event) }
+    private var pushed: Bool { !tall && page != nil }
+    private var panelOpen: Bool { tall && page.map { !$0.typing } == true }
+    private var keyboardUp: Bool { focus != nil }
+
+    private var times: Binding<EventStore.Sketch> {
+        Binding { eventStore.sketch ?? initialTimes } set: { new in
+            if eventStore.sketch != nil { eventStore.sketch = new }
+        }
+    }
+
+    private var toneHex: String? {
+        EventForm.colors.first { $0.id == form.color }.map { String(format: "#%06X", $0.hex) } ?? entry?.backgroundColor
+    }
+
+    private var tint: Color { Tone(hex: toneHex).faint }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                titleField
-                hero.padding(.top, 14)
-                dateLine.padding(.top, 2)
-                if let part { picker(part).transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top))) }
-                facts.padding(.top, 8)
-                if editable { footer.padding(.top, 20) }
+        ZStack(alignment: .bottom) {
+            Dim(shown: shown, hole: opened.new) { close(save: !opened.new) }
+            VStack(spacing: Self.side) {
+                card
+                if let page, panelOpen { panel(page) }
             }
-            .padding(.horizontal, Self.side)
-            .padding(.top, 28)
-            .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+            .padding(.bottom, keyboardUp || panelOpen ? 0 : Self.floor)
+            .offset(y: shown || reduceMotion ? 0 : space.height + 60)
+            .opacity(shown || !reduceMotion ? 1 : 0)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollDismissesKeyboard(.interactively)
-        .presentationDetents(tall ? [.height(height), .large] : [.height(height)], selection: Binding { tall ? .large : .height(height) } set: { tall = $0 == .large })
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(28)
-        .presentationBackground(.white)
-        .scopeQuestion(shown: true)
+        .ignoresSafeArea(.container, edges: .bottom)
+        .onGeometryChange(for: CGSize.self, of: \.size) { space = $0 }
+        .animation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.4), value: keyboardUp)
+        .onAppear {
+            withAnimation(reduceMotion ? .easeOut(duration: 0.25) : Self.rise) { shown = true }
+            if opened.new { focus = .title }
+        }
+        .onDisappear { eventStore.cardTop = nil }
+        .onChange(of: form.title) { _, title in eventStore.sketch?.title = title }
+        .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }
+        .sensoryFeedback(.selection, trigger: page)
         .confirmationDialog("Delete event?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete Event", role: .destructive) { remove() }
         }
-        .onAppear { if new { focus = .title } }
-        .onChange(of: focus) { _, field in withAnimation(Self.motion) { tall = field == .notes } }
-        .onDisappear { if !finished { save() } }
         .environment(\.colorScheme, .light)
         .hotReload()
     }
 
-    @ViewBuilder private var titleField: some View {
-        Group {
-            if editable {
-                TextField("New event", text: titleText, axis: .vertical)
-                    .focused($focus, equals: .title)
-                    .submitLabel(.done)
-            } else {
-                Text(form.title.isEmpty ? "(No title)" : form.title)
-                    .textSelection(.enabled)
-            }
-        }
-        .font(.allo(21 * scale, weight: 700))
-        .foregroundStyle(Color.cardInk)
-        .tint(Color.violet)
-        .strikethrough(event.declined)
+    private var room: CGFloat {
+        let bottom = keyboardUp || panelOpen ? 0 : Self.floor
+        let below = panelOpen ? Self.panelHeight + Self.side : 0
+        return max(160, space.height - bottom - below - Self.side - 23 - 14)
     }
 
-    private var titleText: Binding<String> {
-        Binding {
-            form.title
-        } set: { typed in
-            if typed.hasSuffix("\n"), typed.count == form.title.count + 1 { return dismiss() }
-            form.title = typed.replacing(/[\r\n]+/, with: " ")
-        }
-    }
-
-    private var hero: some View {
-        HStack(alignment: .center, spacing: 12) {
-            if form.allDay {
-                Text("All day")
-                    .font(.allo(28 * scale, weight: 650))
-                    .foregroundStyle(Color.cardInk)
-            } else {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    clock(.start, form.start)
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 14 * scale, weight: .semibold))
-                        .foregroundStyle(Color.muted.opacity(0.7))
-                        .accessibilityHidden(true)
-                    clock(.end, form.end)
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            grabber
+            ScrollView {
+                ZStack(alignment: .topLeading) {
+                    if pushed, let page {
+                        pageView(page)
+                            .offset(x: swipe)
+                            .opacity(1 - min(0.6, swipe / 300))
+                            .transition(.asymmetric(insertion: reduceMotion ? .opacity : .offset(x: 56).combined(with: .opacity),
+                                                    removal: .opacity.animation(.easeOut(duration: 0.12))))
+                    } else {
+                        eventView
+                            .transition(.asymmetric(insertion: reduceMotion ? .opacity : .offset(x: -56).combined(with: .opacity),
+                                                    removal: .opacity.animation(.easeOut(duration: 0.12))))
+                    }
                 }
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 14)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
+                    var first = Transaction()
+                    first.disablesAnimations = contentHeight == 0
+                    withTransaction(first) { contentHeight = height }
+                }
             }
-            Spacer(minLength: 0)
-            if editable || form.repeats != .never { repeatButton }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
+            .frame(height: min(contentHeight, room))
+        }
+        .frame(maxWidth: .infinity)
+        .background(.white, in: .rect(cornerRadius: 30, style: .continuous))
+        .shadow(color: .black.opacity(0.16), radius: 20, y: 12)
+        .shadow(color: .black.opacity(0.06), radius: 1.5, y: 1)
+        .padding(.horizontal, Self.side)
+        .offset(y: lift)
+        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { eventStore.cardTop = $0 }
+        .animation(Self.push, value: contentHeight)
+        .simultaneousGesture(pushed ? swipeBack : nil)
+    }
+
+    private var grabber: some View {
+        Capsule()
+            .fill(Color(0xD1D1D6))
+            .frame(width: 36, height: 5)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
+            .contentShape(.rect)
+            .gesture(cardDrag)
+            .accessibilityElement()
+            .accessibilityLabel(tall ? "Collapse" : "Expand")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { withAnimation(Self.rise) { tall.toggle() } }
+    }
+
+    private var cardDrag: some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .global)
+            .onChanged { value in
+                let dy = value.translation.height
+                lift = dy < 0 ? dy * 0.25 : tall ? dy * 0.4 : dy
+            }
+            .onEnded { value in
+                let dy = value.translation.height
+                if !tall && dy > 90 { return close(save: !opened.new) }
+                withAnimation(Self.rise) {
+                    lift = 0
+                    if dy < -40 && !tall {
+                        tall = true
+                    } else if tall && dy > 40 {
+                        if keyboardUp { focus = nil } else { tall = false; if page?.typing == true { page = nil } }
+                    }
+                }
+            }
+    }
+
+    private var swipeBack: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                guard abs(value.translation.width) > abs(value.translation.height) || swipe > 0 else { return }
+                swipe = max(0, value.translation.width)
+            }
+            .onEnded { _ in
+                if swipe > 70 {
+                    withAnimation(.easeOut(duration: 0.22)) { swipe = 400 } completion: {
+                        swipe = 0
+                        back()
+                    }
+                } else {
+                    withAnimation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.3)) { swipe = 0 }
+                }
+            }
+    }
+
+    private var eventView: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                titleRow
+                timeRow.padding(.top, 8).padding(.leading, Self.indent)
+                dateLine.padding(.top, 3).padding(.leading, Self.indent)
+            }
+            .contentShape(.rect)
+            .simultaneousGesture(cardDrag)
+            VStack(alignment: .leading, spacing: 0) { rows }
+                .padding(.top, 4)
+                .overlay(alignment: .top) { Color.hairline.frame(height: 1) }
+                .padding(.top, 8)
+            if editable && !tall { tray.padding(.top, 10) }
+        }
+        .onAppear {
+            guard let refocus else { return }
+            focus = refocus
+            self.refocus = nil
         }
     }
 
-    private func clock(_ which: Part, _ date: Date) -> some View {
-        let hour = Calendar.current.component(.hour, from: date)
-        return tappable(which) {
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(String(format: "%d:%02d", (hour + 11) % 12 + 1, Calendar.current.component(.minute, from: date)))
-                    .font(.allo(28 * scale, weight: 650, digits: true))
-                Text(hour < 12 ? Calendar.current.amSymbol.lowercased() : Calendar.current.pmSymbol.lowercased())
-                    .font(.allo(13 * scale, weight: 600))
-                    .foregroundStyle(Color.muted)
+    private var titleRow: some View {
+        HStack(spacing: Self.gap) {
+            Circle().fill(tint).frame(width: 12, height: 12).frame(width: Self.column)
+            Group {
+                if editable {
+                    TextField("", text: $form.title, prompt: Text(titleHint).foregroundStyle(Color.hint))
+                        .focused($focus, equals: .title)
+                        .submitLabel(.done)
+                        .onSubmit { focus = nil }
+                } else {
+                    Text(form.title.isEmpty ? "(No title)" : form.title)
+                        .lineLimit(2)
+                        .strikethrough(opened.event.declined)
+                }
+            }
+            .font(.allo(24, weight: 720))
+            .tracking(-0.36)
+            .foregroundStyle(Color.cardInk)
+            .tint(Color.violet)
+            .frame(minHeight: 34)
+            if editable {
+                Button(opened.new ? "Create" : "Save") { close(save: true) }
+                    .font(.allo(15, weight: 650))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .frame(height: 36)
+                    .background(Color.violet, in: .capsule)
+                    .buttonStyle(PressStyle())
             }
         }
-        .accessibilityLabel(which == .start ? "Starts \(date.formatted(date: .omitted, time: .shortened))" : "Ends \(date.formatted(date: .omitted, time: .shortened))")
+    }
+
+    private var timeRow: some View {
+        HStack(spacing: 8) {
+            if times.wrappedValue.allDay {
+                timeButton("All day", on: page == .date) { open(.date) }
+            } else {
+                timeButton(EventForm.clock(times.wrappedValue.start), on: page == .time && !editingEnd) { editingEnd = false; open(.time, toggle: false) }
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Color.arrow)
+                    .accessibilityHidden(true)
+                timeButton(EventForm.clock(times.wrappedValue.end), on: page == .time && editingEnd) { editingEnd = true; open(.time, toggle: false) }
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+    }
+
+    private func timeButton(_ text: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text)
+                .font(.allo(19, weight: 540, digits: true))
+                .tracking(-0.19)
+                .foregroundStyle(on ? Color.violet : Color.timeInk)
+                .overlay(alignment: .bottom) { if on { Capsule().fill(Color.violet).frame(height: 2).offset(y: 5) } }
+        }
+        .buttonStyle(PressStyle())
+        .disabled(!editable)
     }
 
     private var dateLine: some View {
-        HStack(spacing: 6) {
-            tappable(.date) { Text(form.start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())) }
-            if !Calendar.current.isDate(form.start, inSameDayAs: form.end) {
-                Image(systemName: "arrow.right").font(.system(size: 10 * scale, weight: .semibold)).accessibilityHidden(true)
-                tappable(form.allDay ? .end : nil) { Text(form.end.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())) }
+        let sketch = times.wrappedValue
+        let last = Calendar.current.date(byAdding: .day, value: -1, to: sketch.end)!
+        let text = sketch.allDay
+            ? EventForm.day(sketch.start) + (Calendar.current.isDate(sketch.start, inSameDayAs: last) ? "" : " → " + EventForm.day(last))
+            : EventForm.day(sketch.start) + " · " + EventForm.length(sketch.start, sketch.end)
+        return HStack(spacing: 10) {
+            Button { open(.date) } label: {
+                Text(text)
+                    .font(.allo(14, weight: 500))
+                    .foregroundStyle(page == .date ? Color.violet : Color.soft)
             }
+            .buttonStyle(PressStyle())
+            .disabled(!editable)
             if editable {
-                Button { allDay(!form.allDay) } label: {
-                    Text(form.allDay ? "Set times" : "All day")
-                        .font(.allo(12.5 * scale, weight: 600))
+                Button { allDay(!sketch.allDay) } label: {
+                    Text(sketch.allDay ? "Set times" : "All day")
+                        .font(.allo(13, weight: 650))
                         .foregroundStyle(Color.violet)
-                        .padding(.horizontal, 6)
-                        .frame(minHeight: Self.touch)
-                        .contentShape(.rect)
                 }
                 .buttonStyle(PressStyle())
             }
         }
-        .font(.allo(14 * scale, weight: 550))
-        .foregroundStyle(Color.muted)
-        .frame(minHeight: editable ? Self.touch : 24, alignment: .leading)
+        .frame(minHeight: 20)
     }
 
-    @ViewBuilder private func tappable(_ which: Part?, @ViewBuilder label: () -> some View) -> some View {
-        if editable, let which {
-            Button {
-                focus = nil
-                withAnimation(Self.motion) { part = part == which ? nil : which }
-            } label: {
-                label()
-                    .foregroundStyle(part == which ? Color.violet : Color.cardInk)
-                    .contentShape(.rect)
+    @ViewBuilder private var rows: some View {
+        let all = tall
+        row(.calendar) {
+            Circle().fill(Tone(hex: entry?.backgroundColor).faint).frame(width: 10, height: 10)
+        } content: {
+            Text(entry?.name ?? "Calendar")
+        }
+        if form.repeats != .never || all {
+            row(.repeats, symbol: "repeat") {
+                value(form.repeats == .never ? nil : form.repeatText(form.repeats, start: times.wrappedValue.start), placeholder: "Does not repeat")
             }
-            .buttonStyle(PressStyle())
-        } else {
-            label().foregroundStyle(Color.cardInk)
         }
-    }
-
-    private func picker(_ which: Part) -> some View {
-        let shown: DatePickerComponents = form.allDay || which == .date ? .date : .hourAndMinute
-        let selection = switch which {
-        case .date, .start: Binding { form.start } set: { moveStart(to: $0) }
-        case .end: $form.end
+        if tall && page == .guests {
+            GuestSearch(guests: $form.guests, limit: 8, filled: false, focus: $focus) { done() }
+        } else if !form.guests.isEmpty || all {
+            row(.guests, symbol: "person.2") {
+                if form.guests.isEmpty { value(nil, placeholder: "Add guests") } else { GuestSearch.tags(form.guests) { form.guests.remove(at: $0) } }
+            }
         }
-        return DatePicker("", selection: selection, in: (which == .end ? form.start : .distantPast)..., displayedComponents: shown)
-            .datePickerStyle(.wheel)
-            .labelsHidden()
-            .frame(maxWidth: .infinity, maxHeight: Self.wheel)
-            .clipped()
-    }
-
-    private var repeatButton: some View {
-        let on = form.repeats != .never
-        let label = HStack(spacing: 5) {
-            Image(systemName: "arrow.trianglehead.2.clockwise").font(.system(size: 11 * scale, weight: .bold)).accessibilityHidden(true)
-            if on { Text(repeatLabel(form.repeats)).lineLimit(1) }
+        if tall && page == .place {
+            PlaceSearch(location: $form.location, limit: 8, filled: false, focus: $focus) { done() }
+        } else if !form.location.isEmpty || all {
+            row(.place, symbol: "mappin") { value(form.location.isEmpty ? nil : form.location, placeholder: "Add location") }
         }
-        .font(.allo(12.5 * scale, weight: 600))
-        .foregroundStyle(on ? tone.ink : Color.muted)
-        .padding(.horizontal, on ? 10 : 0)
-        .frame(minWidth: 32, minHeight: 32)
-        .background(on ? tone.fill : .clear, in: .capsule)
-        .overlay { if !on { Capsule().strokeBorder(Color.gridLine, lineWidth: 1) } }
-        .frame(minWidth: Self.touch, minHeight: Self.touch)
-        .contentShape(.rect)
-        .accessibilityLabel(on ? repeatLabel(form.repeats) : "Repeat")
-        return Group {
-            if editable { Menu { repeatChoices } label: { label } } else { label }
+        if form.meet || all { meetRow }
+        if !form.reminders.isEmpty || all {
+            row(.reminders, symbol: "bell") {
+                value(form.reminders.isEmpty ? nil : form.reminders.map(EventForm.reminderText).joined(separator: " · "), placeholder: "No reminders")
+            }
         }
-    }
-
-    private var facts: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            line("circle.fill", tint: tone.faint) {
-                if editable && !(repeating && form.repeats != initial.repeats) {
-                    Menu { calendarChoices } label: {
-                        HStack(spacing: 4) {
-                            Text(entry?.name ?? "Calendar").lineLimit(1).truncationMode(.middle)
-                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 9 * scale, weight: .bold)).foregroundStyle(Color.muted)
-                        }
-                        .contentShape(.rect)
-                    }
+        if all && editable {
+            HStack(alignment: .firstTextBaseline, spacing: Self.gap) {
+                icon("text.alignleft").frame(height: 20).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+                TextField("", text: $form.notes, prompt: Text("Add a note").foregroundStyle(Color.hint), axis: .vertical)
+                    .font(.allo(15, weight: 550))
                     .foregroundStyle(Color.cardInk)
-                } else {
-                    Text(entry?.name ?? "").lineLimit(1).truncationMode(.middle)
+                    .tint(Color.violet)
+                    .focused($focus, equals: .notes)
+                    .lineLimit(1...8)
+            }
+            .padding(.vertical, 9)
+            .frame(minHeight: 38)
+            .background(focus == .notes ? Color.violetRow : .clear, in: .rect(cornerRadius: 12))
+        } else if !form.notes.isEmpty {
+            row(.notes, symbol: "text.alignleft") { Text(form.notes).lineLimit(3) }
+        }
+        if all {
+            row(.more, symbol: "ellipsis") {
+                Text([form.busy ? "Busy" : "Free", (EventForm.visibilities.first { $0.0 == form.visibility }?.1 ?? "Default") + " visibility",
+                      TimeZone.current.localizedName(for: .generic, locale: .current) ?? ""].joined(separator: " · "))
+                    .foregroundStyle(Color.soft)
+            }
+        } else if !form.moreText.isEmpty {
+            row(.more, symbol: "ellipsis") {
+                HStack(spacing: 6) {
+                    if let color = form.colorTint { Circle().fill(color).frame(width: 10, height: 10) }
+                    Text(form.moreText)
                 }
             }
-            if editable || !form.location.isEmpty {
-                line("mappin") {
-                    if editable {
-                        TextField("Add location", text: $form.location, axis: .vertical)
-                            .focused($focus, equals: .location)
-                    } else {
-                        Text(form.location).textSelection(.enabled)
-                    }
-                }
-            }
-            if editable || !form.notes.isEmpty {
-                line("text.alignleft") {
-                    if editable {
-                        TextField("Add note", text: $form.notes, axis: .vertical)
-                            .focused($focus, equals: .notes)
-                            .lineLimit(1...8)
-                    } else {
-                        Text(form.notes).textSelection(.enabled)
-                    }
-                }
-            }
-            details
         }
     }
 
-    private var footer: some View {
-        HStack(spacing: 8) {
-            if !new {
+    @ViewBuilder private var meetRow: some View {
+        if let link = opened.event.videoLink.flatMap(URL.init(string:)), form.meet {
+            HStack(spacing: Self.gap) {
+                icon("video")
+                Link(link.host() ?? "Join video call", destination: link)
+                    .font(.allo(15, weight: 500))
+                    .foregroundStyle(Color.deepViolet)
+                Spacer(minLength: 0)
+                if editable {
+                    Button { open(.meet) } label: { Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold)).foregroundStyle(Color.rowIcon).frame(width: 34, height: 34) }
+                        .accessibilityLabel("Video call options")
+                }
+            }
+            .frame(minHeight: 38)
+        } else {
+            row(.meet, symbol: "video") {
+                if form.meet { Text("Google Meet").foregroundStyle(Color.deepViolet) } else { value(nil, placeholder: "Add Google Meet") }
+            }
+        }
+    }
+
+    private var entry: CalendarListEntry? { eventStore.loaded.calendars.first { $0.id == form.calendar } }
+
+    private func value(_ text: String?, placeholder: String) -> some View {
+        Text(text ?? placeholder).foregroundStyle(text == nil ? Color.soft : Color.cardInk)
+    }
+
+    private func icon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: symbol == "ellipsis" ? 15 : 14, weight: .bold))
+            .foregroundStyle(Color.rowIcon)
+            .frame(width: Self.column, height: 20)
+            .accessibilityHidden(true)
+    }
+
+    private func row(_ target: Page, symbol: String, @ViewBuilder content: () -> some View) -> some View {
+        row(target) { icon(symbol) } content: { content() }
+    }
+
+    private func row(_ target: Page, @ViewBuilder mark: () -> some View, @ViewBuilder content: () -> some View) -> some View {
+        Button { open(target) } label: {
+            HStack(spacing: Self.gap) {
+                mark().frame(width: Self.column, height: 20)
+                content()
+                    .font(.allo(15, weight: 500))
+                    .foregroundStyle(Color.cardInk)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, 4)
+            .frame(minHeight: 38)
+            .background(page == target ? Color.violetRow : .clear, in: .rect(cornerRadius: 12))
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .disabled(!editable)
+    }
+
+    private var tray: some View {
+        let sketch = times.wrappedValue
+        let items: [(Page?, String, String, Bool)] = [
+            (.repeats, "repeat", "Repeat", form.repeats != .never),
+            (nil, "sun.max", "All day", false),
+            (.guests, "person.2", "Guests", !form.guests.isEmpty),
+            (.place, "mappin", "Location", !form.location.isEmpty),
+            (.meet, "video", "Google Meet", form.meet),
+            (.reminders, "bell", "Reminders", !form.reminders.isEmpty),
+            (.notes, "text.alignleft", "Note", !form.notes.isEmpty),
+            (.more, "ellipsis", "More", false),
+        ]
+        let shown = items.filter { !$0.3 }
+        return HStack(spacing: max(0, min(8, (space.width - 2 * Self.side - 28 - CGFloat(shown.count) * 40) / CGFloat(max(1, shown.count - 1))))) {
+            ForEach(shown, id: \.1) { target, symbol, label, _ in
+                let on = target == nil ? sketch.allDay : page == target
                 Button {
-                    if repeating { remove() } else { confirmingDelete = true }
+                    if let target { open(target) } else { allDay(!sketch.allDay) }
                 } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 14 * scale, weight: .semibold))
-                        .foregroundStyle(Color.nowLine)
+                    Image(systemName: symbol)
+                        .font(.system(size: symbol == "ellipsis" ? 16 : 15, weight: .bold))
+                        .foregroundStyle(on ? .white : Color.cardInk)
                         .frame(width: 40, height: 40)
-                        .background(Color.nowLine.opacity(0.08), in: .circle)
-                        .frame(width: Self.touch, height: Self.touch)
-                        .contentShape(.rect)
+                        .background(on ? Color.violet : Color.button, in: .circle)
                 }
                 .buttonStyle(PressStyle())
-                .accessibilityLabel("Delete event")
+                .accessibilityLabel(label)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
-            Spacer()
-            Button {
-                finished = true
-                if new { eventStore.discard(event) }
-                dismiss()
-            } label: {
-                Text("Cancel")
-                    .foregroundStyle(Color.cardInk.opacity(0.7))
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: Self.touch)
-                    .contentShape(.rect)
+        }
+    }
+
+    @ViewBuilder private func pageView(_ page: Page) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if page.typing {
+                header(page) { Text(page == .guests ? "Guests" : page == .place ? "Location" : "Note") }
+                switch page {
+                case .guests: GuestSearch(guests: $form.guests, limit: 4, filled: true, focus: $focus) { back() }
+                case .place: PlaceSearch(location: $form.location, limit: 4, filled: true, focus: $focus) { back() }
+                default: noteBox
+                }
+            } else {
+                picker(page, chrome: .pushed)
+            }
+        }
+        .padding(.top, 4)
+        .padding(.bottom, 2)
+    }
+
+    private func header(_ page: Page, @ViewBuilder title: () -> some View) -> some View {
+        HStack(spacing: 10) {
+            Button { back() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.left").font(.system(size: 14, weight: .bold))
+                    Text(backTitle(page)).lineLimit(1)
+                }
+                .font(.allo(15, weight: 650))
+                .foregroundStyle(Color.violet)
+                .padding(.leading, 10)
+                .padding(.trailing, 12)
+                .frame(height: 34)
+                .background(Color.violetWash, in: .capsule)
             }
             .buttonStyle(PressStyle())
-            Button { dismiss() } label: {
-                Text(new ? "Create" : "Save")
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 22)
-                    .frame(height: 40)
-                    .background(Color.violet, in: .capsule)
-                    .frame(minHeight: Self.touch)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(PressStyle())
-            .disabled(new && form.title.trimmingCharacters(in: .whitespaces).isEmpty)
-            .opacity(new && form.title.trimmingCharacters(in: .whitespaces).isEmpty ? 0.4 : 1)
+            .frame(maxWidth: (space.width - 44) * 0.55, alignment: .leading)
+            Spacer(minLength: 0)
+            title().font(.allo(15, weight: 700)).foregroundStyle(Color.cardInk)
         }
-        .font(.allo(15 * scale, weight: 650))
-        .padding(.top, 10)
-        .overlay(alignment: .top) { Color.gridLine.frame(height: 1).padding(.horizontal, -Self.side) }
+        .frame(minHeight: 34)
+        .padding(.top, 2)
+        .padding(.bottom, 12)
     }
 
-    private var repeatChoices: some View {
-        Picker("Repeat", selection: $form.repeats) {
-            Text("Does not repeat").tag(Repeat.never)
-            ForEach(Self.presets, id: \.self) { preset in
-                Text(repeatLabel(.preset(preset))).tag(Repeat.preset(preset))
-            }
-            if initial.repeats == .custom { Text("Custom").tag(Repeat.custom) }
-        }
+    private func backTitle(_ page: Page) -> String {
+        if page == .custom { return "Reminders" }
+        let title = form.title.trimmingCharacters(in: .whitespaces)
+        return title.isEmpty ? (opened.new ? "New event" : "Event") : title
     }
 
-    private var calendarChoices: some View {
-        Picker("Calendar", selection: $form.calendar) {
-            ForEach(eventStore.writable, id: \.id) { Text($0.name).tag($0.id) }
-        }
+    private var noteBox: some View {
+        TextField("", text: $form.notes, prompt: Text("Add a note, a link or an agenda").foregroundStyle(Color.hint), axis: .vertical)
+            .font(.allo(16, weight: 500))
+            .lineSpacing(4)
+            .foregroundStyle(Color.cardInk)
+            .tint(Color.violet)
+            .focused($focus, equals: .notes)
+            .lineLimit(5...12)
+            .padding(14)
+            .frame(minHeight: 150, alignment: .topLeading)
+            .background(Color.field, in: .rect(cornerRadius: 18, style: .continuous))
+            .onAppear { focus = .notes }
     }
 
-
-
-    @ViewBuilder private var details: some View {
-        if let link = event.videoLink.flatMap(URL.init(string:)) {
-            line("video") { Link("Join video call", destination: link).foregroundStyle(Color.violet) }
-        }
-        if let attendees = event.attendees, !attendees.isEmpty {
-            line("person.2") {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(attendees.prefix(Self.guestsShown).enumerated()), id: \.offset) { _, attendee in
-                        HStack(spacing: 6) {
-                            Image(systemName: Self.symbol(attendee.responseStatus))
-                                .font(.system(size: 12 * scale))
-                                .foregroundStyle(Self.color(attendee.responseStatus))
-                                .accessibilityHidden(true)
-                            Text(attendee.displayName ?? attendee.email).lineLimit(1).truncationMode(.middle)
-                            if attendee.organizer == true { tag("Organizer") }
-                            if attendee.optional == true { tag("Optional") }
-                        }
-                    }
-                    if attendees.count > Self.guestsShown {
-                        Text("+\(attendees.count - Self.guestsShown) more").foregroundStyle(Color.muted)
-                    }
-                }
-            }
-            
-        } else if let organizer = event.organizer, !new, organizer.email != event.calendar {
-            line("person") { Text("Organized by \(organizer.displayName ?? organizer.email)").lineLimit(1).truncationMode(.middle) }
-        }
-        if !new, !reminders.isEmpty {
-            line("bell") {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(reminders.enumerated()), id: \.offset) { Text($0.element) }
-                }
-            }
-            
-        }
+    private func picker(_ page: Page, chrome: EditorPicker.Chrome) -> some View {
+        EditorPicker(page: page, chrome: chrome, form: $form, times: times, editingEnd: $editingEnd, month: $month,
+                     focus: $focus, existing: !opened.new && editable, back: backTitle(page),
+                     go: { next in
+                         if let next { withAnimation(Self.push) { self.page = next } } else { back() }
+                     },
+                     done: { done() }, delete: { confirmingDelete = true })
     }
 
-    private func line(_ symbol: String, tint: Color = .muted, @ViewBuilder content: () -> some View) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: (symbol == "circle.fill" ? 9 : 13) * scale, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: 18 * scale, height: UIFont.allo(15 * scale, weight: 500).lineHeight)
-                .accessibilityHidden(true)
-            content()
-                .font(.allo(15 * scale, weight: 500))
-                .foregroundStyle(Color.cardInk)
-                .tint(Color.violet)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.vertical, 11)
-        .contentShape(.rect)
+    private func panel(_ page: Page) -> some View {
+        picker(page, chrome: .panel)
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .frame(maxWidth: .infinity, alignment: .top)
+            .frame(height: Self.panelHeight, alignment: .top)
+            .background(Color.field, in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous))
+            .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 6)))
     }
 
-    private func tag(_ text: String) -> some View {
-        Text(text)
-            .font(.allo(11 * scale, weight: 600))
-            .foregroundStyle(Color.muted)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Color.cardInk.opacity(0.06), in: .capsule)
-            .fixedSize()
+    private func open(_ next: Page, toggle: Bool = true) {
+        guard editable else { return }
+        if tall && next == .notes {
+            focus = .notes
+            return
+        }
+        if next == .date { month = times.wrappedValue.start }
+        if !next.typing { focus = nil }
+        withAnimation(tall ? .easeOut(duration: 0.2) : Self.push) {
+            page = toggle && page == next && tall ? nil : next
+        }
+        if tall && page == nil { focus = .title }
     }
 
-
-    private var edit: EventEdit {
-        var edit = EventEdit()
-        if new || form.title != initial.title { edit.title = form.title.trimmingCharacters(in: .whitespaces) }
-        if form.location != initial.location { edit.location = form.location }
-        if form.notes != initial.notes { edit.description = form.notes }
-        if new || form.start != initial.start || form.end != initial.end || form.allDay != initial.allDay {
-            let day = Calendar.current
-            edit.allDay = form.allDay
-            edit.start = form.allDay ? day.startOfDay(for: form.start) : form.start
-            edit.end = form.allDay ? day.date(byAdding: .day, value: 1, to: day.startOfDay(for: form.end))! : form.end
-            if form.allDay || initial.allDay { edit.startZone = .current }
-        }
-        let lines = switch form.repeats {
-        case .never: [String]()
-        case .preset(let preset): [preset.rule(starting: form.start, in: .current)] + rules.filter { !$0.hasPrefix("RRULE:") }
-        case .custom: rules
-        }
-        if lines != rules { edit.recurrence = lines }
-        if new || form.calendar != initial.calendar { edit.calendar = form.calendar }
-        return edit
+    private func back() {
+        if page == .custom { return withAnimation(Self.push) { page = .reminders } }
+        refocus = editable ? .title : nil
+        withAnimation(Self.push) { page = nil }
     }
 
-    private func save() {
-        if new {
-            guard !form.title.trimmingCharacters(in: .whitespaces).isEmpty else { return eventStore.discard(event) }
-            eventStore.create(event, edit)
-        } else if editable, form != initial {
-            eventStore.change(event, edit)
-        }
-    }
-
-    private func remove() {
-        eventStore.change(event, nil) { landed in
-            guard landed != nil else { return }
-            finished = true
-            dismiss()
-        }
+    private func done() {
+        if pushed { return back() }
+        withAnimation(.easeOut(duration: 0.2)) { page = nil }
+        if editable { focus = .title }
     }
 
     private func allDay(_ on: Bool) {
         let day = Calendar.current
-        withAnimation(Self.motion) {
-            part = nil
-            form.allDay = on
-            if on {
-                form.start = day.startOfDay(for: form.start)
-                form.end = max(day.startOfDay(for: form.end - 1), form.start)
-            } else {
-                form.start = day.date(bySettingHour: Self.morning, minute: 0, second: 0, of: form.start)!
-                form.end = day.date(bySettingHour: Self.morning + 1, minute: 0, second: 0, of: form.end)!
-            }
-        }
-    }
-
-    private func moveStart(to start: Date) {
-        let day = Calendar.current
-        if form.allDay {
-            let days = day.dateComponents([.day], from: day.startOfDay(for: form.start), to: day.startOfDay(for: start)).day!
-            form.end = day.date(byAdding: .day, value: days, to: form.end)!
+        var sketch = times.wrappedValue
+        if on {
+            sketch.start = day.startOfDay(for: sketch.start)
+            sketch.end = max(day.date(byAdding: .day, value: 1, to: day.startOfDay(for: sketch.end - 1))!, day.date(byAdding: .day, value: 1, to: sketch.start)!)
         } else {
-            form.end = start + form.end.timeIntervalSince(form.start)
+            sketch.start = day.date(bySettingHour: Self.morning, minute: 0, second: 0, of: sketch.start)!
+            sketch.end = sketch.start + 3600
         }
-        form.start = start
-    }
-
-    private func repeatLabel(_ repeats: Repeat) -> String {
-        switch repeats {
-        case .never: "Repeat"
-        case .custom: "Custom"
-        case .preset(.daily): "Every day"
-        case .preset(.weekdays): "Weekdays"
-        case .preset(.weekly): "Every \(form.start.formatted(.dateTime.weekday(.wide)))"
-        case .preset(.monthly):
-            "Monthly on the \(Self.ordinal.string(from: Calendar.current.component(.day, from: form.start) as NSNumber)!)"
-        case .preset(.yearly): "Every \(form.start.formatted(.dateTime.month(.wide).day()))"
-        case .preset: "Custom"
+        sketch.allDay = on
+        withAnimation(Self.push) {
+            times.wrappedValue = sketch
+            if page == .time || page == .date { page = nil }
         }
     }
 
-    private var reminders: [String] {
-        let chosen = event.reminders?.useDefault == false ? event.reminders?.overrides ?? [] : eventStore.calendar(of: event)?.defaultReminders ?? []
-        return chosen.sorted { $0.minutes < $1.minutes }.map { reminder in
-            let before = Duration.seconds(reminder.minutes * 60).formatted(.units(allowed: [.weeks, .days, .hours, .minutes], width: .wide))
-            return (reminder.minutes == 0 ? "At start" : "\(before) before") + (reminder.method == .email ? " by email" : "")
+    private func close(save: Bool) {
+        guard !finished else { return }
+        if save && opened.new && form.title.trimmingCharacters(in: .whitespaces).isEmpty {
+            titleHint = "Add a title first"
+            focus = .title
+            return
+        }
+        finished = true
+        let sketch = times.wrappedValue
+        let edit = form.edit(from: initial, rules: rules, times: sketch, initialTimes: initialTimes, new: opened.new)
+        focus = nil
+        if opened.new {
+            if save { eventStore.create(opened.event, edit) } else { withAnimation(.easeOut(duration: 0.3)) { eventStore.sketch = nil } }
+        } else {
+            let moved = sketch.start != initialTimes.start || sketch.end != initialTimes.end || sketch.allDay != initialTimes.allDay
+            if editable && (form != initial || moved) { eventStore.change(opened.event, edit) }
+            eventStore.sketch = nil
+        }
+        withAnimation(reduceMotion ? .easeOut(duration: 0.25) : Self.rise) { shown = false } completion: {
+            if eventStore.opened?.id == opened.id { eventStore.opened = nil }
         }
     }
 
-    private static func symbol(_ response: Event.Response?) -> String {
-        switch response {
-        case .accepted: "checkmark.circle.fill"
-        case .declined: "xmark.circle.fill"
-        case .tentative: "questionmark.circle.fill"
-        default: "circle"
+    private func remove() {
+        eventStore.change(opened.event, nil) { landed in
+            guard landed != nil else { return }
+            finished = true
+            focus = nil
+            eventStore.sketch = nil
+            withAnimation(Self.rise) { shown = false } completion: { eventStore.opened = nil }
         }
     }
+}
 
-    private static func color(_ response: Event.Response?) -> Color {
-        switch response {
-        case .accepted: accepted
-        case .declined: .nowLine
-        case .tentative: Tone.yellow.faint
-        default: .muted
-        }
+private struct Dim: View {
+    let shown: Bool
+    let hole: Bool
+    let tap: () -> Void
+    @State private var origin = CGPoint.zero
+
+    var body: some View {
+        Color.black.opacity(0.14)
+            .opacity(shown ? 1 : 0)
+            .ignoresSafeArea()
+            .onGeometryChange(for: CGPoint.self, of: { $0.frame(in: .global).origin }) { origin = $0 }
+            .contentShape(Cutout(hole: hole ? eventStore.sketchFrame.map { $0.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: -4, dy: -22) } : nil), eoFill: true)
+            .onTapGesture(perform: tap)
+            .accessibilityLabel("Close editor")
+            .accessibilityAddTraits(.isButton)
+            .hotReload()
     }
+}
 
-    private static func plain(_ html: String) -> String {
-        html.replacing(/<br\s*\/?>|<\/p>|<\/li>/.ignoresCase(), with: "\n")
-            .replacing(/<[^>]+>/, with: "")
-            .replacing("&nbsp;", with: " ").replacing("&lt;", with: "<").replacing("&gt;", with: ">")
-            .replacing("&quot;", with: "\"").replacing("&#39;", with: "'").replacing("&amp;", with: "&")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+private struct Cutout: Shape {
+    let hole: CGRect?
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect.insetBy(dx: -200, dy: -200))
+        if let hole { path.addRect(hole) }
+        return path
     }
 }
 

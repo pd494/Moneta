@@ -43,11 +43,14 @@ struct CalendarScreen: View {
                 selected = Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day))!
             }
         }
-        .sheet(item: Bindable(eventStore).opened) { opened in
-            EventEditor(event: opened.event, new: opened.new)
+        .ignoresSafeArea(.keyboard)
+        .overlay {
+            if let opened = eventStore.opened {
+                EventEditor(opened: opened).id(opened.id)
+            }
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened != nil) { _, open in open }
-        .scopeQuestion(shown: eventStore.opened == nil)
+        .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
+        .scopeQuestion(shown: true)
         .overlay(alignment: .bottom) { failure }
         .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
         .onChange(of: mode) { old, new in

@@ -20,7 +20,7 @@ struct MonthView: View {
             .font(.allo(11, weight: 600))
             .padding(.bottom, 6)
             .overlay(alignment: .bottom) { Color.gridLine.frame(height: 1) }
-            MonthGrid(selected: selected, shown: $shown, open: open)
+            MonthGrid(selected: selected, shown: $shown, editing: eventStore.opened != nil, open: open)
                 .ignoresSafeArea(edges: .bottom)
         }
         .hotReload()
@@ -30,6 +30,7 @@ struct MonthView: View {
 private struct MonthGrid: UIViewRepresentable {
     let selected: Date
     @Binding var shown: Date
+    let editing: Bool
     let open: (Date) -> Void
 
     func makeCoordinator() -> WeekScroller { WeekScroller() }
@@ -45,6 +46,21 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
     private static let edge: CGFloat = 56
     private static let scrollFastest: CGFloat = 480
     private static let ghostShadow = (opacity: Float(0.18), radius: 10.0, y: 6.0)
+
+    private struct Making {
+        let anchor: Date
+        var day: Date
+        var finger: CGPoint
+        let tone: Tone
+        var pills: [UIView] = []
+        var tints: [UIView] = []
+        let tag: UILabel
+        var opened = false
+        var editing = false
+    }
+
+    private static let follow = UICubicTimingParameters(controlPoint1: CGPoint(x: 0.32, y: 0.72), controlPoint2: CGPoint(x: 0, y: 1))
+    private static let overshoot = CAMediaTimingFunction(controlPoints: 0.34, 1.56, 0.64, 1)
 
     private struct Carry {
         let event: CalendarEvent
@@ -70,9 +86,11 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
     private var rows: [Int: Row] = [:]
     private var spare: [Row] = []
     private var carry: Carry?
+    private var making: Making?
     private var autoscroll: CADisplayLink?
     private let ticks = UISelectionFeedbackGenerator()
     private let thump = UIImpactFeedbackGenerator(style: .medium)
+    private let soft = UIImpactFeedbackGenerator(style: .soft)
 
     init() {
         super.init(frame: .zero)
@@ -100,6 +118,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
         let now = (parent.selected, parent.shown)
         defer { seen = now }
         landed(eventStore.drawn.version)
+        if !parent.editing, making?.editing == true { endMaking() }
         guard let seen, placed else { return }
         if now.0 != seen.selected { reveal(now.0) }
         if now.1 != seen.shown { reveal(now.1) }
@@ -175,9 +194,9 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
         let point = hold.location(in: self)
         switch hold.state {
         case .began: lift(at: point)
-        case .changed: carryTo(point)
-        case .ended: drop()
-        default: putBack()
+        case .changed: if making != nil { extend(to: point) } else { carryTo(point) }
+        case .ended: if making != nil { madeIt() } else { drop() }
+        default: if making != nil { endMaking() } else { putBack() }
         }
     }
 
@@ -185,8 +204,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
         guard carry == nil else { return }
         let row = rows.values.first { !$0.isHidden && $0.frame.contains(point) }
         guard let row, let pill = row.pill(at: convert(point, to: row)), let event = pill.event else {
-            let start = calendar.startOfDay(for: day(at: point))
-            if eventStore.draft(from: start, to: calendar.date(byAdding: .day, value: 1, to: start)!, allDay: true) != nil { thump.impactOccurred() }
+            if eventStore.opened == nil, making == nil { startMaking(at: point) }
             return
         }
         guard eventStore.editable(event) else { return }
@@ -215,6 +233,10 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
         if target != carry.day { ticks.selectionChanged() }
         carry.day = target
         self.carry = carry
+        edgeScroll(near: point)
+    }
+
+    private func edgeScroll(near point: CGPoint) {
         let near = point.y - contentOffset.y < Self.edge || contentOffset.y + bounds.height - point.y < Self.edge
         if near, autoscroll == nil {
             let link = CADisplayLink(target: self, selector: #selector(scrollStep(_:)))
@@ -226,14 +248,14 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
     }
 
     @objc private func scrollStep(_ link: CADisplayLink) {
-        guard let finger = carry?.finger else { return stopScrolling() }
+        guard let finger = carry?.finger ?? making?.finger else { return stopScrolling() }
         let up = min(max(1 - (finger.y - contentOffset.y) / Self.edge, 0), 1)
         let down = min(max(1 - (contentOffset.y + bounds.height - finger.y) / Self.edge, 0), 1)
         let frame = link.targetTimestamp - link.timestamp
         let y = min(max(contentOffset.y + (down * down - up * up) * Self.scrollFastest * frame, 0), contentSize.height - bounds.height)
         let moved = y - contentOffset.y
         contentOffset.y = y
-        carryTo(CGPoint(x: finger.x, y: finger.y + moved))
+        if making != nil { extend(to: CGPoint(x: finger.x, y: finger.y + moved)) } else { carryTo(CGPoint(x: finger.x, y: finger.y + moved)) }
     }
 
     private func stopScrolling() {
@@ -295,6 +317,175 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
         carry.source.mask = nil
         for row in rows.values { row.restyle() }
         setNeedsLayout()
+    }
+
+    private func startMaking(at point: CGPoint) {
+        let anchor = calendar.startOfDay(for: day(at: point))
+        let made = Making(anchor: anchor, day: anchor, finger: point, tone: eventStore.homeTone, tag: UILabel())
+        made.tag.font = .allo(11.5, weight: 700, digits: true)
+        made.tag.textColor = .white
+        made.tag.textAlignment = .center
+        made.tag.backgroundColor = UIColor(Color.cardInk)
+        made.tag.layer.cornerRadius = 11
+        made.tag.layer.masksToBounds = true
+        made.tag.alpha = 0
+        addSubview(made.tag)
+        making = made
+        soft.impactOccurred()
+        ticks.prepare()
+        layoutMaking(animated: false)
+        let still = UIAccessibility.isReduceMotionEnabled
+        for pill in making!.pills {
+            pill.alpha = 0
+            pill.transform = still ? .identity : CGAffineTransform(scaleX: 0.4, y: 0.4)
+            UIView.animate(springDuration: 0.42, bounce: 0.4) {
+                pill.alpha = 1
+                pill.transform = still ? .identity : CGAffineTransform(scaleX: TimeGrid.lift, y: TimeGrid.lift)
+            }
+        }
+        for tint in making!.tints { tint.alpha = 0 }
+        UIView.animate(withDuration: 0.25) { self.making?.tints.forEach { $0.alpha = 1 } }
+        made.tag.transform = still ? .identity : CGAffineTransform(translationX: -6, y: 0).scaledBy(x: 0.8, y: 0.8)
+        UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.6, initialSpringVelocity: 0) {
+            made.tag.alpha = 1
+            made.tag.transform = .identity
+        }
+    }
+
+    private func extend(to point: CGPoint) {
+        guard var made = making, !made.opened else { return }
+        made.finger = point
+        let reached = calendar.startOfDay(for: day(at: point))
+        let changed = reached != made.day
+        made.day = reached
+        making = made
+        edgeScroll(near: point)
+        guard changed else { return }
+        ticks.selectionChanged()
+        layoutMaking(animated: true)
+    }
+
+    private func layoutMaking(animated: Bool) {
+        guard var made = making else { return }
+        let first = min(made.anchor, made.day), last = max(made.anchor, made.day)
+        let months = months
+        var bars: [CGRect] = []
+        var cells: [CGRect] = []
+        for week in page(containing: first, step: 7)...page(containing: last, step: 7) {
+            let dates = days(of: week, step: 7)
+            let covered = dates.indices.filter { dates[$0] >= first && dates[$0] <= last }
+            guard let lead = covered.first, let tail = covered.last else { continue }
+            let top = months.top(of: week)
+            bars.append(CGRect(x: column * CGFloat(lead) + Row.inset, y: top + Row.header, width: column * CGFloat(tail - lead + 1) - 2 * Row.inset, height: Row.bar))
+            cells += covered.map { CGRect(x: column * CGFloat($0), y: top, width: column, height: months.height) }
+        }
+        while made.pills.count < bars.count { made.pills.append(newPill(made.tone, lifted: true)) }
+        while made.tints.count < cells.count {
+            let tint = UIView()
+            tint.backgroundColor = UIColor(made.tone.faint.opacity(0.08))
+            tint.isUserInteractionEnabled = false
+            addSubview(tint)
+            made.tints.append(tint)
+        }
+        made.pills.forEach(bringSubviewToFront)
+        bringSubviewToFront(made.tag)
+        made.pills.dropFirst(bars.count).forEach { $0.removeFromSuperview() }
+        made.tints.dropFirst(cells.count).forEach { $0.removeFromSuperview() }
+        made.pills = Array(made.pills.prefix(bars.count))
+        made.tints = Array(made.tints.prefix(cells.count))
+        let count = calendar.dateComponents([.day], from: first, to: last).day! + 1
+        made.tag.text = count == 1 ? "1 day" : "\(count) days"
+        let size = CGSize(width: made.tag.intrinsicContentSize.width + 16, height: 22)
+        let end = bars.last ?? .zero
+        let room = end.maxX + 4 + size.width <= bounds.width
+        let x = room ? end.maxX + 4 : end.minX - 4 - size.width >= 0 ? end.minX - 4 - size.width : end.maxX - 8 - size.width
+        making = made
+        let place = {
+            for (pill, frame) in zip(made.pills, bars) { pill.bounds.size = frame.size; pill.center = CGPoint(x: frame.midX, y: frame.midY) }
+            for (tint, frame) in zip(made.tints, cells) { tint.frame = frame }
+            made.tag.bounds.size = size
+            made.tag.center = CGPoint(x: x + size.width / 2, y: end.midY)
+        }
+        guard animated else { return place() }
+        let animator = UIViewPropertyAnimator(duration: 0.14, timingParameters: Self.follow)
+        animator.addAnimations(place)
+        animator.startAnimation()
+    }
+
+    private func newPill(_ tone: Tone, lifted: Bool) -> UIView {
+        let pill = UIView()
+        pill.isUserInteractionEnabled = false
+        pill.backgroundColor = UIColor(tone.faint)
+        pill.layer.cornerRadius = 6
+        pill.layer.cornerCurve = .continuous
+        pill.layer.shadowColor = UIColor(tone.faint).cgColor
+        pill.layer.shadowOpacity = 0.45
+        pill.layer.shadowRadius = 14
+        pill.layer.shadowOffset = CGSize(width: 0, height: 10)
+        let bar = UIView()
+        bar.backgroundColor = UIColor.white.withAlphaComponent(0.7)
+        bar.layer.cornerRadius = 1.25
+        bar.frame = CGRect(x: 3, y: 3, width: 2.5, height: Row.bar - 6)
+        bar.autoresizingMask = [.flexibleHeight]
+        pill.addSubview(bar)
+        let label = UILabel()
+        label.text = "New event"
+        label.font = .allo(11, weight: 650)
+        label.textColor = .white
+        label.frame = CGRect(x: 9, y: 0, width: 200, height: Row.bar)
+        label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        pill.clipsToBounds = false
+        let clip = UIView(frame: pill.bounds)
+        clip.clipsToBounds = true
+        clip.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        clip.addSubview(label)
+        pill.addSubview(clip)
+        addSubview(pill)
+        return pill
+    }
+
+    private func madeIt() {
+        stopScrolling()
+        guard let made = making, !made.opened else { return }
+        let first = min(made.anchor, made.day), last = max(made.anchor, made.day)
+        let still = UIAccessibility.isReduceMotionEnabled
+        for pill in made.pills {
+            pill.transform = .identity
+            if !still {
+                let settle = CAKeyframeAnimation(keyPath: "transform.scale")
+                settle.values = [TimeGrid.lift, 0.97, 1]
+                settle.keyTimes = [0, 0.45, 1]
+                settle.timingFunctions = [Self.overshoot, Self.overshoot]
+                settle.duration = 0.5
+                pill.layer.add(settle, forKey: "settle")
+            }
+            pill.layer.shadowOpacity = 0.33
+            pill.layer.shadowRadius = 9
+            pill.layer.shadowOffset = CGSize(width: 0, height: 6)
+        }
+        UIView.animate(withDuration: 0.2, delay: 0.25) {
+            made.tints.forEach { $0.alpha = 0 }
+            made.tag.alpha = 0
+        }
+        making?.opened = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(140))
+            guard making?.opened == true, eventStore.opened == nil else { return }
+            eventStore.sketch = EventStore.Sketch(start: first, end: calendar.date(byAdding: .day, value: 1, to: last)!, allDay: true, tone: made.tone)
+            if eventStore.draft() { making?.editing = true } else { endMaking() }
+        }
+    }
+
+    private func endMaking() {
+        stopScrolling()
+        guard let made = making else { return }
+        making = nil
+        let views = made.pills + made.tints + [made.tag]
+        UIView.animate(withDuration: 0.2) {
+            views.forEach { $0.alpha = 0 }
+        } completion: { _ in
+            views.forEach { $0.removeFromSuperview() }
+        }
     }
 
     @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {

@@ -23,6 +23,15 @@ import os
         var id: String { event.id }
     }
 
+    struct Sketch: Equatable {
+        var start: Date
+        var end: Date
+        var allDay: Bool
+        var tone: Tone
+        var title = ""
+        var landing: Int?
+    }
+
     struct Question {
         let event: Event
         let edit: EventEdit?
@@ -38,6 +47,9 @@ import os
     var asking: Question?
     var failure: String?
     var lifted: CalendarEvent?
+    var sketch: Sketch?
+    var sketchFrame: CGRect?
+    var cardTop: CGFloat?
     private var version = 0
     private var loading: Task<Void, Never>?
     @ObservationIgnored private var filling: Task<Void, Never>?
@@ -96,9 +108,8 @@ import os
 
     func open(_ row: CalendarEvent) {
         guard let event = event(row) else { return }
-        var instant = Transaction()
-        instant.disablesAnimations = true
-        withTransaction(instant) { opened = Opened(event: event) }
+        sketch = Sketch(start: row.start, end: row.end, allDay: row.allDay, tone: row.tone, title: row.title)
+        opened = Opened(event: event)
     }
 
     var writable: [CalendarListEntry] { loaded.calendars.filter(\.writable) }
@@ -124,33 +135,30 @@ import os
         writable.first { $0.primary == true && isShown($0) } ?? writable.first(where: isShown) ?? writable.first
     }
 
-    func draft(from start: Date, to end: Date, allDay: Bool) -> Int? {
-        guard let calendar = home else { return nil }
+    var homeTone: Tone { Tone(hex: home?.backgroundColor) }
+
+    @discardableResult func draft() -> Bool {
+        guard let sketch, let calendar = home else { return false }
         var edit = EventEdit()
         edit.id = Self.newID
         edit.title = ""
-        edit.start = start
-        edit.end = end
-        edit.allDay = allDay
+        edit.start = sketch.start
+        edit.end = sketch.end
+        edit.allDay = sketch.allDay
         edit.startZone = drawn.zone
-        guard let change = try? loaded.creating(edit, in: calendar.id, zone: drawn.zone) else { return nil }
-        let drawnAt = apply(change)
+        guard let change = try? loaded.creating(edit, in: calendar.id, zone: drawn.zone) else { return false }
         opened = Opened(event: change.added[0], new: true)
-        return drawnAt
-    }
-
-    func discard(_ draft: Event) {
-        apply(LoadedCalendars.Change(removed: [draft], added: []))
+        return true
     }
 
     func create(_ draft: Event, _ edit: EventEdit) {
         var edit = edit
         edit.id = draft.id
-        loaded.apply(LoadedCalendars.Change(removed: [draft], added: []))
         guard let calendar = edit.calendar ?? draft.calendar else { return }
-        commit(failure: "Couldn't create the event.") { try $0.creating(edit, in: calendar, zone: $1) } call: { [edit] in
+        let landing = commit(failure: "Couldn't create the event.") { try $0.creating(edit, in: calendar, zone: $1) } call: { [edit] in
             _ = try await moneta.events.create(in: calendar, edit)
         }
+        if let landing { sketch?.landing = landing } else { sketch = nil }
     }
 
     func move(_ row: CalendarEvent, to start: Date, _ end: Date, done: @escaping (Int?) -> Void) {
@@ -329,6 +337,7 @@ import os
         opened = nil
         asking = nil
         lifted = nil
+        sketch = nil
         try? FileManager.default.removeItem(at: Self.file)
     }
 
@@ -343,6 +352,7 @@ import os
                 guard var next = try? await Self.build(loaded, shown, .current, visible), !Task.isCancelled else { return }
                 next.version = stamp
                 drawn = next
+                if let landing = sketch?.landing, stamp >= landing { sketch = nil }
                 next.occurrences.warm(around: visible)
             }
             drawing = nil
