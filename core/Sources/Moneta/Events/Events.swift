@@ -7,6 +7,18 @@ public struct Events: Sendable {
     public enum Arrival: Sendable {
         case calendars([CalendarListEntry])
         case events([Event], calendar: String)
+
+        public func apply(to calendars: inout [CalendarListEntry], _ events: inout [Event]) {
+            switch self {
+            case .calendars(let listed):
+                calendars = listed
+                let ids = Set(listed.map(\.id))
+                events.removeAll { !ids.contains($0.calendar ?? "") }
+            case .events(let fresh, let calendar):
+                events.removeAll { $0.calendar == calendar }
+                events += fresh
+            }
+        }
     }
 
     let google: Google
@@ -43,19 +55,20 @@ public struct Events: Sendable {
         return found
     }
 
-    public func everyCalendar() -> AsyncThrowingStream<Arrival, any Error> {
+    public func everyCalendar(cachedIn cache: EventCache) -> AsyncThrowingStream<Arrival, any Error> {
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: Arrival.self)
         let task = Task {
             do {
                 async let palette = try? calendars.colors()
                 let entries = try await calendars.list()
+                try await cache.keep(entries)
                 continuation.yield(.calendars(entries))
-                let colors = await palette?.event ?? [:]
+                let colors = await palette?.event
                 await withDiscardingTaskGroup { group in
                     for entry in entries {
                         group.addTask {
-                            guard let items = await allItems(of: entry) else { return }
-                            continuation.yield(.events(items.compactMap { Self.parsed($0, in: entry, colors: colors) }, calendar: entry.id))
+                            guard let events = await sync(entry, into: cache, colors: colors) else { return }
+                            continuation.yield(.events(events, calendar: entry.id))
                         }
                     }
                 }
@@ -68,12 +81,19 @@ public struct Events: Sendable {
         return stream
     }
 
-    private func allItems(of entry: CalendarListEntry) async -> [[String: JSON]]? {
+    private func sync(_ entry: CalendarListEntry, into cache: EventCache, colors: [String: Palette.Swatch]?) async -> [Event]? {
+        var token = try? await cache.token(of: entry.id)
         for _ in 0..<2 {
             do {
-                return try await google.list("calendars/\(segment(entry.id))/events", query: ["maxResults": "2500"], as: [String: JSON].self)
+                var query = ["maxResults": "2500"]
+                query["syncToken"] = token
+                let listed = try await google.listing("calendars/\(segment(entry.id))/events", query: query, as: [String: JSON].self)
+                return try await cache.save(
+                    listed.items, in: entry, colors: colors ?? [:], token: colors == nil ? nil : listed.syncToken, replacing: token == nil)
+            } catch let error as HTTPError where error.status == 410 {
+                token = nil
             } catch {
-                log.error("Loading calendar \(entry.id) failed: \(error.localizedDescription)")
+                log.error("Syncing calendar \(entry.id) failed: \(error.localizedDescription)")
             }
         }
         return nil

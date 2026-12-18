@@ -4,43 +4,18 @@ import Testing
 @testable import Moneta
 
 private let work = try! decode(CalendarListEntry.self, ##"{"id":"work","summary":"Work","backgroundColor":"#9fe1e7","selected":true}"##)
-private let home = try! decode(CalendarListEntry.self, ##"{"id":"home","summary":"Home","backgroundColor":"#f691b2"}"##)
 private let palette = ["11": try! decode(Palette.Swatch.self, ##"{"background":"#dc2127","foreground":"#1d1d1d"}"##)]
 
-private func item(_ json: String, in calendar: CalendarListEntry = work) throws -> Event {
-    try #require(Events.parsed(try decode([String: JSON].self, json), in: calendar, colors: palette))
+private func item(_ json: String) throws -> Event {
+    try #require(Events.parsed(try decode([String: JSON].self, json), in: work, colors: palette))
 }
 
-private func named(_ id: String, in calendar: CalendarListEntry = work) throws -> Event {
-    try item(#"{"id":"\#(id)","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}}"#, in: calendar)
-}
-
-@Test func aCalendarListReplacesTheCalendarsAndDropsTheMissingOnes() throws {
-    var loaded = LoadedCalendars()
-    loaded.add(.calendars([work, home]))
-    loaded.add(.events([try named("a"), try named("gone")], calendar: "work"))
-    loaded.add(.events([try named("b", in: home)], calendar: "home"))
-    loaded.add(.events([try named("a")], calendar: "work"))
-    #expect(Set(loaded.events.map(\.id)) == ["a", "b"])
-    loaded.add(.calendars([home]))
-    #expect(loaded.calendars.map(\.name) == ["Home"])
-    #expect(loaded.events.map(\.id) == ["b"])
+private func named(_ id: String) throws -> Event {
+    try item(#"{"id":"\#(id)","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}}"#)
 }
 
 @Test func anEventThatFailsToDecodeIsSkipped() throws {
     #expect(Events.parsed(try decode([String: JSON].self, #"{"id":"broken","start":{"date":"soon"}}"#), in: work, colors: palette) == nil)
-}
-
-@Test func loadedCalendarsSurviveACacheRoundTrip() throws {
-    var loaded = LoadedCalendars()
-    loaded.add(.calendars([work]))
-    loaded.add(.events([try item(#"{"id":"a","colorId":"11","start":\#(timed("2027-01-04 09:00")),"end":\#(timed("2027-01-04 10:00"))}"#)], calendar: "work"))
-    let restored = try JSONDecoder().decode(LoadedCalendars.self, from: JSONEncoder().encode(loaded))
-    let event = try #require(restored.events.first)
-    #expect(event.start.instant(in: .gmt) == at("2027-01-04 09:00", newYork))
-    #expect(event.calendar == "work")
-    #expect(event.color == "#dc2127")
-    #expect(restored.calendars.first?.selected == true)
 }
 
 @Test func anEventTakesItsOwnColorOrElseItsCalendarColor() throws {

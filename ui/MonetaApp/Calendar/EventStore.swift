@@ -5,7 +5,6 @@ import os
 @MainActor let eventStore = EventStore()
 
 @MainActor @Observable final class EventStore {
-    private nonisolated static let file = URL.cachesDirectory.appending(path: "events.json")
     private static let shownKey = "shownCalendars"
     private static let log = Logger(subsystem: "app.moneta.ios", category: "events")
 
@@ -15,10 +14,12 @@ import os
         var zone = TimeZone.current
     }
 
-    private(set) var loaded = LoadedCalendars()
+    private(set) var calendars: [CalendarListEntry] = []
+    private(set) var events: [Event] = []
     private(set) var shown = UserDefaults.standard.dictionary(forKey: shownKey) as? [String: Bool] ?? [:]
     private(set) var drawn = Drawn() { didSet { weeks = [:] } }
     var opened: Event?
+    @ObservationIgnored private let cache = try? EventCache(at: URL.cachesDirectory.appending(path: "events.sqlite").path(percentEncoded: false))
     private var loading: Task<Void, Never>?
     @ObservationIgnored private var drawing: Task<Void, Never>?
     @ObservationIgnored private var weeks: [Int: (dates: [Date], timed: [[CalendarEvent]], bars: [AllDayRow.Bar])] = [:]
@@ -38,7 +39,7 @@ import os
     #if DEBUG
     static let fixture = UserDefaults.standard.string(forKey: "calendarData").map(fixtureCalendars)
     #else
-    static let fixture: LoadedCalendars? = nil
+    static let fixture: (calendars: [CalendarListEntry], events: [Event])? = nil
     #endif
 
     func events(on day: Date) -> [CalendarEvent] {
@@ -88,24 +89,22 @@ import os
 
     private func fill() async {
         if let fixture = Self.fixture {
-            loaded = fixture
+            (calendars, events) = fixture
             draw()
             return
         }
-        if loaded.calendars.isEmpty, let cached = try? await Self.read() {
+        guard let cache else { return Self.log.error("The event cache did not open") }
+        if calendars.isEmpty, let cached = try? await cache.read() {
             guard !Task.isCancelled else { return }
-            loaded = cached
+            (calendars, events) = cached
             draw()
         }
         do {
-            for try await arrival in moneta.events.everyCalendar() {
+            for try await arrival in moneta.events.everyCalendar(cachedIn: cache) {
                 try Task.checkCancellation()
-                loaded.add(arrival)
+                arrival.apply(to: &calendars, &events)
                 draw()
             }
-            let data = try await Self.encode(loaded)
-            try Task.checkCancellation()
-            try data.write(to: Self.file, options: .atomic)
         } catch {
             Self.log.error("Loading events failed: \(error.localizedDescription)")
         }
@@ -119,7 +118,8 @@ import os
     func clear() {
         loading?.cancel()
         loading = nil
-        loaded = LoadedCalendars()
+        calendars = []
+        events = []
         shown = [:]
         UserDefaults.standard.removeObject(forKey: Self.shownKey)
         drawing?.cancel()
@@ -127,7 +127,7 @@ import os
         redraw = false
         drawn = Drawn()
         opened = nil
-        try? FileManager.default.removeItem(at: Self.file)
+        try? cache?.clear()
     }
 
     private func draw() {
@@ -136,8 +136,8 @@ import os
         drawing = Task {
             while redraw {
                 redraw = false
-                let shown = Set(loaded.calendars.filter(isShown).map(\.id))
-                guard let next = try? await Self.build(loaded, shown, .current, visible), !Task.isCancelled else { return }
+                let shown = Set(calendars.filter(isShown).map(\.id))
+                guard let next = try? await Self.build(events, shown, .current, visible), !Task.isCancelled else { return }
                 drawn = next
                 next.occurrences.warm(around: visible)
             }
@@ -145,21 +145,13 @@ import os
         }
     }
 
-    @concurrent private static func build(_ loaded: LoadedCalendars, _ shown: Set<String>, _ zone: TimeZone, _ visible: DateInterval) async throws -> Drawn {
-        let items = loaded.events.filter { shown.contains($0.calendar ?? "") }
+    @concurrent private static func build(_ events: [Event], _ shown: Set<String>, _ zone: TimeZone, _ visible: DateInterval) async throws -> Drawn {
+        let items = events.filter { shown.contains($0.calendar ?? "") }
         try Task.checkCancellation()
         let occurrences = Occurrences(items, zone: zone)
         try Task.checkCancellation()
         _ = occurrences.occurrences(in: visible)
         try Task.checkCancellation()
         return Drawn(occurrences: occurrences, rows: items.map { CalendarEvent($0, in: zone) }, zone: zone)
-    }
-
-    @concurrent private static func read() async throws -> LoadedCalendars {
-        try JSONDecoder().decode(LoadedCalendars.self, from: Data(contentsOf: file))
-    }
-
-    @concurrent private static func encode(_ loaded: LoadedCalendars) async throws -> Data {
-        try JSONEncoder().encode(loaded)
     }
 }

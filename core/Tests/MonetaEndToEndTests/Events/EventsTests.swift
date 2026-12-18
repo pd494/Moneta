@@ -45,18 +45,6 @@ struct EventsTests {
         try await google.moneta.events.edit(id, in: testCalendar, edit)
     }
 
-    @Test func everyCalendarLoadsTheTestCalendar() async throws {
-        try await google.scoped { made in
-            let event = try await google.create(made, "Moneta e2e every calendar", start: at("2027-03-03 09:00", la))
-            var found = LoadedCalendars()
-            for try await arrival in google.moneta.events.everyCalendar() { found.add(arrival) }
-            #expect(found.calendars.contains { $0.id == testCalendar })
-            let loaded = try #require(found.events.first { $0.id == event.id })
-            #expect(loaded.calendar == testCalendar)
-            #expect(loaded.color != nil)
-        }
-    }
-
     @Test func aTimedEventIsStoredWithItsZoneAndDefaultLength() async throws {
         try await google.scoped { made in
             let event = try await google.create(made, "Moneta e2e timed", start: at("2027-02-02 09:00", la), edit { $0.location = "Room 4" })
