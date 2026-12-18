@@ -56,7 +56,7 @@ struct TimeGrid: View {
     private static let liftedShadow = (opacity: 0.18, radius: 12.0, y: 6.0)
     private static let restingShadow = (opacity: 0.08, radius: 4.0, y: 2.0)
     private static let opensAfter = Duration.milliseconds(140)
-    private static let guidesLinger = Duration.milliseconds(250)
+    private static let follow = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.14)
     private static let snap = Animation.spring(duration: 0.25, bounce: 0.3)
 
     static func gutter(_ step: Int) -> CGFloat { step == 1 ? 58 : 67 }
@@ -78,10 +78,8 @@ struct TimeGrid: View {
     @State private var paging: (direction: Int, task: Task<Void, Never>)?
     @State private var climbing: Task<Void, Never>?
     @State private var turns = 0
-    @State private var guides = false
     @State private var settles = 0
     @State private var pops = 0
-    @State private var flipped = false
     @State private var resizing: EventDrag?
     @State private var gridTop: CGFloat = 0
 
@@ -289,9 +287,6 @@ struct TimeGrid: View {
             let bottom = max(hours(sketch.end, in: shown[day]), top)
             let left = gutter + CGFloat(day) * column
             let lifted = resizing != nil || drag != nil && drag?.row == nil
-            DragGuides(tone: sketch.tone, start: sketch.start, end: sketch.end, top: top * scaled, bottom: bottom * scaled,
-                       column: left...left + column, guideStart: gutter - 5, width: viewport.width, height: 24 * scaled,
-                       flipped: flipped, side: single ? .inside : day >= step - 2 ? .left : .right, shown: guides)
             NewEventBlock(title: sketch.title, tone: sketch.tone,
                           size: CGSize(width: max(0, inner - 2), height: max((bottom - top) * scaled - 2 * GridPage.gap, GridPage.shortest)),
                           lifted: lifted, saved: sketch.landing != nil, settles: settles)
@@ -299,8 +294,8 @@ struct TimeGrid: View {
                 .gesture(eventStore.opened?.new == true ? resize(on: shown[day]) : nil)
                 .offset(x: left + Self.inset(step), y: top * scaled + GridPage.gap)
                 .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { eventStore.sketchFrame = $0 }
-                .animation(DragGuides.follow, value: sketch.start)
-                .animation(DragGuides.follow, value: sketch.end)
+                .animation(Self.follow, value: sketch.start)
+                .animation(Self.follow, value: sketch.end)
                 .transition(.asymmetric(insertion: .identity, removal: .scale(scale: 0.9).combined(with: .opacity)))
                 .accessibilityHint(eventStore.opened == nil ? "" : "Drag its top or bottom edge to change the time")
         }
@@ -330,8 +325,6 @@ struct TimeGrid: View {
                     let handle: EventDrag.Handle = toEnd <= toStart ? .end : .start
                     resizing = EventDrag(start: sketch.start, end: sketch.end, handle: handle,
                                          at: EventDrag.time(on: day, hour: y / scaled, calendar: .current))
-                    flipped = handle == .start
-                    guides = true
                 }
                 guard let resizing else { return }
                 let (start, end) = resizing.times(at: EventDrag.time(on: day, hour: value.location.y / scaled, calendar: .current), on: day, calendar: .current)
@@ -342,17 +335,8 @@ struct TimeGrid: View {
                 guard resizing != nil else { return }
                 resizing = nil
                 settles += 1
-                fadeGuides()
                 reveal()
             }
-    }
-
-    private func fadeGuides() {
-        Task {
-            try? await Task.sleep(for: Self.guidesLinger)
-            guard resizing == nil, drag?.row != nil || drag == nil else { return }
-            guides = false
-        }
     }
 
     private func reveal() {
@@ -423,9 +407,6 @@ struct TimeGrid: View {
             let held = EventDrag.held(at: time, calendar: .current)
             drag = GridDrag(rule: EventDrag(start: held.start, end: held.end, handle: .end, at: time), origin: point)
             eventStore.sketch = EventStore.Sketch(start: held.start, end: held.end, allDay: false, tone: eventStore.homeTone)
-            flipped = false
-            guides = false
-            Task { guides = true }
             pops += 1
             return
         }
@@ -457,7 +438,6 @@ struct TimeGrid: View {
             if moving.swept || abs(point.y - moving.origin.y) > Self.sweepSlop {
                 moving.swept = true
                 let (start, end) = EventDrag.swept(from: moving.rule.start, to: time + EventDrag.slot / 2, calendar: .current)
-                flipped = start < moving.rule.start
                 eventStore.sketch?.start = start
                 eventStore.sketch?.end = end
             }
@@ -573,7 +553,6 @@ struct TimeGrid: View {
         guard let row = dropped.row else {
             drag = nil
             settles += 1
-            fadeGuides()
             Task {
                 try? await Task.sleep(for: Self.opensAfter)
                 guard eventStore.sketch != nil, eventStore.opened == nil else { return }
@@ -631,7 +610,6 @@ struct TimeGrid: View {
     private func clear() {
         if let drag, drag.row == nil, eventStore.opened == nil {
             eventStore.sketch = nil
-            guides = false
         }
         paging?.task.cancel()
         paging = nil

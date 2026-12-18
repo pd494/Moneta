@@ -122,6 +122,10 @@ import os
         event(row).map(editable) == true
     }
 
+    static func label(_ calendar: CalendarListEntry) -> String {
+        calendar.primary == true ? "Personal" : calendar.name
+    }
+
     func calendar(of event: Event) -> CalendarListEntry? {
         loaded.calendars.first { $0.id == event.calendar }
     }

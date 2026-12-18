@@ -156,7 +156,7 @@ struct CalendarScreen: View {
     private func calendarToggle(_ calendar: CalendarListEntry) -> some View {
         Toggle(isOn: Binding { eventStore.isShown(calendar) } set: { _ in eventStore.toggle(calendar) }) {
             Label {
-                Text(calendar.name)
+                Text(EventStore.label(calendar))
             } icon: {
                 Image(uiImage: UIImage(systemName: "circle.fill")!.withTintColor(UIColor(Tone(hex: calendar.backgroundColor).faint), renderingMode: .alwaysOriginal))
             }

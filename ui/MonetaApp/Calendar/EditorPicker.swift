@@ -2,12 +2,9 @@ import Moneta
 import SwiftUI
 
 struct EditorPicker: View {
-    enum Chrome { case pushed, panel }
-
     private static let lengths = [15, 30, 45, 60, 90, 120]
 
     let page: EventEditor.Page
-    let chrome: Chrome
     @Binding var form: EventForm
     @Binding var times: EventStore.Sketch
     @Binding var editingEnd: Bool
@@ -16,14 +13,13 @@ struct EditorPicker: View {
     let existing: Bool
     let back: String
     let go: (EventEditor.Page?) -> Void
-    let done: () -> Void
     let delete: () -> Void
 
-    private var surface: Color { chrome == .pushed ? .field : .white }
+    private let surface = Color.field
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if chrome == .pushed { pushedHeader } else { panelHeader }
+            header
             content
         }
         .hotReload()
@@ -55,11 +51,11 @@ struct EditorPicker: View {
         .sensoryFeedback(.selection, trigger: selected)
     }
 
-    private var pushedHeader: some View {
+    private var header: some View {
         HStack(spacing: 10) {
             Button { go(nil) } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "chevron.left").font(.system(size: 14, weight: .bold))
+                    Glyph(.back).scaleEffect(0.78)
                     Text(back).lineLimit(1)
                 }
                 .font(.allo(15, weight: 650))
@@ -77,25 +73,6 @@ struct EditorPicker: View {
         .frame(minHeight: 34)
         .padding(.top, 2)
         .padding(.bottom, 12)
-    }
-
-    private var panelHeader: some View {
-        HStack(spacing: 8) {
-            if page == .custom {
-                Button("‹ Reminders") { go(.reminders) }.foregroundStyle(Color.violet)
-            }
-            title
-            Spacer(minLength: 0)
-            Button("Done", action: done)
-                .font(.allo(14.5, weight: 650))
-                .foregroundStyle(Color.violet)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(.rect)
-        }
-        .font(.allo(15, weight: 700))
-        .foregroundStyle(Color.cardInk)
-        .frame(height: 28)
-        .padding(.bottom, 10)
     }
 
     @ViewBuilder private var title: some View {
@@ -202,7 +179,6 @@ struct EditorPicker: View {
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 6)
-        .background(chrome == .panel ? Color.white : .clear, in: .rect(cornerRadius: 20, style: .continuous))
     }
 
     private var calendarPage: some View {
@@ -210,12 +186,12 @@ struct EditorPicker: View {
             let entry = eventStore.writable.first { $0.id == id }!
             item(on: form.calendar == id) {
                 form.calendar = id
-                finish()
+                go(nil)
             } label: {
                 HStack(spacing: 12) {
                     Circle().fill(Tone(hex: entry.backgroundColor).faint).frame(width: 12, height: 12)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(entry.name)
+                        Text(EventStore.label(entry))
                         Text(entry.primary == true ? entry.id : entry.accessRole == .owner ? "Yours" : "Shared with you")
                             .font(.allo(12.5, weight: 500)).foregroundStyle(Color.soft)
                     }
@@ -229,7 +205,7 @@ struct EditorPicker: View {
         return list(options) { option in
             item(on: form.repeats == option) {
                 form.repeats = option
-                finish()
+                go(nil)
             } label: {
                 Text(form.repeatText(option, start: times.start))
             }
@@ -248,7 +224,7 @@ struct EditorPicker: View {
                     HStack {
                         Text("Custom…").font(.allo(15.5, weight: 650)).foregroundStyle(Color.violet)
                         Spacer()
-                        Image(systemName: "arrow.right").font(.system(size: 13, weight: .bold)).foregroundStyle(Color.arrow)
+                        Glyph(.arrow).foregroundStyle(Color.arrow)
                     }
                 }
             default:
@@ -283,10 +259,10 @@ struct EditorPicker: View {
     private var morePage: some View {
         VStack(alignment: .leading, spacing: 14) {
             setting("Show as") {
-                Self.segment(["Busy", "Free"], selected: form.busy ? 0 : 1, fill: segmentFill) { form.busy = $0 == 0 }
+                Self.segment(["Busy", "Free"], selected: form.busy ? 0 : 1) { form.busy = $0 == 0 }
             }
             setting("Visibility") {
-                Self.segment(EventForm.visibilities.map(\.1), selected: EventForm.visibilities.firstIndex { $0.0 == form.visibility } ?? 0, fill: segmentFill) {
+                Self.segment(EventForm.visibilities.map(\.1), selected: EventForm.visibilities.firstIndex { $0.0 == form.visibility } ?? 0) {
                     form.visibility = EventForm.visibilities[$0].0
                 }
             }
@@ -314,7 +290,7 @@ struct EditorPicker: View {
                     .font(.allo(14.5, weight: 600))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
-                    .background(chrome == .panel ? Color.white : Color.field, in: .rect(cornerRadius: 14, style: .continuous))
+                    .background(Color.field, in: .rect(cornerRadius: 14, style: .continuous))
             }
             if existing {
                 Button(role: .destructive, action: delete) {
@@ -333,8 +309,6 @@ struct EditorPicker: View {
         .foregroundStyle(Color.cardInk)
     }
 
-    private var segmentFill: Color { chrome == .panel ? Color(0xE9E9EE) : Color(0xEEEEF2) }
-
     private func setting(_ label: String, @ViewBuilder control: () -> some View) -> some View {
         HStack(spacing: 10) {
             Text(label).frame(width: 84, alignment: .leading)
@@ -342,8 +316,8 @@ struct EditorPicker: View {
         }
     }
 
-    @ViewBuilder private func list<Item: Hashable>(_ items: [Item], @ViewBuilder row: @escaping (Item) -> some View) -> some View {
-        let stack = VStack(spacing: 0) {
+    private func list<Item: Hashable>(_ items: [Item], @ViewBuilder row: @escaping (Item) -> some View) -> some View {
+        VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element) { index, item in
                 row(item)
                 if index < items.count - 1 { Color.hairline.frame(height: 1) }
@@ -351,11 +325,6 @@ struct EditorPicker: View {
         }
         .background(surface, in: .rect(cornerRadius: 20, style: .continuous))
         .clipShape(.rect(cornerRadius: 20, style: .continuous))
-        if chrome == .panel {
-            ScrollView { stack }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).frame(maxHeight: 270).fixedSize(horizontal: false, vertical: true)
-        } else {
-            stack
-        }
     }
 
     private func item(on: Bool, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
@@ -364,14 +333,14 @@ struct EditorPicker: View {
                 label()
                 Spacer(minLength: 0)
                 if on {
-                    Image(systemName: "checkmark").font(.system(size: 15, weight: .heavy)).foregroundStyle(Color.violet)
+                    Glyph(.check).foregroundStyle(Color.violet)
                 }
             }
             .font(.allo(15.5, weight: 550))
             .foregroundStyle(Color.cardInk)
             .padding(.horizontal, 14)
             .padding(.vertical, 4)
-            .frame(minHeight: chrome == .pushed ? 42 : 46)
+            .frame(minHeight: 42)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -393,10 +362,6 @@ struct EditorPicker: View {
             .foregroundStyle(Color.violet)
             .frame(width: 30, height: 30)
             .contentShape(.rect)
-    }
-
-    private func finish() {
-        if chrome == .pushed { go(nil) } else { done() }
     }
 
     private func shiftMonth(_ by: Int) {

@@ -13,8 +13,7 @@ struct PlaceSearch: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: EventEditor.gap) {
-                Image(systemName: "mappin")
-                    .font(.system(size: 15, weight: .bold))
+                Glyph(.pin)
                     .foregroundStyle(Color.rowIcon)
                     .frame(width: EventEditor.column)
                     .accessibilityHidden(true)
@@ -75,8 +74,7 @@ struct PlaceSearch: View {
     private func place(_ title: String, detail: String?, value: String, typed: Bool) -> some View {
         Button { pick(value) } label: {
             HStack(spacing: 12) {
-                Image(systemName: "mappin")
-                    .font(.system(size: 14, weight: .bold))
+                Glyph(.pin)
                     .foregroundStyle(typed ? Color.soft : Color.violet)
                     .frame(width: 32, height: 32)
                     .background(typed ? Color.button : Color(0xECEAFB), in: .circle)

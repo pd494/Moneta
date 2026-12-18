@@ -15,8 +15,7 @@ struct GuestSearch: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: EventEditor.gap) {
-                Image(systemName: "person.2")
-                    .font(.system(size: 14, weight: .bold))
+                Glyph(.guests)
                     .foregroundStyle(Color.rowIcon)
                     .frame(width: EventEditor.column, height: 32)
                     .accessibilityHidden(true)

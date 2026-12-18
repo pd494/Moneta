@@ -11,6 +11,7 @@ struct ContentView: View {
                 SignInScreen()
             }
         }
+        .preferredColorScheme(.light)
         .animation(.spring(duration: 0.4), value: signedIn)
         .task {
             guard EventStore.fixture == nil else { return }

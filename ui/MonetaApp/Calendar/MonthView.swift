@@ -53,8 +53,6 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
         var finger: CGPoint
         let tone: Tone
         var pills: [UIView] = []
-        var tints: [UIView] = []
-        let tag: UILabel
         var opened = false
         var editing = false
     }
@@ -321,15 +319,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
 
     private func startMaking(at point: CGPoint) {
         let anchor = calendar.startOfDay(for: day(at: point))
-        let made = Making(anchor: anchor, day: anchor, finger: point, tone: eventStore.homeTone, tag: UILabel())
-        made.tag.font = .allo(11.5, weight: 700, digits: true)
-        made.tag.textColor = .white
-        made.tag.textAlignment = .center
-        made.tag.backgroundColor = UIColor(Color.cardInk)
-        made.tag.layer.cornerRadius = 11
-        made.tag.layer.masksToBounds = true
-        made.tag.alpha = 0
-        addSubview(made.tag)
+        let made = Making(anchor: anchor, day: anchor, finger: point, tone: eventStore.homeTone)
         making = made
         soft.impactOccurred()
         ticks.prepare()
@@ -342,13 +332,6 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
                 pill.alpha = 1
                 pill.transform = still ? .identity : CGAffineTransform(scaleX: TimeGrid.lift, y: TimeGrid.lift)
             }
-        }
-        for tint in making!.tints { tint.alpha = 0 }
-        UIView.animate(withDuration: 0.25) { self.making?.tints.forEach { $0.alpha = 1 } }
-        made.tag.transform = still ? .identity : CGAffineTransform(translationX: -6, y: 0).scaledBy(x: 0.8, y: 0.8)
-        UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.6, initialSpringVelocity: 0) {
-            made.tag.alpha = 1
-            made.tag.transform = .identity
         }
     }
 
@@ -370,41 +353,20 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
         let first = min(made.anchor, made.day), last = max(made.anchor, made.day)
         let months = months
         var bars: [CGRect] = []
-        var cells: [CGRect] = []
         for week in page(containing: first, step: 7)...page(containing: last, step: 7) {
             let dates = days(of: week, step: 7)
             let covered = dates.indices.filter { dates[$0] >= first && dates[$0] <= last }
             guard let lead = covered.first, let tail = covered.last else { continue }
             let top = months.top(of: week)
             bars.append(CGRect(x: column * CGFloat(lead) + Row.inset, y: top + Row.header, width: column * CGFloat(tail - lead + 1) - 2 * Row.inset, height: Row.bar))
-            cells += covered.map { CGRect(x: column * CGFloat($0), y: top, width: column, height: months.height) }
         }
         while made.pills.count < bars.count { made.pills.append(newPill(made.tone, lifted: true)) }
-        while made.tints.count < cells.count {
-            let tint = UIView()
-            tint.backgroundColor = UIColor(made.tone.faint.opacity(0.08))
-            tint.isUserInteractionEnabled = false
-            addSubview(tint)
-            made.tints.append(tint)
-        }
         made.pills.forEach(bringSubviewToFront)
-        bringSubviewToFront(made.tag)
         made.pills.dropFirst(bars.count).forEach { $0.removeFromSuperview() }
-        made.tints.dropFirst(cells.count).forEach { $0.removeFromSuperview() }
         made.pills = Array(made.pills.prefix(bars.count))
-        made.tints = Array(made.tints.prefix(cells.count))
-        let count = calendar.dateComponents([.day], from: first, to: last).day! + 1
-        made.tag.text = count == 1 ? "1 day" : "\(count) days"
-        let size = CGSize(width: made.tag.intrinsicContentSize.width + 16, height: 22)
-        let end = bars.last ?? .zero
-        let room = end.maxX + 4 + size.width <= bounds.width
-        let x = room ? end.maxX + 4 : end.minX - 4 - size.width >= 0 ? end.minX - 4 - size.width : end.maxX - 8 - size.width
         making = made
         let place = {
             for (pill, frame) in zip(made.pills, bars) { pill.bounds.size = frame.size; pill.center = CGPoint(x: frame.midX, y: frame.midY) }
-            for (tint, frame) in zip(made.tints, cells) { tint.frame = frame }
-            made.tag.bounds.size = size
-            made.tag.center = CGPoint(x: x + size.width / 2, y: end.midY)
         }
         guard animated else { return place() }
         let animator = UIViewPropertyAnimator(duration: 0.14, timingParameters: Self.follow)
@@ -463,10 +425,6 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
             pill.layer.shadowRadius = 9
             pill.layer.shadowOffset = CGSize(width: 0, height: 6)
         }
-        UIView.animate(withDuration: 0.2, delay: 0.25) {
-            made.tints.forEach { $0.alpha = 0 }
-            made.tag.alpha = 0
-        }
         making?.opened = true
         Task {
             try? await Task.sleep(for: .milliseconds(140))
@@ -480,7 +438,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate {
         stopScrolling()
         guard let made = making else { return }
         making = nil
-        let views = made.pills + made.tints + [made.tag]
+        let views = made.pills
         UIView.animate(withDuration: 0.2) {
             views.forEach { $0.alpha = 0 }
         } completion: { _ in
