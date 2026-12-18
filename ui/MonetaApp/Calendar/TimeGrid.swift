@@ -43,7 +43,6 @@ struct TimeGrid: View {
     private static let space = "grid"
     private static let sweepSlop: CGFloat = 4
     private static let grip: CGFloat = 22
-    private static let reveal: CGFloat = 14
     private static let edgeZone: CGFloat = 28
     private static let edgeDwell = Duration.milliseconds(600)
     private static let edgeRepeat = Duration.milliseconds(900)
@@ -81,8 +80,6 @@ struct TimeGrid: View {
     @State private var settles = 0
     @State private var pops = 0
     @State private var resizing: EventDrag?
-    @State private var gridTop: CGFloat = 0
-    @State private var revealedFrom: CGFloat?
 
     private var scaled: CGFloat { Self.hour * zoom }
     private var single: Bool { step == 1 }
@@ -125,13 +122,6 @@ struct TimeGrid: View {
         .sensoryFeedback(.impact(flexibility: .soft), trigger: pops)
         .sensoryFeedback(.selection, trigger: eventStore.sketch.map { [$0.start, $0.end] }) { old, new in
             old != nil && new != nil && (resizing != nil || drag?.row == nil && drag != nil)
-        }
-        .onChange(of: eventStore.cardTop) { reveal() }
-        .onChange(of: eventStore.sketch?.landing) { _, landing in if landing != nil { revealedFrom = nil } }
-        .onChange(of: eventStore.sketch == nil) { _, gone in
-            guard gone, let from = revealedFrom else { return }
-            revealedFrom = nil
-            withAnimation(EventEditor.rise) { position.scrollTo(y: from) }
         }
         .sensoryFeedback(.selection, trigger: drag.map { [$0.start, $0.end] }) { old, new in old != nil && new != nil }
         .sensoryFeedback(.impact(weight: .light), trigger: turns)
@@ -231,7 +221,6 @@ struct TimeGrid: View {
         }
         .scrollPosition($position)
         .scrollDisabled(drag != nil && drag?.selected == false || eventStore.opened?.new == true)
-        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { gridTop = $0 }
         .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { offset = $1 }
         .onGeometryChange(for: CGSize.self, of: \.size) { viewport = $0 }
         .simultaneousGesture(TapGesture().onEnded { Task { if drag?.selected == true { clear() } } })
@@ -342,19 +331,7 @@ struct TimeGrid: View {
                 guard resizing != nil else { return }
                 resizing = nil
                 settles += 1
-                reveal()
             }
-    }
-
-    private func reveal() {
-        guard eventStore.opened?.new == true, let cardTop = eventStore.cardTop, let sketch = eventStore.sketch, !sketch.allDay,
-              let day = shown.first(where: { Calendar.current.isDate($0, inSameDayAs: sketch.start) }) else { return }
-        let bottom = gridTop + Self.edge + hours(sketch.end, in: day) * scaled - offset
-        let over = bottom - (cardTop - Self.reveal)
-        guard over > 0 else { return }
-        let limit = 24 * scaled + 2 * Self.edge - viewport.height
-        if revealedFrom == nil { revealedFrom = offset }
-        withAnimation(EventEditor.rise) { position.scrollTo(y: min(offset + over, limit)) }
     }
 
     private func handle(_ edge: EventDrag.Handle) -> some View {

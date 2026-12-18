@@ -2,7 +2,7 @@ import SwiftUI
 
 struct Glyph: View {
     enum Kind {
-        case repeats, guests, pin, video, bell, note, more, arrow, back, check
+        case calendar, repeats, guests, pin, video, bell, note, more
     }
 
     let kind: Kind
@@ -29,6 +29,7 @@ struct Glyph: View {
 private extension Glyph.Kind {
     var metrics: (box: CGSize, size: CGSize, line: CGFloat) {
         switch self {
+        case .calendar: (CGSize(width: 24, height: 24), CGSize(width: 16, height: 16), 2.8)
         case .repeats: (CGSize(width: 24, height: 24), CGSize(width: 15, height: 15), 2.8)
         case .guests: (CGSize(width: 24, height: 24), CGSize(width: 17, height: 17), 2.6)
         case .pin: (CGSize(width: 20, height: 24), CGSize(width: 15, height: 17), 2.8)
@@ -36,9 +37,6 @@ private extension Glyph.Kind {
         case .bell: (CGSize(width: 22, height: 24), CGSize(width: 16, height: 17), 2.7)
         case .note: (CGSize(width: 16, height: 14), CGSize(width: 15, height: 13), 2.5)
         case .more: (CGSize(width: 14, height: 4), CGSize(width: 16, height: 4), 0)
-        case .arrow: (CGSize(width: 24, height: 24), CGSize(width: 15, height: 15), 2.6)
-        case .back: (CGSize(width: 11, height: 18), CGSize(width: 11, height: 18), 2.4)
-        case .check: (CGSize(width: 24, height: 24), CGSize(width: 17, height: 17), 3)
         }
     }
 }
@@ -50,6 +48,11 @@ private struct Outline: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
         switch kind {
+        case .calendar:
+            path.addRoundedRect(in: CGRect(x: 3, y: 4, width: 18, height: 17), cornerSize: CGSize(width: 3, height: 3))
+            path.addLines([CGPoint(x: 3, y: 9), CGPoint(x: 21, y: 9)])
+            path.addLines([CGPoint(x: 8, y: 2), CGPoint(x: 8, y: 6)])
+            path.addLines([CGPoint(x: 16, y: 2), CGPoint(x: 16, y: 6)])
         case .repeats:
             path.addLines([CGPoint(x: 17, y: 2), CGPoint(x: 20, y: 5), CGPoint(x: 17, y: 8)])
             path.move(to: CGPoint(x: 4, y: 11))
@@ -86,13 +89,6 @@ private struct Outline: Shape {
             path.addLines([CGPoint(x: 1, y: 13), CGPoint(x: 10, y: 13)])
         case .more:
             for x in [2.0, 7, 12] { path.addEllipse(in: CGRect(x: x - 1.7, y: 0.3, width: 3.4, height: 3.4)) }
-        case .arrow:
-            path.addLines([CGPoint(x: 5, y: 12), CGPoint(x: 19, y: 12)])
-            path.addLines([CGPoint(x: 13, y: 6), CGPoint(x: 19, y: 12), CGPoint(x: 13, y: 18)])
-        case .back:
-            path.addLines([CGPoint(x: 9, y: 2), CGPoint(x: 2, y: 9), CGPoint(x: 9, y: 16)])
-        case .check:
-            path.addLines([CGPoint(x: 5, y: 12.5), CGPoint(x: 9.5, y: 17), CGPoint(x: 19, y: 7)])
         }
         return path.applying(CGAffineTransform(scaleX: rect.width / box.width, y: rect.height / box.height)
             .concatenating(CGAffineTransform(translationX: rect.minX, y: rect.minY)))

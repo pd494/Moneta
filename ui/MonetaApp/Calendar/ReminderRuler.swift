@@ -36,7 +36,7 @@ struct ReminderRuler: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            EditorPicker.segment(Self.units.map(\.name), selected: unit) { pick($0) }
+            segment
                 .padding(.bottom, 14)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 TextField("", text: $typed)
@@ -79,6 +79,32 @@ struct ReminderRuler: View {
         }
         .sensoryFeedback(.selection, trigger: count)
         .hotReload()
+    }
+
+    private var segment: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(Self.units.enumerated()), id: \.offset) { index, item in
+                Button { pick(index) } label: {
+                    Text(item.name)
+                        .font(.allo(14, weight: 650))
+                        .foregroundStyle(index == unit ? Color.cardInk : Color.muted)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 7)
+                        .background {
+                            if index == unit {
+                                RoundedRectangle(cornerRadius: 11, style: .continuous).fill(.white).shadow(color: .black.opacity(0.08), radius: 1.5, y: 1)
+                            }
+                        }
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(index == unit ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Color(0xEEEEF2), in: .rect(cornerRadius: 14, style: .continuous))
+        .animation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.25), value: unit)
+        .sensoryFeedback(.selection, trigger: unit)
     }
 
     private var words: String {

@@ -49,7 +49,6 @@ import os
     var lifted: CalendarEvent?
     var sketch: Sketch?
     var sketchFrame: CGRect?
-    var cardTop: CGFloat?
     private var version = 0
     private var loading: Task<Void, Never>?
     @ObservationIgnored private var filling: Task<Void, Never>?
