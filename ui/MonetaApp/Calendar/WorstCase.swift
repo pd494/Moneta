@@ -2,7 +2,7 @@
 import Foundation
 import Moneta
 
-func fixtureCalendars(_ data: String) -> LoadedCalendars {
+func fixtureCalendars(_ data: String) -> (calendars: [CalendarListEntry], events: [Event]) {
     let sunday = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 4))!
     let (timed, allDay): ([Int: [(String, Double, Double, String)]], [[String: Any]]) = switch data {
     case "empty": ([:], [])
@@ -34,11 +34,12 @@ func fixtureCalendars(_ data: String) -> LoadedCalendars {
             ])
         }
     }
-    let json: [String: Any] = [
-        "calendars": [["id": "fixture", "summary": "Fixture", "selected": true]],
-        "items": ["fixture": items.map { $0.merging(["calendar": "fixture"]) { $1 } }],
-    ]
-    return try! JSONDecoder().decode(LoadedCalendars.self, from: JSONSerialization.data(withJSONObject: json))
+    let calendars = [["id": "fixture", "summary": "Fixture", "selected": true]]
+    let events = items.map { $0.merging(["calendar": "fixture"]) { $1 } }
+    return (
+        try! JSONDecoder().decode([CalendarListEntry].self, from: JSONSerialization.data(withJSONObject: calendars)),
+        try! JSONDecoder().decode([Event].self, from: JSONSerialization.data(withJSONObject: events))
+    )
 }
 
 private let blue = "#5496EE"

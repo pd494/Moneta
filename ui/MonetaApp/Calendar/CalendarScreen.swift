@@ -42,7 +42,7 @@ struct CalendarScreen: View {
             }
         }
         .sheet(item: Bindable(eventStore).opened) { event in
-            EventDetail(event: event, calendar: eventStore.loaded.calendars.first { $0.id == event.calendar })
+            EventDetail(event: event, calendar: eventStore.calendars.first { $0.id == event.calendar })
         }
         .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened != nil) { _, open in open }
         .onChange(of: mode) { old, new in
@@ -99,9 +99,9 @@ struct CalendarScreen: View {
                 Picker("View", selection: $mode) {
                     ForEach(CalendarMode.allCases, id: \.self) { Text($0.rawValue) }
                 }
-                if !eventStore.loaded.calendars.isEmpty {
+                if !eventStore.calendars.isEmpty {
                     Menu("Calendars", systemImage: "calendar") {
-                        ForEach(eventStore.loaded.calendars, id: \.id, content: calendarToggle)
+                        ForEach(eventStore.calendars, id: \.id, content: calendarToggle)
                     }
                 }
                 Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
