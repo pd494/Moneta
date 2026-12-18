@@ -30,6 +30,7 @@ struct EventEditor: View {
     @State private var swipe: CGFloat = 0
     @State private var space = CGSize.zero
     @State private var contentHeight: CGFloat = 0
+    @State private var measuredPage: Page?
     @State private var titleHint = "New event"
     @State private var refocus: Field?
     @State private var finished = false
@@ -92,29 +93,28 @@ struct EventEditor: View {
     }
 
     private var room: CGFloat {
-        max(160, space.height - 2 * Self.side - 23)
+        max(160, space.height - 2 * Self.side)
     }
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
-            grabber
             ScrollView {
                 ZStack(alignment: .topLeading) {
                     if let page {
                         pageView(page)
                             .offset(x: swipe)
-                            .transition(reduceMotion ? .identity : .move(edge: .trailing))
                     } else {
                         eventView
-                            .transition(reduceMotion ? .identity : .move(edge: .leading))
                     }
                 }
                 .padding(.horizontal, 14)
+                .padding(.top, 14)
                 .padding(.bottom, Self.rowPad)
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
-                    var first = Transaction()
-                    first.disablesAnimations = contentHeight == 0
-                    withTransaction(first) { contentHeight = height }
+                    var jump = Transaction()
+                    jump.disablesAnimations = contentHeight == 0 || measuredPage != page
+                    measuredPage = page
+                    withTransaction(jump) { contentHeight = height }
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -131,21 +131,6 @@ struct EventEditor: View {
         .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { eventStore.cardTop = $0 }
         .animation(Self.push, value: contentHeight)
         .simultaneousGesture(page == nil ? nil : swipeBack)
-    }
-
-    private var grabber: some View {
-        Capsule()
-            .fill(Color(0xD1D1D6))
-            .frame(width: 36, height: 5)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 8)
-            .padding(.bottom, 10)
-            .contentShape(.rect)
-            .gesture(cardDrag)
-            .accessibilityElement()
-            .accessibilityLabel("Close")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { close(save: !opened.new) }
     }
 
     private var cardDrag: some Gesture {
@@ -401,7 +386,7 @@ struct EventEditor: View {
                 EditorPicker(page: page, form: $form, times: times, editingEnd: $editingEnd, month: $month,
                              focus: $focus, existing: !opened.new && editable, back: backTitle(page),
                              go: { next in
-                                 if let next { withAnimation(Self.push) { self.page = next } } else { back() }
+                                 if let next { self.page = next } else { back() }
                              },
                              delete: { confirmingDelete = true })
             }
@@ -444,16 +429,17 @@ struct EventEditor: View {
         guard editable else { return }
         if next == .date { month = times.wrappedValue.start }
         if !next.typing { focus = nil }
-        withAnimation(Self.push) { page = next }
+        page = next
     }
 
     private func back(completion: @escaping () -> Void = {}) {
         if page == .custom {
-            withAnimation(Self.push) { page = .reminders } completion: { completion() }
-            return
+            page = .reminders
+            return completion()
         }
         refocus = editable ? .title : nil
-        withAnimation(Self.push) { page = nil } completion: { completion() }
+        page = nil
+        completion()
     }
 
     private func allDay(_ on: Bool) {

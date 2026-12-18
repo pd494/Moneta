@@ -10,7 +10,7 @@ enum CalendarMode: String, CaseIterable {
 struct CalendarScreen: View {
     private static let failureShown = Duration.seconds(3)
 
-    @State private var mode = CalendarMode.month
+    @AppStorage("calendarMode") private var mode = CalendarMode.month
     @State private var selected = Calendar.current.startOfDay(for: .now)
     @State private var shown = Date.now
     @State private var signOutFailed = false

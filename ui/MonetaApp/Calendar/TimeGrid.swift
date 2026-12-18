@@ -82,6 +82,7 @@ struct TimeGrid: View {
     @State private var pops = 0
     @State private var resizing: EventDrag?
     @State private var gridTop: CGFloat = 0
+    @State private var revealedFrom: CGFloat?
 
     private var scaled: CGFloat { Self.hour * zoom }
     private var single: Bool { step == 1 }
@@ -126,6 +127,12 @@ struct TimeGrid: View {
             old != nil && new != nil && (resizing != nil || drag?.row == nil && drag != nil)
         }
         .onChange(of: eventStore.cardTop) { reveal() }
+        .onChange(of: eventStore.sketch?.landing) { _, landing in if landing != nil { revealedFrom = nil } }
+        .onChange(of: eventStore.sketch == nil) { _, gone in
+            guard gone, let from = revealedFrom else { return }
+            revealedFrom = nil
+            withAnimation(EventEditor.rise) { position.scrollTo(y: from) }
+        }
         .sensoryFeedback(.selection, trigger: drag.map { [$0.start, $0.end] }) { old, new in old != nil && new != nil }
         .sensoryFeedback(.impact(weight: .light), trigger: turns)
         .onChange(of: eventStore.drawn.version) { _, version in landed(version) }
@@ -346,6 +353,7 @@ struct TimeGrid: View {
         let over = bottom - (cardTop - Self.reveal)
         guard over > 0 else { return }
         let limit = 24 * scaled + 2 * Self.edge - viewport.height
+        if revealedFrom == nil { revealedFrom = offset }
         withAnimation(EventEditor.rise) { position.scrollTo(y: min(offset + over, limit)) }
     }
 
