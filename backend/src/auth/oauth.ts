@@ -1,6 +1,7 @@
+import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { z } from "zod";
 import { decodeBase64Url, encodeBase64Url, hmacHex, open, pkceChallenge, randomSecret, seal } from "../core/crypto";
-import { Email, UserKey, type AccountKind } from "../core/protocol";
+import { Email, McpAuthRequest, UserKey, type AccountKind } from "../core/protocol";
 import type { Env } from "../core/worker";
 
 const STATE_LIFETIME_MS = 10 * 60 * 1000;
@@ -55,10 +56,11 @@ const GoogleIdToken = idTokenOf(
 const MicrosoftIdToken = idTokenOf(z.object({ oid: z.string(), email: Email }));
 
 const AuthorizationFlow = z.discriminatedUnion("intent", [
-  z.object({ intent: z.literal("signin"), challenge: z.string() }),
-  z.object({ intent: z.literal("link"), userKey: UserKey }),
+  z.object({ intent: z.literal("signin"), returnUrl: z.string(), challenge: z.string() }),
+  z.object({ intent: z.literal("link"), returnUrl: z.string(), userKey: UserKey }),
+  z.object({ intent: z.literal("mcp"), request: McpAuthRequest, browser: z.string() }),
 ]);
-const AuthorizationState = z.intersection(AuthorizationFlow, z.object({ returnUrl: z.string(), verifier: z.string(), expiresAt: z.number() }));
+const AuthorizationState = z.intersection(AuthorizationFlow, z.object({ verifier: z.string(), expiresAt: z.number() }));
 
 type TokenReply = z.infer<typeof TokenReply>;
 type TokenGrant = Exclude<TokenReply, { error: string }>;
@@ -81,9 +83,9 @@ export class OAuth {
     return reply;
   }
 
-  async authorizationUrl({ origin, returnUrl, flow }: { origin: string; returnUrl: string; flow: AuthorizationFlow }): Promise<string> {
+  async authorizationUrl({ origin, flow }: { origin: string; flow: AuthorizationFlow }): Promise<string> {
     const verifier = randomSecret();
-    const state: AuthorizationState = { ...flow, returnUrl, verifier, expiresAt: Date.now() + STATE_LIFETIME_MS };
+    const state: AuthorizationState = { ...flow, verifier, expiresAt: Date.now() + STATE_LIFETIME_MS };
     const sealed = await seal({ key: this.env.VAULT_KEY, aad: this.stateAad(), text: JSON.stringify(state) });
     const provider = PROVIDERS[this.kind];
     const url = new URL(provider.authorizeUrl);
@@ -113,26 +115,39 @@ export class OAuth {
     }
   }
 
-  async complete({ origin, params, state }: { origin: string; params: URLSearchParams; state: AuthorizationState }): Promise<Record<string, string>> {
+  async complete({ origin, params, state, helpers }: { origin: string; params: URLSearchParams; state: AuthorizationState; helpers: OAuthHelpers }): Promise<string> {
+    const fail = (error: string) => this.returnTo(state, { error });
     const providerError = params.get("error");
-    if (providerError !== null) return { error: providerError === ACCESS_DENIED ? ACCESS_DENIED : "provider_error" };
+    if (providerError !== null) return fail(providerError === ACCESS_DENIED ? ACCESS_DENIED : "provider_error");
     const code = params.get("code");
-    if (!code) return { error: "invalid_request" };
+    if (!code) return fail("invalid_request");
     const request = { grant_type: "authorization_code", code, redirect_uri: this.callbackUrl(origin), code_verifier: state.verifier };
     const reply = await this.requestToken(request).catch(() => null);
-    if (reply === null || "error" in reply) return { error: "exchange_failed" };
-    if (!reply.refresh_token) return { error: "no_refresh_token" };
+    if (reply === null || "error" in reply) return fail("exchange_failed");
+    if (!reply.refresh_token) return fail("no_refresh_token");
     const account = await this.readAccount(reply).catch(() => null);
-    if (account === null) return { error: "account_unreadable" };
+    if (account === null) return fail("account_unreadable");
     const grant = { kind: this.kind, email: account.email, refreshToken: reply.refresh_token };
     if (state.intent === "link") {
       const held = await this.env.USER.getByName(state.userKey).holdGrant(grant);
-      return { account: held.id, code: held.code };
+      return this.returnTo(state, { account: held.id, code: held.code });
     }
-    if (account.subject === null) return { error: "account_unreadable" };
+    if (account.subject === null) return fail("account_unreadable");
     const identity = `${this.kind}:${account.subject}`;
     const userKey = UserKey.parse(await hmacHex({ key: this.env.ROUTING_KEY, message: identity }));
-    return { code: await this.env.USER.getByName(userKey).signInCode({ userKey, identity, grant, challenge: state.challenge }) };
+    const user = this.env.USER.getByName(userKey);
+    if (state.intent === "signin") return this.returnTo(state, { code: await user.signInCode({ userKey, identity, grant, challenge: state.challenge }) });
+    await user.enroll({ userKey, identity, grant });
+    const { redirectTo } = await helpers.completeAuthorization({ request: state.request, userId: userKey, metadata: {}, scope: state.request.scope, props: { userKey } });
+    return redirectTo;
+  }
+
+  private returnTo(state: AuthorizationState, outcome: Record<string, string>): string {
+    const target = new URL(state.intent === "mcp" ? state.request.redirectUri : state.returnUrl);
+    if (state.intent === "mcp") target.searchParams.set("state", state.request.state);
+    if (state.intent === "mcp" && state.request.issuer !== undefined) target.searchParams.set("iss", state.request.issuer);
+    for (const [name, value] of Object.entries(outcome)) target.searchParams.set(name, value);
+    return target.href;
   }
 
   private stateAad(): string {

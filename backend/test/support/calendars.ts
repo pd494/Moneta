@@ -1,7 +1,7 @@
 import { GOOGLE_CALENDAR, GRAPH, TOKEN_ENDPOINT } from "./endpoints";
 import { ACCESS_LIFETIME_SECONDS } from "./accounts";
 import { authed } from "./http";
-import { jsonOf, type ProviderCall, type ProviderReplies } from "./providers";
+import { jsonOf, type ProviderCall, type ProviderReplies, type ProviderReply } from "./providers";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const CHANNEL_LIFETIME_MS = 7 * DAY_MS;
@@ -77,4 +77,84 @@ export function channelOpened(calls: readonly ProviderCall[], calendar: string |
   const channel = channelsOpened(calls).filter((opened) => opened.calendar === calendar)[nth];
   if (channel === undefined) throw new Error(`no channel was opened for ${calendar ?? "the calendar list"}`);
   return channel;
+}
+
+export const TIME_ZONE = "America/New_York";
+export const CALENDAR_LIST = `GET ${GOOGLE_CALENDAR}/users/me/calendarList`;
+export const TIME_ZONE_SETTING = `GET ${GOOGLE_CALENDAR}/users/me/settings/timezone`;
+export const FREE_BUSY = `POST ${GOOGLE_CALENDAR}/freeBusy`;
+
+export function events(method: string, calendar = "primary", id?: string): string {
+  const path = `${GOOGLE_CALENDAR}/calendars/${encodeURIComponent(calendar)}/events`;
+  return `${method} ${id === undefined ? path : `${path}/${encodeURIComponent(id)}`}`;
+}
+
+export function googleCalendar(calendars = [{ id: "primary", summary: "Me", accessRole: "owner", primary: true, selected: true }]): ProviderReplies {
+  return {
+    ...accessReply("google"),
+    [TIME_ZONE_SETTING]: () => Response.json({ value: TIME_ZONE }),
+    [CALENDAR_LIST]: () => Response.json({ items: calendars }),
+    ...Object.fromEntries(calendars.map(({ id }) => [events("GET", id), () => Response.json({ items: [] })])),
+  };
+}
+
+export type StoredEvent = Record<string, unknown> & { id: string };
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+function patchedLikeGoogle(old: Record<string, unknown>, change: Record<string, unknown>): Record<string, unknown> {
+  const result = { ...old };
+  for (const [field, value] of Object.entries(change)) {
+    const before = old[field];
+    if (value === null) delete result[field];
+    else result[field] = isRecord(before) && isRecord(value) ? patchedLikeGoogle(before, value) : value;
+  }
+  return result;
+}
+
+function withOffset(moment: unknown): unknown {
+  if (!isRecord(moment) || typeof moment.dateTime !== "string" || typeof moment.timeZone !== "string") return moment;
+  return { dateTime: Temporal.PlainDateTime.from(moment.dateTime).toZonedDateTime(moment.timeZone).toString({ timeZoneName: "never" }), timeZone: moment.timeZone };
+}
+
+function todoOf(event: StoredEvent): unknown {
+  const properties = event.extendedProperties;
+  return isRecord(properties) && isRecord(properties.shared) ? properties.shared.monetaTodo : undefined;
+}
+
+function merged(old: StoredEvent, change: Record<string, unknown>): StoredEvent {
+  const event = patchedLikeGoogle(old, change);
+  return { ...event, id: old.id, start: withOffset(event.start), end: withOffset(event.end) };
+}
+
+export function eventStore(ids: string[], seeded: StoredEvent[] = []): { stored: Map<string, StoredEvent>; replies: ProviderReplies } {
+  const stored = new Map(seeded.map((event) => [event.id, event]));
+  const fresh = [...ids];
+  const save = (event: StoredEvent) => {
+    stored.set(event.id, event);
+    return Response.json(event);
+  };
+  const each = [...ids, ...seeded.map((event) => event.id)].flatMap((id): [string, ProviderReply][] => [
+    [events("GET", "primary", id), () => Response.json(stored.get(id))],
+    [events("PATCH", "primary", id), (call) => save(merged(stored.get(id) ?? { id }, jsonOf(call)))],
+    [
+      events("DELETE", "primary", id),
+      () => {
+        stored.delete(id);
+        return noContent();
+      },
+    ],
+  ]);
+  const listed = (call: ProviderCall) => {
+    const [, todoId] = (call.url.searchParams.get("sharedExtendedProperty") ?? "").split("=");
+    return [...stored.values()].filter((event) => todoId === undefined || todoOf(event) === todoId);
+  };
+  return {
+    stored,
+    replies: {
+      ...Object.fromEntries(each),
+      [events("GET")]: (call) => Response.json({ items: listed(call) }),
+      [events("POST")]: (call) => save(merged({ id: fresh.shift() ?? "no-id-left", status: "confirmed" }, jsonOf(call))),
+    },
+  };
 }
