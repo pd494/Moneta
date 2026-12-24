@@ -5,12 +5,11 @@ struct DayView: View {
     private static let dot: CGFloat = 4
 
     @Binding var selected: Date
-    var focus: Double?
 
     var body: some View {
         VStack(spacing: 0) {
             strip
-            TimeGrid(selected: $selected, step: 1, focus: focus)
+            TimeGrid(selected: $selected, step: 1)
         }
         .hotReload()
     }

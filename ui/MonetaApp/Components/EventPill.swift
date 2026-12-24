@@ -144,6 +144,12 @@ struct Tone: Hashable {
     var block: Color { faint.mix(with: .white, by: 0.64) }
     var ink: Color { faint.mix(with: .black, by: 0.55) }
 
+    var onFaint: Color {
+        let color = faint.resolve(in: EnvironmentValues())
+        let luminance = 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
+        return 1.05 / (luminance + 0.05) < 3 ? .cardInk : .white
+    }
+
     func bar(_ height: CGFloat, slot: CGFloat = Grid.bar) -> some View {
         Capsule()
             .fill(faint)

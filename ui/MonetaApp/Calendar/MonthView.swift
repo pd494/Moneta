@@ -40,8 +40,9 @@ private struct MonthGrid: UIViewRepresentable {
     func updateUIView(_ grid: WeekScroller, context: Context) { grid.update(self) }
 }
 
-private struct DayEvents: View {
+struct DayEvents: View {
     private static let width: CGFloat = 260
+    private static let shortest: CGFloat = 240
     private static let tallest: CGFloat = 360
     private static let row: CGFloat = 34
 
@@ -50,6 +51,7 @@ private struct DayEvents: View {
 
     var body: some View {
         let events = eventStore.events(on: day).sorted { ($0.inAllDayRow ? 0 : 1, $0.start, $0.title, $0.id) < ($1.inAllDayRow ? 0 : 1, $1.start, $1.title, $1.id) }
+        let height = min(CGFloat(events.count) * (Self.row + 4) - 4, Self.tallest)
         VStack(alignment: .leading, spacing: 10) {
             Text(day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
                 .font(.allo(15, weight: 700))
@@ -66,10 +68,11 @@ private struct DayEvents: View {
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(CGFloat(events.count) * (Self.row + 4) - 4, Self.tallest))
+            .frame(minHeight: min(height, Self.shortest), idealHeight: height, maxHeight: height)
         }
         .frame(width: Self.width)
         .padding(14)
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .hotReload()
     }
 }
