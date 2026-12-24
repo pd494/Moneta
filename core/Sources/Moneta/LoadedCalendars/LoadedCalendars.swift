@@ -127,6 +127,23 @@ public struct LoadedCalendars: Codable, Sendable {
         return Change(removed: [series] + exceptions.filter(following(event, in: seriesZone)), added: [earlier])
     }
 
+    public func answering(_ event: Event, scope: Scope, _ response: Event.Response) throws -> Change {
+        if scope == .following { throw HTTPError(400, "an answer applies to one event or to the whole series", reason: "invalid") }
+        guard scope == .all, let seriesID = event.recurringEventId, let series = stored(seriesID, in: event.calendar) else {
+            let old = stored(event.id, in: event.calendar)
+            return Change(removed: old.map { [$0] } ?? [], added: [event.answered(response)])
+        }
+        let invites = ([series] + exceptions(of: seriesID, in: event.calendar)).filter { $0.myAnswer != nil }
+        return Change(removed: invites, added: invites.map { $0.answered(response) })
+    }
+
+    public func latest(_ event: Event) -> Event {
+        if let stored = stored(event.id, in: event.calendar) { return stored }
+        var event = event
+        if let seriesID = event.recurringEventId, let series = stored(seriesID, in: event.calendar) { event.attendees = series.attendees }
+        return event
+    }
+
     private func events(in calendar: String?) -> [Event] {
         items[calendar ?? "", default: []]
     }

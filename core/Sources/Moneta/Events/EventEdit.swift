@@ -67,6 +67,11 @@ public struct EventEdit: Sendable {
         keepEnd = self.start != nil && self.end == nil
     }
 
+    public mutating func invite(_ addresses: [String]) {
+        guests = addresses
+        if !addresses.isEmpty { notify = .all }
+    }
+
     public var repeats: Bool { recurrence != nil || every != nil || days != nil || until != nil || count != nil }
 
     func changesDay(of event: Event, in zone: TimeZone) -> Bool {

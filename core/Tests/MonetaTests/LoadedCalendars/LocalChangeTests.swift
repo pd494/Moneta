@@ -623,3 +623,60 @@ func clockEditsKeepTheSeriesMonthDays(scope: Scope, display: TimeZone) throws {
     #expect(times.start.wire["date"]?.string == "2027-01-04")
     #expect(times.end.wire["date"]?.string == "2027-01-06")
 }
+
+private let guests = #""organizer":{"email":"jo@example.com"},"attendees":[{"email":"jo@example.com","responseStatus":"accepted"},{"email":"me@example.com","self":true,"responseStatus":"needsAction"}]"#
+
+private func invite() throws -> Event {
+    try stored(#"{"id":"one","start":\#(timed("2027-01-04 12:00")),"end":\#(timed("2027-01-04 13:00")),\#(guests)}"#)
+}
+
+private func dailyInvite() throws -> Event {
+    try stored(#"{"id":"s","start":\#(timed("2027-01-04 09:00")),"end":\#(timed("2027-01-04 09:30")),"recurrence":["RRULE:FREQ=DAILY"],\#(guests)}"#)
+}
+
+private func answers(_ loaded: LoadedCalendars) throws -> [Event.Response?] {
+    try ["2027-01-04", "2027-01-05", "2027-01-06"].map { try occurrence(loaded, on: $0).myAnswer }
+}
+
+@Test func onlyAnEventSomeoneElseOrganizesWithYouAsAGuestIsAnInvite() throws {
+    #expect(try invite().invited)
+    #expect(try !single().invited)
+    let mine = try stored(#"{"id":"mine","start":{"date":"2027-01-04"},"end":{"date":"2027-01-05"},"organizer":{"email":"me@example.com","self":true},"attendees":[{"email":"me@example.com","self":true}]}"#)
+    #expect(!mine.invited)
+}
+
+@Test(arguments: [Event.Response.accepted, .declined, .tentative])
+func anAnswerShowsAtOnceLeavesOtherGuestsAloneAndUndoRestoresIt(response: Event.Response) throws {
+    let event = try invite()
+    var calendars = loaded(event)
+    let change = try calendars.answering(event, scope: .this, response)
+    calendars.apply(change)
+    #expect(calendars.latest(event).myAnswer == response)
+    #expect(calendars.latest(event).attendees?.first?.responseStatus == .accepted)
+    calendars.apply(change.reversed)
+    #expect(calendars.latest(event).myAnswer == .needsAction)
+}
+
+@Test func answeringOneOccurrenceLeavesTheOthersWaitingAndUndoRestoresIt() throws {
+    var calendars = loaded(try dailyInvite())
+    let tuesday = try occurrence(calendars, on: "2027-01-05")
+    let change = try calendars.answering(tuesday, scope: .this, .accepted)
+    calendars.apply(change)
+    #expect(try answers(calendars) == [.needsAction, .accepted, .needsAction])
+    calendars.apply(change.reversed)
+    #expect(calendars.latest(calendars.latest(tuesday)).myAnswer == .needsAction)
+}
+
+@Test func answeringEveryOccurrenceReplacesEarlierSingleAnswers() throws {
+    var calendars = loaded(try dailyInvite())
+    let tuesday = try occurrence(calendars, on: "2027-01-05")
+    calendars.apply(try calendars.answering(tuesday, scope: .this, .declined))
+    calendars.apply(try calendars.answering(tuesday, scope: .all, .accepted))
+    #expect(try answers(calendars) == [.accepted, .accepted, .accepted])
+}
+
+@Test func anAnswerCannotStartPartWayThroughASeries() throws {
+    let calendars = loaded(try dailyInvite())
+    let tuesday = try occurrence(calendars, on: "2027-01-05")
+    #expect(throws: HTTPError.self) { try calendars.answering(tuesday, scope: .following, .accepted) }
+}

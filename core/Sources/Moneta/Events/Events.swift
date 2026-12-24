@@ -154,7 +154,7 @@ public struct Events: Sendable {
         }
     }
 
-    package func respond(
+    @discardableResult public func respond(
         to id: String, in calendar: String, scope: Scope = .this, _ response: Event.Response, comment: String? = nil, notify: Notify = .none
     ) async throws -> Event {
         let instance = try await live(id, in: calendar)

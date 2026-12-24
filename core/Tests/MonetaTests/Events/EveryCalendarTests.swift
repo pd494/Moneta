@@ -77,6 +77,49 @@ import Testing
         #expect(Set(moved.keys) == ["start", "end", "recurrence"])
     }
 
+    func emailsSent(for event: String, _ write: () async throws -> Void) async throws -> [String] {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        FakeServers.sent = []
+        FakeServers.reply = { request in
+            switch request.url!.path() {
+            case "/calendar/v3/calendars/work/events/one":
+                if request.httpMethod == "PATCH" { FakeServers.sent.append(FakeServers.body(of: request)) }
+                return (200, event)
+            case "/calendar/v3/users/me/settings/autoAddHangouts": return (200, #"{"id":"autoAddHangouts","value":"false"}"#)
+            default: return FakeServers.backendReply(request)
+            }
+        }
+        try await write()
+        return FakeServers.calls.compactMap { URLComponents(string: $0)?.queryItems?.first { $0.name == "sendUpdates" }?.value }
+    }
+
+    @Test func addingAGuestEmailsThemAndOtherEditsStaySilent() async throws {
+        var invite = EventEdit()
+        invite.invite(["sam@example.com"])
+        let single = #"{"id":"one","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}}"#
+        #expect(try await emailsSent(for: single) { _ = try await moneta.events.edit("one", in: "work", invite) } == ["all"])
+        #expect(try #require(FakeServers.sent.first).contains("sam@example.com"))
+
+        FakeServers.calls = []
+        try await moneta.backend.store("mt_user")
+        var rename = EventEdit()
+        rename.title = "Plan"
+        rename.invite([])
+        #expect(try await emailsSent(for: single) { _ = try await moneta.events.edit("one", in: "work", rename) } == ["none"])
+    }
+
+    @Test func anAnswerIsSentWithOnlyYourOwnReply() async throws {
+        let invite = #"{"id":"one","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"},"attendees":[{"email":"me@example.com","self":true,"responseStatus":"needsAction"},{"email":"jo@example.com","responseStatus":"accepted"}]}"#
+        #expect(try await emailsSent(for: invite) { try await moneta.events.respond(to: "one", in: "work", .tentative, notify: .all) } == ["all"])
+        let sent = try decode([String: JSON].self, try #require(FakeServers.sent.first))
+        #expect(try text(sent["attendees"]) == #"[{"email":"me@example.com","responseStatus":"tentative","self":true}]"#)
+        #expect(try text(sent["attendeesOmitted"]) == "true")
+    }
+
     @Test func successiveWatchRegistrationsKeepAllAccessibleCalendars() async throws {
         URLProtocol.registerClass(FakeServers.self)
         defer {
@@ -188,6 +231,7 @@ private final class FakeServers: URLProtocol {
     static let backend = "fake.moneta.example.com"
     nonisolated(unsafe) static var reply: @Sendable (URLRequest) -> (Int, String) = { _ in (404, "") }
     nonisolated(unsafe) static var calls: [String] = []
+    nonisolated(unsafe) static var sent: [String] = []
     static let lock = NSLock()
 
     static func backendReply(_ request: URLRequest) -> (Int, String) {

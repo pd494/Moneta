@@ -37,6 +37,7 @@ struct EventEditor: View {
     @State private var rowsHeight: CGFloat = 0
     @State private var closedRowsHeight: CGFloat = 0
     @State private var actionsHeight: CGFloat = 0
+    @State private var answerHeight: CGFloat = 0
     @State private var choicesHeight: CGFloat = 0
     @State private var rowsBelow = false
     @State private var choicesBelow = false
@@ -115,7 +116,7 @@ struct EventEditor: View {
         .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }
         .sensoryFeedback(.selection, trigger: open)
         .confirmationDialog("Delete event?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete Event", role: .destructive) { change(nil) }
+            Button("Delete Event", role: .destructive, action: delete)
         }
         .hotReload()
     }
@@ -123,9 +124,9 @@ struct EventEditor: View {
     private var entrance: CGFloat { shown || reduceMotion || drag.width < 0 ? 0 : space.height + 60 }
     private var lift: CGFloat { keyboard > 0 ? keyboard + Self.side : 6 }
     private var room: CGFloat { space.height > 0 ? space.height - lift - Self.side : .infinity }
-    private var guestRoom: CGFloat { max(132, room - headerHeight - closedRowsHeight - actionsHeight) }
+    private var guestRoom: CGFloat { max(132, room - headerHeight - closedRowsHeight - answerHeight - actionsHeight) }
     private var footer: CGFloat { keyboard > 0 ? 10 : 22 }
-    private var content: CGFloat { headerHeight + rowsHeight + actionsHeight }
+    private var content: CGFloat { headerHeight + rowsHeight + answerHeight + actionsHeight }
     private var page: Panel? { open == .alerts || open == .repeats ? open : nil }
 
     private var height: CGFloat {
@@ -184,7 +185,11 @@ struct EventEditor: View {
                     }
                 }
             }
-            EventActions(form: $form, owned: owned, new: opened.new, accent: accent, toggle: toggle, edit: edit, delete: { change(nil) }) { confirmingDelete = true }
+            if eventStore.canAnswer(opened.event) {
+                InviteAnswer(answer: opened.event.myAnswer) { eventStore.respond(to: opened.event, $0) }
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { answerHeight = $0 }
+            }
+            EventActions(form: $form, owned: owned, new: opened.new, accent: accent, toggle: toggle, edit: edit, delete: delete) { confirmingDelete = true }
                 .padding(.horizontal, 12)
                 .padding(.bottom, footer)
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { actionsHeight = $0 }
@@ -347,17 +352,19 @@ struct EventEditor: View {
             return
         }
         let edit = finishedForm.edit(from: initial, rules: rules, times: times.wrappedValue, initialTimes: opened.times, new: opened.new)
-        guard opened.new else { return change(edit) }
+        guard opened.new else { return eventStore.change(opened.event, edit, done: landed) }
         eventStore.create(opened.event, edit)
         dismiss()
     }
 
-    private func change(_ edit: EventEdit?) {
-        eventStore.change(opened.event, edit) { landed in
-            guard landed != nil else { return }
-            eventStore.sketch = nil
-            dismiss()
-        }
+    private func delete() {
+        eventStore.delete(opened.event, done: landed)
+    }
+
+    private func landed(_ version: Int?) {
+        guard version != nil else { return }
+        eventStore.sketch = nil
+        dismiss()
     }
 
     private func dismiss() {

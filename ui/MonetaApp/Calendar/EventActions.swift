@@ -1,3 +1,4 @@
+import Moneta
 import SwiftUI
 
 struct EventActions: View {
@@ -108,5 +109,39 @@ struct EventActions: View {
         .sensoryFeedback(.selection, trigger: hidden)
         .accessibilityLabel("Visibility")
         .accessibilityValue(hidden ? "Private" : "Public")
+    }
+}
+
+struct InviteAnswer: View {
+    private static let choices: [(name: String, response: Event.Response)] = [("Yes", .accepted), ("No", .declined), ("Maybe", .tentative)]
+
+    let answer: Event.Response?
+    let pick: (Event.Response) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("Going?")
+                .font(.rowValue)
+                .foregroundStyle(Color.cardInk)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ForEach(Self.choices, id: \.response) { choice in
+                let on = answer == choice.response
+                Button { pick(choice.response) } label: {
+                    Text(choice.name)
+                        .pill(on ? .white : Color.chipInk, fill: on ? Color.cardInk : Color.chipFill)
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 8)
+        .animation(.easeOut(duration: 0.18), value: answer)
+        .sensoryFeedback(.selection, trigger: answer)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Your answer")
+        .hotReload()
     }
 }

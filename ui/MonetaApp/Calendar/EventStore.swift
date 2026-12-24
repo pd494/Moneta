@@ -17,7 +17,7 @@ import os
     }
 
     struct Opened: Identifiable {
-        let event: Event
+        var event: Event
         let times: Sketch
         var new = false
 
@@ -33,9 +33,13 @@ import os
         var landing: Int?
     }
 
+    enum Action {
+        case edit(EventEdit), delete, respond(Event.Response)
+    }
+
     struct Question {
         let event: Event
-        let edit: EventEdit?
+        let action: Action
         let done: (Int?) -> Void
 
         let scopes: [Scope]
@@ -173,39 +177,67 @@ import os
         change(event, edit, done: done)
     }
 
-    func change(_ event: Event, _ edit: EventEdit?, done: @escaping (Int?) -> Void = { _ in }) {
-        guard event.recurringEventId == nil else {
-            var edit = edit
-            edit?.displayZone = drawn.zone
-            asking = Question(event: event, edit: edit, done: done, scopes: loaded.scopes(for: event, edit: edit, zone: drawn.zone))
-            return
+    func change(_ event: Event, _ edit: EventEdit, done: @escaping (Int?) -> Void = { _ in }) {
+        var edit = edit
+        edit.displayZone = drawn.zone
+        perform(.edit(edit), on: event, scopes: loaded.scopes(for: event, edit: edit, zone: drawn.zone), done: done)
+    }
+
+    func delete(_ event: Event, done: @escaping (Int?) -> Void) {
+        perform(.delete, on: event, scopes: loaded.scopes(for: event, edit: nil, zone: drawn.zone), done: done)
+    }
+
+    func canAnswer(_ event: Event) -> Bool {
+        calendar(of: event)?.writable == true && event.invited
+    }
+
+    func respond(to event: Event, _ response: Event.Response) {
+        let scopes = loaded.scopes(for: event, edit: nil, zone: drawn.zone).filter { $0 != .following }
+        if scopes == [.this] {
+            if event.myAnswer != response { _ = save(event, .respond(response), scope: .this) }
+        } else {
+            asking = Question(event: event, action: .respond(response), done: { _ in }, scopes: scopes)
         }
-        done(save(event, edit, scope: .this))
+    }
+
+    private func perform(_ action: Action, on event: Event, scopes: [Scope], done: @escaping (Int?) -> Void) {
+        if event.recurringEventId == nil {
+            done(save(event, action, scope: .this))
+        } else {
+            asking = Question(event: event, action: action, done: done, scopes: scopes)
+        }
     }
 
     func answer(_ scope: Scope?) {
         guard let question = asking else { return }
         asking = nil
-        question.done(scope.flatMap { save(question.event, question.edit, scope: $0) })
+        question.done(scope.flatMap { save(question.event, question.action, scope: $0) })
     }
 
-    private func save(_ event: Event, _ edit: EventEdit?, scope: Scope) -> Int? {
+    private func save(_ event: Event, _ action: Action, scope: Scope) -> Int? {
         guard let calendar = event.calendar else { return nil }
-        guard var edit else {
+        switch action {
+        case .edit(var edit):
+            if scope == .following { edit.id = Self.newID }
+            return commit(failure: "Couldn't save the change.") { try $0.editing(event, scope: scope, edit, zone: $1) } call: { [edit] in
+                _ = try await moneta.events.edit(event.id, in: calendar, scope: scope, edit)
+            }
+        case .delete:
             return commit(failure: "Couldn't delete the event.") { try $0.deleting(event, scope: scope, zone: $1) } call: {
                 do {
                     try await moneta.events.delete(event.id, in: calendar, scope: scope)
                 } catch where Events.gone(error) {}
             }
-        }
-        if scope == .following { edit.id = Self.newID }
-        return commit(failure: "Couldn't save the change.") { try $0.editing(event, scope: scope, edit, zone: $1) } call: { [edit] in
-            _ = try await moneta.events.edit(event.id, in: calendar, scope: scope, edit)
+        case .respond(let response):
+            return commit(failure: "Couldn't send your answer.") { loaded, _ in try loaded.answering(event, scope: scope, response) } call: {
+                try await moneta.events.respond(to: event.id, in: calendar, scope: scope, response, notify: .all)
+            }
         }
     }
 
     @discardableResult private func apply(_ change: LoadedCalendars.Change) -> Int {
         loaded.apply(change)
+        if let event = opened?.event { opened?.event = loaded.latest(event) }
         version += 1
         draw()
         return version
@@ -227,7 +259,9 @@ import os
         }
         let drawnAt = apply(change)
         let series = change.removed.contains { $0.recurrence != nil }
-        writes.enqueue(change, at: drawnAt, call: call) { [self] error, undo in
+        writes.enqueue(change, at: drawnAt) {
+            if Self.fixture == nil { try await call() }
+        } complete: { [self] error, undo in
             if let error {
                 Self.log.error("Saving a change failed: \(error.localizedDescription)")
                 failure = message
