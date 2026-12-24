@@ -455,7 +455,7 @@ func aRuleMatchesTheDatesGoogleShows(rule: String, start: String, on: [String], 
 @Test func splittingOnTheSecondRulePreservesBothCounts() throws {
     let rules = ["RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=4", "RRULE:FREQ=WEEKLY;BYDAY=WE;COUNT=5"]
     let split = try RepeatRules(lines: rules, placement: place("2031-01-06 09:00")).split(at: at("2031-01-15 09:00", losAngeles), cancelled: [], moving: false)
-    #expect(split.earlier == ["RRULE:FREQ=WEEKLY;UNTIL=20310115T165959Z;BYDAY=MO", "RRULE:FREQ=WEEKLY;UNTIL=20310115T165959Z;BYDAY=WE"])
+    #expect(split.earlier == ["RRULE:FREQ=WEEKLY;COUNT=2;BYDAY=MO", "RRULE:FREQ=WEEKLY;COUNT=1;BYDAY=WE"])
     #expect(split.following == ["RRULE:FREQ=WEEKLY;COUNT=2;BYDAY=MO", "RRULE:FREQ=WEEKLY;COUNT=4;BYDAY=WE"])
 }
 

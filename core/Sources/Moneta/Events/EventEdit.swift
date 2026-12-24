@@ -16,6 +16,7 @@ public struct EventEdit: Sendable {
     package var length: Int?
     public var allDay: Bool?
     package var keepEnd = false
+    public var displayZone: TimeZone?
     public var startZone: TimeZone?
     public var endZone: TimeZone?
     public var calendar: String?
@@ -50,7 +51,29 @@ public struct EventEdit: Sendable {
 
     public init() {}
 
+    public mutating func setTimes(
+        start: Date, end: Date, allDay: Bool, from original: (start: Date, end: Date, allDay: Bool)?, zone: TimeZone
+    ) {
+        let typeChanged = original?.allDay != allDay
+        if typeChanged { self.allDay = allDay }
+        if typeChanged || original?.start != start {
+            self.start = allDay ? Calendar.gregorian(zone).startOfDay(for: start) : start
+            if allDay || original?.allDay == true { startZone = zone }
+        }
+        if typeChanged || original?.end != end {
+            self.end = end
+            if allDay { startZone = zone }
+        }
+        keepEnd = self.start != nil && self.end == nil
+    }
+
     public var repeats: Bool { recurrence != nil || every != nil || days != nil || until != nil || count != nil }
+
+    func changesDay(of event: Event, in zone: TimeZone) -> Bool {
+        guard let start else { return false }
+        let display = displayZone ?? zone
+        return !Calendar.gregorian(display).isDate(event.start.instant(in: display), inSameDayAs: start)
+    }
 
     var movesTime: Bool { start != nil || end != nil || length != nil || allDay != nil || startZone != nil || endZone != nil }
 
@@ -66,6 +89,9 @@ public struct EventEdit: Sendable {
 
     func details(current: Event?, autoMeet: Bool = false) throws -> [String: JSON] {
         var fields: [String: JSON] = [:]
+        if let title { fields["summary"] = .string(title) }
+        if let location { fields["location"] = location.isEmpty ? .null : .string(location) }
+        if let description { fields["description"] = description.isEmpty ? .null : .string(description) }
         if let allowed = guestsCanModify { fields["guestsCanModify"] = .bool(allowed) }
         if let allowed = guestsCanInviteOthers { fields["guestsCanInviteOthers"] = .bool(allowed) }
         if let allowed = guestsCanSeeOtherGuests { fields["guestsCanSeeOtherGuests"] = .bool(allowed) }
@@ -178,7 +204,18 @@ public struct EventEdit: Sendable {
             let day: Set<Calendar.Component> = [.year, .month, .day]
             return (.day(calendar.dateComponents(day, from: start)), .day(calendar.dateComponents(day, from: end)), recurrence)
         }
-        return (.moment(start, zone: startZone.identifier), .moment(end, zone: endZone.identifier), recurrence)
+        let startsRepeating = rules.isEmpty && recurrence?.isEmpty == false
+        func moment(_ date: Date, zone: TimeZone, original: Event.Time?, explicitZone: TimeZone?) -> Event.Time {
+            if let original, !original.isDay, original.instant(in: zone) == date, explicitZone == nil,
+                original.zone != nil || !startsRepeating {
+                return original
+            }
+            return .moment(date, zone: zone.identifier)
+        }
+        return (
+            moment(start, zone: startZone, original: current?.start, explicitZone: edit.startZone),
+            moment(end, zone: endZone, original: current?.end, explicitZone: edit.endZone), recurrence
+        )
     }
 
     private static func driveID(_ url: String) -> String {

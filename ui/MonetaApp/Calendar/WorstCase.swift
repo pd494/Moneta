@@ -3,6 +3,7 @@ import Foundation
 import Moneta
 
 func fixtureCalendars(_ data: String) -> LoadedCalendars {
+    if data == "card" { return loadedCalendars(CardFixture.calendars, CardFixture.events) }
     let sunday = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 4))!
     let (timed, allDay): ([Int: [(String, Double, Double, String)]], [[String: Any]]) = switch data {
     case "empty": ([:], [])
@@ -34,11 +35,14 @@ func fixtureCalendars(_ data: String) -> LoadedCalendars {
             ])
         }
     }
-    let json: [String: Any] = [
-        "calendars": [["id": "fixture", "summary": "Fixture", "selected": true, "accessRole": "owner"]],
-        "items": ["fixture": items.map { $0.merging(["calendar": "fixture"]) { $1 } }],
-    ]
-    return try! JSONDecoder().decode(LoadedCalendars.self, from: JSONSerialization.data(withJSONObject: json))
+    return loadedCalendars(
+        [["id": "fixture", "summary": "Fixture", "selected": true, "accessRole": "owner"]],
+        items.map { $0.merging(["calendar": "fixture"]) { $1 } })
+}
+
+private func loadedCalendars(_ calendars: [[String: Any]], _ events: [[String: Any]]) -> LoadedCalendars {
+    let items = Dictionary(grouping: events) { $0["calendar"] as! String }
+    return try! JSONDecoder().decode(LoadedCalendars.self, from: JSONSerialization.data(withJSONObject: ["calendars": calendars, "items": items]))
 }
 
 private let blue = "#5496EE"

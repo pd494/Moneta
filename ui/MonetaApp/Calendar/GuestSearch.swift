@@ -3,41 +3,263 @@ import SwiftUI
 
 struct GuestSearch: View {
     private static let limit = 6
+    private static let faces = 5
+    private static let faceSize: CGFloat = 28
+    private static let chevronRoom: CGFloat = 32
 
     @Binding var guests: [EventForm.Guest]
+    @Binding var query: String
+    let attendees: [Event.Attendee]
     let accent: Color
+    let editable: Bool
+    let expanded: Bool
+    let room: CGFloat
     var focus: FocusState<EventEditor.Field?>.Binding
-    @State private var query = ""
-    @State private var people: [EventForm.Guest] = []
+    let toggle: () -> Void
+    @State private var position = ScrollPosition(edge: .top)
+    @State private var moreBelow = false
+    @Namespace private var circles
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            InlineField(text: $query, prompt: "Name or email", accent: accent, focus: focus, field: .guests)
-                .keyboardType(.emailAddress)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.return)
-                .onSubmit(submit)
-            if guests.isEmpty && matches.isEmpty && invite == nil {
-                Text("Type an email to invite someone new.")
-                    .font(.allo(13, weight: 500))
-                    .foregroundStyle(Color.soft)
-            } else {
-                Flow(spacing: 7) {
-                    ForEach(guests, id: \.email) { guest in
-                        Chip(guest.name, on: true, accent: accent) { guests.removeAll { $0.email == guest.email } }
-                    }
-                    if let invite {
-                        Chip("Invite \(invite)", accent: accent) { add(EventForm.Guest(email: invite, name: invite)) }
-                    }
-                    ForEach(matches, id: \.email) { guest in
-                        Chip(guest.name, accent: accent) { add(guest) }
+        let motion: Animation? = reduceMotion ? nil : .snappy(duration: 0.22)
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topLeading) {
+                if editable && (expanded || focus.wrappedValue == .guests) {
+                    searchLine
+                        .opacity(expanded ? 1 : 0.02)
+                }
+                if !(editable && expanded) { summaryLine }
+            }
+            .overlay(alignment: .topTrailing) {
+                if !guests.isEmpty && !alone { chevron }
+            }
+            if listed {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if editable { results }
+                        ForEach(guests, id: \.email) { guest in
+                            row(guest)
+                                .padding(.leading, 42)
+                                .padding(.trailing, 2)
+                        }
                     }
                 }
+                .scrollPosition($position)
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .tracksMoreBelow($moreBelow)
+                .frame(maxHeight: room)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, -8)
+                .transition(.opacity)
             }
         }
-        .onAppear { people = Self.known() }
+        .overlay(alignment: .topLeading) { faces.mask { Rectangle().padding(.top, listed ? 40 : 0) } }
+        .overlay(alignment: .bottom) {
+            LinearGradient(colors: [.white.opacity(0), .white], startPoint: .top, endPoint: .bottom)
+                .frame(height: 36)
+                .opacity(listed && moreBelow ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .clipped()
+        .animation(motion, value: expanded)
+        .animation(motion, value: guests)
+        .animation(.easeOut(duration: 0.15), value: matches.map(\.email) + [invite ?? ""])
+        .onChange(of: query) { if !query.isEmpty { position.scrollTo(edge: .top) } }
+        .onChange(of: guests.count) { old, new in
+            guard new > old else { return }
+            Task { withAnimation(motion) { position.scrollTo(edge: .bottom) } }
+        }
+        .onAppear { contactBook.load() }
         .hotReload()
+    }
+
+    private var alone: Bool { !editable && guests.count == 1 }
+    private var listed: Bool { expanded && !alone }
+
+    private var faces: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            ForEach(Array(guests.enumerated()), id: \.element.email) { index, guest in
+                Face(guest: guest, size: Self.faceSize)
+                    .overlay { Circle().strokeBorder(.white, lineWidth: listed || guests.count == 1 ? 0 : 1.5) }
+                    .overlay(alignment: .bottomTrailing) { if listed || guests.count == 1 { mark(replies[guest.email.lowercased()]) } }
+                    .opacity(listed || index < Self.faces ? 1 : 0)
+                    .matchedGeometryEffect(id: guest.email, in: circles, properties: .position, isSource: false)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func slot(_ guest: EventForm.Guest) -> some View {
+        Color.clear
+            .frame(width: Self.faceSize, height: Self.faceSize)
+            .matchedGeometryEffect(id: guest.email, in: circles)
+    }
+
+    private var searchLine: some View {
+        Line(symbol: "person.2", tint: accent, tap: toggle) {
+            InlineField(text: $query, prompt: guests.isEmpty ? "Add people" : "Add more", accent: accent, focus: focus, field: .guests, autofocus: guests.isEmpty || focus.wrappedValue != nil)
+                .lineLimit(1)
+                .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .submitLabel(.return)
+                .onReturn(in: $query) { _ in submit() }
+                .padding(.trailing, guests.isEmpty ? 0 : Self.chevronRoom)
+        }
+        .transition(.opacity)
+    }
+
+    private var summaryLine: some View {
+        Button(action: toggle) {
+            Line(symbol: "person.2", tint: listed ? accent : .soft) {
+                summary
+                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                    .padding(.trailing, guests.isEmpty ? 0 : Self.chevronRoom)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .allowsHitTesting(!alone)
+        .accessibilityLabel(label)
+        .transition(.opacity)
+    }
+
+    @ViewBuilder private var summary: some View {
+        if guests.isEmpty {
+            Text("Add people")
+                .font(.row)
+                .foregroundStyle(Color.hint)
+        } else if listed {
+            Text(label)
+                .font(.rowValue)
+                .foregroundStyle(Color.cardInk)
+        } else if guests.count == 1 {
+            HStack(spacing: 10) {
+                slot(guests[0])
+                Text(contactBook.name(of: guests[0]))
+                    .font(.rowValue)
+                    .foregroundStyle(Color.cardInk)
+                    .lineLimit(1)
+                    .matchedGeometryEffect(id: "name \(guests[0].email)", in: circles, properties: .position, anchor: .leading)
+            }
+            .padding(.vertical, -2)
+        } else {
+            HStack(spacing: 8) {
+                HStack(spacing: -8) { ForEach(guests.prefix(Self.faces), id: \.email, content: slot) }
+                if guests.count > Self.faces {
+                    Text("+\(guests.count - Self.faces)")
+                        .font(.allo(13, weight: 600, digits: true))
+                        .foregroundStyle(Color.muted)
+                }
+            }
+            .padding(.vertical, -2)
+        }
+    }
+
+    private var label: String {
+        switch guests.count {
+        case 0: "Add people"
+        case 1: "1 guest, \(contactBook.name(of: guests[0]))"
+        default: "\(guests.count) guests"
+        }
+    }
+
+    private var chevron: some View {
+        Button(action: toggle) {
+            Chevron(open: expanded, accent: accent)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .frame(width: 24, height: 24)
+        .padding(.top, 8)
+        .padding(.trailing, 6)
+        .accessibilityLabel("Hide guests")
+        .accessibilityHidden(!(expanded && editable))
+    }
+
+    @ViewBuilder private var results: some View {
+        Group {
+            if let invite {
+                let guest = EventForm.Guest(email: invite, name: invite)
+                OptionRow(title: "Add \(invite)") {
+                    Image(systemName: "plus.circle.fill").font(.system(size: 20)).foregroundStyle(Color.soft)
+                } action: { add(guest) }
+            }
+            ForEach(matches, id: \.email) { guest in
+                OptionRow(title: guest.name, detail: guest.name == guest.email ? nil : guest.email) { Face(guest: guest, size: 24) } action: { add(guest) }
+            }
+        }
+        .padding(.leading, 36)
+        .transition(.opacity)
+    }
+
+    private func row(_ guest: EventForm.Guest) -> some View {
+        let name = contactBook.name(of: guest)
+        let reply = replies[guest.email.lowercased()]
+        return HStack(spacing: 8) {
+            HStack(spacing: 10) {
+                slot(guest)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name)
+                        .font(.rowValue)
+                        .foregroundStyle(Color.cardInk)
+                        .matchedGeometryEffect(id: "name \(guest.email)", in: circles, properties: .position, anchor: .leading)
+                    if let reply {
+                        Text(words(reply))
+                            .font(.allo(13, weight: 400))
+                            .foregroundStyle(Color.muted)
+                    }
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityElement(children: .combine)
+            if editable {
+                Button { guests.removeAll { $0.email == guest.email } } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Color.hint)
+                        .frame(width: 32, height: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("Remove \(name)")
+            }
+        }
+        .frame(minHeight: 44)
+    }
+
+    @ViewBuilder private func mark(_ reply: Event.Response?) -> some View {
+        if reply == .accepted || reply == .declined {
+            Image(systemName: reply == .accepted ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Color.white, reply == .accepted ? Color.green : Color.red)
+                .padding(1)
+                .background(.white, in: .circle)
+                .offset(x: 3, y: 2)
+        }
+    }
+
+    private func words(_ reply: Event.Response) -> String {
+        switch reply {
+        case .accepted: "Going"
+        case .tentative: "Maybe"
+        case .declined: "Declined"
+        case .needsAction: "Waiting for reply"
+        }
+    }
+
+    private var replies: [String: Event.Response] {
+        Dictionary(attendees.map { ($0.email.lowercased(), $0.responseStatus ?? .needsAction) }) { first, _ in first }
+    }
+
+    private var people: [EventForm.Guest] {
+        var seen = Set<String>()
+        return (Self.known() + contactBook.people).filter { seen.insert($0.email).inserted }
     }
 
     private var typed: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -47,15 +269,16 @@ struct GuestSearch: View {
     }
 
     private var matches: [EventForm.Guest] {
+        guard !typed.isEmpty else { return [] }
         let taken = Set(guests.map(\.email))
-        return Array(people.filter { !taken.contains($0.email) && (typed.isEmpty || $0.name.lowercased().contains(typed) || $0.email.contains(typed)) }.prefix(Self.limit))
+        return Array(people.filter { !taken.contains($0.email) && ($0.name.lowercased().contains(typed) || $0.email.contains(typed)) }.prefix(Self.limit))
     }
 
     private func submit() {
         if typed.contains("@"), !guests.contains(where: { $0.email == typed }) {
             add(people.first { $0.email == typed } ?? EventForm.Guest(email: typed, name: typed))
         }
-        focus.wrappedValue = .guests
+        Task { focus.wrappedValue = .guests }
     }
 
     private func add(_ guest: EventForm.Guest) {
@@ -74,6 +297,6 @@ struct GuestSearch: View {
                 seen[email] = (EventForm.Guest(email: email, name: name), (seen[email]?.count ?? 0) + 1)
             }
         }
-        return seen.values.sorted { $0.count > $1.count }.map(\.guest)
+        return seen.values.sorted { ($1.count, $0.guest.email) < ($0.count, $1.guest.email) }.map(\.guest)
     }
 }

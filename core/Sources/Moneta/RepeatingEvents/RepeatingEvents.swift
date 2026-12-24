@@ -21,7 +21,76 @@ struct SeriesSplit {
     let exceptions: [Exception]
     let edit: EventEdit
 
-    func fields(for exception: Exception, on newSeries: Event, changed: Set<String>, zone: TimeZone) -> [String: JSON] {
+    init(
+        series: Event, at slot: Date, instanceID: String, in zone: TimeZone, edit: EventEdit?,
+        raw rawMaster: [String: JSON], stored: [(event: Event, raw: [String: JSON])]
+    ) throws {
+        var cancelled: [Date] = []
+        var seeded: [String: JSON] = [:]
+        var exceptions: [SeriesSplit.Exception] = []
+        var detached: Event?
+        let duration = series.duration(in: zone)
+        for (item, raw) in stored {
+            guard let original = item.originalStartTime?.instant(in: zone), original >= slot else { continue }
+            if item.status == "cancelled" {
+                cancelled.append(original)
+                continue
+            }
+            let fields = RepeatingEvents.overrides(of: raw, from: rawMaster)
+            let moved = item.start.instant(in: zone) != original || item.start.isDay != series.start.isDay
+            let startDiverged = moved || item.start.zone != series.start.zone
+            let endDiverged = item.duration(in: zone) != duration || item.end.zone != series.end.zone
+            if item.id == instanceID {
+                seeded = fields
+                detached = item
+                continue
+            }
+            if slot > series.start.instant(in: zone), !fields.isEmpty || startDiverged || endDiverged {
+                exceptions.append(.init(slot: original, item: item, fields: fields, startDiverged: startDiverged, endDiverged: endDiverged))
+            }
+        }
+
+        var changes = edit ?? EventEdit()
+        if let detached, edit != nil {
+            changes.inheritTime(from: detached, slot: slot, series: series, in: zone)
+        }
+        let placement = Placement(start: series.start.instant(in: zone), zone: zone, allDay: series.start.isDay)
+        let rules = try RepeatRules(lines: series.recurrence ?? [], placement: placement).split(at: slot, cancelled: cancelled, moving: changes.start != nil)
+        changes.count = changes.count.map { $0 + rules.skippedCount }
+        self.series = series
+        earlierRules = rules.earlier
+        raw = rawMaster.merging(seeded) { _, override in override }
+        var base = seeded.isEmpty ? series : try Event(raw)
+        base.calendar = series.calendar
+        draft = base.starting(at: rules.start, in: zone, rules: rules.following)
+        self.edit = changes
+        self.seeded = seeded
+        self.exceptions = exceptions.sorted { $0.slot < $1.slot }
+    }
+
+    var earlier: Event? {
+        guard let earlierRules else { return nil }
+        var earlier = series
+        earlier.recurrence = earlierRules
+        return earlier
+    }
+
+    func retained(on series: Event, changed: Set<String>, zone: TimeZone) throws -> [Date: [String: JSON]] {
+        guard let last = exceptions.last, let rules = series.recurrence, !rules.isEmpty else { return [:] }
+        let placement = Placement(start: series.start.instant(in: zone), zone: zone, allDay: series.start.isDay)
+        var slots = RepeatRules(lines: rules, placement: placement).occurrences(through: last.slot)
+        slots.subtract(RepeatRules.dateLines("EXDATE", in: rules, zone: zone))
+
+        var pending: [Date: [String: JSON]] = [:]
+        for exception in exceptions where slots.contains(exception.slot) {
+            guard exception.item.originalStartTime?.isDay == placement.allDay else { continue }
+            guard pending[exception.slot] == nil else { throw HTTPError(409, "ambiguous exception") }
+            pending[exception.slot] = fields(for: exception, on: series, changed: changed, zone: zone)
+        }
+        return pending
+    }
+
+    private func fields(for exception: Exception, on newSeries: Event, changed: Set<String>, zone: TimeZone) -> [String: JSON] {
         var fields = exception.fields.filter { !changed.contains($0.key) }
         guard edit.start == nil, edit.allDay == nil, edit.startZone == nil else { return fields }
 
@@ -114,19 +183,20 @@ struct RepeatingEvents {
         let (body, changed) = try await newSeriesFields(for: split, startingAt: instance)
         try await setRecurrence(earlierRules, of: split.series, in: calendar, notify: edit.notify)
 
-        var clone: Event?
+        var cloneID = split.edit.id
         do {
             let series = try await events.call("POST", destination, body: .object(body), write: true, notify: edit.notify)
-            clone = series
+            cloneID = series.id
             try await copyExceptions(from: split, to: series, in: destination, changed: changed)
             return series
         } catch {
             var failure = error
-            if let clone {
+            if let cloneID {
                 do {
-                    try await events.removeEventResource(clone, in: destination, notify: edit.notify)
+                    try await events.removeEventResource(cloneID, in: destination, notify: edit.notify)
+                } catch where Events.gone(error) {
                 } catch {
-                    failure = savedError(failure, "Could not delete clone \(clone.id) in \(destination): \(error.localizedDescription)")
+                    failure = savedError(failure, "Could not delete clone \(cloneID) in \(destination): \(error.localizedDescription)")
                 }
             }
             do {
@@ -146,7 +216,6 @@ struct RepeatingEvents {
         let start = draft.start.wire
         let end = draft.end.wire
         var body = Self.clonedMaster(split.raw, start: start, end: end, recurrence: try JSON(draft.recurrence))
-        body.merge(split.seeded) { _, new in new }
         body.merge(changes) { _, new in new }
         if let guests = Events.guestMembership(changes["attendees"]) { body["attendees"] = guests }
         if let id = split.edit.id { body["id"] = .string(id) }
@@ -158,20 +227,9 @@ struct RepeatingEvents {
     }
 
     private func copyExceptions(from split: SeriesSplit, to series: Event, in calendar: String, changed: Set<String>) async throws {
-        guard let first = split.exceptions.first, let last = split.exceptions.last,
-              let rules = series.recurrence, !rules.isEmpty else { return }
-
+        guard let first = split.exceptions.first, let last = split.exceptions.last else { return }
         let zone = try await events.zone(of: series.start)
-        let placement = Placement(start: series.start.instant(in: zone), zone: zone, allDay: series.start.isDay)
-        var slots = RepeatRules(lines: rules, placement: placement).occurrences(through: last.slot)
-        slots.subtract(RepeatRules.dateLines("EXDATE", in: rules, zone: zone))
-
-        var pending: [Date: SeriesSplit.Exception] = [:]
-        for exception in split.exceptions where slots.contains(exception.slot) {
-            guard exception.item.originalStartTime?.isDay == placement.allDay else { continue }
-            guard pending[exception.slot] == nil else { throw HTTPError(409, "ambiguous exception") }
-            pending[exception.slot] = exception
-        }
+        var pending = try split.retained(on: series, changed: changed, zone: zone)
         guard !pending.isEmpty else { return }
 
         let local = Calendar.gregorian(zone)
@@ -180,8 +238,7 @@ struct RepeatingEvents {
         let targets = try await instances(of: series.id, in: calendar, from: from, to: to)
         for target in targets where target.status != "cancelled" {
             let slot = target.originalStartTime ?? target.start
-            guard slot.isDay == placement.allDay, let exception = pending.removeValue(forKey: slot.instant(in: zone)) else { continue }
-            let fields = split.fields(for: exception, on: series, changed: changed, zone: zone)
+            guard slot.isDay == series.start.isDay, let fields = pending.removeValue(forKey: slot.instant(in: zone)) else { continue }
             if !fields.isEmpty {
                 _ = try await events.update(target.id, in: calendar, fields: fields, notify: split.edit.notify)
             }
@@ -197,8 +254,19 @@ struct RepeatingEvents {
         let slot = (instance.originalStartTime ?? instance.start).instant(in: zone)
         let seriesStart = series.start.instant(in: zone)
         var edit = edit
+        let displayed = instance.start.instant(in: zone)
+        if edit.start == nil, let end = edit.end, let endZone = edit.startZone, instance.start.isDay, edit.allDay != false {
+            let days = Calendar.gregorian(endZone).days(from: instance.start.instant(in: endZone), to: end)
+            edit.end = Calendar.gregorian(zone).adding(days: days, to: displayed)
+            edit.startZone = nil
+        }
+        let draggedStart = edit.start ?? displayed
+        if let start = edit.start, start != displayed, !instance.start.isDay, edit.allDay != true,
+            edit.startZone == nil, !edit.changesDay(of: instance, in: zone) {
+            let calendar = Calendar.gregorian(zone)
+            edit.start = calendar.adding(days: calendar.days(from: start, to: slot), to: start)
+        }
         if let start = edit.start { edit.anchor = start }
-        let draggedStart = edit.start ?? instance.start.instant(in: zone)
         edit.start = edit.start.map { RepeatRules.shifted(seriesStart, from: slot, in: zone, to: $0, in: edit.startZone ?? zone) }
         if let end = edit.end {
             let baseStart = edit.start ?? seriesStart
@@ -251,45 +319,9 @@ struct RepeatingEvents {
         var series = try Event(rawMaster)
         series.calendar = calendar
         let zone = try await events.zone(of: series.start)
-        let at = slot.instant(in: zone)
-        let start = series.start.instant(in: zone)
-        let placement = Placement(start: start, zone: zone, allDay: series.start.isDay)
-        guard slot.isDay == placement.allDay else { throw HTTPError(410, "invalid occurrence type") }
-
-        var cancelled: [Date] = []
-        var seeded: [String: JSON] = [:]
-        var exceptions: [SeriesSplit.Exception] = []
-        var changes = edit ?? EventEdit()
-        let duration = series.duration(in: zone)
+        guard slot.isDay == series.start.isDay else { throw HTTPError(410, "invalid occurrence type") }
         let stored = edit == nil ? [] : try await self.exceptions(of: series, in: calendar)
-        for (item, raw) in stored {
-            let original = item.originalStartTime!.instant(in: zone)
-            guard original >= at else { continue }
-            if item.status == "cancelled" {
-                cancelled.append(original)
-                continue
-            }
-            let fields = Self.overrides(of: raw, from: rawMaster)
-            let moved = item.start.instant(in: zone) != original || item.start.isDay != series.start.isDay
-            let startDiverged = moved || item.start.zone != series.start.zone
-            let endDiverged = item.duration(in: zone) != duration || item.end.zone != series.end.zone
-            if item.id == instance.id {
-                seeded = fields
-                if startDiverged || endDiverged {
-                    changes.inheritTime(from: item, slot: original, series: series, in: zone)
-                }
-                continue
-            }
-            if at > start, !fields.isEmpty || startDiverged || endDiverged {
-                exceptions.append(.init(slot: original, item: item, fields: fields, startDiverged: startDiverged, endDiverged: endDiverged))
-            }
-        }
-
-        let rules = try RepeatRules(lines: series.recurrence ?? [], placement: placement).split(at: at, cancelled: cancelled, moving: changes.start != nil)
-        let draft = series.starting(at: rules.start, in: zone, rules: rules.following)
-        changes.count = changes.count.map { $0 + rules.skippedCount }
-        exceptions.sort { $0.slot < $1.slot }
-        return SeriesSplit(series: series, earlierRules: rules.earlier, draft: draft, raw: rawMaster, seeded: seeded, exceptions: exceptions, edit: changes)
+        return try SeriesSplit(series: series, at: slot.instant(in: zone), instanceID: instance.id, in: zone, edit: edit, raw: rawMaster, stored: stored)
     }
 
     func exceptions(of series: Event, in calendar: String) async throws -> [(event: Event, raw: [String: JSON])] {

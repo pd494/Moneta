@@ -2,7 +2,6 @@ import SwiftUI
 
 struct NewEventBlock: View {
     static let overshoot = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.34, y: 1.56), endControlPoint: UnitPoint(x: 0.64, y: 1))
-    static let lift: CGFloat = 1.04
 
     let title: String
     let tone: Tone
@@ -14,6 +13,12 @@ struct NewEventBlock: View {
     @State private var popped = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var name: String { title.isEmpty ? "New event" : title }
+    private var points: CGFloat { chip ? 11 : 10.5 }
+    private var rows: [String] {
+        chip ? [name] : EventPill.rows(name, in: size.width - 10.5 - EventPill.narrowTrail, font: .allo(points, weight: 650)).map(\.text)
+    }
+
     var body: some View {
         let color = tone.faint
         let still = reduceMotion
@@ -23,13 +28,15 @@ struct NewEventBlock: View {
                 .frame(width: 2.5)
                 .padding(.vertical, 4)
                 .padding(.leading, 4)
-            Text(title.isEmpty ? "New event" : title)
-                .font(.allo(chip ? 11 : 10.5, weight: 650))
-                .foregroundStyle(saved ? tone.ink : .white)
-                .lineLimit(chip ? 1 : nil)
-                .padding(chip ? 0 : 4)
-                .padding(.leading, chip ? 5 : 0)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: chip ? .leading : .topLeading)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { Text($1).lineLimit(1) }
+            }
+            .font(.allo(points, weight: 650))
+            .foregroundStyle(saved ? tone.ink : .white)
+            .padding(.vertical, chip ? 0 : 4)
+            .padding(.leading, chip ? 5 : 4)
+            .padding(.trailing, chip ? 0 : EventPill.narrowTrail)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: chip ? .leading : .topLeading)
         }
         .frame(width: size.width, height: size.height)
         .background(saved ? tone.block : color, in: .rect(cornerRadius: chip ? 6 : 9, style: .continuous))
@@ -41,12 +48,12 @@ struct NewEventBlock: View {
         .clipShape(.rect(cornerRadius: chip ? 6 : 9, style: .continuous))
         .shadow(color: color.opacity(saved ? 0 : lifted ? 0.45 : 0.33), radius: lifted ? 14 : 9, y: lifted ? 10 : 6)
         .animation(.easeOut(duration: 0.3), value: saved)
-        .scaleEffect(lifted && !reduceMotion ? Self.lift : 1)
+        .scaleEffect(lifted && !reduceMotion ? TimeGrid.lift : 1)
         .animation(lifted ? .timingCurve(0.34, 1.56, 0.64, 1, duration: 0.25) : nil, value: lifted)
         .keyframeAnimator(initialValue: 1.0, trigger: settles) { content, scale in
             content.scaleEffect(still ? 1 : scale)
         } keyframes: { _ in
-            MoveKeyframe(Self.lift)
+            MoveKeyframe(TimeGrid.lift)
             LinearKeyframe(0.97, duration: 0.225, timingCurve: Self.overshoot)
             LinearKeyframe(1, duration: 0.275, timingCurve: Self.overshoot)
         }
@@ -56,7 +63,7 @@ struct NewEventBlock: View {
             withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.6)) { popped = true }
         }
         .accessibilityElement()
-        .accessibilityLabel(title.isEmpty ? "New event" : title)
+        .accessibilityLabel(name)
         .hotReload()
     }
 }

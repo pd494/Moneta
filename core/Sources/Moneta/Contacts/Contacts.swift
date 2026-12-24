@@ -1,10 +1,10 @@
 import Foundation
 
-package struct Contact: Encodable {
-    package let person: String
-    package let name: String?
-    package let email: String
-    package let photo: URL?
+public struct Contact: Encodable, Sendable {
+    public let person: String
+    public let name: String?
+    public let email: String
+    public let photo: URL?
 }
 
 private struct Person: Decodable {
@@ -41,7 +41,7 @@ private struct Matches: Decodable {
     let people: [Person]?
 }
 
-package actor Contacts {
+public actor Contacts {
     private let google: Google
     private var warm = false
 
@@ -49,7 +49,7 @@ package actor Contacts {
         self.google = google
     }
 
-    package func search(_ text: String, photoSize: Int? = nil) async throws -> [Contact] {
+    public func search(_ text: String, photoSize: Int? = nil) async throws -> [Contact] {
         let mine = "people:searchContacts?sources=READ_SOURCE_TYPE_PROFILE&sources=READ_SOURCE_TYPE_CONTACT"
         let directory = "people:searchDirectoryPeople?sources=DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_CONTACT"
         if !warm {

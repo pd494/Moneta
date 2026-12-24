@@ -1,6 +1,9 @@
 import SwiftUI
 
 @MainActor extension Font {
+    static let row = allo(15, weight: 400)
+    static let rowValue = allo(15, weight: 600)
+
     static func allo(_ size: CGFloat, weight: CGFloat, digits: Bool = false) -> Font {
         Font(UIFont.allo(size, weight: weight, digits: digits) as CTFont)
     }
@@ -35,6 +38,8 @@ extension Color {
     }
 
     static let violet = Color(light: 0x6F63D9, dark: 0x4B3FA8)
+    static let free = Color(0x1E8E4E)
+    static let open = Color(0x2563EB)
     static let nowLine = Color(0xFF3B30)
     static let firstDay = Color.nowLine.opacity(0.15)
     static let cardInk = Color(0x1C1C1E)
@@ -42,10 +47,10 @@ extension Color {
     static let gridLine = Color(0xEEEEEE)
     static let muted = Color(light: 0x6E6E73, dark: 0x98989D)
     static let soft = Color(0x8E8E93)
-    static let violetWash = Color(0xF1F0FB)
-    static let hint = Color(0xB4B4B9)
+    static let hint = Color(0x9A9AA0)
     static let chipFill = Color(0xF1F1F5)
     static let chipInk = Color(0x3A3A3C)
+    static let moreFill = Color.soft.opacity(0.16)
     static let rowOff = Color(0xC2C2C8)
     static let grabber = Color(0xDCDCE0)
 }

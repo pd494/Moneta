@@ -2,7 +2,7 @@ public enum Role: String, Codable, Sendable {
     case none, freeBusyReader, reader, writer, owner
 }
 
-public struct Reminder: Codable, Sendable {
+public struct Reminder: Codable, Hashable, Sendable {
     public enum Method: String, Codable, Sendable {
         case popup, email
     }

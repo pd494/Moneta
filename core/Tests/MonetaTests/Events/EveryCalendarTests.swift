@@ -43,6 +43,110 @@ import Testing
         #expect(FakeServers.calls.filter { $0.contains("work/events") && $0.contains("pageToken") }.count == 2)
     }
 
+    @Test func patchOnlyIncludesChangedTimeFields() async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        FakeServers.reply = { request in
+            switch request.url!.path() {
+            case "/calendar/v3/users/me/settings/timezone": (200, #"{"id":"timezone","value":"America/New_York"}"#)
+            case "/calendar/v3/users/me/settings/defaultEventLength": (200, #"{"id":"defaultEventLength","value":"60"}"#)
+            default: FakeServers.backendReply(request)
+            }
+        }
+        var series = try event(timed("2027-01-04 09:00"), timed("2027-01-04 09:30"))
+        series.recurrence = ["RRULE:FREQ=DAILY"]
+        var resize = EventEdit()
+        resize.end = at("2027-01-04 10:00", newYork)
+        let duration = try await moneta.events.eventFields(of: resize, current: series)
+        #expect(Set(duration.keys) == ["end"])
+        var offsetOnly = try event(#"{"dateTime":"2027-01-04T09:00:00-05:00"}"#, #"{"dateTime":"2027-01-04T09:30:00-05:00"}"#)
+        let offsetResize = try await moneta.events.eventFields(of: resize, current: offsetOnly)
+        #expect(Set(offsetResize.keys) == ["end"])
+        var repeatEdit = EventEdit()
+        repeatEdit.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=MO"]
+        let pattern = try await moneta.events.eventFields(of: repeatEdit, current: series)
+        #expect(Set(pattern.keys) == ["recurrence"])
+        offsetOnly.recurrence = series.recurrence
+        let offsetPattern = try await moneta.events.eventFields(of: repeatEdit, current: offsetOnly)
+        #expect(Set(offsetPattern.keys) == ["recurrence"])
+        repeatEdit.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=TU"]
+        let moved = try await moneta.events.eventFields(of: repeatEdit, current: series)
+        #expect(Set(moved.keys) == ["start", "end", "recurrence"])
+    }
+
+    @Test func successiveWatchRegistrationsKeepAllAccessibleCalendars() async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        FakeServers.reply = { request in
+            switch request.url!.path() {
+            case "/calendar/v3/users/me/calendarList":
+                return (200, #"{"items":[{"id":"work","summary":"Work","selected":true},{"id":"home","summary":"Home","selected":false}]}"#)
+            case "/v1/accounts/a1/watch":
+                let ids = try? JSONDecoder().decode([String: [String]].self, from: Data(FakeServers.body(of: request).utf8))
+                #expect(ids?["calendars"] == ["work", "home"])
+                return (200, "{}")
+            default: return FakeServers.backendReply(request)
+            }
+        }
+        let updates = moneta.liveUpdates
+        try await updates.register()
+        try await updates.register()
+        #expect(FakeServers.calls.filter { $0.hasSuffix("/watch") }.count == 2)
+    }
+
+    @MainActor @Test func navigationCoalescesAndForegroundResubscribesAfterDisconnect() async throws {
+        let updates = CalendarRefresh()
+        var refreshes = 0
+        var subscriptions = 0
+        for round in 0..<2 {
+            try await updates.watch(subscribe: { receive, retry in
+                subscriptions += 1
+                #expect(refreshes == round * 2 + 1)
+                try await receive(["type": .string("calendarsDirty")])
+                #expect(refreshes == round * 2 + 2)
+                let now = ContinuousClock.now
+                #expect(!updates.needsRefresh(at: now))
+                #expect(updates.needsRefresh(at: now + .seconds(60)))
+                #expect(!updates.needsRefresh(at: now + .seconds(61)))
+                retry(URLError(.networkConnectionLost), .seconds(1))
+                #expect(updates.needsRefresh(at: now + .seconds(62)))
+                #expect(!updates.needsRefresh(at: now + .seconds(63)))
+            }) {
+                refreshes += 1
+            }
+        }
+        #expect(subscriptions == 2)
+    }
+
+    @MainActor @Test func foregroundRefreshReplacesCachedEventsBeforeAnySocketNotice() async throws {
+        FakeServers.reply = { request in
+            switch request.url!.path() {
+            case "/calendar/v3/users/me/calendarList": (200, #"{"items":[{"id":"work","summary":"Work"}]}"#)
+            case "/calendar/v3/colors": (200, #"{"calendar":{},"event":{}}"#)
+            case "/calendar/v3/calendars/work/events": (200, #"{"items":[{"id":"monthly","start":{"date":"2027-01-31"},"end":{"date":"2027-02-01"},"recurrence":["RRULE:FREQ=MONTHLY;BYMONTHDAY=31"]}]}"#)
+            default: FakeServers.backendReply(request)
+            }
+        }
+        var cached = LoadedCalendars()
+        cached.add(.events([try decode(Event.self, day("old"))], calendar: "work"))
+        do {
+            try await CalendarRefresh().watch(moneta.events) {
+                cached = try await self.load(into: cached)
+                throw CancellationError()
+            }
+        } catch is CancellationError {}
+        #expect(cached.events.map(\.id) == ["monthly"])
+        let occurrences = Occurrences(cached.events, zone: newYork)
+        let march = DateInterval(start: at("2027-03-01", newYork), end: at("2027-04-01", newYork))
+        #expect(occurrences.occurrences(in: march).map(\.start) == [at("2027-03-31", newYork)])
+    }
+
     @Test func anEmptyCalendarListDropsEveryCachedCalendar() async throws {
         FakeServers.reply = { request in
             switch request.url!.path() {

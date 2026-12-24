@@ -1,5 +1,6 @@
 import Foundation
 
+private let watchLimit = 200
 private let heartbeat = Duration.seconds(20)
 private let resyncEvery = Duration.seconds(300)
 private let firstBackoff = Duration.seconds(1)
@@ -14,12 +15,16 @@ package struct LiveUpdates: Sendable {
             let type = notice["type"]?.string
             guard ["hello", "resync", "calendarsDirty"].contains(type) else { return }
             if type == "hello" || notice["calendars"]?.string == "list" {
-                let ids = try await calendars.list().filter { $0.selected == true }.map { JSON.string($0.id) }
-                guard let account = try await backend.accounts().first(where: { $0.kind == .google }) else { throw HTTPError(404, "no Google account is linked") }
-                _ = try await backend.request("POST", "v1/accounts/\(account.id)/watch", body: ["calendars": .array(ids)], as: JSON.self)
+                try await register()
             }
             try await refresh(notice)
         }
+    }
+
+    func register() async throws {
+        let ids = try await calendars.list().filter { $0.accessRole != .freeBusyReader }.prefix(watchLimit).map { JSON.string($0.id) }
+        guard let account = try await backend.accounts().first(where: { $0.kind == .google }) else { throw HTTPError(404, "no Google account is linked") }
+        _ = try await backend.request("POST", "v1/accounts/\(account.id)/watch", body: ["calendars": .array(ids)], as: JSON.self)
     }
 
     static func reconnects(after error: any Error) -> Bool {

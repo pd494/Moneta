@@ -156,8 +156,7 @@ struct TimeGrid: View {
                 }
             }
             AllDayRow(bars: bars, width: width, height: lane,
-                      collapsed: collapsed, less: folds && allDayOpen && single, toggle: toggle,
-                      more: { day in if single { toggle() } else { open(dates[day], nil) } }, centered: !single)
+                      collapsed: collapsed, less: folds && allDayOpen && single, toggle: toggle, narrow: !single)
                 .frame(minHeight: lane, alignment: .top)
                 .overlay(alignment: .topLeading) {
                     liftedBar(width: width, height: lane, dates: dates)
@@ -242,20 +241,20 @@ struct TimeGrid: View {
     }
 
     @ViewBuilder private var liftedBlock: some View {
-        if let drag, !drag.bar, drag.row != nil {
+        if let drag, !drag.bar, let row = drag.row {
             let days = shown.indices.filter { day in
                 let next = Calendar.current.date(byAdding: .day, value: 1, to: shown[day])!
                 return drag.start < next && (drag.end > shown[day] || drag.start >= shown[day])
             }
-            ForEach(days, id: \.self) { day in liftedPiece(drag, day: day, first: day == days.first, last: day == days.last) }
+            ForEach(days, id: \.self) { day in liftedPiece(drag, of: row, day: day, first: day == days.first, last: day == days.last) }
         }
     }
 
-    private func liftedPiece(_ drag: GridDrag, day: Int, first: Bool, last: Bool) -> some View {
-        let top = hours(drag.start, in: shown[day])
-        let height = max((max(hours(drag.end, in: shown[day]), top) - top) * scaled - 2 * GridPage.gap, GridPage.shortest)
+    private func liftedPiece(_ drag: GridDrag, of row: CalendarEvent, day: Int, first: Bool, last: Bool) -> some View {
+        let top = GridPage.hours(drag.start, in: shown[day])
+        let height = max((max(GridPage.hours(drag.end, in: shown[day]), top) - top) * scaled - 2 * GridPage.gap, GridPage.shortest)
         let width = max(0, inner * drag.width - 2)
-        let event = CalendarEvent(id: drag.row?.id ?? "", title: drag.row?.title ?? "", start: drag.start, end: drag.end, tone: drag.tone)
+        let event = CalendarEvent(id: row.id, title: row.title, start: drag.start, end: drag.end, tone: row.tone)
         let shadow = drag.lifted ? Self.liftedShadow : Self.restingShadow
         return EventPill(title: event.label, tone: event.tone, detail: event.duration, size: CGSize(width: width, height: height))
             .scaleEffect(drag.lifted ? Self.lift : 1)
@@ -272,15 +271,15 @@ struct TimeGrid: View {
             .animation(Self.snap, value: drag.start)
             .animation(Self.snap, value: drag.end)
             .animation(Self.snap, value: drag.lifted)
-            .transition(.asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: drag.row == nil ? .scale(scale: 0.9).combined(with: .opacity) : .identity))
-            .accessibilityLabel(drag.row == nil ? "New event" : event.label)
+            .transition(.asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: .identity))
+            .accessibilityLabel(event.label)
     }
 
     @ViewBuilder private var sketchLayer: some View {
         if let sketch = eventStore.sketch, !sketch.allDay, eventStore.opened?.new != false,
            let day = shown.firstIndex(where: { Calendar.current.isDate($0, inSameDayAs: sketch.start) }) {
-            let top = hours(sketch.start, in: shown[day])
-            let bottom = max(hours(sketch.end, in: shown[day]), top)
+            let top = GridPage.hours(sketch.start, in: shown[day])
+            let bottom = max(GridPage.hours(sketch.end, in: shown[day]), top)
             let left = gutter + CGFloat(day) * column
             let lifted = resizing != nil || drag != nil && drag?.row == nil
             NewEventBlock(title: sketch.title, tone: sketch.tone,
@@ -314,7 +313,7 @@ struct TimeGrid: View {
             .onChanged { value in
                 guard let sketch = eventStore.sketch else { return }
                 if resizing == nil {
-                    let top = hours(sketch.start, in: day) * scaled, bottom = hours(sketch.end, in: day) * scaled
+                    let top = GridPage.hours(sketch.start, in: day) * scaled, bottom = GridPage.hours(sketch.end, in: day) * scaled
                     let y = value.startLocation.y
                     let toEnd = abs(y - bottom), toStart = abs(y - top)
                     guard min(toEnd, toStart) <= Self.grip else { return }
@@ -530,10 +529,7 @@ struct TimeGrid: View {
     }
 
     private func release() {
-        paging?.task.cancel()
-        paging = nil
-        climbing?.cancel()
-        climbing = nil
+        stopMoving()
         guard var dropped = drag, dropped.landing == nil else { return }
         guard let row = dropped.row else {
             drag = nil
@@ -592,14 +588,18 @@ struct TimeGrid: View {
         eventStore.open(row)
     }
 
-    private func clear() {
-        if let drag, drag.row == nil, eventStore.opened == nil {
-            eventStore.sketch = nil
-        }
+    private func stopMoving() {
         paging?.task.cancel()
         paging = nil
         climbing?.cancel()
         climbing = nil
+    }
+
+    private func clear() {
+        if let drag, drag.row == nil, eventStore.opened == nil {
+            eventStore.sketch = nil
+        }
+        stopMoving()
         drag = nil
         eventStore.lifted = nil
     }
@@ -624,10 +624,10 @@ private struct GridDrag {
     var selected = false
     var landing: Int?
 
-    @MainActor var tone: Tone { row?.tone ?? Tone(hex: eventStore.home?.backgroundColor) }
+    @MainActor var tone: Tone { row?.tone ?? eventStore.homeTone }
 
     init(row: CalendarEvent? = nil, rule: EventDrag, origin: CGPoint, left: Double = 0, width: Double = 1,
-         bar: Bool = false, lane: Int = 0, grab: Int = 0, landing: Int? = nil) {
+         bar: Bool = false, lane: Int = 0, grab: Int = 0) {
         self.row = row
         self.rule = rule
         self.origin = origin
@@ -639,224 +639,5 @@ private struct GridDrag {
         self.bar = bar
         self.lane = lane
         self.grab = grab
-        self.landing = landing
     }
-}
-
-struct LongPress: UIGestureRecognizerRepresentable {
-    static let press = 0.26
-
-    var enabled = true
-    let changed: (UIGestureRecognizer.State, CGPoint) -> Void
-
-    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
-        let hold = UILongPressGestureRecognizer()
-        hold.minimumPressDuration = Self.press
-        return hold
-    }
-
-    func updateUIGestureRecognizer(_ recognizer: UILongPressGestureRecognizer, context: Context) {
-        recognizer.isEnabled = enabled
-    }
-
-    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
-        changed(recognizer.state, context.converter.localLocation)
-    }
-}
-
-private struct GridPages: View {
-    let pages: ClosedRange<Int>
-    let step: Int
-    let scaled: CGFloat
-    let open: (Date, Double?) -> Void
-
-    var body: some View {
-        LazyHStack(spacing: 0) {
-            ForEach(pages, id: \.self) { page in
-                GridPage(page: page, step: step, scaled: scaled, open: open)
-                    .padding(.leading, TimeGrid.overhang)
-                    .containerRelativeFrame(.horizontal)
-            }
-        }
-        .scrollTargetLayout()
-    }
-}
-
-private struct GridPage: View {
-    private static let nowDot: CGFloat = 10
-    static let shortest: CGFloat = 15
-    static let gap: CGFloat = 1.5
-
-    let page: Int
-    let step: Int
-    let scaled: CGFloat
-    let open: (Date, Double?) -> Void
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(days(of: page, step: step), id: \.self) { day in
-                column(day)
-            }
-        }
-    }
-
-    private func column(_ day: Date) -> some View {
-        GeometryReader { proxy in
-            let all = Self.slots(on: day, width: proxy.size.width, scaled: scaled).filter { $0.event != eventStore.lifted }
-            ForEach(all.filter { !$0.folded }, id: \.event) { slot in
-                let height = max((slot.bottom - slot.top) * scaled - 2 * Self.gap, Self.shortest)
-                EventPill(title: slot.event.label, tone: slot.event.tone, detail: slot.event.duration, declined: slot.event.declined,
-                          size: CGSize(width: max(0, proxy.size.width * slot.width - 2), height: height))
-                    .opacity(slot.event.end < .now ? 0.7 : 1)
-                    .background {
-                        let ring: CGFloat = slot.stacked ? 1 : 0
-                        RoundedRectangle(cornerRadius: EventPill.radius(height) + ring, style: .continuous).fill(Color.canvas).padding(-ring)
-                    }
-                    .offset(x: proxy.size.width * slot.left, y: slot.top * scaled + Self.gap)
-                    .onTapGesture { eventStore.open(slot.event) }
-            }
-            ForEach(folds(all), id: \.row) { fold in
-                foldLabel(fold, width: proxy.size.width)
-                    .onTapGesture { open(day, fold.top) }
-            }
-        }
-        .padding(.leading, TimeGrid.inset(step))
-        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .overlay(alignment: .leading) {
-            if step > 1 { Rectangle().fill(Color.gridLine).frame(width: TimeGrid.line) }
-        }
-        .overlay(alignment: .topLeading) { nowLine(day) }
-    }
-
-    private func foldLabel(_ fold: Fold, width: CGFloat) -> some View {
-        let height = max((fold.bottom - fold.top) * scaled - 2 * Self.gap, Self.shortest)
-        let shape = RoundedRectangle(cornerRadius: EventPill.radius(height), style: .continuous)
-        return Text("+\(fold.count)")
-            .font(.allo(EventPill.narrowPoints, weight: 700))
-            .monospacedDigit()
-            .foregroundStyle(Color.muted)
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
-            .padding(.top, EventPill.narrowTop(height))
-            .frame(width: max(0, width * fold.width - 2), height: height, alignment: .top)
-            .background(Color.cardInk.opacity(0.06), in: shape)
-            .background(Color.canvas, in: shape)
-            .contentShape(.rect)
-            .offset(x: width * fold.left, y: fold.top * scaled + Self.gap)
-            .accessibilityElement()
-            .accessibilityLabel("\(fold.count) more events")
-            .accessibilityAddTraits(.isButton)
-    }
-
-    private func nowLine(_ day: Date) -> some View {
-        TimelineView(.everyMinute) { context in
-            let y = hours(context.date, in: day) * scaled
-            if Calendar.current.isDate(day, inSameDayAs: context.date) {
-                Rectangle()
-                    .fill(Color.nowLine)
-                    .frame(height: 2)
-                    .overlay(alignment: .leading) {
-                        Circle()
-                            .fill(Color.nowLine)
-                            .frame(width: Self.nowDot, height: Self.nowDot)
-                            .offset(x: -TimeGrid.overhang)
-                    }
-                    .offset(y: y - 1)
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    private func folds(_ slots: [Slot]) -> [Fold] {
-        Dictionary(grouping: slots.filter(\.folded), by: \.row).values.map { group in
-            Fold(row: group[0].row, count: group.count, top: group.map(\.top).min()!, bottom: group.map(\.bottom).max()!,
-                 left: group[0].left, width: group[0].width)
-        }
-    }
-
-    static func slots(on day: Date, width: CGFloat, scaled: CGFloat) -> [Slot] {
-        guard width > 0 else { return [] }
-        let shortest = Double(Self.shortest / scaled)
-        let together = Double(EventPill.titleHeight(CGSize(width: width, height: scaled)) / scaled)
-        let cascade = Double(EventPill.lead(width) / width)
-        let deepest = max(0, 1 - Double(EventPill.narrowest / width))
-        let readable = Double(EventPill.readable / width)
-        let fold = Double(EventPill.foldWidth / width)
-        let sorted = eventStore.events(on: day)
-            .filter { !$0.inAllDayRow }
-            .map { Slot(event: $0, top: hours($0.start, in: day), bottom: hours($0.end, in: day)) }
-            .sorted { ($0.top, $1.bottom) < ($1.top, $0.bottom) }
-        var placed: [Slot] = []
-        var row: Range<Int> = 0..<0
-        var columns: [Double] = []
-        for var slot in sorted {
-            let end = max(slot.bottom, slot.top + shortest)
-            let under = placed.indices.filter { placed[$0].top < end && slot.top < max(placed[$0].bottom, placed[$0].top + shortest) }
-            let inset = under.map { placed[$0].left + cascade }.max() ?? 0
-            if inset > deepest, let fold = under.last(where: { placed[$0].folded }) {
-                slot.folded = true
-                slot.joined = true
-                slot.row = placed[fold].row
-                slot.left = placed[fold].left
-                slot.width = placed[fold].width
-                placed.append(slot)
-                continue
-            }
-            if under.contains(where: { row.contains($0) && slot.top - placed[$0].top < together }) {
-                slot.column = AllDayRow.pack(slot.top, end, into: &columns)
-                slot.left = placed[row.lowerBound].left
-                slot.stacked = placed[row.lowerBound].stacked
-                placed.append(slot)
-                row = row.lowerBound..<placed.count
-            } else {
-                columns = [end]
-                slot.left = min(inset, deepest)
-                slot.stacked = !under.isEmpty
-                placed.append(slot)
-                row = placed.count - 1..<placed.count
-            }
-            let left = placed[row.lowerBound].left
-            let room = 1 - left
-            let crowded = Double(columns.count) * readable > room
-            let shown = crowded ? max(1, Int((room - fold) / readable)) : columns.count
-            let share = crowded ? (room - fold) / Double(shown) : room / Double(shown)
-            for index in row where !placed[index].joined {
-                let column = placed[index].column
-                placed[index].folded = crowded && column >= shown
-                placed[index].row = row.lowerBound
-                placed[index].width = placed[index].folded ? fold : share
-                placed[index].left = left + share * Double(min(column, shown))
-            }
-        }
-        return placed
-    }
-}
-
-struct Slot {
-    let event: CalendarEvent
-    let top: Double
-    let bottom: Double
-    var column = 0
-    var left = 0.0
-    var width = 1.0
-    var stacked = false
-    var folded = false
-    var joined = false
-    var row = 0
-}
-
-private struct Fold {
-    let row: Int
-    let count: Int
-    let top: Double
-    let bottom: Double
-    let left: Double
-    let width: Double
-}
-
-private func hours(_ date: Date, in day: Date) -> Double {
-    guard date > day else { return 0 }
-    guard Calendar.current.isDate(date, inSameDayAs: day) else { return 24 }
-    let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-    return Double(parts.hour!) + Double(parts.minute!) / 60
 }

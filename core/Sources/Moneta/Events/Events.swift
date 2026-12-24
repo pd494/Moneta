@@ -103,12 +103,11 @@ public struct Events: Sendable {
 
     public func create(in calendar: String, _ edit: EventEdit) async throws -> Event {
         var fields = try await eventFields(of: edit.creating, current: nil)
-        guard let id = edit.id else { return try await call("POST", calendar, body: .object(fields), write: true, notify: edit.notify) }
-        fields["id"] = .string(id)
+        if let id = edit.id { fields["id"] = .string(id) }
         do {
             return try await call("POST", calendar, body: .object(fields), write: true, notify: edit.notify)
         } catch let error as HTTPError where error.status == 409 {
-            guard let stored = try? await event(id, in: calendar), stored.status != "cancelled" else { throw error }
+            guard let id = edit.id, let stored = try? await event(id, in: calendar), stored.status != "cancelled" else { throw error }
             return stored
         }
     }
@@ -206,14 +205,14 @@ public struct Events: Sendable {
     public func delete(_ id: String, in calendar: String, scope: Scope = .this, notify: Notify = .none) async throws {
         let instance = try await live(id, in: calendar)
         guard let seriesID = instance.recurringEventId, scope != .this else {
-            return try await removeEventResource(instance, in: calendar, notify: notify)
+            return try await removeEventResource(instance.id, in: calendar, notify: notify)
         }
         guard scope == .following else {
-            return try await removeEventResource(live(seriesID, in: calendar), in: calendar, notify: notify)
+            return try await removeEventResource(live(seriesID, in: calendar).id, in: calendar, notify: notify)
         }
         let tail = try await repeating.split(instance, of: seriesID, in: calendar)
         guard let earlierRules = tail.earlierRules else {
-            return try await removeEventResource(tail.series, in: calendar, notify: notify)
+            return try await removeEventResource(tail.series.id, in: calendar, notify: notify)
         }
         try await repeating.setRecurrence(earlierRules, of: tail.series, in: calendar, notify: notify)
     }
@@ -222,8 +221,8 @@ public struct Events: Sendable {
         (error as? HTTPError).map { [404, 410].contains($0.status) } == true
     }
 
-    func removeEventResource(_ event: Event, in calendar: String, notify: Notify) async throws {
-        try await google.request("DELETE", "calendars/\(segment(calendar))/events/\(segment(event.id))", query: ["sendUpdates": notify.updates])
+    func removeEventResource(_ id: String, in calendar: String, notify: Notify) async throws {
+        try await google.request("DELETE", "calendars/\(segment(calendar))/events/\(segment(id))", query: ["sendUpdates": notify.updates])
     }
 
     package func importICS(_ text: String, into calendar: String) async throws -> [Event] {
@@ -294,9 +293,6 @@ public struct Events: Sendable {
             autoMeet = try await calendars.autoAddsMeet()
         }
         var fields = try edit.details(current: current, autoMeet: autoMeet)
-        if let title = edit.title { fields["summary"] = .string(title) }
-        if let location = edit.location { fields["location"] = location.isEmpty ? .null : .string(location) }
-        if let description = edit.description { fields["description"] = description.isEmpty ? .null : .string(description) }
         if let properties = edit.properties {
             let kept = current == nil ? properties.filter { !$0.value.isEmpty } : properties
             fields["extendedProperties"] = ["shared": .object(kept.mapValues { $0.isEmpty ? .null : .string($0) })]
@@ -305,8 +301,8 @@ public struct Events: Sendable {
             async let zone = calendars.timeZone()
             async let length = calendars.defaultEventLength()
             let times = try edit.times(current: current, userZone: await zone, defaultLength: await length)
-            fields["start"] = times.start.wire
-            fields["end"] = times.end.wire
+            if times.start.wire != current?.start.wire { fields["start"] = times.start.wire }
+            if times.end.wire != current?.end.wire { fields["end"] = times.end.wire }
             if let recurrence = times.recurrence { fields["recurrence"] = try JSON(recurrence) }
             if current?.start.isDay == true, edit.allDay == false, edit.reminders == nil {
                 fields["reminders"] = ["useDefault": .bool(true), "overrides": .null]

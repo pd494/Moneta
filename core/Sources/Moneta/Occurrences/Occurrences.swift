@@ -73,6 +73,15 @@ public final class Occurrences: Sendable {
         return result
     }
 
+    public func event(_ occurrence: Occurrence, id: String, calendar: String) -> Event? {
+        let current = chunked(Self.chunk(occurrence.start)).first { slot in
+            guard slot.start == occurrence.start else { return false }
+            let item = items[slot.item]
+            return item.id == id && (item.calendar ?? "") == calendar
+        }
+        return current.map(event)
+    }
+
     public func event(_ occurrence: Occurrence) -> Event {
         let master = items[occurrence.item]
         guard master.recurrence?.isEmpty == false else { return master }

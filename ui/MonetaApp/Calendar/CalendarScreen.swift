@@ -14,8 +14,10 @@ struct CalendarScreen: View {
     @State private var selected = Calendar.current.startOfDay(for: .now)
     @State private var shown = Date.now
     @State private var signOutFailed = false
+    @State private var signingOut = false
     @State private var jumps = 0
     @State private var focus: Double?
+    @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -35,7 +37,7 @@ struct CalendarScreen: View {
                 LinearKeyframe(1, duration: 0.15, timingCurve: .easeOut)
             }
         }
-        .task { await eventStore.load() }
+        .task(id: phase) { if phase == .active { await eventStore.load() } }
         .task {
             for await _ in NotificationCenter.default.notifications(named: .NSSystemTimeZoneDidChange) {
                 let day = Calendar.current.dateComponents(in: eventStore.drawn.zone, from: selected)
@@ -50,7 +52,7 @@ struct CalendarScreen: View {
             }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
-        .scopeQuestion(shown: true)
+        .scopeQuestion()
         .overlay(alignment: .bottom) { failure }
         .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
         .onChange(of: mode) { old, new in
@@ -63,6 +65,12 @@ struct CalendarScreen: View {
         .background(Color.canvas)
         .environment(\.colorScheme, .light)
         .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
+        .alert("Sign out of Moneta?", isPresented: $signingOut) {
+            Button("Sign out", role: .destructive) {
+                Task { signOutFailed = (try? await moneta.backend.signOut()) == nil }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
         .hotReload()
     }
 
@@ -100,6 +108,8 @@ struct CalendarScreen: View {
                     .foregroundStyle(Color.muted)
             }
             .font(.allo(24, weight: 700))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .keyframeAnimator(initialValue: 1.0, trigger: title.formatted(.dateTime.month().year())) { content, progress in
                 content.opacity(progress).offset(y: reduceMotion ? 0 : 6 * (1 - progress))
             } keyframes: { _ in
@@ -132,7 +142,7 @@ struct CalendarScreen: View {
                     }
                 }
                 Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                    Task { signOutFailed = (try? await moneta.backend.signOut()) == nil }
+                    signingOut = true
                 }
             } label: {
                 HStack(spacing: 4) {

@@ -2,21 +2,91 @@ import Moneta
 import SwiftUI
 
 struct EventForm: Equatable {
-    enum Repeat: Hashable { case never, preset(RepeatPreset), custom }
+    enum Repeat: Hashable { case never, preset(RepeatPreset), every(Every), custom }
+
+    struct Every: Hashable {
+        enum Unit: String, CaseIterable { case day = "DAILY", week = "WEEKLY", month = "MONTHLY", year = "YEARLY" }
+
+        static let codes = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]
+
+        var count = 1
+        var unit = Unit.week
+        var days: Set<Int> = []
+
+        init(count: Int = 1, unit: Unit = .week, days: Set<Int> = []) {
+            self.count = count
+            self.unit = unit
+            self.days = days
+        }
+
+        init?(rule: String) {
+            var fields: [String: String] = [:]
+            for part in rule.dropFirst("RRULE:".count).split(separator: ";") {
+                let pair = part.split(separator: "=", maxSplits: 1).map(String.init)
+                if pair.count == 2 { fields[pair[0]] = pair[1] }
+            }
+            guard let unit = fields["FREQ"].flatMap(Unit.init), Set(fields.keys).isSubset(of: ["FREQ", "INTERVAL", "BYDAY"]) else { return nil }
+            let days = fields["BYDAY"].map { $0.split(separator: ",").map { Self.codes.firstIndex(of: String($0)) } }
+            if let days, unit != .week || days.contains(nil) { return nil }
+            self.init(count: fields["INTERVAL"].flatMap(Int.init) ?? 1, unit: unit, days: Set(days?.compactMap { $0 } ?? []))
+        }
+
+        var rule: String {
+            "RRULE:FREQ=\(unit.rawValue)" + (count > 1 ? ";INTERVAL=\(count)" : "")
+                + (unit == .week && !days.isEmpty ? ";BYDAY=" + days.sorted().map { Self.codes[$0] }.joined(separator: ",") : "")
+        }
+
+        func name(_ unit: Unit) -> String {
+            let word = switch unit { case .day: "day"; case .week: "week"; case .month: "month"; case .year: "year" }
+            return count == 1 ? word : word + "s"
+        }
+
+        var short: String {
+            let picked = days.sorted().map { Calendar.current.shortWeekdaySymbols[$0] }
+            if count > 1 { return "Every \(count) \(name(unit))" }
+            if unit == .week, picked.count > 1 { return picked.count > 3 ? "\(picked.count) days a week" : picked.joined(separator: ", ") }
+            return switch unit { case .day: "Daily"; case .week: "Weekly"; case .month: "Monthly"; case .year: "Yearly" }
+        }
+
+        var hidesDays: Bool { unit == .week && days.count > (count > 1 ? 0 : 3) }
+
+        var text: String {
+            let every = count == 1 ? "Every \(name(unit))" : "Every \(count) \(name(unit))"
+            guard unit == .week, !days.isEmpty else { return every }
+            return every + " on " + days.sorted().map { Calendar.current.shortWeekdaySymbols[$0] }.joined(separator: ", ")
+        }
+    }
 
     struct Guest: Hashable {
         let email: String
         var name: String
 
-        var first: String { name.split(separator: " ").first.map(String.init) ?? email }
+        static func isEmail(_ text: String) -> Bool { text.wholeMatch(of: /[^@\s]+@[^@\s]+\.[^@\s]+/) != nil }
+
+        var initials: String {
+            guard !name.contains("@") else { return email.first.map { String($0).uppercased() } ?? "" }
+            return name.split(separator: " ").prefix(2).compactMap(\.first).map { String($0).uppercased() }.joined()
+        }
+    }
+
+    struct Place {
+        let name: String
+        let detail: String?
+
+        init(_ location: String) {
+            let parts = location.split(separator: ", ", maxSplits: 1).map(String.init)
+            name = parts.first ?? location
+            detail = parts.count > 1 ? parts[1] : nil
+        }
     }
 
     static let presets: [RepeatPreset] = [.daily, .weekdays, .weekly, .monthly, .yearly]
     static let quickReminders = [0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080]
     static let mostReminders = 5
-    static let longestReminder = 40320
-    static let colors: [(id: String, hex: UInt32)] = [("3", 0x6F63D9), ("9", 0x5496EE), ("10", 0x42B780), ("5", 0xE8AA25), ("6", 0xE07A2F), ("4", 0xD9468A)]
-    static let visibilities: [(Event.Visibility, String)] = [(.default, "Default"), (.public, "Public"), (.private, "Private")]
+    static let colors: [(id: String, name: String, hex: UInt32)] = [
+        ("3", "Grape", 0x6F63D9), ("9", "Blueberry", 0x5496EE), ("10", "Basil", 0x42B780),
+        ("5", "Banana", 0xE8AA25), ("6", "Tangerine", 0xE07A2F), ("4", "Flamingo", 0xD9468A),
+    ]
 
     var title: String
     var repeats: Repeat
@@ -26,22 +96,21 @@ struct EventForm: Equatable {
     var guests: [Guest]
     var meet: Bool
     var reminders: [Int]
+    var savedReminders: [Reminder]
     var busy: Bool
     var visibility: Event.Visibility
     var color: String?
 
     init(_ event: Event, rules: [String], start: Date, defaults: [Reminder]) {
-        let lines = rules.filter { $0.hasPrefix("RRULE:") }
-        let preset = Self.presets.first { [$0.rule(starting: start, in: .current)] == lines }
         title = event.summary ?? ""
-        repeats = lines.isEmpty ? .never : preset.map(Repeat.preset) ?? .custom
+        repeats = Self.repeating(Self.repeatLines(rules), start: start)
         calendar = event.calendar ?? ""
         location = event.location ?? ""
         notes = event.description.map(Self.plain) ?? ""
         guests = (event.attendees ?? []).map { Guest(email: $0.email, name: $0.displayName ?? $0.email) }
         meet = event.videoLink != nil
-        let chosen = event.reminders?.useDefault == false ? event.reminders?.overrides ?? [] : defaults
-        reminders = Array(Set(chosen.map(\.minutes))).sorted()
+        savedReminders = event.reminders?.useDefault == false ? event.reminders?.overrides ?? [] : defaults
+        reminders = Self.minutes(savedReminders)
         busy = event.transparency != .free
         visibility = event.visibility ?? .default
         color = event.colorId
@@ -52,59 +121,96 @@ struct EventForm: Equatable {
         if new || title != initial.title { edit.title = title.trimmingCharacters(in: .whitespaces) }
         if location != initial.location { edit.location = location }
         if notes != initial.notes { edit.description = notes }
-        if new || times.start != initialTimes.start || times.end != initialTimes.end || times.allDay != initialTimes.allDay {
-            let day = Calendar.current
-            edit.allDay = times.allDay
-            edit.start = times.allDay ? day.startOfDay(for: times.start) : times.start
-            edit.end = times.end
-            if times.allDay || initialTimes.allDay { edit.startZone = .current }
-        }
+        edit.setTimes(
+            start: times.start, end: times.end, allDay: times.allDay,
+            from: new ? nil : (initialTimes.start, initialTimes.end, initialTimes.allDay), zone: .current)
+        if new { edit.startZone = .current }
+        let current = Self.repeatLines(rules)
         let lines = switch repeats {
         case .never: [String]()
-        case .preset(let preset): [preset.rule(starting: times.start, in: .current)] + rules.filter { !$0.hasPrefix("RRULE:") }
-        case .custom: rules
+        case .preset(let preset): [preset.rule(starting: times.start, in: .current)]
+        case .every(let every): [every.rule]
+        case .custom: current
         }
-        if lines != rules { edit.recurrence = lines }
+        if repeats != initial.repeats && lines != current { edit.recurrence = lines }
         if new || calendar != initial.calendar { edit.calendar = calendar }
         let before = Set(initial.guests.map(\.email)), after = Set(guests.map(\.email))
         edit.guests = guests.map(\.email).filter { !before.contains($0) }
         edit.removeGuests = initial.guests.map(\.email).filter { !after.contains($0) }
         if meet != initial.meet { edit.meet = meet }
-        if reminders != initial.reminders {
-            edit.reminders = Event.Reminders(useDefault: false, overrides: reminders.compactMap { Reminder(argument: "popup:\($0)") })
+        if reminders != Self.minutes(savedReminders) {
+            edit.reminders = Event.Reminders(useDefault: false, overrides: reminders.flatMap { minutes in
+                let saved = savedReminders.filter { $0.minutes == minutes }
+                return saved.isEmpty ? [Reminder(argument: "popup:\(minutes)")!] : saved
+            })
         }
-        if busy != initial.busy { edit.availability = busy ? .busy : .free }
-        if visibility != initial.visibility { edit.visibility = visibility }
+        if new || busy != initial.busy { edit.availability = busy ? .busy : .free }
+        if new || visibility != initial.visibility { edit.visibility = visibility }
         if color != initial.color { edit.colorId = color ?? "" }
         return edit
-    }
-
-    var moreText: String {
-        [busy ? "" : "Free", visibility == .default ? "" : Self.visibilities.first { $0.0 == visibility }?.1 ?? "", color == nil ? "" : "Color"]
-            .filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
-    var colorTint: Color? {
-        Self.colors.first { $0.id == color }.map { Color($0.hex) }
     }
 
     func repeatText(_ repeats: Repeat, start: Date) -> String {
         switch repeats {
         case .never: "Does not repeat"
-        case .custom: "Custom"
+        case .every(let every): every.text
         case .preset(.daily): "Every day"
         case .preset(.weekdays): "Every weekday"
         case .preset(.weekly): "Every \(start.formatted(.dateTime.weekday(.wide)))"
         case .preset(.monthly): "Monthly on day \(Calendar.current.component(.day, from: start))"
         case .preset(.yearly): "Every \(start.formatted(.dateTime.month(.abbreviated).day()))"
-        case .preset: "Custom"
+        case .custom, .preset: "Custom"
         }
     }
 
+    var every: Every? {
+        if case .every(let every) = repeats { every } else { nil }
+    }
+
+    var repeatShort: String? {
+        switch repeats {
+        case .never: nil
+        case .every(let every): every.short
+        case .preset(.daily): "Daily"
+        case .preset(.weekdays): "Weekdays"
+        case .preset(.weekly): "Weekly"
+        case .preset(.monthly): "Monthly"
+        case .preset(.yearly): "Yearly"
+        case .custom, .preset: "Custom"
+        }
+    }
+
+    private static func repeatLines(_ rules: [String]) -> [String] { rules.filter { $0.hasPrefix("RRULE:") } }
+
+    private static func repeating(_ lines: [String], start: Date) -> Repeat {
+        if lines.isEmpty { return .never }
+        if let preset = presets.first(where: { [$0.rule(starting: start, in: .current)] == lines }) { return .preset(preset) }
+        if lines.count == 1, let every = Every(rule: lines[0]) { return .every(every) }
+        return .custom
+    }
+
+    static func color(_ id: String?) -> (id: String, name: String, hex: UInt32)? { colors.first { $0.id == id } }
+
+    static func hex(_ id: String?) -> String? { color(id).map { String(format: "#%06X", $0.hex) } }
+
+    static func minutes(_ reminders: [Reminder]) -> [Int] { Set(reminders.map(\.minutes)).sorted() }
+
+    mutating func toggleReminder(_ minutes: Int) {
+        if let index = reminders.firstIndex(of: minutes) {
+            reminders.remove(at: index)
+        } else if reminders.count < Self.mostReminders {
+            reminders = (reminders + [minutes]).sorted()
+        }
+    }
+
+    var alertText: String {
+        reminders.map(Self.reminderName).joined(separator: ", ") + (reminders.contains { $0 > 0 } ? " before" : "")
+    }
+
     static func reminderName(_ minutes: Int) -> String {
-        guard minutes > 0 else { return "At start" }
-        let (count, unit) = minutes % 10080 == 0 ? (minutes / 10080, "week") : minutes % 1440 == 0 ? (minutes / 1440, "day")
-            : minutes % 60 == 0 ? (minutes / 60, "hour") : (minutes, "min")
+        guard minutes > 0 else { return "When it starts" }
+        let (size, unit) = [(10080, "week"), (1440, "day"), (60, "hour")].first { minutes % $0.0 == 0 } ?? (1, "min")
+        let count = minutes / size
         return "\(count) \(unit)\(count > 1 && unit != "min" ? "s" : "")"
     }
 

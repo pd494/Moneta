@@ -1,36 +1,37 @@
 import SwiftUI
 
-struct Chip: View {
-    let text: String
-    var on = false
-    var dot: Color?
-    let accent: Color
-    let action: () -> Void
-
-    init(_ text: String, on: Bool = false, dot: Color? = nil, accent: Color, action: @escaping () -> Void) {
-        self.text = text
-        self.on = on
-        self.dot = dot
-        self.accent = accent
-        self.action = action
-    }
+struct Face: View {
+    let guest: EventForm.Guest
+    let size: CGFloat
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                if let dot { Circle().fill(on ? .white : dot).frame(width: 10, height: 10) }
-                Text(text).lineLimit(1)
+        Group {
+            if let image = contactBook.faces[email] {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else if let url = contactBook.photos[email] {
+                AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { initials }
+            } else {
+                initials
             }
-            .font(.allo(14, weight: 600))
-            .foregroundStyle(on ? .white : Color.chipInk)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(on ? accent : Color.chipFill, in: .capsule)
-            .contentShape(.capsule)
         }
-        .buttonStyle(PressStyle())
-        .accessibilityAddTraits(on ? .isSelected : [])
-        .sensoryFeedback(.selection, trigger: on)
+        .frame(width: size, height: size)
+        .clipShape(.circle)
+        .task(id: email) { contactBook.photo(for: email) }
         .hotReload()
+    }
+
+    private var email: String { guest.email.lowercased() }
+
+    private var initials: some View {
+        Text((contactBook.people.first { $0.email == email } ?? guest).initials)
+            .font(.allo(size * 0.45, weight: 600))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(fill)
+    }
+
+    private var fill: Color {
+        let colors = EventForm.colors
+        return Color(colors[guest.email.unicodeScalars.reduce(0) { $0 + Int($1.value) } % colors.count].hex)
     }
 }

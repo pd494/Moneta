@@ -138,6 +138,26 @@ struct RecurringTests {
         }
     }
 
+    @Test func timeOnlyAllFromADetachedOccurrenceRestoresTheOriginalDates() async throws {
+        try await google.scoped { made in
+            let master = try await series("Moneta e2e detached clock \(UUID())", start: "2031-01-06 09:00", rule: "RRULE:FREQ=WEEKLY;COUNT=3")
+            await made.add(master.id)
+            let second = try #require(try await ids(master.id).dropFirst().first)
+            let moved = try await change(second, .this, edit { $0.start = at("2031-01-15 14:15", la) })
+            #expect(try await dates(master.id) == ["2031-01-06", "2031-01-15", "2031-01-20"])
+            _ = try await change(moved.id, .all, edit {
+                $0.displayZone = TimeZone(identifier: la)
+                $0.start = at("2031-01-15 16:30", la)
+                $0.end = at("2031-01-15 17:15", la)
+            })
+            let instances = try await listed(master.id, zone: la)
+            let days = ["2031-01-06", "2031-01-13", "2031-01-20"]
+            #expect(instances.map { value($0, "start", "dateTime") ?? "" } == days.map { $0 + "T16:30:00-08:00" })
+            #expect(instances.map { value($0, "end", "dateTime") ?? "" } == days.map { $0 + "T17:15:00-08:00" })
+            #expect(instances.allSatisfy { value($0, "originalStartTime", "dateTime") == value($0, "start", "dateTime") })
+        }
+    }
+
     @Test func movingAllByADayRewritesByDayAndKeepsTheWallClock() async throws {
         try await scoped {
             let event = try await series(
@@ -176,7 +196,7 @@ struct RecurringTests {
             try await google.moneta.events.delete(all[1], in: testCalendar)
             let tailId = try await change(all[2], .following, edit { $0.title = "Moneta e2e count tail" }).id
             #expect(tailId != event.id)
-            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;UNTIL=20310108T165959Z"])
+            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;COUNT=2"])
             #expect(try await rules(tailId) == ["RRULE:FREQ=DAILY;COUNT=8"])
             #expect(try await starts(event.id, zone: la) == ["2031-01-06T09:00:00-08:00"])
             #expect(try await listed(event.id, deleted: true).count == 2)
@@ -189,13 +209,13 @@ struct RecurringTests {
         }
     }
 
-    @Test func followingOnAnAllDaySeriesEndsTheOldOneOnThePreviousDate() async throws {
+    @Test func followingOnAnAllDaySeriesRetainsTheEarlierCount() async throws {
         try await scoped {
             let event = try await series(
                 "Moneta e2e all-day split", start: "2031-01-06", rule: "RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20310210", allDay: true)
             let third = try await ids(event.id)[2]
             let tailId = try await change(third, .following, edit { $0.title = "Moneta e2e all-day tail" }).id
-            #expect(try await rules(event.id) == ["RRULE:FREQ=WEEKLY;UNTIL=20310119;BYDAY=MO"])
+            #expect(try await rules(event.id) == ["RRULE:FREQ=WEEKLY;COUNT=2;BYDAY=MO"])
             #expect(try await rules(tailId) == ["RRULE:FREQ=WEEKLY;UNTIL=20310210;BYDAY=MO"])
             #expect(try await starts(event.id) == ["2031-01-06", "2031-01-13"])
             #expect(try await starts(tailId) == ["2031-01-20", "2031-01-27", "2031-02-03", "2031-02-10"])
@@ -246,8 +266,8 @@ struct RecurringTests {
             let first = try await ids(event.id)[3]
             let second = try await change(first, .following, edit { $0.title = "Moneta e2e twice B" }).id
             let third = try await change(try await ids(second)[3], .following, edit { $0.title = "Moneta e2e twice C" }).id
-            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;UNTIL=20310109T165959Z"])
-            #expect(try await rules(second) == ["RRULE:FREQ=DAILY;UNTIL=20310112T165959Z"])
+            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;COUNT=3"])
+            #expect(try await rules(second) == ["RRULE:FREQ=DAILY;COUNT=3"])
             #expect(try await rules(third) == ["RRULE:FREQ=DAILY;COUNT=4"])
             let dates = try await starts(event.id) + starts(second) + starts(third)
             #expect(dates.map { String($0.prefix(10)) } == (6...15).map { String(format: "2031-01-%02d", $0) })
@@ -255,7 +275,7 @@ struct RecurringTests {
         }
     }
 
-    @Test func aSeriesKeepsItsWallClockAcrossDSTAndASplitEndsItOneSecondBeforeInUTC() async throws {
+    @Test func aSeriesKeepsItsWallClockAndRetainedCountAcrossADSTSplit() async throws {
         try await scoped {
             let event = try await series(
                 "Moneta e2e dst", start: "2031-03-06 09:00", rule: "RRULE:FREQ=DAILY;UNTIL=20310312T170000Z", zone: ny)
@@ -273,7 +293,7 @@ struct RecurringTests {
 
             let split = try await ids(event.id)[3]
             let tailId = try await change(split, .following, EventEdit()).id
-            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;UNTIL=20310309T135959Z"])
+            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;COUNT=3"])
             #expect(try await rules(tailId) == ["RRULE:FREQ=DAILY;UNTIL=20310312T170000Z"])
             #expect(value(try await google.event(tailId), "start", "timeZone") == ny)
             #expect(try await starts(event.id, zone: ny).last == "2031-03-08T10:00:00-05:00")
@@ -310,7 +330,7 @@ struct RecurringTests {
                     == ["2031-01-31", "2031-03-31", "2031-05-31", "2031-07-31", "2031-08-31"])
             let may = try await ids(event.id)[2]
             let tailId = try await change(may, .following, EventEdit()).id
-            #expect(try await rules(event.id) == ["RRULE:FREQ=MONTHLY;UNTIL=20310531T155959Z;BYMONTHDAY=31"])
+            #expect(try await rules(event.id) == ["RRULE:FREQ=MONTHLY;COUNT=2;BYMONTHDAY=31"])
             #expect(try await rules(tailId) == ["RRULE:FREQ=MONTHLY;COUNT=3;BYMONTHDAY=31"])
             #expect(
                 try await dates(tailId) == ["2031-05-31", "2031-07-31", "2031-08-31"])
@@ -339,13 +359,13 @@ struct RecurringTests {
         try await scoped {
             let counted = try await series("Moneta e2e delete count", start: "2031-01-06 09:00", rule: "RRULE:FREQ=DAILY;COUNT=5")
             try await google.moneta.events.delete(try await ids(counted.id)[2], in: testCalendar, scope: .following)
-            #expect(try await rules(counted.id) == ["RRULE:FREQ=DAILY;UNTIL=20310108T165959Z"])
+            #expect(try await rules(counted.id) == ["RRULE:FREQ=DAILY;COUNT=2"])
             #expect(try await starts(counted.id, zone: la).count == 2)
 
             let until = try await series(
                 "Moneta e2e delete until", start: "2031-02-03 09:00", rule: "RRULE:FREQ=DAILY;UNTIL=20310210T170000Z")
             try await google.moneta.events.delete(try await ids(until.id)[2], in: testCalendar, scope: .following)
-            #expect(try await rules(until.id) == ["RRULE:FREQ=DAILY;UNTIL=20310205T165959Z"])
+            #expect(try await rules(until.id) == ["RRULE:FREQ=DAILY;COUNT=2"])
             #expect(try await dates(until.id) == ["2031-02-03", "2031-02-04"])
 
             try await google.moneta.events.delete(try await ids(until.id)[1], in: testCalendar, scope: .all)
@@ -481,7 +501,7 @@ struct RecurringTests {
         try await scoped {
             let event = try await series("Moneta e2e stop", start: "2031-01-06 09:00", rule: "RRULE:FREQ=DAILY;COUNT=4")
             let made = try await change(try await ids(event.id)[2], .following, edit { $0.recurrence = [] })
-            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;UNTIL=20310108T165959Z"])
+            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;COUNT=2"])
             #expect(try await dates(event.id) == ["2031-01-06", "2031-01-07"])
             #expect(try await rules(made.id) == [])
             #expect(value(try await google.event(made.id), "start", "dateTime") == "2031-01-08T09:00:00-08:00")
@@ -538,7 +558,7 @@ struct RecurringTests {
             let event = try await series("Moneta e2e gap", start: "2031-03-07 02:30", rule: "RRULE:FREQ=DAILY;COUNT=6")
             let gapDay = try await ids(event.id)[2]
             let tail = try await change(gapDay, .following, EventEdit()).id
-            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;UNTIL=20310309T102959Z"])
+            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;COUNT=2"])
             #expect(
                 try await starts(tail, zone: la)
                     == ["2031-03-09T03:30:00-07:00", "2031-03-10T02:30:00-07:00", "2031-03-11T02:30:00-07:00", "2031-03-12T02:30:00-07:00"])
@@ -838,7 +858,7 @@ struct RecurringTests {
             let all = try await ids(event.id)
             _ = try await change(all[3], .this, edit { $0.title = "Moneta e2e own" })
             let single = try await change(all[1], .following, edit { $0.recurrence = [] })
-            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;UNTIL=20390506T155959Z"])
+            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;COUNT=1"])
             #expect(try await rules(single.id) == [])
             #expect(value(try await google.event(single.id), "start", "dateTime") == "2039-05-06T09:00:00-07:00")
         }
@@ -894,7 +914,7 @@ struct RecurringTests {
             let event = try await series("Moneta e2e gap start", start: "2039-03-11 02:30", rule: "RRULE:FREQ=DAILY;COUNT=6")
             let gapDay = try await ids(event.id)[2]
             let tail = try await change(gapDay, .following, edit { $0.start = at("2039-03-13 05:30", la) }).id
-            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;UNTIL=20390313T102959Z"])
+            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;COUNT=2"])
             #expect(
                 try await starts(tail, zone: la)
                     == ["2039-03-13T05:30:00-07:00", "2039-03-14T05:30:00-07:00", "2039-03-15T05:30:00-07:00", "2039-03-16T05:30:00-07:00"])
@@ -1048,7 +1068,7 @@ struct RecurringTests {
             let all = try await ids(event.id)
             #expect(all.count == 5)
             let tail = try await change(all[2], .following, edit { $0.title = "Moneta e2e off-rule tail" }).id
-            #expect(try await rules(event.id) == ["RRULE:FREQ=WEEKLY;UNTIL=20520909T155959Z;BYDAY=MO,FR"])
+            #expect(try await rules(event.id) == ["RRULE:FREQ=WEEKLY;COUNT=1;BYDAY=MO,FR"])
             #expect(try await dates(event.id) == ["2052-09-03", "2052-09-06"])
             #expect(try await rules(tail) == ["RRULE:FREQ=WEEKLY;COUNT=3;BYDAY=MO,FR"])
             #expect(try await dates(tail) == ["2052-09-09", "2052-09-13", "2052-09-16"])
@@ -1056,7 +1076,7 @@ struct RecurringTests {
             let second = try await series("Moneta e2e off-rule delete", start: "2052-09-03 11:00", rule: "RRULE:FREQ=WEEKLY;BYDAY=MO,FR;COUNT=4")
             let secondIds = try await ids(second.id)
             try await google.moneta.events.delete(secondIds[2], in: testCalendar, scope: .following)
-            #expect(try await rules(second.id) == ["RRULE:FREQ=WEEKLY;UNTIL=20520909T175959Z;BYDAY=MO,FR"])
+            #expect(try await rules(second.id) == ["RRULE:FREQ=WEEKLY;COUNT=1;BYDAY=MO,FR"])
             #expect(try await dates(second.id) == ["2052-09-03", "2052-09-06"])
             try await google.moneta.events.delete(secondIds[1], in: testCalendar, scope: .following)
             #expect(try await dates(second.id) == ["2052-09-03"])

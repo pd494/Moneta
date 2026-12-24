@@ -85,7 +85,7 @@ struct EventPill: View {
         detail.isEmpty ? 0 : Tone.spacing + detail.size(withAttributes: [.font: UIFont.allo(Tone.lengthPoints, weight: Tone.lengthWeight)]).width
     }
 
-    private static func rows(_ title: String, in room: CGFloat, font: UIFont) -> [(text: String, overflows: Bool)] {
+    static func rows(_ title: String, in room: CGFloat, font: UIFont) -> [(text: String, overflows: Bool)] {
         func width(_ text: String) -> CGFloat { text.size(withAttributes: [.font: font]).width }
         var pieces: [String] = []
         var cursor = title.startIndex

@@ -4,5 +4,7 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSContactsUsageDescription</key>
+	<string>Moneta shows your contacts and their photos when you invite people to an event.</string>
 </dict>
 </plist>
