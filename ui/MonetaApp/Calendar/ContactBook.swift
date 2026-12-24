@@ -33,7 +33,7 @@ import SwiftUI
     }
 
     func name(of guest: EventForm.Guest) -> String {
-        let email = guest.email.lowercased()
+        let email = guest.email
         if let name = names[email] { return name }
         if guest.name != guest.email { return guest.name }
         return people.first { $0.email == email && $0.name != email }?.name ?? guest.email

@@ -61,7 +61,7 @@ struct EventEditor: View {
     private var finishedForm: EventForm {
         var form = form
         let email = guestQuery.trimmingCharacters(in: .whitespaces).lowercased()
-        if open == .guests, EventForm.Guest.isEmail(email), !form.guests.contains(where: { $0.email.lowercased() == email }) {
+        if open == .guests, EventForm.Guest.isEmail(email), !form.guests.contains(where: { $0.email == email }) {
             form.guests.append(EventForm.Guest(email: email, name: email))
         }
         let place = placeQuery.trimmingCharacters(in: .whitespaces)
@@ -92,7 +92,10 @@ struct EventEditor: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Dim(shown: shown, hole: opened.new) { close(save: !opened.new) }
+            Dim(shown: shown, hole: opened.new) {
+                guestQuery = ""
+                close(save: !opened.new)
+            }
                 .ignoresSafeArea()
             card
                 .padding(.horizontal, Self.side)
@@ -116,7 +119,7 @@ struct EventEditor: View {
         .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }
         .sensoryFeedback(.selection, trigger: open)
         .confirmationDialog("Delete event?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete Event", role: .destructive) { change(nil) }
+            Button("Delete Event", role: .destructive, action: delete)
         }
         .hotReload()
     }
@@ -185,10 +188,15 @@ struct EventEditor: View {
                     }
                 }
             }
-            EventActions(form: $form, owned: owned, new: opened.new, accent: accent, toggle: toggle, edit: edit, delete: { change(nil) }) { confirmingDelete = true }
-                .padding(.horizontal, 12)
-                .padding(.bottom, footer)
-                .onGeometryChange(for: CGFloat.self, of: \.size.height) { actionsHeight = $0 }
+            VStack(spacing: 0) {
+                if eventStore.canAnswer(opened.event) {
+                    InviteAnswer(answer: opened.event.myAnswer) { eventStore.respond(to: opened.event, $0) }
+                }
+                EventActions(form: $form, owned: owned, new: opened.new, accent: accent, toggle: toggle, edit: edit, delete: delete) { confirmingDelete = true }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, footer)
+            }
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { actionsHeight = $0 }
         }
     }
 
@@ -348,17 +356,19 @@ struct EventEditor: View {
             return
         }
         let edit = finishedForm.edit(from: initial, rules: rules, times: times.wrappedValue, initialTimes: opened.times, new: opened.new)
-        guard opened.new else { return change(edit) }
+        guard opened.new else { return eventStore.change(opened.event, edit, done: landed) }
         eventStore.create(opened.event, edit)
         dismiss()
     }
 
-    private func change(_ edit: EventEdit?) {
-        eventStore.change(opened.event, edit) { landed in
-            guard landed != nil else { return }
-            eventStore.sketch = nil
-            dismiss()
-        }
+    private func delete() {
+        eventStore.delete(opened.event, done: landed)
+    }
+
+    private func landed(_ version: Int?) {
+        guard version != nil else { return }
+        eventStore.sketch = nil
+        dismiss()
     }
 
     private func dismiss() {
