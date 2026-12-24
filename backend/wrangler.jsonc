@@ -19,6 +19,7 @@
         "LINEAR_CLIENT_SECRET": "dev-linear-secret",
         "APNS_BUNDLE_IDS": "app.moneta.ios"
       },
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "dev-oauth-kv" }],
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]
     },
@@ -28,6 +29,7 @@
         "PUBLIC_BASE": "https://moneta-staging.prasanthdendukuri.workers.dev",
         "APNS_BUNDLE_IDS": "app.moneta.ios"
       },
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "d9d565d7bd444b3fbe50a12310aa4391" }],
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [
         { "tag": "v1", "new_sqlite_classes": ["UserDO"] },
@@ -42,6 +44,7 @@
         "PUBLIC_BASE": "https://REPLACE-ME-production-public-base.invalid",
         "APNS_BUNDLE_IDS": "app.moneta.ios"
       },
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "REPLACE-ME-production-oauth-kv-id" }],
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]
     }

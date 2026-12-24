@@ -1,13 +1,17 @@
+import { AuthorizationError, CimdFetchError, OAuthProvider, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import { env } from "cloudflare:workers";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { deleteCookie, getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { z } from "zod";
+import { consentPage } from "../auth/consent-page";
 import { OAuth } from "../auth/oauth";
 import { GoogleChannels } from "../calendar-push/google-channels";
 import { GraphSubscriptions } from "../calendar-push/graph-subscriptions";
-import { sameText } from "./crypto";
+import { randomSecret, sameText } from "./crypto";
 import {
   ACCOUNT_KINDS,
   AccountId,
@@ -17,6 +21,7 @@ import {
   GoogleHook,
   GraphHook,
   LinkTicketRequest,
+  McpProps,
   MintRequest,
   Patches,
   Provider,
@@ -37,6 +42,7 @@ export { UserDO } from "./user-durable-object";
 
 export interface Env {
   USER: DurableObjectNamespace<UserDO>;
+  OAUTH_KV: KVNamespace;
   ROUTING_KEY: string;
   PUBLIC_BASE: string;
   VAULT_KEY: string;
@@ -54,7 +60,7 @@ export interface Env {
   APNS_BUNDLE_IDS: string;
 }
 
-type App = { Bindings: Env; Variables: { session: Rpc.Stub<Session> } };
+type App = { Bindings: Env & { OAUTH_PROVIDER: OAuthHelpers }; Variables: { session: Rpc.Stub<Session> } };
 
 const MB = 1024 * 1024;
 const MAX_JSON_BYTES = MB;
@@ -63,6 +69,13 @@ const PROVIDER = `:provider{${ACCOUNT_KINDS.join("|")}}`;
 
 const refuse = (status: ContentfulStatusCode, error: string) => new HTTPException(status, { message: error });
 const limit = (maxSize: number) => bodyLimit({ maxSize, onError: () => { throw refuse(413, "payload too large"); } });
+const MCP_BROWSER_COOKIE = "__Host-moneta-mcp";
+const MCP_BROWSER_LIFETIME_SECONDS = 10 * 60;
+const STALE_CONSENT = "this page expired or was opened in another browser: start again from the app";
+const invalidAuthorization = (message: string) => (error: unknown) => {
+  if (error instanceof AuthorizationError || error instanceof CimdFetchError) throw refuse(400, message);
+  throw error;
+};
 const providerOf = (c: Context) => Provider.parse(c.req.param("provider"));
 const accountIdOf = (c: Context) => valid(AccountId, c.req.param("id"));
 
@@ -70,6 +83,17 @@ function tokenOf(c: Context) {
   const token = sessionToken(c.req.header("authorization"));
   if (token === undefined) throw refuse(401, "malformed session token");
   return token;
+}
+
+async function revokeAgentGrants(c: Context<App>): Promise<void> {
+  const helpers = c.env.OAUTH_PROVIDER;
+  const { userKey } = tokenOf(c);
+  let cursor: string | undefined;
+  do {
+    const page = await helpers.listUserGrants(userKey, cursor === undefined ? {} : { cursor });
+    await Promise.all(page.items.map((grant) => helpers.revokeGrant(grant.id, userKey)));
+    cursor = page.cursor;
+  } while (cursor !== undefined);
 }
 
 const authed = createMiddleware<App>(async (c, next) => {
@@ -135,6 +159,7 @@ app.delete("/v1/session", authed, async (c) => {
 
 app.delete("/v1/sessions", authed, async (c) => {
   await c.var.session.signOutEverywhere();
+  await revokeAgentGrants(c);
   return c.body(null, 204);
 });
 
@@ -166,8 +191,11 @@ app.post("/v1/accounts/:id/watch", authed, limit(MAX_JSON_BYTES), async (c) => {
 });
 
 app.delete("/v1/accounts/:id", authed, async (c) => {
-  const removed = await c.var.session.removeAccount(accountIdOf(c));
-  return removed ? c.body(null, 204) : refused(c, "providerUnavailable");
+  const id = accountIdOf(c);
+  const isGoogle = (await c.var.session.me()).accounts.some((account) => account.id === id && account.kind === "google");
+  if (!(await c.var.session.removeAccount(id))) return refused(c, "providerUnavailable");
+  if (isGoogle) await revokeAgentGrants(c);
+  return c.body(null, 204);
 });
 
 app.post("/v1/devices", authed, limit(MAX_JSON_BYTES), async (c) => {
@@ -215,11 +243,11 @@ app.get(`/v1/oauth/${PROVIDER}/start`, async (c) => {
   const origin = new URL(c.req.url).origin;
   if (start.intent === "signin") {
     if (!SIGN_IN_KINDS.includes(provider)) throw refuse(400, `sign-in is not available for ${provider}`);
-    return redirect(c, await oauth.authorizationUrl({ origin, returnUrl: start.return, flow: { intent: "signin", challenge: start.challenge } }));
+    return redirect(c, await oauth.authorizationUrl({ origin, flow: { intent: "signin", returnUrl: start.return, challenge: start.challenge } }));
   }
   const { userKey, secret } = start.ticket;
   if (!(await c.env.USER.getByName(userKey).redeemLinkTicket(secret, provider))) throw refuse(401, "invalid link ticket");
-  return redirect(c, await oauth.authorizationUrl({ origin, returnUrl: start.return, flow: { intent: "link", userKey } }));
+  return redirect(c, await oauth.authorizationUrl({ origin, flow: { intent: "link", returnUrl: start.return, userKey } }));
 });
 
 app.post(`/v1/oauth/${PROVIDER}/link-ticket`, authed, limit(MAX_JSON_BYTES), async (c) => {
@@ -235,10 +263,40 @@ app.get(`/v1/oauth/${PROVIDER}/callback`, async (c) => {
   const { searchParams, origin } = new URL(c.req.url);
   const state = await oauth.readState(searchParams.get("state"));
   if (state === null) throw refuse(400, "invalid state");
-  const outcome = await oauth.complete({ origin, params: searchParams, state });
-  const target = new URL(state.returnUrl);
-  for (const [name, value] of Object.entries(outcome)) target.searchParams.set(name, value);
-  return redirect(c, target.href);
+  if (state.intent === "mcp") {
+    const browser = getCookie(c, MCP_BROWSER_COOKIE);
+    if (browser === undefined || !sameText(browser, state.browser)) throw refuse(400, "finish signing in in the browser that allowed access");
+    deleteCookie(c, MCP_BROWSER_COOKIE, { path: "/", secure: true });
+  }
+  return redirect(c, await oauth.complete({ origin, params: searchParams, state, helpers: c.env.OAUTH_PROVIDER }));
+});
+
+app.get("/authorize", async (c) => {
+  const helpers = c.env.OAUTH_PROVIDER;
+  const request = await helpers.parseAuthRequest(c.req.raw).catch(invalidAuthorization("invalid authorization request"));
+  const details = await helpers.describeConsent(request);
+  const consent = await helpers.beginConsent(request);
+  consent.headers.set("content-type", "text/html; charset=utf-8");
+  return new Response(consentPage(details, consent.handle), { headers: consent.headers });
+});
+
+app.post("/authorize", limit(MAX_JSON_BYTES), async (c) => {
+  const helpers = c.env.OAUTH_PROVIDER;
+  const form = await c.req.formData();
+  const handle = form.get("handle");
+  if (typeof handle !== "string") throw refuse(400, STALE_CONSENT);
+  if (form.get("decision") !== "approve") {
+    const denied = await helpers.denyConsent(c.req.raw, handle).catch(invalidAuthorization(STALE_CONSENT));
+    denied.headers.set("location", denied.redirectTo);
+    return new Response(null, { status: 302, headers: denied.headers });
+  }
+  const approved = await helpers.approveConsent(c.req.raw, handle).catch(invalidAuthorization(STALE_CONSENT));
+  const origin = new URL(c.req.url).origin;
+  const browser = randomSecret();
+  approved.headers.set("location", await new OAuth(c.env, "google").authorizationUrl({ origin, flow: { intent: "mcp", request: approved.request, browser } }));
+  approved.headers.append("set-cookie", `${MCP_BROWSER_COOKIE}=${browser}; Path=/; Max-Age=${MCP_BROWSER_LIFETIME_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
+  approved.headers.set("cache-control", "no-store");
+  return new Response(null, { status: 302, headers: approved.headers });
 });
 
 app.notFound((c) => c.json({ error: "not found" }, 404));
@@ -248,4 +306,12 @@ app.onError((error, c) => {
   throw error;
 });
 
-export default app;
+export default new OAuthProvider<Env>({
+  apiRoute: "/mcp",
+  apiHandler: { fetch: (request, bindings, ctx) => bindings.USER.getByName(McpProps.parse(ctx.props).userKey).serveMcp(request) },
+  defaultHandler: app,
+  authorizeEndpoint: "/authorize",
+  tokenEndpoint: "/token",
+  clientRegistrationEndpoint: "/register",
+  resourceMetadata: { resource: `${env.PUBLIC_BASE}/mcp` },
+});

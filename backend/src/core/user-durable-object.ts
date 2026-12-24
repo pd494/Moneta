@@ -5,6 +5,9 @@ import { LinkTickets, type SignInRefusal } from "../auth/account-link-tickets";
 import { Vault } from "../auth/token-vault";
 import { GoogleChannels } from "../calendar-push/google-channels";
 import { GraphSubscriptions } from "../calendar-push/graph-subscriptions";
+import { GoogleCalendar } from "../mcp/google-calendar";
+import { McpTools } from "../mcp/mcp-tools";
+import { Todos } from "../mcp/todos";
 import { Push } from "../push/device-push";
 import { Records } from "../sync/todo-records";
 import { randomSecret, sha256 } from "./crypto";
@@ -29,6 +32,9 @@ export class UserDO extends DurableObject<Env> {
   readonly channels = new GoogleChannels(this);
   readonly subscriptions = new GraphSubscriptions(this);
   readonly push = new Push(this);
+  readonly calendar = new GoogleCalendar(this);
+  readonly todos = new Todos(this);
+  readonly agentTools = new McpTools(this);
   readonly jobs = new Jobs(this.storage, this.db, {
     renewChannel: ({ channelId }) => this.channels.renew(channelId),
     renewSubscription: ({ subscriptionId }) => this.subscriptions.renew(subscriptionId),
@@ -65,10 +71,18 @@ export class UserDO extends DurableObject<Env> {
     socket.close(POLICY_VIOLATION, "clients send only pings");
   }
 
-  async signInCode({ userKey, identity, grant, challenge }: { userKey: UserKey; identity: string; grant: Grant; challenge: string }): Promise<string> {
+  async enroll({ userKey, identity, grant }: { userKey: UserKey; identity: string; grant: Grant }): Promise<void> {
     await this.register(userKey, identity);
     await this.vault.store(grant);
+  }
+
+  async signInCode({ userKey, identity, grant, challenge }: { userKey: UserKey; identity: string; grant: Grant; challenge: string }): Promise<string> {
+    await this.enroll({ userKey, identity, grant });
     return formatTicket(userKey, await this.tickets.issueSignInCode(challenge));
+  }
+
+  serveMcp(request: Request): Promise<Response> {
+    return this.agentTools.serve(request);
   }
 
   async openSession(code: { secret: string; verifier: string }): Promise<{ session: string } | SignInRefusal> {
