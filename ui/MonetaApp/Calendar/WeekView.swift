@@ -4,13 +4,12 @@ struct WeekView: View {
     private static let step = 7
 
     @Binding var selected: Date
-    let open: (Date, Double?) -> Void
     @State private var offset = ScrollOffset()
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            TimeGrid(selected: $selected, step: Self.step, scrolled: { offset.x = $0 }, open: open)
+            TimeGrid(selected: $selected, step: Self.step, scrolled: { offset.x = $0 })
         }
         .hotReload()
     }

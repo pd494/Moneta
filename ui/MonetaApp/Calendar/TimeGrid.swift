@@ -65,8 +65,6 @@ struct TimeGrid: View {
     @Binding var selected: Date
     let step: Int
     var scrolled: (CGFloat) -> Void = { _ in }
-    var focus: Double?
-    var open: (Date, Double?) -> Void = { _, _ in }
     @State private var position = ScrollPosition(edge: .top)
     @State private var zoom: CGFloat = 1
     @State private var pinch: (zoom: CGFloat, time: CGFloat)?
@@ -201,7 +199,7 @@ struct TimeGrid: View {
                         .offset(x: Self.edge, y: CGFloat(index) * scaled - Self.label / 2)
                 }
                 ScrollView(.horizontal) {
-                    GridPages(pages: window(around: page(containing: selected, step: step)), step: step, scaled: scaled, open: open)
+                    GridPages(pages: window(around: page(containing: selected, step: step)), step: step, scaled: scaled)
                 }
                 .scrollTargetBehavior(.paging)
                 .scrollPosition(id: current)
@@ -234,7 +232,7 @@ struct TimeGrid: View {
                 }
                 .onEnded { value in settle(finger: value.startLocation.y) }
         )
-        .onAppear { position.scrollTo(y: focus.map { $0 * scaled } ?? Self.edge + Self.opening * scaled) }
+        .onAppear { position.scrollTo(y: Self.edge + Self.opening * scaled) }
         .onChange(of: page(containing: selected, step: step), initial: true) { _, page in
             eventStore.look(at: DateInterval(start: start(of: page, step: step), end: start(of: page + 1, step: step)))
         }
