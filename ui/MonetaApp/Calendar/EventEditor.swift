@@ -92,7 +92,10 @@ struct EventEditor: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Dim(shown: shown, hole: opened.new) { close(save: !opened.new) }
+            Dim(shown: shown, hole: opened.new) {
+                guestQuery = ""
+                close(save: !opened.new)
+            }
                 .ignoresSafeArea()
             card
                 .padding(.horizontal, Self.side)

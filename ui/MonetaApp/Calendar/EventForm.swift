@@ -107,7 +107,7 @@ struct EventForm: Equatable {
         calendar = event.calendar ?? ""
         location = event.location ?? ""
         notes = event.description.map(Self.plain) ?? ""
-        guests = (event.attendees ?? []).map { Guest(email: $0.email, name: $0.displayName ?? $0.email) }
+        guests = (event.attendees ?? []).map { Guest(email: $0.email.lowercased(), name: $0.displayName ?? $0.email) }
         meet = event.videoLink != nil
         savedReminders = event.reminders?.useDefault == false ? event.reminders?.overrides ?? [] : defaults
         reminders = Self.minutes(savedReminders)

@@ -680,3 +680,12 @@ func anAnswerShowsAtOnceLeavesOtherGuestsAloneAndUndoRestoresIt(response: Event.
     let tuesday = try occurrence(calendars, on: "2027-01-05")
     #expect(throws: HTTPError.self) { try calendars.answering(tuesday, scope: .following, .accepted) }
 }
+
+@Test func anAnswerFromAStaleCardKeepsTheNewTime() throws {
+    let stale = try invite()
+    var calendars = loaded(stale)
+    calendars.apply(try calendars.editing(stale, scope: .this, edit { $0.start = ny("2027-01-04 16:00"); $0.end = ny("2027-01-04 17:00") }, zone: newYork))
+    calendars.apply(try calendars.answering(stale, scope: .this, .accepted))
+    #expect(starts(calendars, "2027-01-04", "2027-01-05") == [" 01-04T16:00:00"])
+    #expect(calendars.latest(stale).myAnswer == .accepted)
+}

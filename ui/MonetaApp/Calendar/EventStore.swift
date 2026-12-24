@@ -188,7 +188,7 @@ import os
     }
 
     func canAnswer(_ event: Event) -> Bool {
-        calendar(of: event)?.writable == true && event.invited
+        calendar(of: event)?.accessRole == .owner && event.invited
     }
 
     func respond(to event: Event, _ response: Event.Response) {
@@ -237,10 +237,14 @@ import os
 
     @discardableResult private func apply(_ change: LoadedCalendars.Change) -> Int {
         loaded.apply(change)
+        redrawLoaded()
+        return version
+    }
+
+    private func redrawLoaded() {
         if let event = opened?.event { opened?.event = loaded.latest(event) }
         version += 1
         draw()
-        return version
     }
 
     private func commit(
@@ -324,8 +328,7 @@ import os
                         guard session == started else { return }
                         loaded.add(arrival)
                         for change in writes.changes { loaded.apply(change) }
-                        version += 1
-                        draw()
+                        redrawLoaded()
                     }
                     await persist()
                 } catch {

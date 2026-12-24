@@ -131,7 +131,7 @@ public struct LoadedCalendars: Codable, Sendable {
         if scope == .following { throw HTTPError(400, "an answer applies to one event or to the whole series", reason: "invalid") }
         guard scope == .all, let seriesID = event.recurringEventId, let series = stored(seriesID, in: event.calendar) else {
             let old = stored(event.id, in: event.calendar)
-            return Change(removed: old.map { [$0] } ?? [], added: [event.answered(response)])
+            return Change(removed: old.map { [$0] } ?? [], added: [latest(event).answered(response)])
         }
         let invites = ([series] + exceptions(of: seriesID, in: event.calendar)).filter { $0.myAnswer != nil }
         return Change(removed: invites, added: invites.map { $0.answered(response) })
