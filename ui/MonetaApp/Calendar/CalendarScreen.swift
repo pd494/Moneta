@@ -16,7 +16,6 @@ struct CalendarScreen: View {
     @State private var signOutFailed = false
     @State private var signingOut = false
     @State private var jumps = 0
-    @State private var focus: Double?
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -25,8 +24,8 @@ struct CalendarScreen: View {
             header
             Group {
                 switch mode {
-                case .day: DayView(selected: $selected, focus: focus)
-                case .week: WeekView(selected: $selected) { open($0, at: $1) }
+                case .day: DayView(selected: $selected)
+                case .week: WeekView(selected: $selected)
                 case .month: MonthView(selected: selected, shown: $shown) { open($0) }
                 }
             }
@@ -55,8 +54,7 @@ struct CalendarScreen: View {
         .scopeQuestion()
         .overlay(alignment: .bottom) { failure }
         .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
-        .onChange(of: mode) { old, new in
-            if new != .day { focus = nil }
+        .onChange(of: mode) { old, _ in
             if old == .month, !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) {
                 selected = Calendar.current.dateInterval(of: .month, for: shown)!.start
             }
@@ -92,9 +90,8 @@ struct CalendarScreen: View {
         }
     }
 
-    private func open(_ day: Date, at hour: Double? = nil) {
+    private func open(_ day: Date) {
         selected = Calendar.current.startOfDay(for: day)
-        focus = hour
         mode = .day
     }
 
