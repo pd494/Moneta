@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
-import accountNeedsReauthFixture from "../../../protocol/fixtures/socket/account-needs-reauth.json";
+import accountNeedsReauthFixture from "../fixtures/socket/account-needs-reauth.json";
 import { ACCESS_LIFETIME_SECONDS, linkAccount, signIn } from "../support/accounts";
 import { TOKEN_ENDPOINT } from "../support/endpoints";
 import { authed, me, mint, send } from "../support/http";

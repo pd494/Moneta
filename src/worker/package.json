@@ -1,5 +1,5 @@
 {
-  "name": "moneta-backend",
+  "name": "moneta-worker",
   "private": true,
   "type": "module",
   "scripts": {

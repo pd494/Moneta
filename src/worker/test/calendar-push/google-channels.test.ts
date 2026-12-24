@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import calendarsDirtyListFixture from "../../../protocol/fixtures/socket/calendars-dirty-list.json";
+import calendarsDirtyListFixture from "../fixtures/socket/calendars-dirty-list.json";
 import { linkAccount, signIn } from "../support/accounts";
 import {
   accessReply,
