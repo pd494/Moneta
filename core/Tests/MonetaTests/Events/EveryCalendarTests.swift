@@ -97,19 +97,15 @@ import Testing
         return FakeServers.calls.compactMap { URLComponents(string: $0)?.queryItems?.first { $0.name == "sendUpdates" }?.value }
     }
 
-    @Test func addingAGuestEmailsThemAndOtherEditsStaySilent() async throws {
-        var invite = EventEdit()
-        invite.invite(["sam@example.com"])
+    @Test(arguments: [(["sam@example.com"], "all"), ([], "none")])
+    func onlyAnEditThatAddsAGuestSendsEmail(added: [String], updates: String) async throws {
+        var edit = EventEdit()
+        edit.title = "Plan"
+        edit.invite(added)
         let single = #"{"id":"one","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}}"#
-        #expect(try await emailsSent(for: single) { _ = try await moneta.events.edit("one", in: "work", invite) } == ["all"])
-        #expect(try #require(FakeServers.sent.first).contains("sam@example.com"))
-
-        FakeServers.calls = []
-        try await moneta.backend.store("mt_user")
-        var rename = EventEdit()
-        rename.title = "Plan"
-        rename.invite([])
-        #expect(try await emailsSent(for: single) { _ = try await moneta.events.edit("one", in: "work", rename) } == ["none"])
+        #expect(try await emailsSent(for: single) { _ = try await moneta.events.edit("one", in: "work", edit) } == [updates])
+        let sent = try #require(FakeServers.sent.first)
+        #expect(added.allSatisfy(sent.contains))
     }
 
     @Test func anAnswerIsSentWithOnlyYourOwnReply() async throws {

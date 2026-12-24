@@ -37,7 +37,6 @@ struct EventEditor: View {
     @State private var rowsHeight: CGFloat = 0
     @State private var closedRowsHeight: CGFloat = 0
     @State private var actionsHeight: CGFloat = 0
-    @State private var answerHeight: CGFloat = 0
     @State private var choicesHeight: CGFloat = 0
     @State private var rowsBelow = false
     @State private var choicesBelow = false
@@ -62,7 +61,7 @@ struct EventEditor: View {
     private var finishedForm: EventForm {
         var form = form
         let email = guestQuery.trimmingCharacters(in: .whitespaces).lowercased()
-        if open == .guests, EventForm.Guest.isEmail(email), !form.guests.contains(where: { $0.email.lowercased() == email }) {
+        if open == .guests, EventForm.Guest.isEmail(email), !form.guests.contains(where: { $0.email == email }) {
             form.guests.append(EventForm.Guest(email: email, name: email))
         }
         let place = placeQuery.trimmingCharacters(in: .whitespaces)
@@ -127,9 +126,9 @@ struct EventEditor: View {
     private var entrance: CGFloat { shown || reduceMotion || drag.width < 0 ? 0 : space.height + 60 }
     private var lift: CGFloat { keyboard > 0 ? keyboard + Self.side : 6 }
     private var room: CGFloat { space.height > 0 ? space.height - lift - Self.side : .infinity }
-    private var guestRoom: CGFloat { max(132, room - headerHeight - closedRowsHeight - answerHeight - actionsHeight) }
+    private var guestRoom: CGFloat { max(132, room - headerHeight - closedRowsHeight - actionsHeight) }
     private var footer: CGFloat { keyboard > 0 ? 10 : 22 }
-    private var content: CGFloat { headerHeight + rowsHeight + answerHeight + actionsHeight }
+    private var content: CGFloat { headerHeight + rowsHeight + actionsHeight }
     private var page: Panel? { open == .alerts || open == .repeats ? open : nil }
 
     private var height: CGFloat {
@@ -188,14 +187,15 @@ struct EventEditor: View {
                     }
                 }
             }
-            if eventStore.canAnswer(opened.event) {
-                InviteAnswer(answer: opened.event.myAnswer) { eventStore.respond(to: opened.event, $0) }
-                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { answerHeight = $0 }
+            VStack(spacing: 0) {
+                if eventStore.canAnswer(opened.event) {
+                    InviteAnswer(answer: opened.event.myAnswer) { eventStore.respond(to: opened.event, $0) }
+                }
+                EventActions(form: $form, owned: owned, new: opened.new, accent: accent, toggle: toggle, edit: edit, delete: delete) { confirmingDelete = true }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, footer)
             }
-            EventActions(form: $form, owned: owned, new: opened.new, accent: accent, toggle: toggle, edit: edit, delete: delete) { confirmingDelete = true }
-                .padding(.horizontal, 12)
-                .padding(.bottom, footer)
-                .onGeometryChange(for: CGFloat.self, of: \.size.height) { actionsHeight = $0 }
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { actionsHeight = $0 }
         }
     }
 

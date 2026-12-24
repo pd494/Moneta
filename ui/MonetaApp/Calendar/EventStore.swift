@@ -192,12 +192,9 @@ import os
     }
 
     func respond(to event: Event, _ response: Event.Response) {
+        if event.recurringEventId == nil, event.myAnswer == response { return }
         let scopes = loaded.scopes(for: event, edit: nil, zone: drawn.zone).filter { $0 != .following }
-        if scopes == [.this] {
-            if event.myAnswer != response { _ = save(event, .respond(response), scope: .this) }
-        } else {
-            asking = Question(event: event, action: .respond(response), done: { _ in }, scopes: scopes)
-        }
+        perform(.respond(response), on: event, scopes: scopes) { _ in }
     }
 
     private func perform(_ action: Action, on event: Event, scopes: [Scope], done: @escaping (Int?) -> Void) {

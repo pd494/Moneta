@@ -84,7 +84,7 @@ struct GuestSearch: View {
             ForEach(Array(guests.enumerated()), id: \.element.email) { index, guest in
                 Face(guest: guest, size: Self.faceSize)
                     .overlay { Circle().strokeBorder(.white, lineWidth: listed || guests.count == 1 ? 0 : 1.5) }
-                    .overlay(alignment: .bottomTrailing) { if listed || guests.count == 1 { mark(replies[guest.email.lowercased()]) } }
+                    .overlay(alignment: .bottomTrailing) { if listed || guests.count == 1 { mark(replies[guest.email]) } }
                     .opacity(listed || index < Self.faces ? 1 : 0)
                     .matchedGeometryEffect(id: guest.email, in: circles, properties: .position, isSource: false)
             }
@@ -199,7 +199,7 @@ struct GuestSearch: View {
 
     private func row(_ guest: EventForm.Guest) -> some View {
         let name = contactBook.name(of: guest)
-        let reply = replies[guest.email.lowercased()]
+        let reply = replies[guest.email]
         return HStack(spacing: 8) {
             HStack(spacing: 10) {
                 slot(guest)

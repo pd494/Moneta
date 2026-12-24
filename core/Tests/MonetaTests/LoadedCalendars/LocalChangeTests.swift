@@ -664,7 +664,7 @@ func anAnswerShowsAtOnceLeavesOtherGuestsAloneAndUndoRestoresIt(response: Event.
     calendars.apply(change)
     #expect(try answers(calendars) == [.needsAction, .accepted, .needsAction])
     calendars.apply(change.reversed)
-    #expect(calendars.latest(calendars.latest(tuesday)).myAnswer == .needsAction)
+    #expect(calendars.latest(tuesday).myAnswer == .needsAction)
 }
 
 @Test func answeringEveryOccurrenceReplacesEarlierSingleAnswers() throws {
