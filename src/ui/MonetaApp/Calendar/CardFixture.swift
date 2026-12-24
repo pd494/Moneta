@@ -38,6 +38,12 @@ enum CardFixture {
             event("address", "bartholomew.fitzgerald@northwind-industries-holdings.example.com", day: 33, hours: 26, [
                 "location": "bartholomew.fitzgerald.meeting.room@northwind-industries-holdings.example.com", "description": "first.last+billing-notifications@example.com",
             ]),
+            event("invite", "Design review", day: 24, [
+                "organizer": person("jo@example.com", "Jo", "accepted"), "attendees": invited, "location": "Studio B",
+            ]),
+            event("weeklyInvite", "Weekly sync", day: 23, [
+                "organizer": person("jo@example.com", "Jo", "accepted"), "attendees": invited, "recurrence": ["RRULE:FREQ=WEEKLY"],
+            ]),
             event("emoji", "👩🏽‍💻🎂🎉 Jo's birthday 🥳", day: 34, [
                 "calendar": "j", "start": ["date": "2027-01-03"], "end": ["date": "2027-01-17"], "recurrence": ["RRULE:FREQ=YEARLY"],
             ]),
@@ -45,6 +51,14 @@ enum CardFixture {
     }
 
     private static var me: [String: Any] { ["email": "me@example.com", "self": true, "organizer": true, "responseStatus": "accepted"] }
+
+    private static var invited: [[String: Any]] {
+        [
+            person("jo@example.com", "Jo", "accepted"),
+            ["email": "me@example.com", "self": true, "responseStatus": "needsAction"],
+            person("priya@example.com", "Priya", "tentative"),
+        ]
+    }
 
     private static var crowd: [[String: Any]] {
         [

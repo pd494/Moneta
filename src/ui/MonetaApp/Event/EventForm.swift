@@ -61,6 +61,11 @@ struct EventForm: Equatable {
         let email: String
         var name: String
 
+        init(email: String, name: String) {
+            self.email = email.lowercased()
+            self.name = name
+        }
+
         static func isEmail(_ text: String) -> Bool { text.wholeMatch(of: /[^@\s]+@[^@\s]+\.[^@\s]+/) != nil }
 
         var initials: String {
@@ -135,7 +140,7 @@ struct EventForm: Equatable {
         if repeats != initial.repeats && lines != current { edit.recurrence = lines }
         if new || calendar != initial.calendar { edit.calendar = calendar }
         let before = Set(initial.guests.map(\.email)), after = Set(guests.map(\.email))
-        edit.guests = guests.map(\.email).filter { !before.contains($0) }
+        edit.invite(guests.map(\.email).filter { !before.contains($0) })
         edit.removeGuests = initial.guests.map(\.email).filter { !after.contains($0) }
         if meet != initial.meet { edit.meet = meet }
         if reminders != Self.minutes(savedReminders) {

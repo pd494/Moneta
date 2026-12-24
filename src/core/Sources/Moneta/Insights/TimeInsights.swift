@@ -1,10 +1,7 @@
 import Foundation
 
 extension Event {
-    fileprivate var myResponse: Response? {
-        if let mine = attendees?.first(where: { $0.me == true }) { return mine.responseStatus ?? .needsAction }
-        return organizer?.me == true ? .accepted : nil
-    }
+    fileprivate var myResponse: Response? { myAnswer ?? (organizer?.me == true ? .accepted : nil) }
 }
 
 private let longestMeeting: TimeInterval = 8 * 3600

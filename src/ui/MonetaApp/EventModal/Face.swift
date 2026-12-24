@@ -20,7 +20,7 @@ struct Face: View {
         .hotReload()
     }
 
-    private var email: String { guest.email.lowercased() }
+    private var email: String { guest.email }
 
     private var initials: some View {
         Text((contactBook.people.first { $0.email == email } ?? guest).initials)

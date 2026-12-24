@@ -138,7 +138,7 @@ public struct Event: Codable, Sendable, Identifiable {
     package let iCalUID: String?
     package let htmlLink: String?
     public let organizer: Attendee?
-    public let attendees: [Attendee]?
+    public internal(set) var attendees: [Attendee]?
     package let guestsCanModify: Bool?
     package let guestsCanInviteOthers: Bool?
     package let guestsCanSeeOtherGuests: Bool?
@@ -176,8 +176,18 @@ public struct Event: Codable, Sendable, Identifiable {
         attendees?.isEmpty != false || organizer?.me == true || guestsCanModify == true
     }
 
-    public var declined: Bool {
-        attendees?.contains { $0.me == true && $0.responseStatus == .declined } == true
+    public var myAnswer: Response? {
+        attendees?.first { $0.me == true }.map { $0.responseStatus ?? .needsAction }
+    }
+
+    public var invited: Bool { myAnswer != nil && organizer?.me != true }
+
+    public var declined: Bool { myAnswer == .declined }
+
+    func answered(_ response: Response) -> Event {
+        var event = self
+        if let mine = attendees?.firstIndex(where: { $0.me == true }) { event.attendees?[mine].responseStatus = response }
+        return event
     }
 
     package func matches(who: String? = nil, place: String? = nil, without: String? = nil) -> Bool {
