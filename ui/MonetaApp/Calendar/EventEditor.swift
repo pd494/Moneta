@@ -82,7 +82,8 @@ struct EventEditor: View {
 
     private var entry: CalendarListEntry? { eventStore.loaded.calendars.first { $0.id == form.calendar } }
     private var toneHex: String? { EventForm.hex(form.color) ?? entry?.backgroundColor }
-    private var accent: Color { Tone(hex: toneHex).faint }
+    private var tone: Tone { Tone(hex: toneHex) }
+    private var accent: Color { tone.faint }
 
     private var repeatDetail: String? {
         if case .every(let every) = form.repeats, !owned || every.hidesDays { return every.text }
@@ -236,7 +237,7 @@ struct EventEditor: View {
     private var save: some View {
         Button { close(save: true) } label: {
             Text(opened.new ? "Create" : "Save")
-                .pill(changed ? .white : Color.hint, fill: changed ? accent : .clear)
+                .pill(changed ? tone.onFaint : Color.hint, fill: changed ? accent : .clear)
                 .overlay { Capsule().strokeBorder(Color.rowOff, lineWidth: changed ? 0 : 1.5) }
         }
         .buttonStyle(PressStyle())

@@ -4,12 +4,11 @@ struct GridPages: View {
     let pages: ClosedRange<Int>
     let step: Int
     let scaled: CGFloat
-    let open: (Date, Double?) -> Void
 
     var body: some View {
         LazyHStack(spacing: 0) {
             ForEach(pages, id: \.self) { page in
-                GridPage(page: page, step: step, scaled: scaled, open: open)
+                GridPage(page: page, step: step, scaled: scaled)
                     .padding(.leading, TimeGrid.overhang)
                     .containerRelativeFrame(.horizontal)
             }
@@ -20,19 +19,28 @@ struct GridPages: View {
 
 struct GridPage: View {
     private static let nowDot: CGFloat = 10
+    private static let space = "page"
     static let shortest: CGFloat = 15
     static let gap: CGFloat = 1.5
 
     let page: Int
     let step: Int
     let scaled: CGFloat
-    let open: (Date, Double?) -> Void
+    @State private var listed: Listed?
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(days(of: page, step: step), id: \.self) { day in
                 column(day)
             }
+        }
+        .coordinateSpace(.named(Self.space))
+        .popover(item: $listed, attachmentAnchor: .rect(.rect(CGRect(origin: listed?.point ?? .zero, size: CGSize(width: 1, height: 1))))) { list in
+            DayEvents(day: list.day) { event in
+                listed = nil
+                eventStore.open(event)
+            }
+            .presentationCompactAdaptation(.popover)
         }
     }
 
@@ -53,7 +61,9 @@ struct GridPage: View {
             }
             ForEach(folds(all), id: \.row) { fold in
                 foldLabel(fold, width: proxy.size.width)
-                    .onTapGesture { open(day, fold.top) }
+                    .onTapGesture(coordinateSpace: .named(Self.space)) { point in
+                        if eventStore.opened == nil { listed = Listed(day: day, point: point) }
+                    }
             }
         }
         .padding(.leading, TimeGrid.inset(step))
@@ -195,4 +205,11 @@ private struct Fold {
     let bottom: Double
     let left: Double
     let width: Double
+}
+
+private struct Listed: Identifiable {
+    let day: Date
+    let point: CGPoint
+
+    var id: Date { day }
 }

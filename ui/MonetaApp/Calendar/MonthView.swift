@@ -40,7 +40,7 @@ private struct MonthGrid: UIViewRepresentable {
     func updateUIView(_ grid: WeekScroller, context: Context) { grid.update(self) }
 }
 
-private struct DayEvents: View {
+struct DayEvents: View {
     private static let width: CGFloat = 260
     private static let tallest: CGFloat = 360
     private static let row: CGFloat = 34
