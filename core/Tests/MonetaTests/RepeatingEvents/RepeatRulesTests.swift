@@ -448,14 +448,14 @@ func aRuleMatchesTheDatesGoogleShows(rule: String, start: String, on: [String], 
     var edit = EventEdit()
     edit.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=SU"]
     let result = try edit.times(current: current, userZone: losAngeles, defaultLength: 30)
-    #expect(result.start["dateTime"]?.string == "2026-03-08T09:30:00Z")
-    #expect(result.end["dateTime"]?.string == "2026-03-08T11:30:00Z")
+    #expect(result.start.wire["dateTime"]?.string == "2026-03-08T09:30:00Z")
+    #expect(result.end.wire["dateTime"]?.string == "2026-03-08T11:30:00Z")
 }
 
 @Test func splittingOnTheSecondRulePreservesBothCounts() throws {
     let rules = ["RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=4", "RRULE:FREQ=WEEKLY;BYDAY=WE;COUNT=5"]
     let split = try RepeatRules(lines: rules, placement: place("2031-01-06 09:00")).split(at: at("2031-01-15 09:00", losAngeles), cancelled: [], moving: false)
-    #expect(split.earlier == ["RRULE:FREQ=WEEKLY;UNTIL=20310115T165959Z;BYDAY=MO", "RRULE:FREQ=WEEKLY;UNTIL=20310115T165959Z;BYDAY=WE"])
+    #expect(split.earlier == ["RRULE:FREQ=WEEKLY;COUNT=2;BYDAY=MO", "RRULE:FREQ=WEEKLY;COUNT=1;BYDAY=WE"])
     #expect(split.following == ["RRULE:FREQ=WEEKLY;COUNT=2;BYDAY=MO", "RRULE:FREQ=WEEKLY;COUNT=4;BYDAY=WE"])
 }
 

@@ -11,7 +11,7 @@ struct AllDayRow: View {
                 guard let first = days.firstIndex(where: event.overlaps), let last = days.lastIndex(where: event.overlaps) else { return nil }
                 return (event: event, first: first, last: last)
             }
-            .sorted { ($0.first, $1.last) < ($1.first, $0.last) }
+            .sorted { ($0.first, $1.last, $0.event.title, $0.event.id) < ($1.first, $0.last, $1.event.title, $1.event.id) }
         var ends: [Int] = []
         return spans.map { ($0.event, $0.first, $0.last, pack($0.first, $0.last + 1, into: &ends)) }
     }
@@ -27,8 +27,6 @@ struct AllDayRow: View {
     }
 
     static let collapsedLanes = 2
-    private static let tapHeight: CGFloat = 44
-    static let moreHeight: CGFloat = 16
 
     let bars: [Bar]
     let width: CGFloat
@@ -37,15 +35,14 @@ struct AllDayRow: View {
     var collapsed = false
     var less = false
     var toggle: () -> Void = {}
-    var more: (Int) -> Void = { _ in }
-    var centered = false
+    var narrow = false
 
     var body: some View {
         let hidden = collapsed ? hiddenCounts : []
         let lanes = collapsed ? min(Self.collapsedLanes, Self.laneCount(bars)) : Self.laneCount(bars)
         let top = CGFloat(lanes) * (height + gap)
         ZStack(alignment: .topLeading) {
-            ForEach(bars.filter { !collapsed || $0.lane < Self.collapsedLanes }, id: \.event) { bar in
+            ForEach(bars.filter { (!collapsed || $0.lane < Self.collapsedLanes) && $0.event != eventStore.lifted }, id: \.event) { bar in
                 EventPill(title: bar.event.label, tone: bar.event.tone, declined: bar.event.declined, chip: true,
                           size: CGSize(width: width * CGFloat(bar.last - bar.first + 1) - 2 * gap, height: height))
                     .offset(x: width * CGFloat(bar.first) + gap, y: CGFloat(bar.lane) * (height + gap))
@@ -54,34 +51,33 @@ struct AllDayRow: View {
             }
             ForEach(Array(hidden.enumerated()), id: \.offset) { day, count in
                 if count > 0 {
-                    link(centered ? "+\(count)" : "+\(count) more", label: "Show \(count) more all-day events") { more(day) }
-                        .offset(x: width * CGFloat(day), y: top - gap)
+                    pill(narrow ? "+\(count)" : "+\(count) more", label: "Show \(count) more all-day events")
+                        .offset(x: width * CGFloat(day) + gap, y: top)
                 }
             }
             if less {
-                link("Show less", label: "Show fewer all-day events", action: toggle)
-                    .offset(y: top - gap)
+                pill("Show less", label: "Show fewer all-day events")
+                    .offset(x: gap, y: top)
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .frame(height: max(0, top - gap + (less || hidden.contains { $0 > 0 } ? Self.moreHeight : 0)), alignment: .top)
+        .frame(height: max(0, top - gap + (less || hidden.contains { $0 > 0 } ? height + gap : 0)), alignment: .top)
         .clipped()
         .hotReload()
     }
 
-    private func link(_ text: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func pill(_ text: String, label: String) -> some View {
+        let shape = RoundedRectangle(cornerRadius: EventPill.radius(height), style: .continuous)
+        return Button(action: toggle) {
             Text(text)
-                .font(.allo(11, weight: 600))
+                .font(.allo(narrow ? EventPill.narrowPoints : 12, weight: narrow ? 700 : 600))
                 .monospacedDigit()
-                .foregroundStyle(Color.muted)
+                .foregroundStyle(Color.chipInk)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .padding(.horizontal, gap + 4)
-                .frame(width: width, height: Self.moreHeight, alignment: centered ? .center : .leading)
-                .padding(.vertical, (Self.tapHeight - Self.moreHeight) / 2)
+                .padding(.leading, EventPill.lead(width - 2 * gap))
+                .frame(width: max(0, width - 2 * gap), height: height, alignment: .leading)
+                .background(Color.moreFill, in: shape)
                 .contentShape(.rect)
-                .padding(.vertical, -(Self.tapHeight - Self.moreHeight) / 2)
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(label)

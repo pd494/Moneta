@@ -1,0 +1,370 @@
+import Moneta
+import SwiftUI
+
+struct EventEditor: View {
+    enum Panel: Hashable {
+        case start, end, calendar, color, repeats, alerts, guests, place
+    }
+
+    enum Field: Hashable { case title, guests, place, notes }
+
+    private enum Pull { case lift, slide }
+
+    static let rise = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.3)
+    private static let settle = Animation.spring(duration: 0.35)
+    private static let panelSettle = Duration.milliseconds(350)
+    private static let side: CGFloat = 8
+    private static let titleSize: CGFloat = 22
+
+    let opened: EventStore.Opened
+    private let rules: [String]
+    @State private var initial: EventForm
+    @State private var form: EventForm
+    @State private var editing: Bool
+    @State private var open: Panel?
+    @State private var customRepeat = false
+    @State private var guestQuery = ""
+    @State private var placeQuery = ""
+    @State private var titleHint = "New event"
+    @State private var confirmingDelete = false
+    @State private var shown = false
+    @State private var finished = false
+    @State private var drag = CGSize.zero
+    @State private var pull: Pull?
+    @State private var space = CGSize.zero
+    @State private var keyboard: CGFloat = 0
+    @State private var headerHeight: CGFloat = 0
+    @State private var rowsHeight: CGFloat = 0
+    @State private var closedRowsHeight: CGFloat = 0
+    @State private var actionsHeight: CGFloat = 0
+    @State private var choicesHeight: CGFloat = 0
+    @State private var rowsBelow = false
+    @State private var choicesBelow = false
+    @FocusState private var focus: Field?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(opened: EventStore.Opened) {
+        self.opened = opened
+        let event = opened.event
+        rules = eventStore.rules(of: event)
+        var form = EventForm(event, rules: rules, start: opened.times.start, defaults: eventStore.calendar(of: event)?.defaultReminders ?? [])
+        if opened.new { form.visibility = .private }
+        _initial = State(initialValue: form)
+        _form = State(initialValue: form)
+        _editing = State(initialValue: opened.new)
+    }
+
+    private var owned: Bool { opened.new || eventStore.editable(opened.event) }
+    private var editable: Bool { owned && editing }
+    private var changed: Bool { opened.new || finishedForm != initial || moved }
+
+    private var finishedForm: EventForm {
+        var form = form
+        let email = guestQuery.trimmingCharacters(in: .whitespaces).lowercased()
+        if open == .guests, EventForm.Guest.isEmail(email), !form.guests.contains(where: { $0.email.lowercased() == email }) {
+            form.guests.append(EventForm.Guest(email: email, name: email))
+        }
+        let place = placeQuery.trimmingCharacters(in: .whitespaces)
+        if open == .place, placeQuery != form.location, !place.isEmpty { form.location = place }
+        return form
+    }
+
+    private var moved: Bool {
+        let now = times.wrappedValue, before = opened.times
+        return (now.start, now.end, now.allDay) != (before.start, before.end, before.allDay)
+    }
+
+    private var times: Binding<EventStore.Sketch> {
+        Binding { eventStore.sketch ?? opened.times } set: { new in
+            if eventStore.sketch != nil { eventStore.sketch = new }
+        }
+    }
+
+    private var entry: CalendarListEntry? { eventStore.loaded.calendars.first { $0.id == form.calendar } }
+    private var toneHex: String? { EventForm.hex(form.color) ?? entry?.backgroundColor }
+    private var accent: Color { Tone(hex: toneHex).faint }
+
+    private var repeatDetail: String? {
+        if case .every(let every) = form.repeats, !owned || every.hidesDays { return every.text }
+        return owned || form.repeats == .never ? nil : form.repeatText(form.repeats, start: times.wrappedValue.start)
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Dim(shown: shown, hole: opened.new) { close(save: !opened.new) }
+                .ignoresSafeArea()
+            card
+                .padding(.horizontal, Self.side)
+                .padding(.bottom, lift)
+                .offset(x: drag.width, y: max(0, drag.height) + entrance)
+                .opacity(shown || !reduceMotion ? 1 : 0)
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .bottom)
+        .onGeometryChange(for: CGSize.self, of: \.size) { space = $0 }
+        .ignoresSafeArea(.all, edges: .bottom)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification), perform: followKeyboard)
+        .onAppear {
+            withAnimation(reduceMotion ? .easeOut(duration: 0.25) : Self.rise) { shown = true }
+        }
+        .task {
+            guard opened.new else { return }
+            try? await Task.sleep(for: .milliseconds(60))
+            focus = .title
+        }
+        .onChange(of: form.title) { _, title in eventStore.sketch?.title = title }
+        .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }
+        .sensoryFeedback(.selection, trigger: open)
+        .confirmationDialog("Delete event?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete Event", role: .destructive) { change(nil) }
+        }
+        .hotReload()
+    }
+
+    private var entrance: CGFloat { shown || reduceMotion || drag.width < 0 ? 0 : space.height + 60 }
+    private var lift: CGFloat { keyboard > 0 ? keyboard + Self.side : 6 }
+    private var room: CGFloat { space.height > 0 ? space.height - lift - Self.side : .infinity }
+    private var guestRoom: CGFloat { max(132, room - headerHeight - closedRowsHeight - actionsHeight) }
+    private var footer: CGFloat { keyboard > 0 ? 10 : 22 }
+    private var content: CGFloat { headerHeight + rowsHeight + actionsHeight }
+    private var page: Panel? { open == .alerts || open == .repeats ? open : nil }
+
+    private var height: CGFloat {
+        let fitsChoices = page == .repeats && customRepeat && choicesHeight > 0
+        return min(fitsChoices ? ChoicesPage.header + choicesHeight + footer : content, room)
+    }
+
+    private var card: some View {
+        ZStack(alignment: .top) {
+            main
+                .offset(x: page == nil || reduceMotion ? 0 : -90)
+                .accessibilityHidden(page != nil)
+            if let page {
+                ChoicesPage(form: $form, customRepeat: $customRepeat, moreBelow: $choicesBelow, height: $choicesHeight, panel: page,
+                            start: times.wrappedValue.start, footer: footer, accent: accent, back: { back(from: page) }, picked: { toggle(.repeats) })
+                    .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+                    .zIndex(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+        .background(.white, in: shape)
+        .clipShape(shape)
+        .shadow(color: .black.opacity(0.18), radius: 22, y: 14)
+        .frame(height: height)
+    }
+
+    private var shape: UnevenRoundedRectangle {
+        let bottom: CGFloat = keyboard > 0 ? 30 : 50
+        return UnevenRoundedRectangle(topLeadingRadius: 30, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: 30, style: .continuous)
+    }
+
+    private var main: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) { rows }
+                        .padding(.horizontal, 12)
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { rows in
+                            if open == nil { closedRowsHeight = rows }
+                            withAnimation(rowsHeight > 0 ? .snappy(duration: 0.22) : nil) { rowsHeight = rows }
+                        }
+                }
+                .tracksMoreBelow($rowsBelow)
+                .overlay(alignment: .bottom) { BottomFade(visible: rowsBelow && content > room + 1) }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: form.notes) { if focus == .notes { proxy.scrollTo(NoteRow.scrollTarget) } }
+                .onChange(of: focus) { _, field in
+                    guard field == .notes else { return }
+                    if open == .guests || open == .place { withAnimation(.snappy(duration: 0.3)) { open = nil } }
+                    Task {
+                        try? await Task.sleep(for: Self.panelSettle)
+                        proxy.scrollTo(NoteRow.scrollTarget)
+                    }
+                }
+            }
+            EventActions(form: $form, owned: owned, new: opened.new, accent: accent, toggle: toggle, edit: edit, delete: { change(nil) }) { confirmingDelete = true }
+                .padding(.horizontal, 12)
+                .padding(.bottom, footer)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { actionsHeight = $0 }
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Capsule()
+                .fill(Color.grabber)
+                .frame(width: 36, height: 5)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 8)
+                .accessibilityHidden(true)
+            titleRow.padding(.top, 8)
+        }
+        .padding(.horizontal, 18)
+        .padding(.bottom, 10)
+        .contentShape(.rect)
+        .onTapGesture { focus = nil }
+        .gesture(dismissDrag)
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
+    }
+
+    private var titleRow: some View {
+        HStack(spacing: 14) {
+            Circle().fill(accent).frame(width: 12, height: 12).frame(width: 22)
+            Group {
+                if editable {
+                    TextField("", text: $form.title, prompt: Text(titleHint).font(.allo(Self.titleSize, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .focused($focus, equals: .title)
+                        .submitLabel(.done)
+                        .onReturn(in: $form.title) { _ in focus = nil }
+                } else {
+                    CopyText(text: form.title.isEmpty ? "(No title)" : form.title, font: .allo(Self.titleSize, weight: 600), accent: accent, struck: opened.event.declined)
+                }
+            }
+            .font(.allo(Self.titleSize, weight: 600))
+            .foregroundStyle(Color.cardInk)
+            .tint(accent)
+            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+            if owned {
+                if editing { save } else { pencil }
+            }
+        }
+    }
+
+    private var save: some View {
+        Button { close(save: true) } label: {
+            Text(opened.new ? "Create" : "Save")
+                .pill(changed ? .white : Color.hint, fill: changed ? accent : .clear)
+                .overlay { Capsule().strokeBorder(Color.rowOff, lineWidth: changed ? 0 : 1.5) }
+        }
+        .buttonStyle(PressStyle())
+        .disabled(!changed)
+        .animation(.easeOut(duration: 0.18), value: changed)
+    }
+
+    private var pencil: some View {
+        Button { withAnimation(.snappy(duration: 0.25)) { editing = true; open = nil } } label: {
+            Image(systemName: "pencil")
+                .pill(accent)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel("Edit event")
+    }
+
+    @ViewBuilder private var rows: some View {
+        TimeRow(times: times, open: open, editable: editable, accent: accent, repeats: repeatDetail, toggle: toggle)
+        CalendarRow(form: $form, entry: entry, open: open, editable: editable, new: opened.new, accent: accent, toggle: toggle)
+            .geometryGroup()
+        guestRow.geometryGroup()
+        PlaceRow(form: $form, query: $placeQuery, meetLink: opened.event.videoLink, open: open, owned: owned, editable: editable, accent: accent, focus: $focus, toggle: toggle, edit: edit)
+            .geometryGroup()
+        NoteRow(notes: $form.notes, owned: owned, editable: editable, accent: accent, focus: $focus, edit: edit)
+        if !owned, !form.reminders.isEmpty {
+            Line(symbol: "bell") { RowText(form.alertText) }
+        }
+    }
+
+    @ViewBuilder private var guestRow: some View {
+        if editable || !form.guests.isEmpty {
+            GuestSearch(guests: $form.guests, query: $guestQuery, attendees: opened.event.attendees ?? [], accent: accent, editable: editable, expanded: open == .guests, room: guestRoom, focus: $focus) { toggle(.guests) }
+        } else if owned {
+            AddRow(symbol: "person.2", prompt: "Add people") { edit { toggle(.guests) } }
+        }
+    }
+
+    private var dismissDrag: some Gesture {
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .onChanged { value in
+                let move = value.translation
+                let pulling = pull ?? (abs(move.width) > abs(move.height) ? .slide : .lift)
+                pull = pulling
+                switch pulling {
+                case .lift: drag.height = move.height
+                case .slide: drag.width = move.width > 0 ? move.width * 0.2 : move.width
+                }
+            }
+            .onEnded { value in
+                let ended = pull, move = value.translation, thrown = value.predictedEndTranslation
+                pull = nil
+                if ended == .lift, move.height > 90 || thrown.height > 240 { return close(save: false) }
+                if ended == .slide, move.width < -100 || thrown.width < -260 {
+                    withAnimation(.easeOut(duration: 0.22)) { drag.width = -space.width - 40 }
+                    return close(save: false)
+                }
+                withAnimation(Self.settle) { drag = .zero }
+            }
+    }
+
+    private func followKeyboard(_ note: Notification) {
+        guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+        let height = max(0, UIScreen.main.bounds.height - end.minY)
+        withAnimation(.timingCurve(0.38, 0.7, 0.125, 1, duration: duration)) { keyboard = height > 0 ? max(keyboard, height) : 0 }
+    }
+
+    private func keepTyping() {
+        if keyboard > 0, focus != .title, focus != .notes { focus = .title }
+    }
+
+    private func edit(_ change: () -> Void) {
+        withAnimation(.snappy(duration: 0.22)) { editing = true }
+        change()
+    }
+
+    private func toggle(_ panel: Panel) {
+        guard editable || panel == .guests else { return }
+        let next: Panel? = open == panel ? nil : panel
+        if focus == .guests {
+            Task {
+                try? await Task.sleep(for: Self.panelSettle)
+                if open != .guests, focus == .guests { focus = .title }
+            }
+        } else {
+            keepTyping()
+        }
+        if next == .place { placeQuery = form.location }
+        if next == .repeats { customRepeat = form.every != nil }
+        withAnimation(.snappy(duration: 0.3)) { open = next }
+    }
+
+    private func back(from page: Panel) {
+        guard page == .repeats, customRepeat else { return toggle(page) }
+        keepTyping()
+        withAnimation(.snappy(duration: 0.22)) { customRepeat = false }
+    }
+
+    private func close(save: Bool) {
+        guard !finished else { return }
+        guard save && editable && changed else {
+            withAnimation(opened.new ? .easeOut(duration: 0.25) : nil) { eventStore.sketch = nil }
+            return dismiss()
+        }
+        if opened.new && form.title.trimmingCharacters(in: .whitespaces).isEmpty {
+            titleHint = "Add a title first"
+            focus = .title
+            return
+        }
+        let edit = finishedForm.edit(from: initial, rules: rules, times: times.wrappedValue, initialTimes: opened.times, new: opened.new)
+        guard opened.new else { return change(edit) }
+        eventStore.create(opened.event, edit)
+        dismiss()
+    }
+
+    private func change(_ edit: EventEdit?) {
+        eventStore.change(opened.event, edit) { landed in
+            guard landed != nil else { return }
+            eventStore.sketch = nil
+            dismiss()
+        }
+    }
+
+    private func dismiss() {
+        finished = true
+        focus = nil
+        withAnimation(reduceMotion ? .easeOut(duration: 0.25) : Self.rise) { shown = false } completion: {
+            if eventStore.opened?.id == opened.id { eventStore.opened = nil }
+        }
+    }
+}

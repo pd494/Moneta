@@ -1,6 +1,21 @@
 import Foundation
 
 public struct LoadedCalendars: Codable, Sendable {
+    public struct Change: Sendable {
+        public let removed: [Event]
+        public let added: [Event]
+
+        private var seriesIDs: Set<String> { Set((removed + added).map { $0.recurringEventId ?? $0.id }) }
+
+        public func overlaps(_ other: Change) -> Bool {
+            !seriesIDs.isDisjoint(with: other.seriesIDs)
+        }
+
+        public var reversed: Change { Change(removed: added, added: removed) }
+    }
+
+    private static let defaultLength = 60
+
     public private(set) var calendars: [CalendarListEntry] = []
     private var items: [String: [Event]] = [:]
 
@@ -17,5 +32,156 @@ public struct LoadedCalendars: Codable, Sendable {
         case .events(let events, let calendar):
             items[calendar] = events
         }
+    }
+
+    public mutating func apply(_ change: Change) {
+        for event in change.removed + change.added {
+            items[event.calendar ?? ""]?.removeAll { $0.id == event.id }
+        }
+        for event in change.added {
+            items[event.calendar ?? "", default: []].append(event)
+        }
+    }
+
+    public func creating(_ edit: EventEdit, in calendar: String, zone: TimeZone) throws -> Change {
+        guard let id = edit.id else { throw HTTPError(400, "a new event needs an id") }
+        let times = try edit.times(current: nil, userZone: zone, defaultLength: Self.defaultLength)
+        var event = try edited(Event(["id": .string(id), "start": times.start.wire, "end": times.end.wire]), edit, current: nil, zone: zone)
+        event.calendar = calendar
+        if event.colorId == nil { event.color = calendars.first { $0.id == calendar }?.backgroundColor }
+        return Change(removed: [], added: [event])
+    }
+
+    public func scopes(for event: Event, edit: EventEdit?, zone: TimeZone) -> [Scope] {
+        guard let id = event.recurringEventId, let series = stored(id, in: event.calendar) else { return [.this] }
+        let local = series.start.zone ?? zone
+        let slot = (event.originalStartTime ?? event.start).instant(in: local)
+        let first = slot == series.start.instant(in: local)
+        let changesDay = edit?.changesDay(of: event, in: zone) ?? false
+        var choices: [Scope] = []
+        if edit?.calendar == nil && edit?.repeats != true { choices.append(.this) }
+        if !first { choices.append(.following) }
+        if first || !changesDay { choices.append(.all) }
+        return choices
+    }
+
+    public func editing(_ event: Event, scope: Scope, _ edit: EventEdit, zone: TimeZone) throws -> Change {
+        guard let seriesID = event.recurringEventId, scope != .this, let series = stored(seriesID, in: event.calendar) else {
+            let old = stored(event.id, in: event.calendar)
+            return Change(removed: old.map { [$0] } ?? [], added: [try edited(event, edit, current: event, zone: zone)])
+        }
+        var edit = edit
+        edit.displayZone = edit.displayZone ?? zone
+        let seriesZone = series.start.zone ?? zone
+        let exceptions = exceptions(of: seriesID, in: event.calendar)
+        let later = exceptions.filter(following(event, in: seriesZone))
+        let split = scope == .following ? try split(series, at: event, later: later, edit: edit, zone: seriesZone) : nil
+        guard let split, let earlier = split.earlier else {
+            return try rewriting(series, split?.edit ?? edit, dragged: event, exceptions: exceptions, zone: zone)
+        }
+        return try forking(series, into: earlier, split, dragged: event, replacing: later, id: edit.id, zone: zone)
+    }
+
+    private func rewriting(_ series: Event, _ edit: EventEdit, dragged event: Event, exceptions: [Event], zone: TimeZone) throws -> Change {
+        let seriesZone = series.start.zone ?? zone
+        var changes = RepeatingEvents.seriesEdit(edit, dragged: event, onto: series, in: seriesZone)
+        let changesCalendar = changes.calendar.map { $0 != event.calendar } == true
+        let moves = changes.start != nil || changes.allDay != nil || changes.startZone != nil
+        if moves {
+            changes.excluding = exceptions.filter { $0.status == "cancelled" }.compactMap { $0.originalStartTime?.instant(in: seriesZone) }
+        }
+        let orphaned = changesCalendar || moves ? exceptions : []
+        return Change(removed: [series] + orphaned, added: [try edited(series, changes, current: series, zone: zone)])
+    }
+
+    private func forking(
+        _ series: Event, into earlier: Event, _ split: SeriesSplit, dragged event: Event, replacing later: [Event], id: String?, zone: TimeZone
+    ) throws -> Change {
+        guard let id else { throw HTTPError(400, "a new series needs an id") }
+        var following = split.draft
+        following.id = id
+        let changes = RepeatingEvents.seriesEdit(split.edit, dragged: event, onto: following, in: series.start.zone ?? zone)
+        let tail = try edited(following, changes, current: following, zone: zone)
+        let copies = try projectedExceptions(split, on: tail, zone: tail.start.zone ?? zone)
+        return Change(removed: [series] + later, added: [earlier, tail] + copies)
+    }
+
+    private func following(_ event: Event, in zone: TimeZone) -> (Event) -> Bool {
+        let slot = event.originalStartTime?.instant(in: zone) ?? .distantPast
+        return { ($0.originalStartTime ?? $0.start).instant(in: zone) >= slot }
+    }
+
+    public func deleting(_ event: Event, scope: Scope, zone: TimeZone) throws -> Change {
+        guard let seriesID = event.recurringEventId else { return Change(removed: [event], added: []) }
+        let old = stored(event.id, in: event.calendar).map { [$0] } ?? []
+        guard scope != .this, let series = stored(seriesID, in: event.calendar) else {
+            var cancelled = event
+            cancelled.status = "cancelled"
+            return Change(removed: old, added: [cancelled])
+        }
+        let seriesZone = series.start.zone ?? zone
+        let exceptions = exceptions(of: seriesID, in: event.calendar)
+        guard scope == .following, let earlier = try split(series, at: event, later: [], edit: nil, zone: seriesZone)?.earlier else {
+            return Change(removed: [series] + exceptions, added: [])
+        }
+        return Change(removed: [series] + exceptions.filter(following(event, in: seriesZone)), added: [earlier])
+    }
+
+    private func events(in calendar: String?) -> [Event] {
+        items[calendar ?? "", default: []]
+    }
+
+    private func stored(_ id: String, in calendar: String?) -> Event? {
+        events(in: calendar).first { $0.id == id }
+    }
+
+    private func exceptions(of seriesID: String, in calendar: String?) -> [Event] {
+        events(in: calendar).filter { $0.recurringEventId == seriesID }
+    }
+
+    private func split(_ series: Event, at event: Event, later: [Event], edit: EventEdit?, zone: TimeZone) throws -> SeriesSplit? {
+        guard let slot = event.originalStartTime?.instant(in: zone) else { return nil }
+        return try SeriesSplit(
+            series: series, at: slot, instanceID: event.id, in: zone, edit: edit,
+            raw: later.isEmpty ? [:] : fields(of: series), stored: later.map { ($0, try fields(of: $0)) })
+    }
+
+    private func fields(of event: Event) throws -> [String: JSON] {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return try JSONDecoder().decode([String: JSON].self, from: encoder.encode(event))
+    }
+
+    private func projectedExceptions(_ split: SeriesSplit, on tail: Event, zone: TimeZone) throws -> [Event] {
+        guard !split.exceptions.isEmpty else { return [] }
+        let changed = try split.edit.details(current: split.draft)
+        let retained = try split.retained(on: tail, changed: Set(changed.keys), zone: zone)
+        let occurrences = Occurrences([tail], zone: zone)
+        return try retained.compactMap { slot, overrides in
+            guard !overrides.isEmpty else { return nil }
+            let matches = occurrences.occurrences(in: DateInterval(start: slot, duration: 1))
+            guard let target = matches.first(where: { $0.start == slot }) else { throw HTTPError(409, "missing exception target") }
+            let base = try fields(of: occurrences.event(target))
+            return try Event(base.merging(overrides) { _, new in new })
+        }
+    }
+
+    private func edited(_ event: Event, _ edit: EventEdit, current: Event?, zone: TimeZone) throws -> Event {
+        var event = event
+        let details = try edit.details(current: current)
+        if !details.isEmpty {
+            event = try Event(fields(of: event).merging(details) { _, new in new })
+        }
+        if current == nil || edit.movesTime || edit.repeats {
+            let times = try edit.times(current: current, userZone: zone, defaultLength: Self.defaultLength)
+            event.start = times.start
+            event.end = times.end
+            if let recurrence = times.recurrence { event.recurrence = recurrence.isEmpty ? nil : recurrence }
+        }
+        if let calendar = edit.calendar { event.calendar = calendar }
+        if edit.colorId != nil || edit.calendar != nil {
+            event.color = event.colorId == nil ? calendars.first { $0.id == event.calendar }?.backgroundColor : nil
+        }
+        return event
     }
 }

@@ -1,43 +1,45 @@
 import Foundation
 
-package enum Notify: String {
+public enum Notify: String, Sendable {
     case all, external, none
 
     var updates: String { self == .external ? "externalOnly" : rawValue }
 }
 
-package struct EventEdit {
-    package var title: String?
-    package var description: String?
-    package var location: String?
-    package var start: Date?
-    package var end: Date?
+public struct EventEdit: Sendable {
+    public var id: String?
+    public var title: String?
+    public var description: String?
+    public var location: String?
+    public var start: Date?
+    public var end: Date?
     package var length: Int?
-    package var allDay: Bool?
+    public var allDay: Bool?
     package var keepEnd = false
-    package var startZone: TimeZone?
-    package var endZone: TimeZone?
-    package var calendar: String?
-    package var recurrence: [String]?
+    public var displayZone: TimeZone?
+    public var startZone: TimeZone?
+    public var endZone: TimeZone?
+    public var calendar: String?
+    public var recurrence: [String]?
     package var every: Int?
     package var days: [String]?
     package var until: Date?
     package var count: Int?
     package var anchor: Date?
     package var excluding: [Date] = []
-    package var guests: [String] = []
+    public var guests: [String] = []
     package var optionalGuests: [String] = []
-    package var removeGuests: [String] = []
+    public var removeGuests: [String] = []
     package var guestsCanModify: Bool?
     package var guestsCanInviteOthers: Bool?
     package var guestsCanSeeOtherGuests: Bool?
-    package var meet: Bool?
+    public var meet: Bool?
     package var attachments: [String] = []
     package var removeAttachments: [String] = []
-    package var reminders: Event.Reminders?
-    package var colorId: String?
-    package var visibility: Event.Visibility?
-    package var availability: Event.Availability?
+    public var reminders: Event.Reminders?
+    public var colorId: String?
+    public var visibility: Event.Visibility?
+    public var availability: Event.Availability?
     package var kind: Event.Kind?
     package var autoDecline: Event.AutoDecline?
     package var declineMessage: String?
@@ -45,11 +47,33 @@ package struct EventEdit {
     package var workingLocation: Event.WorkingPlace?
     package var workingLabel: String?
     package var properties: [String: String]?
-    package var notify = Notify.none
+    public var notify = Notify.none
 
-    package init() {}
+    public init() {}
 
-    package var repeats: Bool { recurrence != nil || every != nil || days != nil || until != nil || count != nil }
+    public mutating func setTimes(
+        start: Date, end: Date, allDay: Bool, from original: (start: Date, end: Date, allDay: Bool)?, zone: TimeZone
+    ) {
+        let typeChanged = original?.allDay != allDay
+        if typeChanged { self.allDay = allDay }
+        if typeChanged || original?.start != start {
+            self.start = allDay ? Calendar.gregorian(zone).startOfDay(for: start) : start
+            if allDay || original?.allDay == true { startZone = zone }
+        }
+        if typeChanged || original?.end != end {
+            self.end = end
+            if allDay { startZone = zone }
+        }
+        keepEnd = self.start != nil && self.end == nil
+    }
+
+    public var repeats: Bool { recurrence != nil || every != nil || days != nil || until != nil || count != nil }
+
+    func changesDay(of event: Event, in zone: TimeZone) -> Bool {
+        guard let start else { return false }
+        let display = displayZone ?? zone
+        return !Calendar.gregorian(display).isDate(event.start.instant(in: display), inSameDayAs: start)
+    }
 
     var movesTime: Bool { start != nil || end != nil || length != nil || allDay != nil || startZone != nil || endZone != nil }
 
@@ -65,6 +89,9 @@ package struct EventEdit {
 
     func details(current: Event?, autoMeet: Bool = false) throws -> [String: JSON] {
         var fields: [String: JSON] = [:]
+        if let title { fields["summary"] = .string(title) }
+        if let location { fields["location"] = location.isEmpty ? .null : .string(location) }
+        if let description { fields["description"] = description.isEmpty ? .null : .string(description) }
         if let allowed = guestsCanModify { fields["guestsCanModify"] = .bool(allowed) }
         if let allowed = guestsCanInviteOthers { fields["guestsCanInviteOthers"] = .bool(allowed) }
         if let allowed = guestsCanSeeOtherGuests { fields["guestsCanSeeOtherGuests"] = .bool(allowed) }
@@ -128,7 +155,7 @@ package struct EventEdit {
         return fields
     }
 
-    func times(current: Event?, userZone: TimeZone, defaultLength: Int) throws -> (start: JSON, end: JSON, recurrence: [String]?) {
+    func times(current: Event?, userZone: TimeZone, defaultLength: Int) throws -> (start: Event.Time, end: Event.Time, recurrence: [String]?) {
         var edit = self
         let startZone = edit.startZone ?? current?.start.zone ?? userZone
         let endZone = edit.endZone ?? current?.end.zone ?? startZone
@@ -174,14 +201,21 @@ package struct EventEdit {
             start = calendar.startOfDay(for: start)
             let lastDay = calendar.startOfDay(for: end - 1)
             end = max(calendar.adding(days: 1, to: lastDay), calendar.adding(days: 1, to: start))
-            let day = Date.ISO8601FormatStyle(timeZone: calendar.timeZone).year().month().day()
-            return (
-                ["date": .string(start.formatted(day)), "dateTime": .null, "timeZone": .null],
-                ["date": .string(end.formatted(day)), "dateTime": .null, "timeZone": .null],
-                recurrence
-            )
+            let day: Set<Calendar.Component> = [.year, .month, .day]
+            return (.day(calendar.dateComponents(day, from: start)), .day(calendar.dateComponents(day, from: end)), recurrence)
         }
-        return (Event.Time.wire(start, in: startZone), Event.Time.wire(end, in: endZone), recurrence)
+        let startsRepeating = rules.isEmpty && recurrence?.isEmpty == false
+        func moment(_ date: Date, zone: TimeZone, original: Event.Time?, explicitZone: TimeZone?) -> Event.Time {
+            if let original, !original.isDay, original.instant(in: zone) == date, explicitZone == nil,
+                original.zone != nil || !startsRepeating {
+                return original
+            }
+            return .moment(date, zone: zone.identifier)
+        }
+        return (
+            moment(start, zone: startZone, original: current?.start, explicitZone: edit.startZone),
+            moment(end, zone: endZone, original: current?.end, explicitZone: edit.endZone), recurrence
+        )
     }
 
     private static func driveID(_ url: String) -> String {

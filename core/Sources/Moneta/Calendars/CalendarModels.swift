@@ -1,8 +1,8 @@
-package enum Role: String, Codable {
+public enum Role: String, Codable, Sendable {
     case none, freeBusyReader, reader, writer, owner
 }
 
-public struct Reminder: Codable, Sendable {
+public struct Reminder: Codable, Hashable, Sendable {
     public enum Method: String, Codable, Sendable {
         case popup, email
     }
@@ -42,12 +42,14 @@ public struct CalendarListEntry: Codable, Sendable {
     package let foregroundColor: String?
     public let defaultReminders: [Reminder]?
     package let notificationSettings: NotificationSettings?
-    package let accessRole: Role?
+    public let accessRole: Role?
     public let selected: Bool?
-    package let primary: Bool?
+    public let primary: Bool?
     package let hidden: Bool?
 
     public var name: String { summaryOverride ?? summary }
+
+    public var writable: Bool { accessRole == .owner || accessRole == .writer }
 }
 
 package struct Palette: Codable {

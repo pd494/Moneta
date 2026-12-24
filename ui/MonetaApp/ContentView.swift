@@ -11,12 +11,15 @@ struct ContentView: View {
                 SignInScreen()
             }
         }
+        .preferredColorScheme(.light)
         .animation(.spring(duration: 0.4), value: signedIn)
         .task {
             guard EventStore.fixture == nil else { return }
             for await value in await moneta.backend.signedInChanges() {
                 signedIn = value
-                if !value { eventStore.clear() }
+                guard !value else { continue }
+                eventStore.clear()
+                contactBook.clear()
             }
         }
         .hotReload()

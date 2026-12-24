@@ -13,17 +13,54 @@ import os
         var occurrences = Occurrences([], zone: .current)
         var rows: [CalendarEvent] = []
         var zone = TimeZone.current
+        var version = 0
+    }
+
+    struct Opened: Identifiable {
+        let event: Event
+        let times: Sketch
+        var new = false
+
+        var id: String { event.id }
+    }
+
+    struct Sketch: Equatable {
+        var start: Date
+        var end: Date
+        var allDay: Bool
+        var tone: Tone
+        var title = ""
+        var landing: Int?
+    }
+
+    struct Question {
+        let event: Event
+        let edit: EventEdit?
+        let done: (Int?) -> Void
+
+        let scopes: [Scope]
     }
 
     private(set) var loaded = LoadedCalendars()
     private(set) var shown = UserDefaults.standard.dictionary(forKey: shownKey) as? [String: Bool] ?? [:]
     private(set) var drawn = Drawn() { didSet { weeks = [:] } }
-    var opened: Event?
+    var opened: Opened?
+    var asking: Question?
+    var failure: String?
+    var lifted: CalendarEvent?
+    var sketch: Sketch?
+    var sketchFrame: CGRect?
+    private var version = 0
+    private let updates = CalendarRefresh()
     private var loading: Task<Void, Never>?
+    @ObservationIgnored private var filling: Task<Void, Never>?
+    @ObservationIgnored private var refill = false
+    private let writes = CalendarWrites()
+    @ObservationIgnored private var session = 0
     @ObservationIgnored private var drawing: Task<Void, Never>?
     @ObservationIgnored private var weeks: [Int: (dates: [Date], timed: [[CalendarEvent]], bars: [AllDayRow.Bar])] = [:]
     @ObservationIgnored private var redraw = false
-    @ObservationIgnored private var visible = DateInterval(start: .now, duration: 604_800)
+    @ObservationIgnored private var visible = DateInterval(start: .now, end: Calendar.current.date(byAdding: .weekOfYear, value: 1, to: .now)!)
 
     func isShown(_ calendar: CalendarListEntry) -> Bool {
         shown[calendar.id] ?? calendar.selected ?? false
@@ -66,48 +103,202 @@ import os
     }
 
     func event(_ row: CalendarEvent) -> Event? {
-        row.occurrence.map(drawn.occurrences.event)
+        row.occurrence.flatMap { drawn.occurrences.event($0, id: row.id, calendar: row.calendar) }
     }
 
     func open(_ row: CalendarEvent) {
-        var instant = Transaction()
-        instant.disablesAnimations = true
-        withTransaction(instant) { opened = event(row) }
+        guard let event = event(row) else { return }
+        let times = Sketch(start: row.start, end: row.end, allDay: row.allDay, tone: row.tone, title: row.title)
+        sketch = times
+        opened = Opened(event: event, times: times)
+    }
+
+    var writable: [CalendarListEntry] { loaded.calendars.filter(\.writable) }
+
+    func editable(_ event: Event) -> Bool {
+        calendar(of: event)?.writable == true && event.canChange
+    }
+
+    func editable(_ row: CalendarEvent) -> Bool {
+        event(row).map(editable) == true
+    }
+
+    static func label(_ calendar: CalendarListEntry) -> String {
+        calendar.primary == true ? "Personal" : calendar.name
+    }
+
+    func calendar(of event: Event) -> CalendarListEntry? {
+        loaded.calendars.first { $0.id == event.calendar }
+    }
+
+    func rules(of event: Event) -> [String] {
+        guard let series = event.recurringEventId else { return event.recurrence ?? [] }
+        return loaded.events.first { $0.id == series && $0.calendar == event.calendar }?.recurrence ?? []
+    }
+
+    var home: CalendarListEntry? {
+        writable.first { $0.primary == true && isShown($0) } ?? writable.first(where: isShown) ?? writable.first
+    }
+
+    var homeTone: Tone { Tone(hex: home?.backgroundColor) }
+
+    func draft() -> Bool {
+        guard let sketch, let calendar = home else { return false }
+        var edit = EventEdit()
+        edit.id = Self.newID
+        edit.title = ""
+        edit.start = sketch.start
+        edit.end = sketch.end
+        edit.allDay = sketch.allDay
+        edit.startZone = drawn.zone
+        guard let change = try? loaded.creating(edit, in: calendar.id, zone: drawn.zone) else { return false }
+        opened = Opened(event: change.added[0], times: sketch, new: true)
+        return true
+    }
+
+    func create(_ draft: Event, _ edit: EventEdit) {
+        var edit = edit
+        edit.id = draft.id
+        guard let calendar = edit.calendar ?? draft.calendar else { return }
+        let landing = commit(failure: "Couldn't create the event.") { try $0.creating(edit, in: calendar, zone: $1) } call: { [edit] in
+            _ = try await moneta.events.create(in: calendar, edit)
+        }
+        if let landing { sketch?.landing = landing } else { sketch = nil }
+    }
+
+    func move(_ row: CalendarEvent, to start: Date, _ end: Date, done: @escaping (Int?) -> Void) {
+        guard let event = event(row) else { return done(nil) }
+        var edit = EventEdit()
+        edit.setTimes(start: start, end: end, allDay: row.allDay, from: (row.start, row.end, row.allDay), zone: drawn.zone)
+        change(event, edit, done: done)
+    }
+
+    func change(_ event: Event, _ edit: EventEdit?, done: @escaping (Int?) -> Void = { _ in }) {
+        guard event.recurringEventId == nil else {
+            var edit = edit
+            edit?.displayZone = drawn.zone
+            asking = Question(event: event, edit: edit, done: done, scopes: loaded.scopes(for: event, edit: edit, zone: drawn.zone))
+            return
+        }
+        done(save(event, edit, scope: .this))
+    }
+
+    func answer(_ scope: Scope?) {
+        guard let question = asking else { return }
+        asking = nil
+        question.done(scope.flatMap { save(question.event, question.edit, scope: $0) })
+    }
+
+    private func save(_ event: Event, _ edit: EventEdit?, scope: Scope) -> Int? {
+        guard let calendar = event.calendar else { return nil }
+        guard var edit else {
+            return commit(failure: "Couldn't delete the event.") { try $0.deleting(event, scope: scope, zone: $1) } call: {
+                do {
+                    try await moneta.events.delete(event.id, in: calendar, scope: scope)
+                } catch where Events.gone(error) {}
+            }
+        }
+        if scope == .following { edit.id = Self.newID }
+        return commit(failure: "Couldn't save the change.") { try $0.editing(event, scope: scope, edit, zone: $1) } call: { [edit] in
+            _ = try await moneta.events.edit(event.id, in: calendar, scope: scope, edit)
+        }
+    }
+
+    @discardableResult private func apply(_ change: LoadedCalendars.Change) -> Int {
+        loaded.apply(change)
+        version += 1
+        draw()
+        return version
+    }
+
+    private func commit(
+        failure message: String,
+        _ planned: (LoadedCalendars, TimeZone) throws -> LoadedCalendars.Change,
+        call: @escaping @Sendable () async throws -> Void
+    ) -> Int? {
+        let change: LoadedCalendars.Change
+        do {
+            change = try planned(loaded, drawn.zone)
+        } catch {
+            Self.log.error("Planning a change failed: \(error.localizedDescription)")
+            failure = message
+            draw()
+            return nil
+        }
+        let drawnAt = apply(change)
+        let series = change.removed.contains { $0.recurrence != nil }
+        writes.enqueue(change, at: drawnAt, call: call) { [self] error, undo in
+            if let error {
+                Self.log.error("Saving a change failed: \(error.localizedDescription)")
+                failure = message
+                for reversal in undo { apply(reversal) }
+            }
+            if series || writes.changes.contains(where: change.overlaps) || filling != nil { refresh() }
+            await persist()
+        }
+        return drawnAt
+    }
+
+    private func persist() async {
+        let started = session
+        do {
+            let data = try await Self.encode(loaded)
+            guard session == started else { return }
+            try data.write(to: Self.file, options: .atomic)
+        } catch {
+            Self.log.error("Saving events failed: \(error.localizedDescription)")
+        }
     }
 
     func look(at interval: DateInterval) {
+        if interval != visible, loading != nil, filling == nil, updates.needsRefresh() { refresh() }
         visible = interval
         drawn.occurrences.warm(around: interval)
     }
 
     func load() async {
-        let task = Task { await fill() }
+        let task = Task {
+            if let fixture = Self.fixture {
+                loaded = fixture
+                return draw()
+            }
+            if loaded.calendars.isEmpty, let cached = try? await Self.read() {
+                guard !Task.isCancelled else { return }
+                loaded = cached
+                draw()
+            }
+            do {
+                try await updates.watch(moneta.events) { self.refresh() }
+            } catch where Task.isCancelled {
+            } catch {
+                Self.log.error("Calendar updates stopped: \(error.localizedDescription)")
+            }
+        }
         loading = task
         await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
-    private func fill() async {
-        if let fixture = Self.fixture {
-            loaded = fixture
-            draw()
-            return
-        }
-        if loaded.calendars.isEmpty, let cached = try? await Self.read() {
-            guard !Task.isCancelled else { return }
-            loaded = cached
-            draw()
-        }
-        do {
-            for try await arrival in moneta.events.everyCalendar() {
-                try Task.checkCancellation()
-                loaded.add(arrival)
-                draw()
+    private func refresh() {
+        refill = true
+        guard filling == nil, Self.fixture == nil else { return }
+        let started = session
+        filling = Task {
+            while refill, session == started {
+                refill = false
+                do {
+                    for try await arrival in moneta.events.everyCalendar() {
+                        guard session == started else { return }
+                        loaded.add(arrival)
+                        for change in writes.changes { loaded.apply(change) }
+                        version += 1
+                        draw()
+                    }
+                    await persist()
+                } catch {
+                    Self.log.error("Loading events failed: \(error.localizedDescription)")
+                }
             }
-            let data = try await Self.encode(loaded)
-            try Task.checkCancellation()
-            try data.write(to: Self.file, options: .atomic)
-        } catch {
-            Self.log.error("Loading events failed: \(error.localizedDescription)")
+            if session == started { filling = nil }
         }
     }
 
@@ -117,8 +308,13 @@ import os
     }
 
     func clear() {
+        session += 1
         loading?.cancel()
         loading = nil
+        filling?.cancel()
+        filling = nil
+        refill = false
+        writes.cancelAll()
         loaded = LoadedCalendars()
         shown = [:]
         UserDefaults.standard.removeObject(forKey: Self.shownKey)
@@ -127,6 +323,9 @@ import os
         redraw = false
         drawn = Drawn()
         opened = nil
+        asking = nil
+        lifted = nil
+        sketch = nil
         try? FileManager.default.removeItem(at: Self.file)
     }
 
@@ -137,8 +336,11 @@ import os
             while redraw {
                 redraw = false
                 let shown = Set(loaded.calendars.filter(isShown).map(\.id))
-                guard let next = try? await Self.build(loaded, shown, .current, visible), !Task.isCancelled else { return }
+                let stamp = version
+                guard var next = try? await Self.build(loaded, shown, .current, visible), !Task.isCancelled else { return }
+                next.version = stamp
                 drawn = next
+                if let landing = sketch?.landing, stamp >= landing { sketch = nil }
                 next.occurrences.warm(around: visible)
             }
             drawing = nil
@@ -154,6 +356,8 @@ import os
         try Task.checkCancellation()
         return Drawn(occurrences: occurrences, rows: items.map { CalendarEvent($0, in: zone) }, zone: zone)
     }
+
+    private static var newID: String { UUID().uuidString.lowercased().replacing("-", with: "") }
 
     @concurrent private static func read() async throws -> LoadedCalendars {
         try JSONDecoder().decode(LoadedCalendars.self, from: Data(contentsOf: file))

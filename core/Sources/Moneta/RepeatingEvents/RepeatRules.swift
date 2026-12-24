@@ -4,12 +4,12 @@ package let weekdayCodes = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]
 private let supportedKeys: Set = ["FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST", "BYDAY", "BYMONTHDAY"]
 private let utc = Calendar.gregorian(.gmt)
 
-package enum RepeatPreset: String {
+public enum RepeatPreset: String, Sendable {
     case daily, weekdays, weekly, monthly, yearly
     case monthlyWeekday = "monthly-weekday"
     case monthlyLastWeekday = "monthly-last-weekday"
 
-    package func rule(starting start: Date, in zone: TimeZone) -> String {
+    public func rule(starting start: Date, in zone: TimeZone) -> String {
         let calendar = Calendar.gregorian(zone)
         let day = calendar.component(.day, from: start)
         let weekday = weekdayCodes[calendar.component(.weekday, from: start) - 1]
@@ -136,8 +136,20 @@ struct RepeatRules {
         }
         let start = startWall == newWall ? new.start : new.instant(startWall)
 
-        if edit.recurrence != nil || edit.days != nil, let until = ruleEnd(rule, in: new.zone), start > until {
-            throw HTTPError(400, "the repeat rule ends before its first match", reason: "invalid")
+        if let until = ruleEnd(rule, in: new.zone) {
+            if start > until, edit.recurrence != nil || edit.days != nil {
+                throw HTTPError(400, "the repeat rule ends before its first match", reason: "invalid")
+            }
+            if !edit.repeats, start != old.start || old.zone != new.zone, let limit = ruleEnd(source, in: old.zone),
+                let last = slots(of: line, through: limit).last {
+                let final = new.instant(moved(old.wall(last)))
+                let revised = RepeatRules(lines: [], placement: new)
+                let current = "RRULE:" + rule.joined(separator: ";")
+                if final > until || !revised.slots(of: current, from: final + 1, through: until).isEmpty {
+                    edit.until = new.allDay ? Calendar.gregorian(new.zone).adding(days: 1, to: final) : final + 1
+                    rule = restricted(rule, edit, in: new)
+                }
+            }
         }
         let included = Set(Self.dateLines("RDATE", in: lines, zone: old.zone))
         let excluded = Self.dateLines("EXDATE", in: lines, zone: old.zone) + edit.excluding
@@ -294,12 +306,12 @@ struct RepeatRules {
     }
 
     private func rebased(_ parts: [String], days: Int, from anchor: Date) throws -> [String] {
-        let yearlyRule = entries("FREQ", in: parts).first == "YEARLY"
+        let frequency = entries("FREQ", in: parts).first
         func rebasedSelector(_ key: String, _ entry: String) throws -> String {
             if key == "BYDAY", let index = weekdayCodes.firstIndex(of: entry) {
                 return weekdayCodes[((index + days) % 7 + 7) % 7]
             }
-            let yearly = yearlyRule && key == "BYDAY"
+            let yearly = frequency == "YEARLY" && key == "BYDAY"
             let period = yearly ? yearStart(utc.component(.year, from: anchor)) : monthStart(anchor)
             let selector = [yearly ? "FREQ=YEARLY" : "FREQ=MONTHLY", key + "=" + entry]
             guard let date = firstMatch(selector, from: period, anchor: anchor) else {
@@ -523,8 +535,6 @@ struct RepeatRules {
 
         var earlier: [String] = []
         var following: [String] = []
-        var ending = EventEdit()
-        ending.until = split
         for (line, dates) in rules {
             let rule = parts(of: line)
             let count = entries("COUNT", in: rule).first.flatMap(Int.init)
@@ -534,6 +544,8 @@ struct RepeatRules {
                 earlier.append(line)
                 continue
             }
+            var ending = EventEdit()
+            if used > 0 { ending.count = used } else { ending.until = local.startOfDay(for: split) }
             let trimmed = restricted(rule, ending, in: placement)
             earlier.append("RRULE:" + trimmed.joined(separator: ";"))
 

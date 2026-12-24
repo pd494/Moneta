@@ -1,0 +1,112 @@
+import SwiftUI
+
+struct EventActions: View {
+    @Binding var form: EventForm
+    let owned: Bool
+    let new: Bool
+    let accent: Color
+    let toggle: (EventEditor.Panel) -> Void
+    let edit: (() -> Void) -> Void
+    let delete: () -> Void
+    let askDelete: () -> Void
+    @State private var deleting = false
+    @State private var chipsWidth: CGFloat = 0
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if owned {
+                ViewThatFits(in: .horizontal) {
+                    chips(repeatText: form.repeatShort)
+                    chips(repeatText: nil)
+                }
+                .onGeometryChange(for: CGFloat.self, of: \.size.width) { chipsWidth = $0 }
+                .padding(.trailing, new ? 0 : 46)
+                .layoutPriority(1)
+            } else {
+                Label("View only", systemImage: "eye").pill(Color.muted, fill: .clear).padding(.leading, -10)
+            }
+            Spacer(minLength: 0)
+            busy
+            privacy
+        }
+        .allowsHitTesting(owned)
+        .opacity(deleting ? 0 : 1)
+        .overlay(alignment: .leading) {
+            if owned, !new {
+                HoldToDelete(wide: $deleting, delete: delete, ask: askDelete)
+                    .padding(.leading, deleting ? 0 : chipsWidth + 10)
+            }
+        }
+        .animation(.snappy(duration: 0.22), value: form.reminders.count)
+        .animation(.snappy(duration: 0.22), value: form.repeats)
+        .padding(.horizontal, 6)
+        .padding(.top, 20)
+        .padding(.bottom, 6)
+        .hotReload()
+    }
+
+    private func chips(repeatText: String?) -> some View {
+        HStack(spacing: 10) {
+            let alerts = form.reminders.count
+            chip(.alerts, alerts == 0 ? "bell" : "bell.fill", "Alerts", on: alerts > 0, badged: true, value: alerts == 0 ? "None" : form.alertText) {
+                Text("\(alerts)").font(.allo(10, weight: 700, digits: true))
+            }
+            chip(.repeats, "arrow.trianglehead.2.clockwise", "Repeat", text: repeatText, on: form.repeats != .never, badged: repeatText == nil, value: form.repeatShort ?? "Never") {
+                Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy))
+            }
+        }
+    }
+
+    private func chip(_ panel: EventEditor.Panel, _ symbol: String, _ name: String, text: String? = nil, on: Bool, badged: Bool, value: String, @ViewBuilder badge: () -> some View) -> some View {
+        Button { edit { toggle(panel) } } label: {
+            HStack(spacing: 6) {
+                Image(systemName: symbol)
+                if let text { Text(text) }
+            }
+            .pill(on ? Color.chipInk : Color.hint, fill: Color.chipFill)
+            .overlay(alignment: .topTrailing) {
+                if on, badged {
+                    badge()
+                        .foregroundStyle(.white)
+                        .frame(width: 16, height: 16)
+                        .background(accent, in: .circle)
+                        .overlay { Circle().stroke(.white, lineWidth: 1.5) }
+                        .offset(x: 3, y: -3)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(name)
+        .accessibilityValue(value)
+    }
+
+    private var busy: some View {
+        Button { edit { withAnimation(.snappy(duration: 0.22)) { form.busy.toggle() } } } label: {
+            Text(form.busy ? "Busy" : "Free")
+                .contentTransition(.opacity)
+                .pill(form.busy ? .red : Color.free, fill: Color.chipFill)
+        }
+        .buttonStyle(PressStyle())
+        .sensoryFeedback(.selection, trigger: form.busy)
+    }
+
+    private var privacy: some View {
+        let hidden = form.visibility == .private || form.visibility == .confidential
+        return Button {
+            edit { withAnimation(.snappy(duration: 0.22)) { form.visibility = hidden ? .public : .private } }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: hidden ? "lock.fill" : "lock.open.fill")
+                    .font(.system(size: 12, weight: .bold))
+                    .contentTransition(.symbolEffect(.replace))
+                Text(hidden ? "Private" : "Public").contentTransition(.opacity)
+            }
+            .pill(hidden ? Color.violet : Color.open, fill: Color.chipFill)
+        }
+        .buttonStyle(PressStyle())
+        .sensoryFeedback(.selection, trigger: hidden)
+        .accessibilityLabel("Visibility")
+        .accessibilityValue(hidden ? "Private" : "Public")
+    }
+}

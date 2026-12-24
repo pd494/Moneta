@@ -4,7 +4,7 @@ public struct Moneta: Sendable {
     public let backend: Backend
     package let calendars: Calendars
     public let events: Events
-    package let contacts: Contacts
+    public let contacts: Contacts
     package let findTime: FindTime
     package let agenda: Agenda
     package let liveUpdates: LiveUpdates
