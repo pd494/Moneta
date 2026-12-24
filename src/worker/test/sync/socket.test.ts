@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import helloFixture from "../../../protocol/fixtures/socket/hello.json";
-import recordsFixture from "../../../protocol/fixtures/socket/records.json";
+import helloFixture from "../fixtures/socket/hello.json";
+import recordsFixture from "../fixtures/socket/records.json";
 import { signIn } from "../support/accounts";
 import { bearer, postPatches, send, todo } from "../support/http";
 import { connect } from "../support/socket";

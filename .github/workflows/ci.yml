@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: src/backend
+        working-directory: src/worker
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -55,7 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: src/backend
+        working-directory: src/worker
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -80,9 +80,9 @@ jobs:
           path: src/core/.build
           key: swiftpm-${{ runner.os }}-${{ hashFiles('src/core/Package.resolved') }}
       - run: bun install --frozen-lockfile
-        working-directory: src/backend
+        working-directory: src/worker
       - run: bunx wrangler deploy --env staging
-        working-directory: src/backend
+        working-directory: src/worker
       - run: printf '%s' "$MONETA_SESSION" > "$RUNNER_TEMP/moneta-session"
         env:
           MONETA_SESSION: ${{ secrets.MONETA_SESSION }}
