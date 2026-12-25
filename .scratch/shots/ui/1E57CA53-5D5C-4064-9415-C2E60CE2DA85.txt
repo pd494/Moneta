@@ -1,9 +1,0 @@
-Failed to get matching snapshot: No matches found for first query match sequence: `Descendants matching type TextView`, given input App element pid: 13379
-Possibly caused by runtime issues:
-Automation type mismatch: computed TextField from legacy attributes vs TextView from modern attribute. Input attributes and values: {
-    "XC_kAXXCAttributeAutomationType" = 52;
-    "XC_kAXXCAttributeElementBaseType" = UITextView;
-    "XC_kAXXCAttributeElementType" = "SwiftUI.VerticalTextView";
-    "XC_kAXXCAttributeTraits" = 146031247360;
-}
-See test report attachments for more detail.
