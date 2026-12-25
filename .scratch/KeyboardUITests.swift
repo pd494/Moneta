@@ -50,7 +50,10 @@ import XCTest
         tap("label CONTAINS %@", "Add a place"); check("09-place")
         app.typeText("Studio"); check("10-place-typed")
         tap("label CONTAINS %@", "Use"); check("11-place-picked")
-        tap("label == %@", "Add people"); check("12-people")
+        tap("label == %@", "Add people"); sleep(2); shot("k-12-prompt")
+        let deny = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Don")).firstMatch
+        if deny.waitForExistence(timeout: 3) { deny.tap() }
+        check("12-people")
         app.typeText("jo@example.com\n"); check("13-guest-added")
         tap("label == %@", "Hide guests"); check("14-guests-closed")
         tap("label == %@", "Alerts"); check("15-alerts")
