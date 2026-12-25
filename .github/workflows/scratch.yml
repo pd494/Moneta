@@ -18,6 +18,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: gem list -i xcodeproj || sudo gem install xcodeproj; ruby .scratch/add.rb
       - run: |
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl list devices available | grep -E "iPhone|--"
           ID=$(xcrun simctl list devices available | grep -E "iPhone .*Pro \(" | tail -1 | grep -oE "[0-9A-F-]{36}")
           echo "ID=$ID" >> $GITHUB_ENV

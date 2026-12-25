@@ -44,7 +44,7 @@ import XCTest
         app.buttons["New to-do"].firstMatch.tap(); sleep(1)
         app.typeText("Wrap presents"); shot("09-typing"); app.typeText("\n"); sleep(1)
         XCTAssertTrue(app.buttons["Wrap presents"].exists)
-        app.buttons["Cancel new to-do"].firstMatch.tap(); sleep(1); shot("10-added")
+        app.buttons["Close"].firstMatch.tap(); sleep(1); shot("10-added")
         print("SEARCHES", app.buttons.matching(identifier: "Search").count)
         at(323, 85).tap(); sleep(1); shot("11-search")
         app.typeText("re"); sleep(1); shot("12-results")
