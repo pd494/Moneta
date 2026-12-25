@@ -1,0 +1,96 @@
+name: Checks
+on:
+  push:
+    branches: [claude/project-thread-op5kqe]
+    paths: [.github/workflows/checks.yml]
+permissions:
+  contents: read
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+jobs:
+  unit:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: faces-tab-bar
+      - uses: actions/cache@v6
+        with:
+          path: src/core/.build
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('src/core/Package.resolved') }}
+      - run: swift test --filter MonetaTests
+        working-directory: src/core
+  unit2:
+    needs: unit
+    if: always() && needs.unit.result == 'cancelled'
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: faces-tab-bar
+      - uses: actions/cache@v6
+        with:
+          path: src/core/.build
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('src/core/Package.resolved') }}
+      - run: swift test --filter MonetaTests
+        working-directory: src/core
+  e2e:
+    runs-on: xcode-27
+    concurrency:
+      group: staging
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 75646cd038d25b1b0e4b4545e4c09ef1
+      MONETA_BACKEND: https://moneta-staging.prasanthdendukuri.workers.dev
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: faces-tab-bar
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/cache@v6
+        with:
+          path: src/core/.build
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('src/core/Package.resolved') }}
+      - run: bun install --frozen-lockfile
+        working-directory: src/worker
+      - run: bunx wrangler deploy --env staging
+        working-directory: src/worker
+      - run: printf '%s' "$MONETA_SESSION" > "$RUNNER_TEMP/moneta-session"
+        env:
+          MONETA_SESSION: ${{ secrets.MONETA_SESSION }}
+      - run: swift test --no-parallel --filter MonetaEndToEndTests
+        working-directory: src/core
+        env:
+          MONETA_SESSION_FILE: ${{ runner.temp }}/moneta-session
+  e2e2:
+    needs: e2e
+    if: always() && needs.e2e.result == 'cancelled'
+    runs-on: xcode-27
+    concurrency:
+      group: staging
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 75646cd038d25b1b0e4b4545e4c09ef1
+      MONETA_BACKEND: https://moneta-staging.prasanthdendukuri.workers.dev
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: faces-tab-bar
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/cache@v6
+        with:
+          path: src/core/.build
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('src/core/Package.resolved') }}
+      - run: bun install --frozen-lockfile
+        working-directory: src/worker
+      - run: bunx wrangler deploy --env staging
+        working-directory: src/worker
+      - run: printf '%s' "$MONETA_SESSION" > "$RUNNER_TEMP/moneta-session"
+        env:
+          MONETA_SESSION: ${{ secrets.MONETA_SESSION }}
+      - run: swift test --no-parallel --filter MonetaEndToEndTests
+        working-directory: src/core
+        env:
+          MONETA_SESSION_FILE: ${{ runner.temp }}/moneta-session

@@ -35,9 +35,10 @@ jobs:
           ref: faces-tab-bar
       - name: archive
         run: |
-          xcodebuild -quiet -project src/ui/Moneta.xcodeproj -scheme MonetaApp -configuration Release -destination generic/platform=iOS \
-            -archivePath "$RUNNER_TEMP/Moneta.xcarchive" PRODUCT_BUNDLE_IDENTIFIER=dev.pd494.moneta \
-            CURRENT_PROJECT_VERSION=$((GITHUB_RUN_NUMBER + 100)) CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- archive
+          build() { xcodebuild -quiet -project src/ui/Moneta.xcodeproj -scheme MonetaApp -configuration Release -destination generic/platform=iOS \
+            -derivedDataPath "$RUNNER_TEMP/dd" -archivePath "$RUNNER_TEMP/Moneta.xcarchive" PRODUCT_BUNDLE_IDENTIFIER=dev.pd494.moneta \
+            CURRENT_PROJECT_VERSION=$((GITHUB_RUN_NUMBER + 100)) "$@" archive; }
+          build CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES || build CODE_SIGNING_ALLOWED=NO
       - name: upload
         env:
           KEY: ${{ secrets.ASC_KEY_ID }}
@@ -79,3 +80,23 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 30
     steps: *upload
+  before:
+    needs: keys
+    if: needs.keys.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    env: &asc
+      KEY: ${{ secrets.ASC_KEY_ID }}
+      ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+      PRIVATE: ${{ secrets.ASC_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install -q "pyjwt[crypto]" && python3 .scratch/asc.py
+  ready:
+    needs: [upload1, upload2, upload3, upload4]
+    if: always() && contains(needs.*.result, 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env: *asc
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install -q "pyjwt[crypto]" && python3 .scratch/asc.py $((GITHUB_RUN_NUMBER + 100))
