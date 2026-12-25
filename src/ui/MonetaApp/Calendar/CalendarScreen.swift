@@ -17,7 +17,6 @@ struct CalendarScreen: View {
     @State private var jumps = 0
     @State private var panes = Panes()
     @State private var searching = false
-    @State private var unsplitMode: CalendarMode?
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -32,14 +31,12 @@ struct CalendarScreen: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .background(Color.canvas)
                     .clipShape(.rect(bottomLeadingRadius: corner, bottomTrailingRadius: corner, style: .continuous))
-                    .accessibilityElement(children: .contain)
-                    .accessibilityHidden(!panes.shows(.calendar))
+                    .modifier(Away(hidden: panes.isAway(.calendar)))
                 TodoList(panes: panes, top: insets.top) { search(true) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .background(Color.canvas)
                     .clipShape(.rect(topLeadingRadius: corner, topTrailingRadius: corner, style: .continuous))
-                    .accessibilityElement(children: .contain)
-                    .accessibilityHidden(!panes.shows(.todos))
+                    .modifier(Away(hidden: panes.isAway(.todos)))
                 TabBar(panes: panes, travel: PaneLayout.rest(height, bottom: insets.bottom) - PaneLayout.middle(height))
             }
             .background(Color.seam)
@@ -55,15 +52,6 @@ struct CalendarScreen: View {
                     search(false)
                 }
                 .transition(.opacity)
-            }
-        }
-        .onChange(of: panes.isSplit) { _, split in
-            if split, mode == .month {
-                unsplitMode = mode
-                mode = .day
-            } else if !split, let before = unsplitMode {
-                if mode == .day { mode = before }
-                unsplitMode = nil
             }
         }
         .task(id: phase) { if phase == .active { await eventStore.load() } }
@@ -85,7 +73,7 @@ struct CalendarScreen: View {
         .scopeQuestion()
         .overlay(alignment: .bottom) { failure }
         .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
-        .onChange(of: mode) { old, _ in
+        .onChange(of: visible) { old, _ in
             if old == .month, !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) {
                 selected = Calendar.current.dateInterval(of: .month, for: shown)!.start
             }
@@ -100,14 +88,14 @@ struct CalendarScreen: View {
         VStack(spacing: 0) {
             header
             Group {
-                switch mode {
+                switch visible {
                 case .day: DayView(selected: $selected)
                 case .week: WeekView(selected: $selected)
                 case .month: MonthView(selected: selected, shown: $shown) { open($0) }
                 }
             }
             .id(eventStore.drawn.zone)
-            .animation(.easeOut(duration: 0.2), value: mode)
+            .animation(.easeOut(duration: 0.2), value: visible)
             .keyframeAnimator(initialValue: 1.0, trigger: jumps) { $0.opacity($1) } keyframes: { _ in
                 MoveKeyframe(0)
                 LinearKeyframe(1, duration: 0.15, timingCurve: .easeOut)
@@ -135,11 +123,14 @@ struct CalendarScreen: View {
 
     private func open(_ day: Date) {
         selected = Calendar.current.startOfDay(for: day)
+        shown = day
         mode = .day
     }
 
+    private var visible: CalendarMode { panes.isSplit && mode == .month ? .day : mode }
+
     private var isNow: Bool {
-        mode == .month ? Calendar.current.isDate(shown, equalTo: .now, toGranularity: .month) : Calendar.current.isDateInToday(selected)
+        visible == .month ? Calendar.current.isDate(shown, equalTo: .now, toGranularity: .month) : Calendar.current.isDateInToday(selected)
     }
 
     private func search(_ on: Bool) {
@@ -153,7 +144,7 @@ struct CalendarScreen: View {
     }
 
     private var header: some View {
-        let title = mode == .month ? shown : selected
+        let title = visible == .month ? shown : selected
         let thisYear = Calendar.current.isDate(title, equalTo: .now, toGranularity: .year)
         return HStack(spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -177,9 +168,9 @@ struct CalendarScreen: View {
             if !isNow {
                 Button("Today") {
                     let today = Calendar.current.startOfDay(for: .now)
-                    let pages = abs(selected.timeIntervalSince(today)) / 86400 / (mode == .day ? 1 : 7)
-                    withAnimation(mode != .month && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = today }
-                    if mode != .month && pages >= 3 { jumps += 1 }
+                    let pages = abs(selected.timeIntervalSince(today)) / 86400 / (visible == .day ? 1 : 7)
+                    withAnimation(visible != .month && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = today }
+                    if visible != .month && pages >= 3 { jumps += 1 }
                     shown = .now
                 }
                 .font(.allo(14, weight: 600))
@@ -192,12 +183,12 @@ struct CalendarScreen: View {
                 .buttonStyle(PressStyle())
             }
             Menu {
-                Picker("View", selection: $mode) {
-                    ForEach(CalendarMode.allCases, id: \.self) { Text($0.rawValue) }
+                Picker("View", selection: Binding { visible } set: { mode = $0 }) {
+                    ForEach(CalendarMode.allCases.filter { !panes.isSplit || $0 != .month }, id: \.self) { Text($0.rawValue) }
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Text(mode.rawValue)
+                    Text(visible.rawValue)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 10, weight: .bold))
                 }
@@ -209,13 +200,20 @@ struct CalendarScreen: View {
                 .padding(.vertical, 7)
                 .contentShape(.capsule)
             }
-            HStack(spacing: 0) {
-                SearchButton { search(true) }
-                ProfileMenu()
-            }
+            HeaderButtons { search(true) }
         }
         .padding(.leading, 16)
         .padding(.trailing, 11)
         .padding(.vertical, 1)
+    }
+}
+
+private struct Away: ViewModifier {
+    let hidden: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(hidden ? 0 : 1)
+            .animation(hidden ? .linear(duration: 0.01).delay(0.5) : nil, value: hidden)
     }
 }

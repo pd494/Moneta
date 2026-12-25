@@ -13,7 +13,7 @@ permissions:
 jobs:
   ui:
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - run: gem list -i xcodeproj || sudo gem install xcodeproj; ruby .scratch/add.rb
@@ -37,10 +37,9 @@ jobs:
         timeout-minutes: 5
         run: xcrun simctl bootstatus $ID -b
       - name: test
-        timeout-minutes: 8
+        timeout-minutes: 25
         run: |
-          T=(-project src/ui/Moneta.xcodeproj -scheme Bar -destination "id=$ID" -derivedDataPath dd -parallel-testing-enabled NO)
-          xcodebuild "${T[@]}" -resultBundlePath out.xcresult -only-testing:BarUITests/BarUITests/testMonthAndCard test-without-building
+          xcodebuild -project src/ui/Moneta.xcodeproj -scheme Bar -destination "id=$ID" -derivedDataPath dd -resultBundlePath out.xcresult -parallel-testing-enabled NO test-without-building | grep -E "error:|Test Case.*(passed|failed)|TEST"
       - if: always()
         timeout-minutes: 2
         run: xcrun xcresulttool export attachments --path out.xcresult --output-path shots/ui; ls -R shots | head -60

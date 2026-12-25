@@ -8,6 +8,7 @@ struct TabBar: View {
 
     let panes: Panes
     let travel: CGFloat
+    @GestureState private var pulling = false
     @State private var drag: (page: CGFloat, split: CGFloat, sideways: Bool)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -25,6 +26,9 @@ struct TabBar: View {
             }
         }
         .highPriorityGesture(pull)
+        .onChange(of: pulling) { _, pulling in
+            if !pulling { Task { settle(velocity: .zero) } }
+        }
         .sensoryFeedback(.selection, trigger: panes.tab)
         .sensoryFeedback(.impact(weight: .light), trigger: panes.isSplit)
         .hotReload()
@@ -45,11 +49,11 @@ struct TabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(shown ? .isSelected : [])
-        .accessibilityHint("Drag up to see the calendar and to-dos together")
+        .accessibilityAction(named: panes.isSplit ? "Close the split" : "Show both") { panes.toggleSplit() }
     }
 
     private var selection: some View {
-        let split = min(max(panes.split, 0), 1)
+        let split = panes.opened
         return Capsule()
             .fill(Color.cardInk.opacity(0.07))
             .frame(width: Self.tab * (1 + split) - 8)
@@ -81,6 +85,7 @@ struct TabBar: View {
 
     private var pull: some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .updating($pulling) { _, pulling, _ in pulling = true }
             .onChanged { value in
                 let sideways = panes.split <= 0 && abs(value.translation.width) > abs(value.translation.height)
                 let start = drag ?? (panes.page, panes.split, sideways)
@@ -88,9 +93,7 @@ struct TabBar: View {
                     drag = start
                     panes.adding = false
                 }
-                var transaction = Transaction()
-                transaction.tracksVelocity = true
-                withTransaction(transaction) {
+                withTransaction(\.tracksVelocity, true) {
                     if start.sideways {
                         panes.page = min(max(start.page + value.translation.width / Self.tab, 0), 1)
                     } else {
@@ -99,17 +102,19 @@ struct TabBar: View {
                     }
                 }
             }
-            .onEnded { value in
-                guard let start = drag else { return }
-                drag = nil
-                withAnimation(reduceMotion ? .easeOut(duration: 0.2) : Panes.settle) {
-                    if start.sideways {
-                        panes.page = panes.page + value.velocity.width / Self.tab * Self.flick > 0.5 ? 1 : 0
-                    } else {
-                        panes.isSplit = panes.split - value.velocity.height / travel * Self.flick > 0.5
-                        panes.split = panes.isSplit ? 1 : 0
-                    }
-                }
+            .onEnded { settle(velocity: $0.velocity) }
+    }
+
+    private func settle(velocity: CGSize) {
+        guard let start = drag else { return }
+        drag = nil
+        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : Panes.settle) {
+            if start.sideways {
+                panes.page = panes.page + velocity.width / Self.tab * Self.flick > 0.5 ? 1 : 0
+            } else {
+                panes.isSplit = panes.split - velocity.height / travel * Self.flick > 0.5
+                panes.split = panes.isSplit ? 1 : 0
             }
+        }
     }
 }

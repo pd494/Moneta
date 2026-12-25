@@ -30,7 +30,7 @@ struct SearchScreen: View {
                             .padding(.bottom, 4)
                     }
                     ForEach(todos) { todo in
-                        row(todo.title, detail: "To-do", action: openTodos) { Checkbox(done: todo.completedAt != nil) {}.allowsHitTesting(false) }
+                        row(todo.title, detail: "To-do", action: openTodos) { Checkbox(done: todoStore.isDone(todo)) {}.allowsHitTesting(false) }
                     }
                     ForEach(found, id: \.self) { event in
                         row(event.label, detail: event.start.formatted(event.allDay ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().hour().minute())) {
@@ -53,9 +53,10 @@ struct SearchScreen: View {
         .background(Color.canvas)
         .onAppear {
             let today = Calendar.current.startOfDay(for: .now)
-            events = eventStore.events(in: DateInterval(start: Calendar.current.date(byAdding: .day, value: Self.before, to: today)!,
+            let events = eventStore.events(in: DateInterval(start: Calendar.current.date(byAdding: .day, value: Self.before, to: today)!,
                                                         end: Calendar.current.date(byAdding: .day, value: Self.after, to: today)!))
                 .sorted { $0.start < $1.start }
+            self.events = events.filter { $0.end >= .now } + events.filter { $0.end < .now }.reversed()
             focused = true
         }
         .hotReload()

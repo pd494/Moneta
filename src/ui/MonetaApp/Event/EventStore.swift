@@ -15,6 +15,12 @@ import os
         var blocks: [String: Date] = [:]
         var zone = TimeZone.current
         var version = 0
+
+        var calendar: Calendar {
+            var calendar = Calendar.current
+            calendar.timeZone = zone
+            return calendar
+        }
     }
 
     struct Opened: Identifiable {
@@ -84,15 +90,12 @@ import os
     #endif
 
     func events(on day: Date) -> [CalendarEvent] {
-        var calendar = Calendar.current
-        calendar.timeZone = drawn.zone
-        return events(in: calendar.dateInterval(of: .day, for: day)!)
+        events(in: drawn.calendar.dateInterval(of: .day, for: day)!)
     }
 
     func events(in interval: DateInterval) -> [CalendarEvent] {
         let drawn = drawn
-        var calendar = Calendar.current
-        calendar.timeZone = drawn.zone
+        let calendar = drawn.calendar
         return drawn.occurrences.occurrences(in: interval).map { occurrence in
             var row = drawn.rows[occurrence.item]
             row.occurrence = occurrence
@@ -174,13 +177,27 @@ import os
         create(edit, in: calendar)
     }
 
-    func block(_ todo: Todo, from start: Date, to end: Date) {
+    private func block(of todo: Todo) -> Event? {
+        let blocks = loaded.events.filter { $0.todo == todo.id && rules(of: $0).isEmpty && editable($0) }
+        return blocks.first { calendar(of: $0).map(isShown) == true } ?? blocks.first
+    }
+
+    func length(of todo: Todo) -> TimeInterval {
+        guard let block = block(of: todo), !block.start.isDay else { return todo.blockLength }
+        return block.end.instant(in: drawn.zone).timeIntervalSince(block.start.instant(in: drawn.zone))
+    }
+
+    func block(_ todo: Todo, at start: Date) {
+        let end = start + length(of: todo)
         var edit = EventEdit()
-        edit.start = start
-        edit.end = end
-        if let block = loaded.events.first(where: { $0.todo == todo.id }) {
+        if let block = block(of: todo) {
+            let old = (block.start.instant(in: drawn.zone), block.end.instant(in: drawn.zone), block.start.isDay)
+            edit.setTimes(start: start, end: end, allDay: false, from: old, zone: drawn.zone)
+            if let calendar = calendar(of: block), !isShown(calendar) { toggle(calendar) }
             return land(save(block, .edit(edit), scope: .this))
         }
+        edit.start = start
+        edit.end = end
         guard let calendar = home else {
             failure = "Couldn't schedule the to-do."
             return land(nil)
