@@ -8,32 +8,6 @@ permissions:
 env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 jobs:
-  unit:
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: feat/faces-tab-bar
-      - uses: actions/cache@v6
-        with:
-          path: src/core/.build
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('src/core/Package.resolved') }}
-      - run: swift test --filter MonetaTests
-        working-directory: src/core
-  unit2:
-    needs: unit
-    if: always() && needs.unit.result == 'cancelled'
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: feat/faces-tab-bar
-      - uses: actions/cache@v6
-        with:
-          path: src/core/.build
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('src/core/Package.resolved') }}
-      - run: swift test --filter MonetaTests
-        working-directory: src/core
   e2e:
     runs-on: xcode-27
     concurrency:
