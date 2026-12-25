@@ -1,0 +1,17 @@
+name: Testers
+on:
+  push:
+    branches: [chore/ios-simulator-tests]
+    paths: [.github/workflows/testers.yml]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    env:
+      KEY: ${{ secrets.ASC_KEY_ID }}
+      ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+      PRIVATE: ${{ secrets.ASC_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install -q "pyjwt[crypto]" && python3 .scratch/testers.py
