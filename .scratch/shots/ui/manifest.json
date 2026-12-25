@@ -1,0 +1,62 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
+        "deviceName" : "iPhone 18 Pro",
+        "exportedFileName" : "25161BA9-8D16-4DC8-A296-D2DD87F53828.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "25-editor_0_5C48BB3C-7935-4599-9D22-BB0D581589EC.png",
+        "timestamp" : 1798190229.286
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
+        "deviceName" : "iPhone 18 Pro",
+        "exportedFileName" : "0E970FCD-E066-4681-9C2B-BBF70A38F860.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "24-week-split_0_BC91448F-C38D-4F00-9D57-BEA077229DD6.png",
+        "timestamp" : 1798190206.685
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
+        "deviceName" : "iPhone 18 Pro",
+        "exportedFileName" : "5B9CC212-EFD5-4A33-AE47-31B664216520.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "23-week_0_25347BEF-CF45-4C07-B025-F640528BCA7F.png",
+        "timestamp" : 1798190203.104
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
+        "deviceName" : "iPhone 18 Pro",
+        "exportedFileName" : "DD1D3402-2EB9-48BD-8F51-11788AC243DC.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "22-month-back_0_3E43AC6D-6F0E-4078-B58C-0999116205A8.png",
+        "timestamp" : 1798190178.178
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
+        "deviceName" : "iPhone 18 Pro",
+        "exportedFileName" : "EF9C3C78-DAA9-4914-8061-D3FECC011E7A.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "21-month-split_0_2EBA4961-D64B-4EC4-8C5E-AFDCCFF281AB.png",
+        "timestamp" : 1798190175.16
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
+        "deviceName" : "iPhone 18 Pro",
+        "exportedFileName" : "A1254731-162F-48D4-904D-F63387A94FF7.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "20-month_0_3DEE21F3-044C-449D-9BEF-E0C59D13E8CD.png",
+        "timestamp" : 1798190170.265
+      }
+    ],
+    "testIdentifier" : "BarUITests/testMonthAndCard()",
+    "testIdentifierURL" : "test://com.apple.xcode/Moneta/BarUITests/BarUITests/testMonthAndCard"
+  }
+]
