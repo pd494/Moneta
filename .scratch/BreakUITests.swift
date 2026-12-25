@@ -89,7 +89,7 @@ import XCTest
 
     func testAddWhileScrolledDown() {
         app.buttons["New to-do"].firstMatch.tap(); sleep(1)
-        let field = app.textViews.firstMatch
+        let field = app.textFields.firstMatch
         for n in 1...14 {
             field.typeText("Item \(n)\n")
             usleep(300_000)
