@@ -10,6 +10,12 @@ env:
 permissions:
   contents: write
 jobs:
+  core:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift test --filter MonetaTests
+        working-directory: src/core
   ui:
     runs-on: xcode-27
     timeout-minutes: 25
@@ -27,15 +33,6 @@ jobs:
       - name: boot
         timeout-minutes: 5
         run: xcrun simctl bootstatus $ID -b
-      - name: plain screenshots
-        timeout-minutes: 3
-        continue-on-error: true
-        run: |
-          mkdir -p shots
-          APP=$(ls -d dd/Build/Products/Debug-iphonesimulator/*.app | grep -v Runner)
-          xcrun simctl install $ID "$APP"
-          xcrun simctl launch $ID app.moneta.ios -calendarData busy -calendarMode Day
-          sleep 8; xcrun simctl io $ID screenshot shots/plain.png
       - name: test
         timeout-minutes: 8
         run: xcodebuild -project src/ui/Moneta.xcodeproj -scheme Bar -destination "id=$ID" -derivedDataPath dd -resultBundlePath out.xcresult -parallel-testing-enabled NO test-without-building
@@ -44,7 +41,6 @@ jobs:
         run: xcrun xcresulttool export attachments --path out.xcresult --output-path shots/ui; ls -R shots | head -60
       - if: always()
         run: |
-          ls shots shots/ui
           for f in $(find shots -name '*.png'); do sips -Z 1100 -s format jpeg -s formatOptions 70 $f --out ${f%.png}.jpg; rm $f; done
           rm -rf .scratch/shots; mv shots .scratch/shots
           git config user.name "Prasanth Dendukuri"; git config user.email "$(git log -1 --format=%ae)"

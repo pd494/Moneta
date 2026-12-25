@@ -45,11 +45,24 @@ import XCTest
         app.typeText("Wrap presents"); shot("09-typing"); app.typeText("\n"); sleep(1)
         XCTAssertTrue(app.buttons["Wrap presents"].exists)
         app.buttons["Cancel new to-do"].firstMatch.tap(); sleep(1); shot("10-added")
-        app.buttons["Search"].firstMatch.tap(); sleep(1); shot("11-search")
+        print("SEARCHES", app.buttons.matching(identifier: "Search").count)
+        at(323, 85).tap(); sleep(1); shot("11-search")
         app.typeText("re"); sleep(1); shot("12-results")
         app.buttons["Close search"].tap(); sleep(1)
-        app.buttons["Profile"].firstMatch.tap(); sleep(1); shot("13-profile")
+        at(367, 85).tap(); sleep(1); shot("13-profile")
         at(60, 500).tap(); sleep(1)
+    }
+
+    func testRecording() {
+        app.buttons["To-dos"].firstMatch.tap(); sleep(1)
+        bar(0, dx: -120, from: "To-dos")
+        bar(-340, from: "Calendar")
+        let row = app.buttons["Fix event card shadow"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+        row.press(forDuration: 0.6, thenDragTo: at(220, 390), withVelocity: 180, thenHoldForDuration: 0.4)
+        sleep(1)
+        bar(340, from: "Calendar")
+        app.buttons["To-dos"].firstMatch.tap(); sleep(1); shot("30-scheduled")
+        bar(-340, from: "To-dos"); bar(340, from: "To-dos")
     }
 
     func testMonthAndCard() {

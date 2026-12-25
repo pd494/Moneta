@@ -32,11 +32,13 @@ struct CalendarScreen: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .background(Color.canvas)
                     .clipShape(.rect(bottomLeadingRadius: corner, bottomTrailingRadius: corner, style: .continuous))
+                    .accessibilityElement(children: .contain)
                     .accessibilityHidden(!panes.shows(.calendar))
                 TodoList(panes: panes, top: insets.top) { search(true) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .background(Color.canvas)
                     .clipShape(.rect(topLeadingRadius: corner, topTrailingRadius: corner, style: .continuous))
+                    .accessibilityElement(children: .contain)
                     .accessibilityHidden(!panes.shows(.todos))
                 TabBar(panes: panes, travel: PaneLayout.rest(height, bottom: insets.bottom) - PaneLayout.middle(height))
             }
@@ -152,11 +154,12 @@ struct CalendarScreen: View {
 
     private var header: some View {
         let title = mode == .month ? shown : selected
+        let thisYear = Calendar.current.isDate(title, equalTo: .now, toGranularity: .year)
         return HStack(spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(title.formatted(.dateTime.month(.wide)))
+                Text(title.formatted(.dateTime.month(thisYear ? .wide : .abbreviated)))
                     .foregroundStyle(Color.cardInk)
-                if !Calendar.current.isDate(title, equalTo: .now, toGranularity: .year) {
+                if !thisYear {
                     Text(title.formatted(.dateTime.year()))
                         .foregroundStyle(Color.muted)
                 }
