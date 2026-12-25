@@ -3,6 +3,8 @@ on:
   push:
     branches: [claude/project-thread-op5kqe]
     paths: [.github/workflows/testflight.yml]
+permissions:
+  contents: read
 env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 jobs:
@@ -17,26 +19,33 @@ jobs:
           ISSUER: ${{ secrets.ASC_ISSUER_ID != '' }}
           PRIVATE: ${{ secrets.ASC_PRIVATE_KEY != '' }}
           TEAM: ${{ secrets.APPLE_TEAM_ID != '' }}
+          CLOUDFLARE: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          SESSION: ${{ secrets.MONETA_SESSION != '' }}
         run: |
-          echo "KEY=$KEY ISSUER=$ISSUER PRIVATE=$PRIVATE TEAM=$TEAM"
+          echo "ASC_KEY_ID=$KEY ASC_ISSUER_ID=$ISSUER ASC_PRIVATE_KEY=$PRIVATE APPLE_TEAM_ID=$TEAM CLOUDFLARE_API_TOKEN=$CLOUDFLARE MONETA_SESSION=$SESSION"
           [ "$KEY$ISSUER$PRIVATE$TEAM" = truetruetruetrue ] && echo ready=true >> $GITHUB_OUTPUT || echo ready=false >> $GITHUB_OUTPUT
-  upload:
+  upload1:
     needs: keys
     if: needs.keys.outputs.ready == 'true'
     runs-on: xcode-27
     timeout-minutes: 30
-    steps:
+    steps: &upload
       - uses: actions/checkout@v7
         with:
           ref: faces-tab-bar
-      - env:
+      - name: archive
+        run: |
+          xcodebuild -quiet -project src/ui/Moneta.xcodeproj -scheme MonetaApp -configuration Release -destination generic/platform=iOS \
+            -archivePath "$RUNNER_TEMP/Moneta.xcarchive" PRODUCT_BUNDLE_IDENTIFIER=dev.pd494.moneta \
+            CURRENT_PROJECT_VERSION=$((GITHUB_RUN_NUMBER + 100)) CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- archive
+      - name: upload
+        env:
           KEY: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
           PRIVATE: ${{ secrets.ASC_PRIVATE_KEY }}
           TEAM: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           printf '%s\n' "$PRIVATE" > "$RUNNER_TEMP/key.p8"
-          AUTH=(-allowProvisioningUpdates -authenticationKeyID "$KEY" -authenticationKeyIssuerID "$ISSUER" -authenticationKeyPath "$RUNNER_TEMP/key.p8")
           cat > "$RUNNER_TEMP/export.plist" <<P
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -48,8 +57,25 @@ jobs:
           <key>testFlightInternalTestingOnly</key><true/>
           </dict></plist>
           P
-          xcodebuild -quiet -project src/ui/Moneta.xcodeproj -scheme MonetaApp -configuration Release -destination generic/platform=iOS \
-            -archivePath "$RUNNER_TEMP/Moneta.xcarchive" DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION=$(date -u +%Y%m%d%H%M) "${AUTH[@]}" archive
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Moneta.xcarchive" -exportPath "$RUNNER_TEMP/out" -exportOptionsPlist "$RUNNER_TEMP/export.plist" "${AUTH[@]}"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Moneta.xcarchive" -exportPath "$RUNNER_TEMP/out" -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
+            -allowProvisioningUpdates -authenticationKeyID "$KEY" -authenticationKeyIssuerID "$ISSUER" -authenticationKeyPath "$RUNNER_TEMP/key.p8"
       - if: always()
         run: rm -f "$RUNNER_TEMP/key.p8"
+  upload2:
+    needs: upload1
+    if: always() && needs.upload1.result == 'cancelled'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps: *upload
+  upload3:
+    needs: upload2
+    if: always() && needs.upload2.result == 'cancelled'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps: *upload
+  upload4:
+    needs: upload3
+    if: always() && needs.upload3.result == 'cancelled'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps: *upload
