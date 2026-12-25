@@ -2,7 +2,7 @@ name: UI tests
 on:
   push:
     branches: [chore/ios-simulator-tests]
-    paths: [.scratch/*, .github/workflows/ui-tests.yml]
+    paths: [.scratch/*.swift, .scratch/*.rb, .scratch/fixtures.py, .github/workflows/ui-tests.yml]
 concurrency:
   group: ui-tests
   cancel-in-progress: true

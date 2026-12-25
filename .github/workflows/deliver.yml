@@ -1,0 +1,17 @@
+name: Deliver
+on:
+  push:
+    branches: [chore/ios-simulator-tests]
+    paths: [.scratch/deliver]
+permissions:
+  contents: read
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    env:
+      KEY: ${{ secrets.ASC_KEY_ID }}
+      ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+      PRIVATE: ${{ secrets.ASC_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install -q "pyjwt[crypto]" && python3 .scratch/deliver.py
