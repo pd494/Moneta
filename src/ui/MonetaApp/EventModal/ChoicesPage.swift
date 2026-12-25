@@ -40,6 +40,7 @@ struct ChoicesPage: View {
             .overlay(alignment: .bottom) { BottomFade(visible: moreBelow) }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.never)
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(.white)

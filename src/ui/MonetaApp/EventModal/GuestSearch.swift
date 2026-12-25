@@ -71,7 +71,7 @@ struct GuestSearch: View {
             guard new > old else { return }
             Task { withAnimation(motion) { position.scrollTo(edge: .bottom) } }
         }
-        .onAppear { contactBook.load() }
+        .onChange(of: expanded, initial: true) { contactBook.load(asking: editable && expanded) }
         .hotReload()
     }
 

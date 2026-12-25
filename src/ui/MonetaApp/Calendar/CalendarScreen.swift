@@ -92,6 +92,7 @@ struct CalendarScreen: View {
 
     private func open(_ day: Date) {
         selected = Calendar.current.startOfDay(for: day)
+        shown = day
         mode = .day
     }
 
