@@ -1,0 +1,55 @@
+name: TestFlight
+on:
+  push:
+    branches: [claude/project-thread-op5kqe]
+    paths: [.github/workflows/testflight.yml]
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+jobs:
+  keys:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          KEY: ${{ secrets.ASC_KEY_ID != '' }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID != '' }}
+          PRIVATE: ${{ secrets.ASC_PRIVATE_KEY != '' }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID != '' }}
+        run: |
+          echo "KEY=$KEY ISSUER=$ISSUER PRIVATE=$PRIVATE TEAM=$TEAM"
+          [ "$KEY$ISSUER$PRIVATE$TEAM" = truetruetruetrue ] && echo ready=true >> $GITHUB_OUTPUT || echo ready=false >> $GITHUB_OUTPUT
+  upload:
+    needs: keys
+    if: needs.keys.outputs.ready == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: faces-tab-bar
+      - env:
+          KEY: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          PRIVATE: ${{ secrets.ASC_PRIVATE_KEY }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          printf '%s\n' "$PRIVATE" > "$RUNNER_TEMP/key.p8"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyID "$KEY" -authenticationKeyIssuerID "$ISSUER" -authenticationKeyPath "$RUNNER_TEMP/key.p8")
+          cat > "$RUNNER_TEMP/export.plist" <<P
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>method</key><string>app-store-connect</string>
+          <key>destination</key><string>upload</string>
+          <key>signingStyle</key><string>automatic</string>
+          <key>teamID</key><string>$TEAM</string>
+          <key>testFlightInternalTestingOnly</key><true/>
+          </dict></plist>
+          P
+          xcodebuild -quiet -project src/ui/Moneta.xcodeproj -scheme MonetaApp -configuration Release -destination generic/platform=iOS \
+            -archivePath "$RUNNER_TEMP/Moneta.xcarchive" DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION=$(date -u +%Y%m%d%H%M) "${AUTH[@]}" archive
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Moneta.xcarchive" -exportPath "$RUNNER_TEMP/out" -exportOptionsPlist "$RUNNER_TEMP/export.plist" "${AUTH[@]}"
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/key.p8"

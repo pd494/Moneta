@@ -10,10 +10,10 @@ import SwiftUI
 
     var page: CGFloat = 0
     var split: CGFloat = 0
+    var isSplit = false
     var adding = false
 
     var tab: Tab { page < 0.5 ? .calendar : .todos }
-    var isSplit: Bool { split >= 1 }
 
     func shows(_ tab: Tab) -> Bool { split > 0.5 || self.tab == tab }
 
@@ -24,6 +24,7 @@ import SwiftUI
             return
         }
         page = tab.rawValue
+        isSplit = false
         Task { withAnimation(Self.settle) { split = 0 } }
     }
 }

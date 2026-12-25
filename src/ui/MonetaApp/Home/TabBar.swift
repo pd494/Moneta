@@ -106,7 +106,8 @@ struct TabBar: View {
                     if start.sideways {
                         panes.page = panes.page + value.velocity.width / Self.tab * Self.flick > 0.5 ? 1 : 0
                     } else {
-                        panes.split = panes.split - value.velocity.height / travel * Self.flick > 0.5 ? 1 : 0
+                        panes.isSplit = panes.split - value.velocity.height / travel * Self.flick > 0.5
+                        panes.split = panes.isSplit ? 1 : 0
                     }
                 }
             }

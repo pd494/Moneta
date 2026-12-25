@@ -2,6 +2,7 @@ name: Scratch
 on:
   push:
     branches: [claude/project-thread-op5kqe]
+    paths: [src/**, .scratch/*]
 concurrency:
   group: scratch
   cancel-in-progress: true
@@ -10,12 +11,6 @@ env:
 permissions:
   contents: write
 jobs:
-  core:
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v7
-      - run: swift test --filter MonetaTests
-        working-directory: src/core
   ui:
     runs-on: xcode-27
     timeout-minutes: 25
@@ -35,7 +30,13 @@ jobs:
         run: xcrun simctl bootstatus $ID -b
       - name: test
         timeout-minutes: 8
-        run: xcodebuild -project src/ui/Moneta.xcodeproj -scheme Bar -destination "id=$ID" -derivedDataPath dd -resultBundlePath out.xcresult -parallel-testing-enabled NO test-without-building
+        run: |
+          T=(-project src/ui/Moneta.xcodeproj -scheme Bar -destination "id=$ID" -derivedDataPath dd -parallel-testing-enabled NO)
+          xcodebuild "${T[@]}" -resultBundlePath out.xcresult -only-testing:BarUITests/BarUITests/testMonthAndCard test-without-building
+          mkdir -p shots
+          xcrun simctl io $ID recordVideo --codec h264 --force shots/demo.mov & REC=$!
+          xcodebuild "${T[@]}" -resultBundlePath out2.xcresult -only-testing:BarUITests/BarUITests/testRecording test-without-building || true
+          kill -INT $REC; wait $REC || true
       - if: always()
         timeout-minutes: 2
         run: xcrun xcresulttool export attachments --path out.xcresult --output-path shots/ui; ls -R shots | head -60

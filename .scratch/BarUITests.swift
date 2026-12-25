@@ -54,6 +54,7 @@ import XCTest
     }
 
     func testRecording() {
+        print("RECORD")
         app.buttons["To-dos"].firstMatch.tap(); sleep(1)
         bar(0, dx: -120, from: "To-dos")
         bar(-340, from: "Calendar")
