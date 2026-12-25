@@ -114,12 +114,13 @@ struct TodoList: View {
                 .foregroundStyle(Color.cardInk)
                 .strikethrough(done)
                 .opacity(done ? 0.45 : 1)
+                .lineLimit(3)
+                .padding(.vertical, 12)
             Spacer(minLength: 8)
-            detail(todo)
+            detail(todo).lineLimit(1).fixedSize()
         }
-        .lineLimit(1)
         .padding(.horizontal, Self.side)
-        .frame(height: Self.row)
+        .frame(minHeight: Self.row)
         .overlay(alignment: .bottom) { Color.gridLine.frame(height: 1).padding(.leading, Self.side + Self.box + 12) }
         .contentShape(.rect)
         .opacity(todoStore.carried?.todo.id == todo.id ? 0.25 : 1)
