@@ -18,8 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: fix/event-card, only: "-only-testing:BarUITests/KeyboardUITests", shots: event-card }
-          - { ref: feat/faces-tab-bar, only: "-only-testing:BarUITests/BarUITests/testBar -only-testing:BarUITests/BreakUITests/testTypeRightAfterClosingTheSplit", shots: tab-bar }
+          - { ref: feat/faces-tab-bar, only: "-skip-testing:BarUITests/KeyboardUITests -skip-testing:BarUITests/BarUITests/testRecording", shots: tab-bar }
     steps:
       - uses: actions/checkout@v7
       - run: git fetch origin ${{ matrix.ref }} && rm -rf src && git checkout FETCH_HEAD -- src && git reset -q && python3 .scratch/fixtures.py

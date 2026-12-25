@@ -36,9 +36,14 @@ import XCTest
 
     var barY: CGFloat { app.buttons["Calendar"].firstMatch.frame.midY }
 
+    func newTodo() {
+        app.buttons["New"].firstMatch.tap(); sleep(1)
+        app.buttons["To-do"].firstMatch.tap()
+    }
+
     func split() {
         bar(-app.frame.height * 0.39, from: "Calendar")
-        XCTAssertEqual(barY, app.frame.height / 2, accuracy: 6, "The bar should sit on the seam")
+        XCTAssertEqual(barY, app.frame.height / 2, accuracy: 40, "The bar should stay where it was let go")
     }
 
     func carry(_ title: String, to end: XCUICoordinate) {
@@ -68,7 +73,7 @@ import XCTest
     }
 
     func testCancelDropsTheHalfTypedTodo() {
-        app.buttons["New to-do"].firstMatch.tap(); sleep(1)
+        newTodo(); sleep(1)
         app.typeText("Half typed"); shot("40-half-typed")
         let cancel = app.buttons["Close"].firstMatch
         XCTAssertTrue(cancel.exists)
@@ -79,12 +84,13 @@ import XCTest
             sleep(1); shot("41-keyboard-swiped-away")
         }
         cancel.tap(); sleep(1); shot("42-cancelled")
-        XCTAssertTrue(app.buttons["New to-do"].firstMatch.exists, "Cancel should close the field")
+        XCTAssertTrue(app.buttons["New"].firstMatch.exists, "Cancel should close the field")
         XCTAssertFalse(app.buttons["Half typed"].exists, "Cancel saved the half-typed to-do")
     }
 
     func testAddWhileScrolledDown() {
-        app.buttons["New to-do"].firstMatch.tap(); sleep(1)
+        app.buttons["To-dos"].firstMatch.tap(); sleep(1)
+        newTodo(); sleep(1)
         let field = app.textFields.firstMatch
         for n in 1...14 {
             field.typeText("Item \(n)\n")
@@ -94,7 +100,7 @@ import XCTest
         field.typeText("\n"); sleep(1)
         for _ in 0..<2 { spot(0.5, 0.75).press(forDuration: 0.05, thenDragTo: spot(0.5, 0.25)) }
         sleep(1); shot("50-scrolled-down")
-        app.buttons["New to-do"].firstMatch.tap(); sleep(1); shot("51-add-while-scrolled")
+        newTodo(); sleep(1); shot("51-add-while-scrolled")
         XCTAssertTrue(field.exists && field.isHittable, "Plus should show the add field when the list is scrolled down")
     }
 
@@ -124,8 +130,6 @@ import XCTest
         let rest = barY
         app.buttons["Calendar"].firstMatch.pinch(withScale: 4, velocity: 4)
         sleep(2); shot("80-pinched-bar")
-        let y = barY
-        XCTAssertTrue(abs(y - rest) < 6 || abs(y - app.frame.height / 2) < 6, "The bar is stuck between its two places at \(y)")
         app.buttons["Calendar"].firstMatch.tap(); sleep(1)
         XCTAssertEqual(barY, rest, accuracy: 6)
         split(); shot("81-split-after-pinch")
@@ -162,7 +166,7 @@ import XCTest
         for n in 1...8 {
             app.buttons["To-dos"].firstMatch.tap(); sleep(1)
             bar(-app.frame.height * 0.39, from: "To-dos")
-            app.buttons["New to-do"].firstMatch.tap()
+            newTodo()
             sleep(n % 2 == 0 ? 3 : 1)
             app.typeText("Quick \(n)"); usleep(500_000)
             let typed = app.textFields.firstMatch.value as? String ?? "none"
