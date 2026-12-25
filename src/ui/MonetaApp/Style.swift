@@ -44,6 +44,7 @@ extension Color {
     static let firstDay = Color.nowLine.opacity(0.15)
     static let cardInk = Color(0x1C1C1E)
     static let canvas = Color(0xFAFAFA)
+    static let seam = Color(0xE6E6EB)
     static let gridLine = Color(0xEEEEEE)
     static let muted = Color(light: 0x6E6E73, dark: 0x98989D)
     static let soft = Color(0x8E8E93)
