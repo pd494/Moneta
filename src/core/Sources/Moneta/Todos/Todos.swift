@@ -134,8 +134,13 @@ public struct Todos: Sendable {
         return todo
     }
 
-    @discardableResult public func reopen(_ id: String) async throws -> Todo {
-        try await edit(id) { $0.completedAt = nil }
+    @discardableResult public func reopen(_ old: Todo) async throws -> Todo {
+        let todo = try await edit(old.id) { todo in
+            todo.completedAt = nil
+            if todo.repeat != nil { todo.due = old.due }
+        }
+        if todo.repeat != nil { try await timeBlocking.markBlocks(todo, done: false) }
+        return todo
     }
 
     @discardableResult public func complete(_ id: String, in zone: TimeZone) async throws -> Todo {

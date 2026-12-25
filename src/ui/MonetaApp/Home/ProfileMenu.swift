@@ -1,7 +1,19 @@
 import Moneta
 import SwiftUI
 
-struct ProfileMenu: View {
+struct HeaderButtons: View {
+    let search: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            SearchButton(action: search)
+            ProfileMenu()
+        }
+        .hotReload()
+    }
+}
+
+private struct ProfileMenu: View {
     @State private var signOutFailed = false
     @State private var signingOut = false
 
@@ -16,13 +28,7 @@ struct ProfileMenu: View {
                 signingOut = true
             }
         } label: {
-            Image(systemName: "person.fill")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color.violet)
-                .frame(width: 34, height: 34)
-                .background(Color.violet.opacity(0.14), in: .circle)
-                .padding(5)
-                .contentShape(.circle)
+            Image(systemName: "person.fill").headerIcon(.violet, fill: 0.14)
         }
         .accessibilityLabel("Profile")
         .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
@@ -47,21 +53,27 @@ struct ProfileMenu: View {
     }
 }
 
-struct SearchButton: View {
+private struct SearchButton: View {
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color.cardInk)
-                .frame(width: 34, height: 34)
-                .background(Color.cardInk.opacity(0.06), in: .circle)
-                .padding(5)
-                .contentShape(.circle)
+            Image(systemName: "magnifyingglass").headerIcon(.cardInk, fill: 0.06)
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel("Search")
         .hotReload()
+    }
+}
+
+@MainActor private extension Image {
+    func headerIcon(_ color: Color, fill: Double) -> some View {
+        self
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(color)
+            .frame(width: 34, height: 34)
+            .background(color.opacity(fill), in: .circle)
+            .padding(5)
+            .contentShape(.circle)
     }
 }

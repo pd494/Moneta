@@ -254,10 +254,11 @@ public struct Todo: Codable, Sendable, Identifiable {
     package var parentId: String?
     package var source: IssueSource?
 
-    public init(title: String, listId: String = "inbox") {
+    public init(title: String, listId: String = "inbox", estimateMinutes: Int? = nil) {
         id = Self.newID()
         self.title = title
         self.listId = listId
+        self.estimateMinutes = estimateMinutes
         orderKey = ""
     }
 

@@ -223,7 +223,7 @@ struct TimeGrid: View {
         .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { offset = $1 }
         .onGeometryChange(for: CGSize.self, of: \.size) { viewport = $0 }
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { onScreen = $0 }
-        .onChange(of: todoStore.carried?.point) { _, point in carry(to: point) }
+        .onChange(of: todoStore.finger) { carry() }
         .simultaneousGesture(TapGesture().onEnded { Task { if drag?.selected == true { clear() } } })
         .highPriorityGesture(
             MagnifyGesture()
@@ -381,20 +381,31 @@ struct TimeGrid: View {
         return (shown[index], point.y / scaled, (x - CGFloat(index) * column - Self.inset(step)) / inner)
     }
 
-    private func carry(to point: CGPoint?) {
-        guard let point, let todo = todoStore.carried?.todo, drag == nil, eventStore.opened == nil else { return }
-        guard onScreen.contains(point) else {
+    private var carriedPoint: CGPoint? {
+        guard let finger = todoStore.finger, onScreen.contains(finger), finger.y < onScreen.maxY - TabBar.height / 2 else { return nil }
+        return CGPoint(x: finger.x - onScreen.minX, y: finger.y - onScreen.minY + offset - Self.edge)
+    }
+
+    private func carry() {
+        if todoStore.carried != nil, drag?.selected == true { clear() }
+        guard drag == nil else { return }
+        let point = carriedPoint
+        climb(point)
+        guard let todo = todoStore.carried?.todo, eventStore.opened == nil else { return }
+        guard let point else {
             if todoStore.carried?.start != nil {
                 todoStore.carried?.start = nil
                 withAnimation(.easeOut(duration: 0.15)) { eventStore.sketch = nil }
             }
             return
         }
-        let (day, hour, _) = spot(CGPoint(x: point.x - onScreen.minX, y: point.y - onScreen.minY + offset - Self.edge))
-        let start = EventDrag.held(at: EventDrag.time(on: day, hour: hour, calendar: .current), calendar: .current).start
+        let (day, hour, _) = spot(point)
+        let length = eventStore.length(of: todo)
+        let finger = EventDrag.time(on: day, hour: min(hour, 23.99), calendar: .current)
+        let (start, end) = EventDrag.held(at: finger, calendar: .current, length: length)
         guard start != todoStore.carried?.start else { return }
         todoStore.carried?.start = start
-        eventStore.sketch = EventStore.Sketch(start: start, end: start + TimeInterval(todo.blockMinutes * 60), allDay: false, tone: eventStore.homeTone, title: todo.title)
+        eventStore.sketch = EventStore.Sketch(start: start, end: end, allDay: false, tone: eventStore.homeTone, title: todo.title)
     }
 
     private func gridHold(at point: CGPoint) {
@@ -454,25 +465,26 @@ struct TimeGrid: View {
     private func pull(_ point: CGPoint) -> CGFloat {
         let seen = point.y - offset + Self.edge
         let up = min(max(1 - seen / Self.climbZone, 0), 1)
-        let down = min(max(1 - (viewport.height - seen) / Self.climbZone, 0), 1)
+        let covered = todoStore.carried == nil ? 0 : TabBar.height / 2
+        let down = min(max(1 - (viewport.height - covered - seen) / Self.climbZone, 0), 1)
         return down * down - up * up
     }
 
-    private func climb(_ point: CGPoint) {
-        let climbs = pull(point) != 0
+    private func climb(_ point: CGPoint?) {
+        let climbs = point.map(pull) ?? 0 != 0
         guard climbs != (climbing != nil) else { return }
         climbing?.cancel()
         climbing = climbs ? Task {
             while true {
                 do { try await Task.sleep(for: Self.frame) } catch { return }
-                guard let point = drag?.point else { continue }
+                guard let point = drag?.point ?? carriedPoint else { continue }
                 let limit = 24 * scaled + 2 * Self.edge + TabBar.clearance - viewport.height
                 let next = min(max(offset + pull(point) * Self.climbFastest, 0), limit)
                 guard next != offset else { continue }
                 let moved = next - offset
                 offset = next
                 position.scrollTo(y: next)
-                trackGrid(CGPoint(x: point.x, y: point.y + moved))
+                if drag == nil { carry() } else { trackGrid(CGPoint(x: point.x, y: point.y + moved)) }
             }
         } : nil
     }

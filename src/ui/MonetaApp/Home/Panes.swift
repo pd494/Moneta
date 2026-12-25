@@ -13,9 +13,18 @@ import SwiftUI
     var isSplit = false
     var adding = false
 
+    var opened: CGFloat { min(max(split, 0), 1) }
     var tab: Tab { page < 0.5 ? .calendar : .todos }
 
     func shows(_ tab: Tab) -> Bool { split > 0.5 || self.tab == tab }
+
+    func isAway(_ tab: Tab) -> Bool { split <= 0 && page == 1 - tab.rawValue }
+
+    func toggleSplit() {
+        adding = false
+        isSplit.toggle()
+        withAnimation(Self.settle) { split = isSplit ? 1 : 0 }
+    }
 
     func go(to tab: Tab) {
         if tab == .calendar { adding = false }
