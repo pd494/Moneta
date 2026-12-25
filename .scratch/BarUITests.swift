@@ -67,7 +67,9 @@ import XCTest
     }
 
     func testMonthAndCard() {
-        app.terminate(); app.launchArguments = ["-calendarData", "card", "-calendarMode", "Month"]; app.launch(); sleep(3)
+        app.terminate(); app.launchArguments = ["-calendarData", "card"]; app.launch(); sleep(3)
+        for name in ["Day", "Week", "Month"] where app.buttons[name].firstMatch.exists { app.buttons[name].firstMatch.tap(); break }
+        sleep(1); app.buttons["Month"].firstMatch.tap(); sleep(2)
         shot("20-month")
         bar(-340, from: "Calendar"); shot("21-month-split")
         bar(340, from: "Calendar"); shot("22-month-back")
