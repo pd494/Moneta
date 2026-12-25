@@ -12,6 +12,7 @@ import os
     struct Drawn: Sendable {
         var occurrences = Occurrences([], zone: .current)
         var rows: [CalendarEvent] = []
+        var blocks: [String: Date] = [:]
         var zone = TimeZone.current
         var version = 0
     }
@@ -83,10 +84,16 @@ import os
     #endif
 
     func events(on day: Date) -> [CalendarEvent] {
+        var calendar = Calendar.current
+        calendar.timeZone = drawn.zone
+        return events(in: calendar.dateInterval(of: .day, for: day)!)
+    }
+
+    func events(in interval: DateInterval) -> [CalendarEvent] {
         let drawn = drawn
         var calendar = Calendar.current
         calendar.timeZone = drawn.zone
-        return drawn.occurrences.occurrences(in: calendar.dateInterval(of: .day, for: day)!).map { occurrence in
+        return drawn.occurrences.occurrences(in: interval).map { occurrence in
             var row = drawn.rows[occurrence.item]
             row.occurrence = occurrence
             row.start = occurrence.start
@@ -164,10 +171,36 @@ import os
         var edit = edit
         edit.id = draft.id
         guard let calendar = edit.calendar ?? draft.calendar else { return }
+        create(edit, in: calendar)
+    }
+
+    func block(_ todo: Todo, from start: Date, to end: Date) {
+        var edit = EventEdit()
+        edit.start = start
+        edit.end = end
+        if let block = loaded.events.first(where: { $0.todo == todo.id }) {
+            return land(save(block, .edit(edit), scope: .this))
+        }
+        guard let calendar = home else {
+            failure = "Couldn't schedule the to-do."
+            return land(nil)
+        }
+        edit.id = Self.newID
+        edit.allDay = false
+        edit.startZone = drawn.zone
+        edit.block(todo)
+        create(edit, in: calendar.id)
+    }
+
+    private func land(_ landing: Int?) {
+        if let landing { sketch?.landing = landing } else { sketch = nil }
+    }
+
+    private func create(_ edit: EventEdit, in calendar: String) {
         let landing = commit(failure: "Couldn't create the event.") { try $0.creating(edit, in: calendar, zone: $1) } call: { [edit] in
             _ = try await moneta.events.create(in: calendar, edit)
         }
-        if let landing { sketch?.landing = landing } else { sketch = nil }
+        land(landing)
     }
 
     func move(_ row: CalendarEvent, to start: Date, _ end: Date, done: @escaping (Int?) -> Void) {
@@ -388,7 +421,8 @@ import os
         try Task.checkCancellation()
         _ = occurrences.occurrences(in: visible)
         try Task.checkCancellation()
-        return Drawn(occurrences: occurrences, rows: items.map { CalendarEvent($0, in: zone) }, zone: zone)
+        let blocks = Dictionary(items.compactMap { item in item.todo.map { ($0, item.start.instant(in: zone)) } }) { $1 }
+        return Drawn(occurrences: occurrences, rows: items.map { CalendarEvent($0, in: zone) }, blocks: blocks, zone: zone)
     }
 
     private static var newID: String { UUID().uuidString.lowercased().replacing("-", with: "") }

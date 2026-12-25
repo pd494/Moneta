@@ -185,7 +185,12 @@ public struct LoadedCalendars: Codable, Sendable {
 
     private func edited(_ event: Event, _ edit: EventEdit, current: Event?, zone: TimeZone) throws -> Event {
         var event = event
-        let details = try edit.details(current: current)
+        var details = try edit.details(current: current)
+        if let changed = edit.properties {
+            var properties = event.extendedProperties ?? [:]
+            properties["shared"] = (properties["shared"] ?? [:]).merging(changed) { _, new in new }.filter { !$0.value.isEmpty }
+            details["extendedProperties"] = .object(properties.mapValues { .object($0.mapValues { .string($0) }) })
+        }
         if !details.isEmpty {
             event = try Event(fields(of: event).merging(details) { _, new in new })
         }

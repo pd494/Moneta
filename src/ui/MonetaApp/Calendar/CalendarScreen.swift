@@ -9,34 +9,65 @@ enum CalendarMode: String, CaseIterable {
 
 struct CalendarScreen: View {
     private static let failureShown = Duration.seconds(3)
+    private static let corner: CGFloat = 28
 
     @AppStorage("calendarMode") private var mode = CalendarMode.month
     @State private var selected = Calendar.current.startOfDay(for: .now)
     @State private var shown = Date.now
-    @State private var signOutFailed = false
-    @State private var signingOut = false
     @State private var jumps = 0
+    @State private var panes = Panes()
+    @State private var searching = false
+    @State private var unsplitMode: CalendarMode?
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Group {
-                switch mode {
-                case .day: DayView(selected: $selected)
-                case .week: WeekView(selected: $selected)
-                case .month: MonthView(selected: selected, shown: $shown) { open($0) }
-                }
+        GeometryReader { space in
+            let insets = space.safeAreaInsets
+            let height = space.size.height + insets.top + insets.bottom
+            let corner = Self.corner * min(max(panes.split * 4, 0), 1)
+            PaneLayout(page: panes.page, split: panes.split, bottom: insets.bottom) {
+                calendar
+                    .padding(.top, insets.top)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .background(Color.canvas)
+                    .clipShape(.rect(bottomLeadingRadius: corner, bottomTrailingRadius: corner, style: .continuous))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityHidden(!panes.shows(.calendar))
+                TodoList(panes: panes, top: insets.top) { search(true) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .background(Color.canvas)
+                    .clipShape(.rect(topLeadingRadius: corner, topTrailingRadius: corner, style: .continuous))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityHidden(!panes.shows(.todos))
+                TabBar(panes: panes, travel: PaneLayout.rest(height, bottom: insets.bottom) - PaneLayout.middle(height))
             }
-            .id(eventStore.drawn.zone)
-            .animation(.easeOut(duration: 0.2), value: mode)
-            .keyframeAnimator(initialValue: 1.0, trigger: jumps) { $0.opacity($1) } keyframes: { _ in
-                MoveKeyframe(0)
-                LinearKeyframe(1, duration: 0.15, timingCurve: .easeOut)
+            .background(Color.seam)
+            .ignoresSafeArea()
+        }
+        .overlay { CarriedTodo() }
+        .overlay {
+            if searching {
+                SearchScreen { show($0) } openTodos: {
+                    search(false)
+                    panes.go(to: .todos)
+                } close: {
+                    search(false)
+                }
+                .transition(.opacity)
+            }
+        }
+        .onChange(of: panes.isSplit) { _, split in
+            if split, mode == .month {
+                unsplitMode = mode
+                mode = .day
+            } else if !split, let before = unsplitMode {
+                if mode == .day { mode = before }
+                unsplitMode = nil
             }
         }
         .task(id: phase) { if phase == .active { await eventStore.load() } }
+        .task(id: phase) { if phase == .active { await todoStore.load() } }
         .task {
             for await _ in NotificationCenter.default.notifications(named: .NSSystemTimeZoneDidChange) {
                 let day = Calendar.current.dateComponents(in: eventStore.drawn.zone, from: selected)
@@ -62,14 +93,26 @@ struct CalendarScreen: View {
         .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
         .background(Color.canvas)
         .environment(\.colorScheme, .light)
-        .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
-        .alert("Sign out of Moneta?", isPresented: $signingOut) {
-            Button("Sign out", role: .destructive) {
-                Task { signOutFailed = (try? await moneta.backend.signOut()) == nil }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
         .hotReload()
+    }
+
+    private var calendar: some View {
+        VStack(spacing: 0) {
+            header
+            Group {
+                switch mode {
+                case .day: DayView(selected: $selected)
+                case .week: WeekView(selected: $selected)
+                case .month: MonthView(selected: selected, shown: $shown) { open($0) }
+                }
+            }
+            .id(eventStore.drawn.zone)
+            .animation(.easeOut(duration: 0.2), value: mode)
+            .keyframeAnimator(initialValue: 1.0, trigger: jumps) { $0.opacity($1) } keyframes: { _ in
+                MoveKeyframe(0)
+                LinearKeyframe(1, duration: 0.15, timingCurve: .easeOut)
+            }
+        }
     }
 
     @ViewBuilder private var failure: some View {
@@ -80,7 +123,7 @@ struct CalendarScreen: View {
                 .padding(.horizontal, 16)
                 .frame(height: 40)
                 .background(Color.cardInk, in: .capsule)
-                .padding(.bottom, 24)
+                .padding(.bottom, TabBar.height + 20)
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 .task(id: message) {
                     try? await Task.sleep(for: Self.failureShown)
@@ -95,14 +138,31 @@ struct CalendarScreen: View {
         mode = .day
     }
 
+    private var isNow: Bool {
+        mode == .month ? Calendar.current.isDate(shown, equalTo: .now, toGranularity: .month) : Calendar.current.isDateInToday(selected)
+    }
+
+    private func search(_ on: Bool) {
+        withAnimation(.easeOut(duration: 0.18)) { searching = on }
+    }
+
+    private func show(_ event: CalendarEvent) {
+        search(false)
+        open(event.start)
+        panes.go(to: .calendar)
+    }
+
     private var header: some View {
         let title = mode == .month ? shown : selected
+        let thisYear = Calendar.current.isDate(title, equalTo: .now, toGranularity: .year)
         return HStack(spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(title.formatted(.dateTime.month(.wide)))
+                Text(title.formatted(.dateTime.month(thisYear ? .wide : .abbreviated)))
                     .foregroundStyle(Color.cardInk)
-                Text(title.formatted(.dateTime.year()))
-                    .foregroundStyle(Color.muted)
+                if !thisYear {
+                    Text(title.formatted(.dateTime.year()))
+                        .foregroundStyle(Color.muted)
+                }
             }
             .font(.allo(24, weight: 700))
             .lineLimit(1)
@@ -114,32 +174,26 @@ struct CalendarScreen: View {
                 LinearKeyframe(1, duration: 0.2, timingCurve: .easeOut)
             }
             Spacer()
-            Button("Today") {
-                let today = Calendar.current.startOfDay(for: .now)
-                let pages = abs(selected.timeIntervalSince(today)) / 86400 / (mode == .day ? 1 : 7)
-                withAnimation(mode != .month && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = today }
-                if mode != .month && pages >= 3 { jumps += 1 }
-                shown = .now
+            if !isNow {
+                Button("Today") {
+                    let today = Calendar.current.startOfDay(for: .now)
+                    let pages = abs(selected.timeIntervalSince(today)) / 86400 / (mode == .day ? 1 : 7)
+                    withAnimation(mode != .month && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = today }
+                    if mode != .month && pages >= 3 { jumps += 1 }
+                    shown = .now
+                }
+                .font(.allo(14, weight: 600))
+                .foregroundStyle(Color.violet)
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .background(Color.violet.opacity(0.1), in: .capsule)
+                .padding(.vertical, 7)
+                .contentShape(.capsule)
+                .buttonStyle(PressStyle())
             }
-            .font(.allo(14, weight: 600))
-            .foregroundStyle(Color.violet)
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .background(Color.violet.opacity(0.1), in: .capsule)
-            .padding(.vertical, 7)
-            .contentShape(.capsule)
-            .buttonStyle(PressStyle())
             Menu {
                 Picker("View", selection: $mode) {
                     ForEach(CalendarMode.allCases, id: \.self) { Text($0.rawValue) }
-                }
-                if !eventStore.loaded.calendars.isEmpty {
-                    Menu("Calendars", systemImage: "calendar") {
-                        ForEach(eventStore.loaded.calendars, id: \.id, content: calendarToggle)
-                    }
-                }
-                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                    signingOut = true
                 }
             } label: {
                 HStack(spacing: 4) {
@@ -155,19 +209,13 @@ struct CalendarScreen: View {
                 .padding(.vertical, 7)
                 .contentShape(.capsule)
             }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 1)
-    }
-
-    private func calendarToggle(_ calendar: CalendarListEntry) -> some View {
-        Toggle(isOn: Binding { eventStore.isShown(calendar) } set: { _ in eventStore.toggle(calendar) }) {
-            Label {
-                Text(EventStore.label(calendar))
-            } icon: {
-                Image(uiImage: UIImage(systemName: "circle.fill")!.withTintColor(UIColor(Tone(hex: calendar.backgroundColor).faint), renderingMode: .alwaysOriginal))
+            HStack(spacing: 0) {
+                SearchButton { search(true) }
+                ProfileMenu()
             }
         }
-        .menuActionDismissBehavior(.disabled)
+        .padding(.leading, 16)
+        .padding(.trailing, 11)
+        .padding(.vertical, 1)
     }
 }
