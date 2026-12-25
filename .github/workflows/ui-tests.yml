@@ -19,7 +19,7 @@ jobs:
       matrix:
         include:
           - { ref: fix/event-card, only: "-only-testing:BarUITests/KeyboardUITests", shots: event-card }
-          - { ref: feat/faces-tab-bar, only: "", shots: tab-bar }
+          - { ref: feat/faces-tab-bar, only: "-only-testing:BarUITests/BarUITests/testBar -only-testing:BarUITests/BreakUITests/testTypeRightAfterClosingTheSplit", shots: tab-bar }
     steps:
       - uses: actions/checkout@v7
       - run: git fetch origin ${{ matrix.ref }} && rm -rf src && git checkout FETCH_HEAD -- src && git reset -q && python3 .scratch/fixtures.py
@@ -40,7 +40,7 @@ jobs:
       - name: test
         timeout-minutes: 25
         run: |
-          xcodebuild -project src/ui/Moneta.xcodeproj -scheme Bar -destination "id=$ID" -derivedDataPath dd -resultBundlePath out.xcresult ${{ matrix.only }} -parallel-testing-enabled NO test-without-building | grep -E "error:|Test Case.*(passed|failed)|TEST"
+          xcodebuild -project src/ui/Moneta.xcodeproj -scheme Bar -destination "id=$ID" -derivedDataPath dd -resultBundlePath out.xcresult ${{ matrix.only }} -parallel-testing-enabled NO test-without-building | grep -E "error:|Test Case.*(passed|failed)|TEST|ROUND"
       - if: always()
         timeout-minutes: 2
         run: xcrun xcresulttool export attachments --path out.xcresult --output-path shots/ui; ls -R shots | head -60

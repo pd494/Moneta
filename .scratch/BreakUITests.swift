@@ -157,4 +157,20 @@ import XCTest
         carry("Reply to landlord", to: spot(0.55, 0.32)); shot("112-dropped-on-month")
         XCTAssertTrue(scheduled("Reply to landlord"), "Month can be picked in the split, but a drop on it does nothing")
     }
+
+    func testTypeRightAfterClosingTheSplit() {
+        for n in 1...8 {
+            app.buttons["To-dos"].firstMatch.tap(); sleep(1)
+            bar(-app.frame.height * 0.39, from: "To-dos")
+            app.buttons["New to-do"].firstMatch.tap()
+            sleep(n % 2 == 0 ? 3 : 1)
+            app.typeText("Quick \(n)"); usleep(500_000)
+            let typed = app.textFields.firstMatch.value as? String ?? "none"
+            shot("120-typed-\(n)")
+            app.typeText("\n"); sleep(1)
+            print("ROUND", n, "typed:", typed, "added:", app.buttons["Quick \(n)"].exists, "field open:", app.buttons["Close"].firstMatch.exists)
+            XCTAssertTrue(app.buttons["Quick \(n)"].exists, "Round \(n) lost the text")
+            if app.buttons["Close"].firstMatch.exists { app.buttons["Close"].firstMatch.tap(); sleep(1) }
+        }
+    }
 }
