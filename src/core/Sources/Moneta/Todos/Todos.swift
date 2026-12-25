@@ -17,7 +17,7 @@ private struct Stored: Decodable {
 private let patchesPerRequest = 200
 private let gap = 1 << 32
 
-public struct Todos: Sendable {
+package struct Todos: Sendable {
     let backend: Backend
     let issues: Issues
     let timeBlocking: TimeBlocking
@@ -76,7 +76,7 @@ public struct Todos: Sendable {
         try find(id, in: try await records("todo", as: Todo.self))
     }
 
-    public func all(in list: String = "inbox") async throws -> [Todo] {
+    package func all(in list: String) async throws -> [Todo] {
         let id = try await self.list(list).id
         let todos = try await records("todo", as: Todo.self).filter { $0.listId == id }
         return todos.sorted { ($0.orderKey, $0.id) < ($1.orderKey, $1.id) }
@@ -115,7 +115,7 @@ public struct Todos: Sendable {
         return try await add(todo)
     }
 
-    @discardableResult public func add(_ todo: Todo) async throws -> Todo {
+    package func add(_ todo: Todo) async throws -> Todo {
         var todo = todo
         try todo.validate()
         let all = try await records("todo", as: Todo.self)
@@ -134,16 +134,7 @@ public struct Todos: Sendable {
         return todo
     }
 
-    @discardableResult public func reopen(_ old: Todo) async throws -> Todo {
-        let todo = try await edit(old.id) { todo in
-            todo.completedAt = nil
-            if todo.repeat != nil { todo.due = old.due }
-        }
-        if todo.repeat != nil { try await timeBlocking.markBlocks(todo, done: false) }
-        return todo
-    }
-
-    @discardableResult public func complete(_ id: String, in zone: TimeZone) async throws -> Todo {
+    package func complete(_ id: String, in zone: TimeZone) async throws -> Todo {
         let all = try await records("todo", as: Todo.self)
         let old = try find(id, in: all)
         var (todo, patches) = try await changed(old, in: all) { todo in

@@ -1,19 +1,11 @@
 import Foundation
 
 extension Todo {
-    public var blockMinutes: Int { estimateMinutes ?? 30 }
-}
-
-extension EventEdit {
-    public mutating func block(_ todo: Todo) {
-        title = todo.title
-        properties = ["monetaTodo": todo.id, "monetaBlock": "1", "monetaDone": todo.completedAt == nil ? "" : "true"]
-    }
+    var blockMinutes: Int { estimateMinutes ?? 30 }
 }
 
 extension Event {
     package var done: Bool { extendedProperties?["shared"]?["monetaDone"] != nil }
-    public var todo: String? { extendedProperties?["shared"]?["monetaTodo"] }
 }
 
 package struct TimeBlocking: Sendable {
@@ -23,7 +15,8 @@ package struct TimeBlocking: Sendable {
     package func block(_ todo: Todo, in calendar: String?, _ edit: EventEdit) async throws -> Event {
         let existing = try await blocks(of: [todo]).first
         var edit = edit
-        edit.block(todo)
+        edit.title = todo.title
+        edit.properties = ["monetaTodo": todo.id, "monetaBlock": "1", "monetaDone": todo.completedAt == nil ? "" : "true"]
         if edit.allDay == true {
             edit.end = edit.start
         } else if existing?.start.isDay ?? true {
@@ -40,7 +33,7 @@ package struct TimeBlocking: Sendable {
         guard !writable.isEmpty else { return [] }
         let ids = Set(todos.map(\.id))
         let filter = todos.count == 1 ? "monetaTodo=\(todos[0].id)" : "monetaBlock=1"
-        return try await events.list(in: writable, shared: filter).filter { ids.contains($0.todo ?? "") }
+        return try await events.list(in: writable, shared: filter).filter { ids.contains($0.extendedProperties?["shared"]?["monetaTodo"] ?? "") }
     }
 
     package func unblock(_ todos: [Todo]) async throws {

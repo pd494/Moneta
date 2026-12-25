@@ -65,7 +65,7 @@ struct PlaceRow: View {
                 }
             }
             if form.meet, meetLink == nil {
-                Text("Meet link added on save")
+                Text("Google Meet link will be added")
                     .font(.allo(13, weight: 600))
                     .foregroundStyle(Color.soft)
                     .lineLimit(1)

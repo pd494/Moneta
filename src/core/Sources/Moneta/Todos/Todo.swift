@@ -239,26 +239,25 @@ package enum TodoGroup: String, CaseIterable {
     case completed = "Completed"
 }
 
-public struct Todo: Codable, Sendable, Identifiable {
-    public package(set) var id: String
-    public package(set) var title: String
+package struct Todo: Codable {
+    package var id: String
+    package var title: String
     package var notes: String?
     package var listId: String
     package var orderKey: String
     package var due: Due?
     package var deadline: Due?
-    public package(set) var estimateMinutes: Int?
+    package var estimateMinutes: Int?
     package var priority: Priority?
     package var `repeat`: Repeat?
-    public package(set) var completedAt: Date?
+    package var completedAt: Date?
     package var parentId: String?
     package var source: IssueSource?
 
-    public init(title: String, listId: String = "inbox", estimateMinutes: Int? = nil) {
+    package init(title: String, listId: String = "inbox") {
         id = Self.newID()
         self.title = title
         self.listId = listId
-        self.estimateMinutes = estimateMinutes
         orderKey = ""
     }
 

@@ -12,15 +12,8 @@ import os
     struct Drawn: Sendable {
         var occurrences = Occurrences([], zone: .current)
         var rows: [CalendarEvent] = []
-        var blocks: [String: Date] = [:]
         var zone = TimeZone.current
         var version = 0
-
-        var calendar: Calendar {
-            var calendar = Calendar.current
-            calendar.timeZone = zone
-            return calendar
-        }
     }
 
     struct Opened: Identifiable {
@@ -90,13 +83,10 @@ import os
     #endif
 
     func events(on day: Date) -> [CalendarEvent] {
-        events(in: drawn.calendar.dateInterval(of: .day, for: day)!)
-    }
-
-    func events(in interval: DateInterval) -> [CalendarEvent] {
         let drawn = drawn
-        let calendar = drawn.calendar
-        return drawn.occurrences.occurrences(in: interval).map { occurrence in
+        var calendar = Calendar.current
+        calendar.timeZone = drawn.zone
+        return drawn.occurrences.occurrences(in: calendar.dateInterval(of: .day, for: day)!).map { occurrence in
             var row = drawn.rows[occurrence.item]
             row.occurrence = occurrence
             row.start = occurrence.start
@@ -174,50 +164,10 @@ import os
         var edit = edit
         edit.id = draft.id
         guard let calendar = edit.calendar ?? draft.calendar else { return }
-        create(edit, in: calendar)
-    }
-
-    private func block(of todo: Todo) -> Event? {
-        let blocks = loaded.events.filter { $0.todo == todo.id && rules(of: $0).isEmpty && editable($0) }
-        return blocks.first { calendar(of: $0).map(isShown) == true } ?? blocks.first
-    }
-
-    func length(of todo: Todo) -> TimeInterval {
-        guard let block = block(of: todo), !block.start.isDay else { return todo.blockLength }
-        return block.end.instant(in: drawn.zone).timeIntervalSince(block.start.instant(in: drawn.zone))
-    }
-
-    func block(_ todo: Todo, at start: Date) {
-        let end = start + length(of: todo)
-        var edit = EventEdit()
-        if let block = block(of: todo) {
-            let old = (block.start.instant(in: drawn.zone), block.end.instant(in: drawn.zone), block.start.isDay)
-            edit.setTimes(start: start, end: end, allDay: false, from: old, zone: drawn.zone)
-            if let calendar = calendar(of: block), !isShown(calendar) { toggle(calendar) }
-            return land(save(block, .edit(edit), scope: .this))
-        }
-        edit.start = start
-        edit.end = end
-        guard let calendar = home else {
-            failure = "Couldn't schedule the to-do."
-            return land(nil)
-        }
-        edit.id = Self.newID
-        edit.allDay = false
-        edit.startZone = drawn.zone
-        edit.block(todo)
-        create(edit, in: calendar.id)
-    }
-
-    private func land(_ landing: Int?) {
-        if let landing { sketch?.landing = landing } else { sketch = nil }
-    }
-
-    private func create(_ edit: EventEdit, in calendar: String) {
         let landing = commit(failure: "Couldn't create the event.") { try $0.creating(edit, in: calendar, zone: $1) } call: { [edit] in
             _ = try await moneta.events.create(in: calendar, edit)
         }
-        land(landing)
+        if let landing { sketch?.landing = landing } else { sketch = nil }
     }
 
     func move(_ row: CalendarEvent, to start: Date, _ end: Date, done: @escaping (Int?) -> Void) {
@@ -438,8 +388,7 @@ import os
         try Task.checkCancellation()
         _ = occurrences.occurrences(in: visible)
         try Task.checkCancellation()
-        let blocks = Dictionary(items.compactMap { item in item.todo.map { ($0, item.start.instant(in: zone)) } }) { $1 }
-        return Drawn(occurrences: occurrences, rows: items.map { CalendarEvent($0, in: zone) }, blocks: blocks, zone: zone)
+        return Drawn(occurrences: occurrences, rows: items.map { CalendarEvent($0, in: zone) }, zone: zone)
     }
 
     private static var newID: String { UUID().uuidString.lowercased().replacing("-", with: "") }

@@ -39,8 +39,8 @@ import SwiftUI
         return people.first { $0.email == email && $0.name != email }?.name ?? guest.email
     }
 
-    func load(asking: Bool) {
-        guard !asked, asking || [.authorized, .limited].contains(CNContactStore.authorizationStatus(for: .contacts)) else { return }
+    func load() {
+        guard !asked else { return }
         asked = true
         Task {
             guard (try? await CNContactStore().requestAccess(for: .contacts)) == true else { return }

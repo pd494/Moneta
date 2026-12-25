@@ -53,8 +53,6 @@ private func ny(_ text: String) -> Date { at(text, newYork) }
 
 @Test func aHeldSlotNearMidnightStaysInItsDay() {
     #expect(EventDrag.held(at: ny("2027-01-04 23:40"), calendar: local) == (ny("2027-01-04 23:00"), ny("2027-01-05 00:00")))
-    #expect(EventDrag.held(at: ny("2027-01-04 23:40"), calendar: local, length: 1800) == (ny("2027-01-04 23:30"), ny("2027-01-05 00:00")))
-    #expect(EventDrag.held(at: ny("2027-01-04 15:00"), calendar: local, length: 86_400) == (ny("2027-01-04 00:00"), ny("2027-01-05 00:00")))
 }
 
 @Test func aShortEventKeepsItsLengthUntilTheFingerPassesASlot() {

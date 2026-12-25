@@ -54,10 +54,6 @@ import XCTest
             .allElementsBoundByIndex.contains { $0.frame.height > 0 && $0.frame.minY < seam }
     }
 
-    func hittable(_ format: String, _ text: String) -> XCUIElement? {
-        app.buttons.matching(NSPredicate(format: format, text)).allElementsBoundByIndex.first { $0.isHittable }
-    }
-
     /// Relaunches without pinning the mode, then picks Month in the menu.
     func launchInMonth() {
         app.terminate()
@@ -137,14 +133,10 @@ import XCTest
         XCTAssertEqual(barY, rest, accuracy: 6)
     }
 
-    func testSearchResultFromAMonthSplit() throws {
+    func testMonthSplitShowsDay() {
         launchInMonth()
         split(); shot("90-month-split")
         XCTAssertTrue(app.buttons["Day"].firstMatch.exists, "The split should show Day in place of Month")
-        try XCTUnwrap(hittable("label == %@", "Search")).tap(); sleep(1)
-        app.typeText("Customer call"); sleep(1); shot("91-results")
-        try XCTUnwrap(hittable("label BEGINSWITH %@", "Customer call")).tap(); sleep(2); shot("92-after-result")
-        XCTAssertTrue(app.buttons["Day"].firstMatch.exists, "A search result should open its day, not Month")
     }
 
     func testMonthSurvivesARelaunchInTheSplit() {

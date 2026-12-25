@@ -4,7 +4,6 @@ struct LongPress: UIGestureRecognizerRepresentable {
     static let press = 0.26
 
     var enabled = true
-    var inWindow = false
     let changed: (UIGestureRecognizer.State, CGPoint) -> Void
 
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
@@ -18,6 +17,6 @@ struct LongPress: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
-        changed(recognizer.state, inWindow ? recognizer.location(in: nil) : context.converter.localLocation)
+        changed(recognizer.state, context.converter.localLocation)
     }
 }

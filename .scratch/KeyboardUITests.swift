@@ -74,4 +74,12 @@ import XCTest
         tap("label == %@", "J", last: true); sleep(1)
         shot("k-30-yellow-block")
     }
+
+    func testNextMonthsDayOpensThatDay() {
+        app.terminate(); app.launchArguments = ["-calendarData", "card"]; app.launch(); sleep(3)
+        for name in ["Day", "Week"] where app.buttons[name].firstMatch.exists { app.buttons[name].firstMatch.tap(); sleep(1); app.buttons["Month"].firstMatch.tap(); break }
+        sleep(2); shot("k-40-month")
+        for y in stride(from: 0.80, through: 0.60, by: -0.04) where app.buttons["Month"].firstMatch.exists { spot(0.93, y).tap(); sleep(2) }
+        shot("k-41-opened")
+    }
 }

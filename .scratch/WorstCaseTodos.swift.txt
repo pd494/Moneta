@@ -9,7 +9,11 @@ func fixtureTodos(_ data: String) -> [(todo: Todo, done: Bool)] {
     case "worst": worstCase
     default: demo
     }
-    return rows.map { (Todo(title: $0, estimateMinutes: $1), $2) }
+    return rows.map { title, minutes, done in
+        var todo = Todo(title: title)
+        todo.estimateMinutes = minutes
+        return (todo, done)
+    }
 }
 
 private let demo: [(String, Int?, Bool)] = [

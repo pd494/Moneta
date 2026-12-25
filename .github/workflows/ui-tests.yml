@@ -1,10 +1,10 @@
-name: Scratch # round 10
+name: UI tests
 on:
   push:
-    branches: [claude/project-thread-op5kqe]
-    paths: [src/**, .scratch/*, .github/workflows/scratch.yml]
+    branches: [chore/ios-simulator-tests]
+    paths: [.scratch/*, .github/workflows/ui-tests.yml]
 concurrency:
-  group: scratch
+  group: ui-tests
   cancel-in-progress: true
 env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -12,11 +12,17 @@ permissions:
   contents: write
 jobs:
   ui:
-    if: false
     runs-on: xcode-27
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ref: fix/event-card, only: "-only-testing:BarUITests/KeyboardUITests", shots: event-card }
+          - { ref: feat/faces-tab-bar, only: "", shots: tab-bar }
     steps:
       - uses: actions/checkout@v7
+      - run: git fetch origin ${{ matrix.ref }} && rm -rf src && git checkout FETCH_HEAD -- src && git reset -q && python3 .scratch/fixtures.py
       - run: gem list -i xcodeproj || sudo gem install xcodeproj; ruby .scratch/add.rb
       - run: |
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
@@ -34,13 +40,14 @@ jobs:
       - name: test
         timeout-minutes: 25
         run: |
-          xcodebuild -project src/ui/Moneta.xcodeproj -scheme Bar -destination "id=$ID" -derivedDataPath dd -resultBundlePath out.xcresult -only-testing:BarUITests/BreakUITests/testAddWhileScrolledDown -only-testing:BarUITests/WorstUITests/testWorstTodos -parallel-testing-enabled NO test-without-building | grep -E "error:|Test Case.*(passed|failed)|TEST"
+          xcodebuild -project src/ui/Moneta.xcodeproj -scheme Bar -destination "id=$ID" -derivedDataPath dd -resultBundlePath out.xcresult ${{ matrix.only }} -parallel-testing-enabled NO test-without-building | grep -E "error:|Test Case.*(passed|failed)|TEST"
       - if: always()
         timeout-minutes: 2
         run: xcrun xcresulttool export attachments --path out.xcresult --output-path shots/ui; ls -R shots | head -60
       - if: always()
         run: |
           for f in $(find shots -name '*.png'); do sips -Z 1100 -s format jpeg -s formatOptions 70 $f --out ${f%.png}.jpg; rm $f; done
-          rm -rf .scratch/shots; mkdir -p shots; mv shots .scratch/shots
+          D=.scratch/shots/${{ matrix.shots }}; rm -rf $D; mkdir -p shots .scratch/shots; mv shots $D
           git config user.name "Prasanth Dendukuri"; git config user.email "$(git log -1 --format=%ae)"
-          git add .scratch/shots && git commit -qm "scratch: screenshots" && git push origin HEAD:claude/project-thread-op5kqe
+          git checkout -q -- src; git clean -fdq src; git add -A $D && git commit -qm "chore: screenshots"
+          for n in 1 2 3; do git pull -q --rebase origin chore/ios-simulator-tests && git push origin HEAD:chore/ios-simulator-tests && break; sleep 5; done

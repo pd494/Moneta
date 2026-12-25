@@ -5,7 +5,7 @@ struct EventActions: View {
     @Binding var form: EventForm
     let owned: Bool
     let new: Bool
-    let tone: Tone
+    let accent: Color
     let toggle: (EventEditor.Panel) -> Void
     let edit: (() -> Void) -> Void
     let delete: () -> Void
@@ -68,9 +68,9 @@ struct EventActions: View {
             .overlay(alignment: .topTrailing) {
                 if on, badged {
                     badge()
-                        .foregroundStyle(tone.onFaint)
+                        .foregroundStyle(.white)
                         .frame(width: 16, height: 16)
-                        .background(tone.faint, in: .circle)
+                        .background(accent, in: .circle)
                         .overlay { Circle().stroke(.white, lineWidth: 1.5) }
                         .offset(x: 3, y: -3)
                         .transition(.scale.combined(with: .opacity))

@@ -192,7 +192,7 @@ struct EventEditor: View {
                 if eventStore.canAnswer(opened.event) {
                     InviteAnswer(answer: opened.event.myAnswer) { eventStore.respond(to: opened.event, $0) }
                 }
-                EventActions(form: $form, owned: owned, new: opened.new, tone: tone, toggle: toggle, edit: edit, delete: delete) { confirmingDelete = true }
+                EventActions(form: $form, owned: owned, new: opened.new, accent: accent, toggle: toggle, edit: edit, delete: delete) { confirmingDelete = true }
                     .padding(.horizontal, 12)
                     .padding(.bottom, footer)
             }

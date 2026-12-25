@@ -1,8 +1,8 @@
 name: TestFlight
 on:
   push:
-    branches: [claude/project-thread-op5kqe]
-    paths: [.github/workflows/testflight.yml]
+    branches: [chore/ios-simulator-tests]
+    paths: [.scratch/upload]
 permissions:
   contents: read
 env:
@@ -32,7 +32,7 @@ jobs:
     steps: &upload
       - uses: actions/checkout@v7
         with:
-          ref: faces-tab-bar
+          ref: feat/faces-tab-bar
       - name: archive
         run: |
           build() { xcodebuild -quiet -project src/ui/Moneta.xcodeproj -scheme MonetaApp -configuration Release -destination generic/platform=iOS \

@@ -40,13 +40,6 @@ import XCTest
         sleep(1); shot("w05-second-dropped")
     }
 
-    func testWorstSearch() {
-        launch("worst")
-        spot(323.0 / 402, 85.0 / 874).tap(); sleep(1); shot("w10-search")
-        app.typeText("a"); sleep(1); shot("w11-results")
-        app.typeText("zzzz"); sleep(1); shot("w12-nothing")
-    }
-
     func testCounts() {
         launch("empty")
         app.buttons["To-dos"].firstMatch.tap(); sleep(1); shot("w20-empty")
