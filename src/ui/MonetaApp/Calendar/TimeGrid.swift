@@ -70,7 +70,7 @@ struct TimeGrid: View {
     @State private var pinch: (zoom: CGFloat, time: CGFloat)?
     @State private var offset: CGFloat = 0
     @State private var viewport = CGSize.zero
-    @State private var window = CGRect.zero
+    @State private var onScreen = CGRect.zero
     @State private var allDayOpen = false
     @State private var drag: GridDrag?
     @State private var paging: (direction: Int, task: Task<Void, Never>)?
@@ -222,7 +222,7 @@ struct TimeGrid: View {
         .scrollDisabled(drag != nil && drag?.selected == false || eventStore.opened?.new == true)
         .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { offset = $1 }
         .onGeometryChange(for: CGSize.self, of: \.size) { viewport = $0 }
-        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { window = $0 }
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { onScreen = $0 }
         .onChange(of: todoStore.carried?.point) { _, point in carry(to: point) }
         .simultaneousGesture(TapGesture().onEnded { Task { if drag?.selected == true { clear() } } })
         .highPriorityGesture(
@@ -383,14 +383,14 @@ struct TimeGrid: View {
 
     private func carry(to point: CGPoint?) {
         guard let point, let todo = todoStore.carried?.todo, drag == nil, eventStore.opened == nil else { return }
-        guard window.contains(point) else {
+        guard onScreen.contains(point) else {
             if todoStore.carried?.start != nil {
                 todoStore.carried?.start = nil
                 withAnimation(.easeOut(duration: 0.15)) { eventStore.sketch = nil }
             }
             return
         }
-        let (day, hour, _) = spot(CGPoint(x: point.x - window.minX, y: point.y - window.minY + offset - Self.edge))
+        let (day, hour, _) = spot(CGPoint(x: point.x - onScreen.minX, y: point.y - onScreen.minY + offset - Self.edge))
         let start = EventDrag.held(at: EventDrag.time(on: day, hour: hour, calendar: .current), calendar: .current).start
         guard start != todoStore.carried?.start else { return }
         todoStore.carried?.start = start
