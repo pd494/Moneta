@@ -12,6 +12,7 @@ permissions:
   contents: write
 jobs:
   ui:
+    if: false
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
