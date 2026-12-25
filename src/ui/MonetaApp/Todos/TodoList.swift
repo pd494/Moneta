@@ -80,16 +80,18 @@ struct TodoList: View {
     private var field: some View {
         HStack(spacing: 12) {
             box(done: false) {}
-            TextField("New to-do", text: $title)
+            TextField("New to-do", text: $title, axis: .vertical)
+                .lineLimit(1...5)
                 .font(.allo(16, weight: 500))
                 .focused($focused)
                 .submitLabel(.done)
-                .onSubmit {
-                    guard !title.isEmpty else { return panes.adding = false }
-                    todoStore.add(title)
-                    title = ""
-                    focused = true
+                .onChange(of: title) { old, typed in
+                    guard typed.contains(where: \.isNewline) else { return }
+                    let key = typed.count == old.count + 1
+                    title = typed.split(whereSeparator: \.isNewline).joined(separator: key ? "" : " ")
+                    if key || typed.last?.isNewline == true { add() }
                 }
+                .padding(.vertical, 12)
             Button { panes.adding = false } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 13, weight: .bold))
@@ -101,7 +103,7 @@ struct TodoList: View {
             .accessibilityLabel("Close")
         }
         .padding(.horizontal, Self.side)
-        .frame(height: Self.row)
+        .frame(minHeight: Self.row)
         .onAppear { focused = true }
     }
 
@@ -114,7 +116,6 @@ struct TodoList: View {
                 .foregroundStyle(Color.cardInk)
                 .strikethrough(done)
                 .opacity(done ? 0.45 : 1)
-                .lineLimit(3)
                 .padding(.vertical, 12)
             Spacer(minLength: 8)
             detail(todo).lineLimit(1).fixedSize()
@@ -153,6 +154,12 @@ struct TodoList: View {
 
     private func time(_ start: Date) -> String {
         start.formatted(Calendar.current.isDateInToday(start) ? .dateTime.hour().minute() : .dateTime.month(.abbreviated).day())
+    }
+
+    private func add() {
+        guard !title.isEmpty else { return panes.adding = false }
+        todoStore.add(title)
+        title = ""
     }
 
     private func finish() {
