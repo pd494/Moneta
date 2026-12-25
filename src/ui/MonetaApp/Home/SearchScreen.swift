@@ -92,12 +92,14 @@ struct SearchScreen: View {
             HStack(spacing: 12) {
                 mark().frame(width: 20)
                 Text(title).font(.allo(16, weight: 500)).foregroundStyle(Color.cardInk)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
-                Text(detail).font(.allo(13, weight: 500)).foregroundStyle(Color.muted)
+                Text(detail).font(.allo(13, weight: 500)).foregroundStyle(Color.muted).lineLimit(1).fixedSize()
             }
-            .lineLimit(1)
             .padding(.horizontal, 20)
-            .frame(height: 50)
+            .padding(.vertical, 6)
+            .frame(minHeight: 50)
             .contentShape(.rect)
         }
         .buttonStyle(PressStyle())

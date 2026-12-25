@@ -31,7 +31,7 @@ import XCTest
         app.buttons["To-dos"].firstMatch.tap(); sleep(1); shot("w01-todos")
         app.buttons["New to-do"].firstMatch.tap(); sleep(1)
         app.typeText("Ask Aleksandra Wisniewska-Kowalczyk about the northwind-industries-holdings renewal"); shot("w02-long-new")
-        app.typeText("\n"); sleep(1); app.buttons["Close"].firstMatch.tap(); sleep(1)
+        app.typeText("\n"); sleep(1); XCTAssertEqual(app.textViews.firstMatch.value as? String ?? "", "New to-do"); XCTAssertTrue(app.keyboards.firstMatch.exists); shot("w02b-returned"); app.buttons["Close"].firstMatch.tap(); sleep(1)
         split(); shot("w03-split")
         app.buttons["J"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: 0.6, thenDragTo: spot(0.6, 0.34), withVelocity: 300, thenHoldForDuration: 0.3)

@@ -1,4 +1,4 @@
-name: Scratch
+name: Scratch # round 9
 on:
   push:
     branches: [claude/project-thread-op5kqe]
@@ -33,7 +33,7 @@ jobs:
       - name: test
         timeout-minutes: 25
         run: |
-          xcodebuild -project src/ui/Moneta.xcodeproj -scheme Bar -destination "id=$ID" -derivedDataPath dd -resultBundlePath out.xcresult -only-testing:BarUITests/KeyboardUITests -parallel-testing-enabled NO test-without-building | grep -E "error:|Test Case.*(passed|failed)|TEST"
+          xcodebuild -project src/ui/Moneta.xcodeproj -scheme Bar -destination "id=$ID" -derivedDataPath dd -resultBundlePath out.xcresult -parallel-testing-enabled NO test-without-building | grep -E "error:|Test Case.*(passed|failed)|TEST"
       - if: always()
         timeout-minutes: 2
         run: xcrun xcresulttool export attachments --path out.xcresult --output-path shots/ui; ls -R shots | head -60
