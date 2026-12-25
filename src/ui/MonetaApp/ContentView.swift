@@ -19,6 +19,7 @@ struct ContentView: View {
                 signedIn = value
                 guard !value else { continue }
                 eventStore.clear()
+                todoStore.clear()
                 contactBook.clear()
             }
         }

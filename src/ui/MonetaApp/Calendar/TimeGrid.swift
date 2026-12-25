@@ -70,6 +70,7 @@ struct TimeGrid: View {
     @State private var pinch: (zoom: CGFloat, time: CGFloat)?
     @State private var offset: CGFloat = 0
     @State private var viewport = CGSize.zero
+    @State private var window = CGRect.zero
     @State private var allDayOpen = false
     @State private var drag: GridDrag?
     @State private var paging: (direction: Int, task: Task<Void, Never>)?
@@ -214,12 +215,15 @@ struct TimeGrid: View {
             .frame(height: 24 * scaled, alignment: .top)
             .coordinateSpace(.named(Self.space))
             .gesture(LongPress(enabled: eventStore.opened == nil) { state, point in held(state) { gridHold(at: point) } moved: { trackGrid(point) } })
-            .padding(.vertical, Self.edge)
+            .padding(.top, Self.edge)
+            .padding(.bottom, Self.edge + TabBar.clearance)
         }
         .scrollPosition($position)
         .scrollDisabled(drag != nil && drag?.selected == false || eventStore.opened?.new == true)
         .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { offset = $1 }
         .onGeometryChange(for: CGSize.self, of: \.size) { viewport = $0 }
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { window = $0 }
+        .onChange(of: todoStore.carried?.point) { _, point in carry(to: point) }
         .simultaneousGesture(TapGesture().onEnded { Task { if drag?.selected == true { clear() } } })
         .highPriorityGesture(
             MagnifyGesture()
@@ -377,6 +381,22 @@ struct TimeGrid: View {
         return (shown[index], point.y / scaled, (x - CGFloat(index) * column - Self.inset(step)) / inner)
     }
 
+    private func carry(to point: CGPoint?) {
+        guard let point, let todo = todoStore.carried?.todo, drag == nil, eventStore.opened == nil else { return }
+        guard window.contains(point) else {
+            if todoStore.carried?.start != nil {
+                todoStore.carried?.start = nil
+                withAnimation(.easeOut(duration: 0.15)) { eventStore.sketch = nil }
+            }
+            return
+        }
+        let (day, hour, _) = spot(CGPoint(x: point.x - window.minX, y: point.y - window.minY + offset - Self.edge))
+        let start = EventDrag.held(at: EventDrag.time(on: day, hour: hour, calendar: .current), calendar: .current).start
+        guard start != todoStore.carried?.start else { return }
+        todoStore.carried?.start = start
+        eventStore.sketch = EventStore.Sketch(start: start, end: start + TimeInterval(todo.blockMinutes * 60), allDay: false, tone: eventStore.homeTone, title: todo.title)
+    }
+
     private func gridHold(at point: CGPoint) {
         guard drag == nil, eventStore.opened == nil else { return }
         let (day, hour, fraction) = spot(point)
@@ -446,7 +466,7 @@ struct TimeGrid: View {
             while true {
                 do { try await Task.sleep(for: Self.frame) } catch { return }
                 guard let point = drag?.point else { continue }
-                let limit = 24 * scaled + 2 * Self.edge - viewport.height
+                let limit = 24 * scaled + 2 * Self.edge + TabBar.clearance - viewport.height
                 let next = min(max(offset + pull(point) * Self.climbFastest, 0), limit)
                 guard next != offset else { continue }
                 let moved = next - offset
