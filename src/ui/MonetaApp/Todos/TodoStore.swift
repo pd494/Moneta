@@ -36,13 +36,7 @@ extension Todo {
     func isDone(_ todo: Todo) -> Bool { finished[todo.id] ?? (todo.completedAt != nil) }
 
     func load() async {
-        guard EventStore.fixture == nil else {
-            #if DEBUG
-            if status == .loading { (todos, finished) = Self.fixture }
-            #endif
-            status = .loaded
-            return
-        }
+        guard EventStore.fixture == nil else { return status = .loaded }
         guard saving == 0 else { return stale = true }
         if status == .failed { status = .loading }
         stale = false
@@ -127,11 +121,4 @@ extension Todo {
             if saving == 0, stale { await load() }
         }
     }
-
-    #if DEBUG
-    private static var fixture: ([Todo], [String: Bool]) {
-        let todos = fixtureTodos(UserDefaults.standard.string(forKey: "todoData") ?? "")
-        return (todos.map(\.todo), Dictionary(uniqueKeysWithValues: todos.filter(\.done).map { ($0.todo.id, true) }))
-    }
-    #endif
 }

@@ -14,9 +14,10 @@ struct CalendarScreen: View {
     @AppStorage("calendarMode") private var mode = CalendarMode.month
     @State private var selected = Calendar.current.startOfDay(for: .now)
     @State private var shown = Date.now
+    @State private var signOutFailed = false
+    @State private var signingOut = false
     @State private var jumps = 0
     @State private var panes = Panes()
-    @State private var searching = false
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -32,7 +33,7 @@ struct CalendarScreen: View {
                     .background(Color.canvas)
                     .clipShape(.rect(bottomLeadingRadius: corner, bottomTrailingRadius: corner, style: .continuous))
                     .modifier(Away(hidden: panes.isAway(.calendar)))
-                TodoList(panes: panes, top: insets.top) { search(true) }
+                TodoList(panes: panes, top: insets.top)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .background(Color.canvas)
                     .clipShape(.rect(topLeadingRadius: corner, topTrailingRadius: corner, style: .continuous))
@@ -43,17 +44,6 @@ struct CalendarScreen: View {
             .ignoresSafeArea()
         }
         .overlay { CarriedTodo() }
-        .overlay {
-            if searching {
-                SearchScreen { show($0) } openTodos: {
-                    search(false)
-                    panes.go(to: .todos)
-                } close: {
-                    search(false)
-                }
-                .transition(.opacity)
-            }
-        }
         .task(id: phase) { if phase == .active { await eventStore.load() } }
         .task(id: phase) { if phase == .active { await todoStore.load() } }
         .task {
@@ -81,6 +71,13 @@ struct CalendarScreen: View {
         .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
         .background(Color.canvas)
         .environment(\.colorScheme, .light)
+        .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
+        .alert("Sign out of Moneta?", isPresented: $signingOut) {
+            Button("Sign out", role: .destructive) {
+                Task { signOutFailed = (try? await moneta.backend.signOut()) == nil }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
         .hotReload()
     }
 
@@ -129,31 +126,14 @@ struct CalendarScreen: View {
 
     private var visible: CalendarMode { panes.isSplit && mode == .month ? .day : mode }
 
-    private var isNow: Bool {
-        visible == .month ? Calendar.current.isDate(shown, equalTo: .now, toGranularity: .month) : Calendar.current.isDateInToday(selected)
-    }
-
-    private func search(_ on: Bool) {
-        withAnimation(.easeOut(duration: 0.18)) { searching = on }
-    }
-
-    private func show(_ event: CalendarEvent) {
-        search(false)
-        open(event.start)
-        panes.go(to: .calendar)
-    }
-
     private var header: some View {
         let title = visible == .month ? shown : selected
-        let thisYear = Calendar.current.isDate(title, equalTo: .now, toGranularity: .year)
         return HStack(spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(title.formatted(.dateTime.month(thisYear ? .wide : .abbreviated)))
+                Text(title.formatted(.dateTime.month(.wide)))
                     .foregroundStyle(Color.cardInk)
-                if !thisYear {
-                    Text(title.formatted(.dateTime.year()))
-                        .foregroundStyle(Color.muted)
-                }
+                Text(title.formatted(.dateTime.year()))
+                    .foregroundStyle(Color.muted)
             }
             .font(.allo(24, weight: 700))
             .lineLimit(1)
@@ -165,26 +145,32 @@ struct CalendarScreen: View {
                 LinearKeyframe(1, duration: 0.2, timingCurve: .easeOut)
             }
             Spacer()
-            if !isNow {
-                Button("Today") {
-                    let today = Calendar.current.startOfDay(for: .now)
-                    let pages = abs(selected.timeIntervalSince(today)) / 86400 / (visible == .day ? 1 : 7)
-                    withAnimation(visible != .month && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = today }
-                    if visible != .month && pages >= 3 { jumps += 1 }
-                    shown = .now
-                }
-                .font(.allo(14, weight: 600))
-                .foregroundStyle(Color.violet)
-                .padding(.horizontal, 12)
-                .frame(height: 30)
-                .background(Color.violet.opacity(0.1), in: .capsule)
-                .padding(.vertical, 7)
-                .contentShape(.capsule)
-                .buttonStyle(PressStyle())
+            Button("Today") {
+                let today = Calendar.current.startOfDay(for: .now)
+                let pages = abs(selected.timeIntervalSince(today)) / 86400 / (visible == .day ? 1 : 7)
+                withAnimation(visible != .month && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = today }
+                if visible != .month && pages >= 3 { jumps += 1 }
+                shown = .now
             }
+            .font(.allo(14, weight: 600))
+            .foregroundStyle(Color.violet)
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(Color.violet.opacity(0.1), in: .capsule)
+            .padding(.vertical, 7)
+            .contentShape(.capsule)
+            .buttonStyle(PressStyle())
             Menu {
                 Picker("View", selection: Binding { visible } set: { mode = $0 }) {
                     ForEach(CalendarMode.allCases.filter { !panes.isSplit || $0 != .month }, id: \.self) { Text($0.rawValue) }
+                }
+                if !eventStore.loaded.calendars.isEmpty {
+                    Menu("Calendars", systemImage: "calendar") {
+                        ForEach(eventStore.loaded.calendars, id: \.id, content: calendarToggle)
+                    }
+                }
+                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                    signingOut = true
                 }
             } label: {
                 HStack(spacing: 4) {
@@ -200,11 +186,20 @@ struct CalendarScreen: View {
                 .padding(.vertical, 7)
                 .contentShape(.capsule)
             }
-            HeaderButtons { search(true) }
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 11)
+        .padding(.horizontal, 16)
         .padding(.vertical, 1)
+    }
+
+    private func calendarToggle(_ calendar: CalendarListEntry) -> some View {
+        Toggle(isOn: Binding { eventStore.isShown(calendar) } set: { _ in eventStore.toggle(calendar) }) {
+            Label {
+                Text(EventStore.label(calendar))
+            } icon: {
+                Image(uiImage: UIImage(systemName: "circle.fill")!.withTintColor(UIColor(Tone(hex: calendar.backgroundColor).faint), renderingMode: .alwaysOriginal))
+            }
+        }
+        .menuActionDismissBehavior(.disabled)
     }
 }
 

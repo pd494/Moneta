@@ -15,12 +15,6 @@ import os
         var blocks: [String: Date] = [:]
         var zone = TimeZone.current
         var version = 0
-
-        var calendar: Calendar {
-            var calendar = Calendar.current
-            calendar.timeZone = zone
-            return calendar
-        }
     }
 
     struct Opened: Identifiable {
@@ -90,13 +84,10 @@ import os
     #endif
 
     func events(on day: Date) -> [CalendarEvent] {
-        events(in: drawn.calendar.dateInterval(of: .day, for: day)!)
-    }
-
-    func events(in interval: DateInterval) -> [CalendarEvent] {
         let drawn = drawn
-        let calendar = drawn.calendar
-        return drawn.occurrences.occurrences(in: interval).map { occurrence in
+        var calendar = Calendar.current
+        calendar.timeZone = drawn.zone
+        return drawn.occurrences.occurrences(in: calendar.dateInterval(of: .day, for: day)!).map { occurrence in
             var row = drawn.rows[occurrence.item]
             row.occurrence = occurrence
             row.start = occurrence.start

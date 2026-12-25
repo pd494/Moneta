@@ -9,7 +9,6 @@ struct TodoList: View {
 
     let panes: Panes
     let top: CGFloat
-    let search: () -> Void
     @State private var title = ""
     @FocusState private var focused: Bool
 
@@ -65,13 +64,9 @@ struct TodoList: View {
             }
             .font(.allo(24, weight: 700))
             Spacer()
-            HeaderButtons(search: search)
-                .opacity(1 - split)
-                .allowsHitTesting(split == 0)
-                .accessibilityHidden(split > 0)
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 11)
+        .frame(height: 44)
+        .padding(.horizontal, 16)
         .padding(.vertical, 1)
         .padding(.top, top + (Self.splitTop - top) * split)
         .padding(.bottom, 6)
