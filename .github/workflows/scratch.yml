@@ -2,7 +2,7 @@ name: Scratch
 on:
   push:
     branches: [claude/project-thread-op5kqe]
-    paths: [src/**, .scratch/*]
+    paths: [src/**, .scratch/*, .github/workflows/scratch.yml]
 concurrency:
   group: scratch
   cancel-in-progress: true
@@ -11,6 +11,17 @@ env:
 permissions:
   contents: write
 jobs:
+  core:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift test --filter MonetaTests
+        working-directory: src/core
+  release:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+      - run: xcodebuild -quiet -project src/ui/Moneta.xcodeproj -scheme MonetaApp -configuration Release -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
   ui:
     runs-on: xcode-27
     timeout-minutes: 25
