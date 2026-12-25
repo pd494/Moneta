@@ -7,6 +7,8 @@ concurrency:
   cancel-in-progress: true
 env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+permissions:
+  contents: write
 jobs:
   ui:
     runs-on: xcode-27
@@ -20,7 +22,8 @@ jobs:
           echo "ID=$ID" >> $GITHUB_ENV
       - name: build
         timeout-minutes: 8
-        run: xcodebuild -project src/ui/Moneta.xcodeproj -scheme Bar -configuration Debug -destination "generic/platform=iOS Simulator" ARCHS=arm64 -derivedDataPath dd build-for-testing 2>&1 | grep -E "error|warning: |BUILD|SUCCEEDED|FAILED|^\*\*" ; test -d dd/Build/Products/Debug-iphonesimulator/BarUITests-Runner.app
+        run: |
+          xcodebuild -project src/ui/Moneta.xcodeproj -scheme Bar -configuration Debug -destination "generic/platform=iOS Simulator" ARCHS=arm64 -derivedDataPath dd build-for-testing 2>&1 | grep -E "error|warning: |BUILD|SUCCEEDED|FAILED|^\*\*" ; test -d dd/Build/Products/Debug-iphonesimulator/BarUITests-Runner.app
       - name: boot
         timeout-minutes: 5
         run: xcrun simctl bootstatus $ID -b
@@ -40,7 +43,9 @@ jobs:
         timeout-minutes: 2
         run: xcrun xcresulttool export attachments --path out.xcresult --output-path shots/ui; ls -R shots | head -60
       - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: shots
-          path: shots
+        run: |
+          ls shots shots/ui
+          for f in $(find shots -name '*.png'); do sips -Z 1100 -s format jpeg -s formatOptions 70 $f --out ${f%.png}.jpg; rm $f; done
+          rm -rf .scratch/shots; mv shots .scratch/shots
+          git config user.name "Prasanth Dendukuri"; git config user.email "$(git log -1 --format=%ae)"
+          git add .scratch/shots && git commit -qm "scratch: screenshots" && git push origin HEAD:claude/project-thread-op5kqe
