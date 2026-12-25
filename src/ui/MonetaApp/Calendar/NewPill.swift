@@ -11,8 +11,8 @@ final class NewPill: UIView {
         layer.cornerCurve = .continuous
         layer.shadowColor = UIColor(tone.faint).cgColor
         shadow(opacity: 0.45, radius: 14, y: 10)
-        addBar()
-        addLabel()
+        addBar(UIColor(tone.onFaint))
+        addLabel(UIColor(tone.onFaint))
     }
 
     required init?(coder: NSCoder) { nil }
@@ -36,19 +36,19 @@ final class NewPill: UIView {
         layer.shadowOffset = CGSize(width: 0, height: y)
     }
 
-    private func addBar() {
+    private func addBar(_ color: UIColor) {
         let bar = UIView(frame: CGRect(x: 3, y: 3, width: 2.5, height: WeekRow.bar - 6))
-        bar.backgroundColor = UIColor.white.withAlphaComponent(0.7)
+        bar.backgroundColor = color.withAlphaComponent(0.7)
         bar.layer.cornerRadius = 1.25
         bar.autoresizingMask = [.flexibleHeight]
         addSubview(bar)
     }
 
-    private func addLabel() {
+    private func addLabel(_ color: UIColor) {
         let label = UILabel(frame: CGRect(x: 9, y: 0, width: 200, height: WeekRow.bar))
         label.text = "New event"
         label.font = .allo(11, weight: 650)
-        label.textColor = .white
+        label.textColor = color
         label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         let clip = UIView(frame: bounds)
         clip.clipsToBounds = true
