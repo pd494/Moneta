@@ -25,20 +25,20 @@ struct CalendarScreen: View {
         GeometryReader { space in
             let insets = space.safeAreaInsets
             let height = space.size.height + insets.top + insets.bottom
-            let corner = Self.corner * min(max(panes.split * 4, 0), 1)
-            PaneLayout(page: panes.page, split: panes.split, bottom: insets.bottom) {
+            let corner = Self.corner * panes.opened
+            PaneLayout(page: panes.page, split: panes.split, fill: panes.fill, insets: insets) {
                 calendar
-                    .padding(.top, insets.top)
+                    .padding(.top, panes.inset(.calendar, top: insets.top))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .background(Color.canvas)
-                    .clipShape(.rect(bottomLeadingRadius: corner, bottomTrailingRadius: corner, style: .continuous))
+                    .clipShape(rounded(.calendar, corner))
                     .modifier(Away(hidden: panes.isAway(.calendar)))
                 TodoList(panes: panes, top: insets.top)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .background(Color.canvas)
-                    .clipShape(.rect(topLeadingRadius: corner, topTrailingRadius: corner, style: .continuous))
+                    .clipShape(rounded(.todos, corner))
                     .modifier(Away(hidden: panes.isAway(.todos)))
-                TabBar(panes: panes, travel: PaneLayout.rest(height, bottom: insets.bottom) - PaneLayout.middle(height))
+                TabBar(panes: panes, travel: PaneLayout.travel(height, insets: insets), newEvent: newEvent)
             }
             .background(Color.seam)
             .ignoresSafeArea()
@@ -54,6 +54,11 @@ struct CalendarScreen: View {
             }
         }
         .ignoresSafeArea(.keyboard)
+        .overlay(alignment: .bottom) {
+            if panes.adding { NewTodo(panes: panes).transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)) }
+        }
+        .animation(.spring(duration: 0.3), value: panes.adding)
+        .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { panes.adding = false } }
         .overlay {
             if let opened = eventStore.opened {
                 EventEditor(opened: opened).id(opened.id)
@@ -122,6 +127,25 @@ struct CalendarScreen: View {
         selected = Calendar.current.startOfDay(for: day)
         shown = day
         mode = .day
+    }
+
+    private func newEvent() {
+        let calendar = Calendar.current
+        var day = selected
+        if visible == .month, !calendar.isDate(selected, equalTo: shown, toGranularity: .month) {
+            day = calendar.dateInterval(of: .month, for: shown)!.start
+        }
+        let start = calendar.isDateInToday(day)
+            ? calendar.nextDate(after: .now, matching: DateComponents(minute: calendar.component(.minute, from: .now) < 30 ? 30 : 0), matchingPolicy: .nextTime)!
+            : calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day)!
+        guard eventStore.draft(at: start) else { return eventStore.failure = "There's no calendar to add events to." }
+        selected = calendar.startOfDay(for: start)
+    }
+
+    private func rounded(_ tab: Panes.Tab, _ corner: CGFloat) -> UnevenRoundedRectangle {
+        let upper = tab == panes.upper
+        return UnevenRoundedRectangle(topLeadingRadius: upper ? 0 : corner, bottomLeadingRadius: upper ? corner : 0,
+                                      bottomTrailingRadius: upper ? corner : 0, topTrailingRadius: upper ? 0 : corner, style: .continuous)
     }
 
     private var visible: CalendarMode { panes.isSplit && mode == .month ? .day : mode }

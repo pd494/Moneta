@@ -3,11 +3,15 @@ import SwiftUI
 struct TabBar: View {
     nonisolated static let height: CGFloat = 56
     nonisolated static let clearance: CGFloat = 104
+    nonisolated static let grabber: CGFloat = 16
     private static let tab: CGFloat = 122
     private static let flick: CGFloat = 0.14
+    private static let drift: CGFloat = 0.06
+    private static let edge: CGFloat = 90
 
     let panes: Panes
     let travel: CGFloat
+    let newEvent: () -> Void
     @GestureState private var pulling = false
     @State private var drag: (page: CGFloat, split: CGFloat, sideways: Bool)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -24,6 +28,15 @@ struct TabBar: View {
                 .glassEffect(.regular.interactive(), in: .capsule)
                 add
             }
+        }
+        .overlay(alignment: .top) {
+            Capsule()
+                .fill(Color.cardInk.opacity(0.25))
+                .frame(width: 36, height: 5)
+                .frame(width: 120, height: 2 * Self.grabber)
+                .contentShape(.rect)
+                .offset(y: -1.75 * Self.grabber)
+                .accessibilityHidden(true)
         }
         .highPriorityGesture(pull)
         .onChange(of: pulling) { _, pulling in
@@ -58,41 +71,33 @@ struct TabBar: View {
             .fill(Color.cardInk.opacity(0.07))
             .frame(width: Self.tab * (1 + split) - 8)
             .padding(4)
-            .offset(x: panes.page * Self.tab * (1 - split))
+            .offset(x: (panes.page + (1 - 2 * panes.page) * panes.fill) * Self.tab * (1 - split))
     }
 
     private var add: some View {
-        Button {
-            if panes.adding {
-                panes.adding = false
-            } else {
-                panes.go(to: .todos)
-                panes.adding = true
-            }
+        Menu {
+            Button("Event", systemImage: "calendar", action: newEvent)
+            Button("To-do", systemImage: "checkmark.circle") { panes.adding = true }
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(Color.cardInk)
-                .rotationEffect(.degrees(panes.adding ? 45 : 0))
-                .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.3), value: panes.adding)
                 .frame(width: Self.height, height: Self.height)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel(panes.adding ? "Cancel new to-do" : "New to-do")
+        .accessibilityLabel("New")
     }
 
     private var pull: some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .updating($pulling) { _, pulling, _ in pulling = true }
             .onChanged { value in
+                if drag == nil { panes.begin() }
                 let sideways = panes.split <= 0 && abs(value.translation.width) > abs(value.translation.height)
                 let start = drag ?? (panes.page, panes.split, sideways)
-                if drag == nil {
-                    drag = start
-                    panes.adding = false
-                }
+                drag = start
                 withTransaction(\.tracksVelocity, true) {
                     if start.sideways {
                         panes.page = min(max(start.page + value.translation.width / Self.tab, 0), 1)
@@ -112,8 +117,7 @@ struct TabBar: View {
             if start.sideways {
                 panes.page = panes.page + velocity.width / Self.tab * Self.flick > 0.5 ? 1 : 0
             } else {
-                panes.isSplit = panes.split - velocity.height / travel * Self.flick > 0.5
-                panes.split = panes.isSplit ? 1 : 0
+                panes.release(at: panes.split - velocity.height / travel * Self.drift, edge: Self.edge / travel)
             }
         }
     }

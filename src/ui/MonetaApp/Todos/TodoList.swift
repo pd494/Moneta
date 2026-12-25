@@ -5,17 +5,13 @@ struct TodoList: View {
     private static let side: CGFloat = 20
     private static let box: CGFloat = 20
     private static let row: CGFloat = 50
-    private static let splitTop: CGFloat = 38
 
     let panes: Panes
     let top: CGFloat
-    @State private var title = ""
-    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            if panes.adding { field }
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(todoStore.todos, content: row)
@@ -23,15 +19,11 @@ struct TodoList: View {
                 .padding(.bottom, TabBar.clearance)
             }
             .scrollDisabled(todoStore.carried != nil)
-            .scrollDismissesKeyboard(.interactively)
         }
         .overlay {
-            if todoStore.todos.isEmpty, !panes.adding {
+            if todoStore.todos.isEmpty {
                 empty
             }
-        }
-        .onChange(of: panes.adding) { _, adding in
-            if adding { focused = true } else { finish() }
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: todoStore.carried != nil) { _, carrying in carrying }
         .sensoryFeedback(.selection, trigger: todoStore.carried?.start)
@@ -56,8 +48,7 @@ struct TodoList: View {
     }
 
     private var header: some View {
-        let split = panes.opened
-        return HStack(spacing: 0) {
+        HStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("To-dos").foregroundStyle(Color.cardInk)
                 Text(todoStore.open, format: .number).foregroundStyle(Color.hint)
@@ -68,38 +59,8 @@ struct TodoList: View {
         .frame(height: 44)
         .padding(.horizontal, 16)
         .padding(.vertical, 1)
-        .padding(.top, top + (Self.splitTop - top) * split)
+        .padding(.top, panes.inset(.todos, top: top))
         .padding(.bottom, 6)
-    }
-
-    private var field: some View {
-        HStack(spacing: 12) {
-            box(done: false) {}
-            TextField("New to-do", text: $title, axis: .vertical)
-                .lineLimit(1...5)
-                .font(.allo(16, weight: 500))
-                .focused($focused)
-                .submitLabel(.done)
-                .onChange(of: title) { old, typed in
-                    guard typed.contains(where: \.isNewline) else { return }
-                    let key = typed.count == old.count + 1
-                    title = typed.split(whereSeparator: \.isNewline).joined(separator: key ? "" : " ")
-                    if key || typed.last?.isNewline == true { add() }
-                }
-                .padding(.vertical, 12)
-            Button { panes.adding = false } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color.muted)
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
-            }
-            .padding(.trailing, -14)
-            .accessibilityLabel("Close")
-        }
-        .padding(.horizontal, Self.side)
-        .frame(minHeight: Self.row)
-        .onAppear { focused = true }
     }
 
     private func row(_ todo: Todo) -> some View {
@@ -149,17 +110,6 @@ struct TodoList: View {
 
     private func time(_ start: Date) -> String {
         start.formatted(Calendar.current.isDateInToday(start) ? .dateTime.hour().minute() : .dateTime.month(.abbreviated).day())
-    }
-
-    private func add() {
-        guard !title.isEmpty else { return panes.adding = false }
-        todoStore.add(title)
-        title = ""
-    }
-
-    private func finish() {
-        focused = false
-        title = ""
     }
 
     private func carry(_ todo: Todo, _ state: UIGestureRecognizer.State, to point: CGPoint) {

@@ -81,6 +81,7 @@ struct TimeGrid: View {
     @State private var resizing: EventDrag?
 
     private var scaled: CGFloat { Self.hour * zoom }
+    private var furthest: CGFloat { max(24 * scaled + 2 * Self.edge + TabBar.clearance - viewport.height, 0) }
     private var single: Bool { step == 1 }
     private var gutter: CGFloat { Self.gutter(step) }
     private var column: CGFloat { (viewport.width - gutter - Self.trail(step)) / CGFloat(step) }
@@ -237,6 +238,11 @@ struct TimeGrid: View {
                 .onEnded { value in settle(finger: value.startLocation.y) }
         )
         .onAppear { position.scrollTo(y: Self.edge + Self.opening * scaled) }
+        .onChange(of: eventStore.opened?.id) {
+            guard let opened = eventStore.opened, opened.reveals else { return }
+            let top: CGFloat = GridPage.hours(opened.times.start, in: Calendar.current.startOfDay(for: opened.times.start)) * scaled
+            withAnimation(.smooth(duration: 0.35)) { position.scrollTo(y: min(top, furthest)) }
+        }
         .onChange(of: page(containing: selected, step: step), initial: true) { _, page in
             eventStore.look(at: DateInterval(start: start(of: page, step: step), end: start(of: page + 1, step: step)))
         }
@@ -478,8 +484,7 @@ struct TimeGrid: View {
             while true {
                 do { try await Task.sleep(for: Self.frame) } catch { return }
                 guard let point = drag?.point ?? carriedPoint else { continue }
-                let limit = 24 * scaled + 2 * Self.edge + TabBar.clearance - viewport.height
-                let next = min(max(offset + pull(point) * Self.climbFastest, 0), limit)
+                let next = min(max(offset + pull(point) * Self.climbFastest, 0), furthest)
                 guard next != offset else { continue }
                 let moved = next - offset
                 offset = next

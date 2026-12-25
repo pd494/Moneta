@@ -21,6 +21,7 @@ import os
         var event: Event
         let times: Sketch
         var new = false
+        var reveals = false
 
         var id: String { event.id }
     }
@@ -146,6 +147,17 @@ import os
     }
 
     var homeTone: Tone { Tone(hex: home?.backgroundColor) }
+
+    func draft(at start: Date) -> Bool {
+        sketchFrame = nil
+        sketch = Sketch(start: start, end: start + 3600, allDay: false, tone: homeTone)
+        guard draft() else {
+            sketch = nil
+            return false
+        }
+        opened?.reveals = true
+        return true
+    }
 
     func draft() -> Bool {
         guard let sketch, let calendar = home else { return false }
