@@ -297,8 +297,8 @@ struct TimeGrid: View {
                 .gesture(eventStore.opened?.new == true ? resize(on: shown[day]) : nil)
                 .offset(x: left + Self.inset(step), y: top * scaled + GridPage.gap)
                 .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { eventStore.sketchFrame = $0 }
-                .animation(Self.follow, value: sketch.start)
-                .animation(Self.follow, value: sketch.end)
+                .animation(todoStore.carried == nil ? Self.follow : Self.snap, value: sketch.start)
+                .animation(todoStore.carried == nil ? Self.follow : Self.snap, value: sketch.end)
                 .transition(.asymmetric(insertion: .identity, removal: .scale(scale: 0.9).combined(with: .opacity)))
                 .accessibilityHint(eventStore.opened == nil ? "" : "Drag its top or bottom edge to change the time")
         }
@@ -409,6 +409,11 @@ struct TimeGrid: View {
         let length = eventStore.length(of: todo)
         let finger = EventDrag.time(on: day, hour: min(hour, 23.99), calendar: .current)
         let (start, end) = EventDrag.held(at: finger, calendar: .current, length: length)
+        let top = GridPage.hours(start, in: day), bottom = max(GridPage.hours(end, in: day), top)
+        let index = CGFloat(shown.firstIndex(of: day)!)
+        todoStore.carried?.slot = CGRect(x: onScreen.minX + gutter + index * column + Self.inset(step),
+                                         y: onScreen.minY + Self.edge - offset + top * scaled + GridPage.gap,
+                                         width: max(0, inner - 2), height: max((bottom - top) * scaled - 2 * GridPage.gap, GridPage.shortest))
         guard start != todoStore.carried?.start else { return }
         todoStore.carried?.start = start
         eventStore.sketch = EventStore.Sketch(start: start, end: end, allDay: false, tone: eventStore.homeTone, title: todo.title)

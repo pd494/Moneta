@@ -55,20 +55,9 @@ import SwiftUI
     }
 
     func go(to tab: Tab) {
+        guard !isSplit else { return }
         begin()
-        let open = split > 0
-        isSplit = false
-        Task {
-            withAnimation(Self.settle) {
-                if !open {
-                    page = tab.rawValue
-                } else if tab == upper {
-                    split = 0
-                } else {
-                    fill = 1
-                }
-            }
-        }
+        Task { withAnimation(Self.settle) { page = tab.rawValue } }
     }
 }
 

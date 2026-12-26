@@ -40,7 +40,7 @@ struct CalendarScreen: View {
                     .modifier(Away(hidden: panes.isAway(.todos)))
                 TabBar(panes: panes, travel: PaneLayout.travel(height, insets: insets), newEvent: newEvent)
             }
-            .background(Color.seam)
+            .background(Color.violet)
             .ignoresSafeArea()
         }
         .overlay { CarriedTodo() }
