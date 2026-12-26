@@ -203,9 +203,7 @@ struct TodoFields: ParsableArguments {
     func apply(to todo: inout Todo, in zone: TimeZone) async throws {
         if let notes { todo.notes = notes }
         if let list {
-            let id = try await moneta.todos.list(list).id
-            if id != todo.listId { todo.parentId = nil }
-            todo.listId = id
+            todo.move(to: try await moneta.todos.list(list).id)
         }
         if let due { todo.due = try await Due(parsing: due, in: zone) }
         if let deadline { todo.deadline = try await Due(parsing: deadline, in: zone) }

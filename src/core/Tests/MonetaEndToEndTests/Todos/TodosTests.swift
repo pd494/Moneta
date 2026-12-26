@@ -384,6 +384,26 @@ struct TodosTests {
         #expect(try await isDeleted("todo", added.id))
     }
 
+    @Test func dissolvingAListKeepsItsTodosInTheInbox() async throws {
+        let list = try await moneta.todos.addList(name: e2eName(), id: Todo.newID())
+        let title = e2eName()
+        let todo = try await moneta.todos.add(Todo(title: title))
+        do {
+            #expect(try await moneta.todos.move(todo.id, to: list.id).listId == list.id)
+            try await moneta.todos.dissolveList(list.id)
+            #expect(try await isDeleted("list", list.id))
+            let (lists, todos) = try await moneta.todos.everything()
+            #expect(!lists.contains { $0.id == list.id })
+            #expect(todos.first { $0.id == todo.id }?.listId == "inbox")
+        } catch {
+            try? await moneta.todos.delete(todo.id)
+            try? await moneta.todos.deleteList(list.id)
+            throw error
+        }
+        try await moneta.todos.delete(todo.id)
+        await #expect(throws: HTTPError.self) { try await moneta.todos.dissolveList("inbox") }
+    }
+
     @Test func badInputFailsWithoutWriting() async throws {
         await #expect(throws: HTTPError.self) { try await moneta.todos.todo("no-such-todo") }
         await #expect(throws: HTTPError.self) { try await moneta.todos.list("no-such-list") }

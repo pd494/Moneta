@@ -55,10 +55,15 @@ struct CalendarScreen: View {
         }
         .ignoresSafeArea(.keyboard)
         .overlay(alignment: .bottom) {
-            if panes.adding { NewTodo(panes: panes).transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)) }
+            Group {
+                if panes.adding { NewTodo(panes: panes) }
+                if panes.naming { NewCategory(panes: panes) }
+            }
+            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         }
         .animation(.spring(duration: 0.3), value: panes.adding)
-        .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { panes.adding = false } }
+        .animation(.spring(duration: 0.3), value: panes.naming)
+        .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { (panes.adding, panes.naming) = (false, false) } }
         .overlay {
             if let opened = eventStore.opened {
                 EventEditor(opened: opened).id(opened.id)

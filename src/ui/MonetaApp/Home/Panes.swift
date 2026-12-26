@@ -16,6 +16,7 @@ import SwiftUI
     private(set) var fill: CGFloat = 0
     private(set) var isSplit = false
     var adding = false
+    var naming = false
 
     var upper: Tab { page < 0.5 ? .calendar : .todos }
     var tab: Tab { fill > 0.5 ? upper.other : upper }

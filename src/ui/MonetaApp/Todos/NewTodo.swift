@@ -6,12 +6,17 @@ struct NewTodo: View {
     @State private var added = 0
     @FocusState private var focused: Bool
 
+    private var prompt: String {
+        let new = added == 0 ? "New to-do" : "Add another"
+        return todoStore.category.list == nil ? new : "\(new) in \(todoStore.category.name)"
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             Checkbox(done: false) {}
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-            TextField(added == 0 ? "New to-do" : "Add another", text: $title, axis: .vertical)
+            TextField(prompt, text: $title, axis: .vertical)
                 .lineLimit(1...5)
                 .font(.allo(16, weight: 500))
                 .foregroundStyle(Color.cardInk)
@@ -35,9 +40,7 @@ struct NewTodo: View {
         }
         .padding(.leading, 18)
         .padding(.trailing, 6)
-        .background(.white, in: .rect(cornerRadius: 26, style: .continuous))
-        .shadow(color: .black.opacity(0.18), radius: 22, y: 10)
-        .padding(8)
+        .floatingCard()
         .onAppear { focused = true }
         .sensoryFeedback(.impact(weight: .light), trigger: added)
         .hotReload()

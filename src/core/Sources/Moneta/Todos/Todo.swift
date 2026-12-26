@@ -208,9 +208,9 @@ package struct IssueSource: Codable {
     }
 }
 
-package struct TodoList: Codable {
-    package var id: String
-    package var name: String
+public struct TodoList: Codable, Sendable {
+    public package(set) var id: String
+    public package(set) var name: String
     package var orderKey: String
 
     static func take(from text: inout String, in lists: [TodoList]) -> TodoList? {
@@ -243,7 +243,7 @@ public struct Todo: Codable, Sendable, Identifiable {
     public package(set) var id: String
     public package(set) var title: String
     package var notes: String?
-    package var listId: String
+    public package(set) var listId: String
     package var orderKey: String
     package var due: Due?
     package var deadline: Due?
@@ -254,11 +254,18 @@ public struct Todo: Codable, Sendable, Identifiable {
     package var parentId: String?
     package var source: IssueSource?
 
+    public var provider: String? { source?.provider }
+
     public init(title: String, listId: String = "inbox") {
         id = Self.newID()
         self.title = title
         self.listId = listId
         orderKey = ""
+    }
+
+    public mutating func move(to list: String) {
+        if listId != list { parentId = nil }
+        listId = list
     }
 
     package func group(in zone: TimeZone, on now: Date = .now) -> TodoGroup {
@@ -309,7 +316,7 @@ public struct Todo: Codable, Sendable, Identifiable {
         if !(1...maxEstimate).contains(minutes) { throw HTTPError(400, "an estimate is 1 minute to 24 hours") }
     }
 
-    static func newID() -> String {
+    public static func newID() -> String {
         String(UUID().uuidString.lowercased().replacing("-", with: "").prefix(12))
     }
 }
