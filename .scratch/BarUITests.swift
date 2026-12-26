@@ -52,16 +52,35 @@ import XCTest
     }
 
     func testRecording() {
-        print("RECORD")
-        app.buttons["To-dos"].firstMatch.tap(); sleep(1)
-        bar(0, dx: -120, from: "To-dos")
-        bar(-340, from: "Calendar")
+        bar(-200, from: "Calendar"); bar(-250, from: "Calendar"); bar(150, from: "Calendar")
         let row = app.buttons["Fix event card shadow"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
-        row.press(forDuration: 0.6, thenDragTo: at(220, 390), withVelocity: 180, thenHoldForDuration: 0.4)
+        row.press(forDuration: 0.6, thenDragTo: at(220, 300), withVelocity: 250, thenHoldForDuration: 0.4)
         sleep(1)
-        bar(340, from: "Calendar")
-        app.buttons["To-dos"].firstMatch.tap(); sleep(1); shot("30-scheduled")
-        bar(-340, from: "To-dos"); bar(340, from: "To-dos")
+        pick("to-do"); app.typeText("Wrap presents"); usleep(500_000); app.typeText("\n"); sleep(1)
+        app.buttons["Close"].firstMatch.tap(); sleep(1)
+        pick("event"); app.typeText("Dinner"); sleep(1)
+        outside(); sleep(1)
+        bar(-(barY - 120), from: "Calendar"); sleep(1)
+        bar(-300, from: "To-dos"); bar(-150, from: "To-dos"); sleep(1)
+        app.buttons["Calendar"].firstMatch.tap(); sleep(2)
+    }
+
+    func outside() { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09)).tap() }
+
+    func testTapOutsideClosesTheEvent() {
+        let create = app.buttons["Create"].firstMatch
+        at(200, 420).press(forDuration: 0.8); sleep(2)
+        XCTAssertTrue(create.exists)
+        outside(); sleep(2); shot("o-held")
+        XCTAssertFalse(create.exists, "A held event should close")
+        if create.exists { app.terminate(); app.launch(); sleep(3) }
+        pick("event"); XCTAssertTrue(create.exists)
+        outside(); sleep(2); shot("o-plus")
+        XCTAssertFalse(create.exists, "An event from plus should close")
+        if create.exists { app.terminate(); app.launch(); sleep(3) }
+        bar(-340, from: "Calendar"); pick("event"); app.typeText("Dinner"); sleep(1)
+        outside(); sleep(2); shot("o-typed")
+        XCTAssertFalse(create.exists, "A typed event in the split should close")
     }
 
     var barY: CGFloat { app.buttons["Calendar"].firstMatch.frame.midY }
@@ -122,13 +141,13 @@ import XCTest
         pick("event"); shot("p-event")
         XCTAssertEqual(barY, y, accuracy: 6, "Plus moved the split")
         app.typeText("Dinner"); sleep(1); shot("p-event-typed")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09)).tap(); sleep(1); shot("p-event-closed")
+        outside(); sleep(1); shot("p-event-closed")
         bar(340, from: "Calendar")
         pick("event"); shot("p-event-full")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09)).tap(); sleep(1)
+        outside(); sleep(1)
         app.buttons["To-dos"].firstMatch.tap(); sleep(1)
         pick("event"); shot("p-event-on-todos")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09)).tap(); sleep(1)
+        outside(); sleep(1)
         pick("to-do"); shot("p-todo-on-todos")
     }
 
