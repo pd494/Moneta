@@ -45,6 +45,7 @@ import XCTest
         app.typeText("Wrap presents"); shot("09-typing"); app.typeText("\n"); sleep(1)
         XCTAssertTrue(app.buttons["Wrap presents"].exists)
         app.buttons["Close"].firstMatch.tap(); sleep(1); shot("10-added")
+        bar(340, from: "Calendar")
         app.buttons["Calendar"].firstMatch.tap(); sleep(1)
         app.buttons["Day"].firstMatch.tap(); sleep(1); shot("13-menu")
         XCTAssertTrue(app.buttons["Sign out"].exists)
@@ -61,8 +62,47 @@ import XCTest
         pick("event"); app.typeText("Dinner"); sleep(1)
         outside(); sleep(1)
         bar(-(barY - 120), from: "Calendar"); sleep(1)
-        bar(-300, from: "To-dos"); bar(-150, from: "To-dos"); sleep(1)
-        app.buttons["Calendar"].firstMatch.tap(); sleep(2)
+        tab("Work"); tab("Personal"); tab("GitHub"); tab("All")
+        lift("Buy groceries", onto: "Personal"); sleep(1); tab("Personal"); sleep(1)
+        app.buttons["Calendar"].firstMatch.tap(); sleep(1)
+        at(200, 420).press(forDuration: 0.6, thenDragTo: at(200, 520), withVelocity: 200, thenHoldForDuration: 0.2); sleep(1)
+        outside(); sleep(1)
+    }
+
+    func tab(_ name: String) { app.buttons[name].firstMatch.tap(); usleep(700_000) }
+
+    func lift(_ title: String, onto name: String) {
+        app.buttons[title].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+            .press(forDuration: 0.6, thenDragTo: app.buttons[name].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), withVelocity: 250, thenHoldForDuration: 0.4)
+    }
+
+    func testCategories() {
+        app.buttons["To-dos"].firstMatch.tap(); sleep(1); shot("c-all")
+        tab("Work"); shot("c-work")
+        XCTAssertTrue(app.buttons["Fix event card shadow"].exists)
+        XCTAssertFalse(app.buttons["Call mom"].exists)
+        pick("to-do"); shot("c-adding"); app.typeText("Send invoice\n"); sleep(1)
+        XCTAssertTrue(app.buttons["Send invoice"].exists)
+        app.buttons["Close"].firstMatch.tap(); sleep(1)
+        tab("GitHub"); shot("c-github")
+        XCTAssertTrue(app.buttons["Review the drag code"].exists)
+        tab("All")
+        lift("Buy groceries", onto: "Personal"); sleep(1); shot("c-dropped")
+        tab("Personal"); shot("c-personal")
+        XCTAssertTrue(app.buttons["Buy groceries"].exists, "A to-do dropped on a category should move there")
+        app.buttons["New category"].firstMatch.tap(); sleep(1); shot("c-new")
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        app.buttons["Errands"].firstMatch.tap(); sleep(1); shot("c-errands")
+        XCTAssertTrue(app.buttons["Errands"].firstMatch.isSelected)
+        app.buttons["New category"].firstMatch.tap(); sleep(1); app.typeText("Trip to Lisbon\n"); sleep(1); shot("c-typed")
+        XCTAssertTrue(app.buttons["Trip to Lisbon"].firstMatch.isSelected)
+        tab("Personal"); app.buttons["Personal"].firstMatch.press(forDuration: 1); sleep(1); shot("c-menu")
+        app.buttons["Remove category"].firstMatch.tap(); sleep(1); shot("c-removed")
+        XCTAssertFalse(app.buttons["Personal"].exists)
+        XCTAssertTrue(app.buttons["Call mom"].exists, "Removing a category keeps its to-dos")
+        bar(-340, from: "Calendar"); shot("c-split")
+        app.terminate(); app.launchArguments = ["-calendarData", "busy", "-calendarMode", "Day", "-todoData", "worst"]; app.launch(); sleep(3)
+        app.buttons["To-dos"].firstMatch.tap(); sleep(1); shot("c-worst")
     }
 
     func outside() { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09)).tap() }
@@ -112,8 +152,11 @@ import XCTest
             app.buttons[tab].firstMatch.tap(); sleep(1); shot("a-\(tab)-back")
             XCTAssertTrue(app.buttons[tab].firstMatch.isSelected)
             bar(-300, from: "Calendar")
-            app.buttons[other].firstMatch.tap(); sleep(1); shot("a-\(tab)-tapped-other")
-            XCTAssertEqual(barY, rest, accuracy: 6)
+            let open = barY
+            for name in ["Calendar", "To-dos"] { app.buttons[name].firstMatch.tap(); sleep(1) }
+            shot("a-\(tab)-tapped-in-split")
+            XCTAssertEqual(barY, open, accuracy: 6, "\(tab): a tap should not close or switch the split")
+            bar(rest - barY, from: "Calendar"); app.buttons[other].firstMatch.tap(); sleep(1)
             XCTAssertFalse(app.buttons[tab].firstMatch.isSelected)
         }
     }

@@ -19,6 +19,7 @@ jobs:
       matrix:
         include:
           - { ref: feat/faces-tab-bar, only: "-only-testing:BarUITests/BarUITests/testRecording", shots: recording }
+          - { ref: feat/faces-tab-bar, only: "-only-testing:BarUITests/BarUITests/testBar -only-testing:BarUITests/BarUITests/testAnyHeight -only-testing:BarUITests/BarUITests/testDragLine -only-testing:BarUITests/BarUITests/testPlusFloats -only-testing:BarUITests/BarUITests/testScheduleOnTheLowerCalendar -only-testing:BarUITests/BarUITests/testTapOutsideClosesTheEvent -only-testing:BarUITests/BarUITests/testMonthAndCard -only-testing:BarUITests/BarUITests/testCategories", shots: tab-bar }
     steps:
       - uses: actions/checkout@v7
       - run: git fetch origin ${{ matrix.ref }} && rm -rf src && git checkout FETCH_HEAD -- src && git reset -q && python3 .scratch/fixtures.py

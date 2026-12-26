@@ -12,6 +12,9 @@ func fixtureTodos(_ data: String) -> [(todo: Todo, done: Bool)] {
     return rows.map { title, minutes, done in
         var todo = Todo(title: title)
         todo.estimateMinutes = minutes
+        if ["Fix event card shadow", "Polish month view"].contains(title) { todo.move(to: "Work") }
+        if ["Call mom", "Renew passport"].contains(title) { todo.move(to: "Personal") }
+        if title.hasPrefix("Send the signed") { todo.move(to: "Quarterly planning and board preparation") }
         return (todo, done)
     }
 }
