@@ -1,0 +1,110 @@
+name: Install
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['*/project-thread-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'install ') || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_ACCOUNT_ID: 75646cd038d25b1b0e4b4545e4c09ef1
+
+jobs:
+  prepare:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'install ')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: bun src/install/register-iphone.ts
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          IPHONE_UDID: ${{ secrets.IPHONE_UDID }}
+      - run: bun install --frozen-lockfile
+        working-directory: src/worker
+      - run: bunx wrangler deploy --config ../install/wrangler.jsonc
+        working-directory: src/worker
+
+  build:
+    needs: prepare
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      BUNDLE: dev.pd494.moneta
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+        working-directory: src/worker
+
+      - name: Archive
+        run: |
+          VERSION=$((GITHUB_RUN_NUMBER + 1000))
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          xcodebuild -quiet -project src/ui/Moneta.xcodeproj -scheme MonetaApp -configuration Release -destination generic/platform=iOS \
+            -derivedDataPath "$RUNNER_TEMP/derived" -archivePath "$RUNNER_TEMP/Moneta.xcarchive" \
+            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE" CURRENT_PROJECT_VERSION="$VERSION" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES archive
+
+      - name: Sign for the registered iPhone
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          key="$RUNNER_TEMP/key.p8"
+          options="$RUNNER_TEMP/options.plist"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$ASC_PRIVATE_KEY" > "$key"
+          plutil -create xml1 "$options"
+          plutil -insert method -string release-testing "$options"
+          plutil -insert signingStyle -string automatic "$options"
+          plutil -insert teamID -string "$APPLE_TEAM_ID" "$options"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Moneta.xcarchive" -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist "$options" \
+            -allowProvisioningUpdates -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" -authenticationKeyPath "$key" \
+            > "$RUNNER_TEMP/export.log" 2>&1 || { grep 'error:' "$RUNNER_TEMP/export.log"; exit 1; }
+
+      - name: Put the build behind the private link
+        working-directory: src/worker
+        env:
+          INSTALL_TOKEN: ${{ secrets.INSTALL_TOKEN }}
+          REQUEST: ${{ github.event.head_commit.message }}
+        run: |
+          [[ $INSTALL_TOKEN ]] || { echo "::error::INSTALL_TOKEN is missing"; exit 1; }
+          ipa=$(ls "$RUNNER_TEMP"/export/*.ipa)
+          commit=HEAD
+          branch=$GITHUB_REF_NAME
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            commit=HEAD^
+            read -r _ branch _ <<< "$REQUEST"
+          fi
+          build=$(jq -nc --arg branch "$branch" --arg change "$(git log -1 --format=%s "$commit" | cut -c1-200)" --arg version "$VERSION" --arg bundle "$BUNDLE" \
+            --argjson size "$(stat -f %z "$ipa")" --arg builtAt "$(date -u +%FT%TZ)" '$ARGS.named')
+          bunx wrangler kv key put "$INSTALL_TOKEN/ipa" --path "$ipa" --metadata "$build" --ttl 2592000 --binding BUILDS --remote --config ../install/wrangler.jsonc > /dev/null
+
+  cleanup:
+    needs: [prepare, build]
+    if: always() && github.event_name == 'push' && needs.prepare.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Delete the request branch
+        run: |
+          ref="repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME"
+          [[ $(gh api "$ref" --jq .object.sha) != "$GITHUB_SHA" ]] || gh api -X DELETE "${ref/\/ref\//\/refs\/}"

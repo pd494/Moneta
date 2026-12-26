@@ -1,0 +1,9 @@
+{
+  "name": "moneta-install",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "rules": [{ "type": "Data", "globs": ["**/*.png"] }],
+  "kv_namespaces": [{ "binding": "BUILDS", "id": "9c72032976fb4fd1bcea65368eac0cd6" }]
+}
