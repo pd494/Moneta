@@ -6,10 +6,11 @@ import SwiftUI
         case todos = 1
 
         var other: Tab { self == .calendar ? .todos : .calendar }
+        var title: String { self == .calendar ? "Calendar" : "To-dos" }
     }
 
     static let settle = Animation.spring(duration: 0.42, bounce: 0.18)
-    private static let underBar: CGFloat = 38
+    private static let underBar: CGFloat = 28
 
     var page: CGFloat = 0
     var split: CGFloat = 0
@@ -20,7 +21,7 @@ import SwiftUI
 
     var upper: Tab { page < 0.5 ? .calendar : .todos }
     var tab: Tab { fill > 0.5 ? upper.other : upper }
-    var opened: CGFloat { min(max(split * 4, 0), 1) * (1 - fill) }
+    var opened: CGFloat { min(max(split * 10, 0), 1) * (1 - fill) }
 
     func shows(_ tab: Tab) -> Bool { opened > 0.5 || self.tab == tab }
 
@@ -65,6 +66,7 @@ struct PaneLayout: Layout {
     private static let gap: CGFloat = 8
     private static let shortest: CGFloat = 160
     private static let reveal: CGFloat = 120
+    private static let lift: CGFloat = 12
 
     var page: CGFloat
     var split: CGFloat
@@ -77,7 +79,7 @@ struct PaneLayout: Layout {
     }
 
     static func travel(_ height: CGFloat, insets: EdgeInsets) -> CGFloat {
-        height - insets.bottom - insets.top - TabBar.height - TabBar.grabber
+        height - max(insets.bottom, lift) - insets.top - TabBar.height - TabBar.grabber
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -86,7 +88,7 @@ struct PaneLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let raised = split * Self.travel(bounds.height, insets: insets)
-        let rest = bounds.height - insets.bottom - TabBar.height / 2
+        let rest = bounds.height - max(insets.bottom, Self.lift) - TabBar.height / 2
         for (view, frame) in zip(subviews, frames(in: bounds.size, bar: rest - raised, raised: raised)) {
             view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
         }
