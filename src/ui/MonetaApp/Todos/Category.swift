@@ -63,31 +63,42 @@ struct CategoryIcon: View {
 
 struct CategoryTabs: View {
     private static let height: CGFloat = 34
+    private static let fade: CGFloat = 18
 
     let panes: Panes
     @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                HStack(spacing: 2) {
-                    ForEach(todoStore.categories) { tab($0) }
-                    Button { (panes.adding, panes.naming) = (false, true) } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(Color.muted)
-                            .frame(width: 44, height: 44)
-                            .contentShape(.rect)
+        HStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 2) {
+                        ForEach(todoStore.categories) { tab($0) }
                     }
-                    .buttonStyle(PressStyle())
-                    .accessibilityLabel("New category")
+                    .padding(.leading, 10)
+                    .padding(.trailing, Self.fade)
                 }
-                .padding(.horizontal, 10)
+                .scrollIndicators(.hidden)
+                .mask {
+                    HStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: Self.fade)
+                    }
+                }
+                .onChange(of: todoStore.category.id) { _, id in withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(id) } }
             }
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
-            .onChange(of: todoStore.category.id) { _, id in withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(id) } }
+            Button { (panes.adding, panes.naming) = (false, true) } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Color.muted)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel("New category")
+            .padding(.trailing, 6)
         }
         .sensoryFeedback(.selection, trigger: todoStore.carried?.category) { _, category in category != nil }
         .hotReload()
