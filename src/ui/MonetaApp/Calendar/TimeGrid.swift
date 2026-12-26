@@ -54,7 +54,6 @@ struct TimeGrid: View {
     private static let frame = Duration.milliseconds(16)
     private static let liftedShadow = (opacity: 0.18, radius: 12.0, y: 6.0)
     private static let restingShadow = (opacity: 0.08, radius: 4.0, y: 2.0)
-    private static let opensAfter = Duration.milliseconds(140)
     private static let follow = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.14)
     private static let snap = Animation.spring(duration: 0.25, bounce: 0.3)
 
@@ -299,7 +298,7 @@ struct TimeGrid: View {
                 .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { eventStore.sketchFrame = $0 }
                 .animation(todoStore.carried == nil ? Self.follow : Self.snap, value: sketch.start)
                 .animation(todoStore.carried == nil ? Self.follow : Self.snap, value: sketch.end)
-                .transition(.asymmetric(insertion: .identity, removal: .scale(scale: 0.9).combined(with: .opacity)))
+                .transition(.identity)
                 .accessibilityHint(eventStore.opened == nil ? "" : "Drag its top or bottom edge to change the time")
         }
     }
@@ -312,7 +311,7 @@ struct TimeGrid: View {
                           lifted: drag?.bar == true && drag?.row == nil, saved: sketch.landing != nil, settles: settles, chip: true)
                 .offset(x: width * CGFloat(first) + 2)
                 .allowsHitTesting(false)
-                .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                .transition(.identity)
         }
     }
 
@@ -377,7 +376,7 @@ struct TimeGrid: View {
         case .ended:
             release()
         default:
-            withAnimation(Self.snap) { clear() }
+            clear()
         }
     }
 
@@ -401,7 +400,7 @@ struct TimeGrid: View {
         guard let point else {
             if todoStore.carried?.start != nil {
                 todoStore.carried?.start = nil
-                withAnimation(.easeOut(duration: 0.15)) { eventStore.sketch = nil }
+                eventStore.sketch = nil
             }
             return
         }
@@ -574,11 +573,7 @@ struct TimeGrid: View {
         guard let row = dropped.row else {
             drag = nil
             settles += 1
-            Task {
-                try? await Task.sleep(for: Self.opensAfter)
-                guard eventStore.sketch != nil, eventStore.opened == nil else { return }
-                if !eventStore.draft() { withAnimation(.easeOut(duration: 0.25)) { eventStore.sketch = nil } }
-            }
+            if eventStore.opened == nil, !eventStore.draft() { eventStore.sketch = nil }
             return
         }
         guard dropped.start != dropped.rule.start || dropped.end != dropped.rule.end else {

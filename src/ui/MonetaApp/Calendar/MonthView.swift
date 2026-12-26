@@ -454,24 +454,16 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         guard let made = making, !made.opened else { return }
         made.pills.forEach { $0.settle() }
         making?.opened = true
-        Task {
-            try? await Task.sleep(for: .milliseconds(140))
-            guard making?.opened == true, eventStore.opened == nil else { return }
-            eventStore.sketch = EventStore.Sketch(start: made.first, end: calendar.date(byAdding: .day, value: 1, to: made.last)!, allDay: true, tone: made.tone)
-            if eventStore.draft() { making?.editing = true } else { endMaking() }
-        }
+        guard eventStore.opened == nil else { return }
+        eventStore.sketch = EventStore.Sketch(start: made.first, end: calendar.date(byAdding: .day, value: 1, to: made.last)!, allDay: true, tone: made.tone)
+        if eventStore.draft() { making?.editing = true } else { endMaking() }
     }
 
     private func endMaking() {
         stopScrolling()
         guard let made = making else { return }
         making = nil
-        let views = made.pills
-        UIView.animate(withDuration: 0.2) {
-            views.forEach { $0.alpha = 0 }
-        } completion: { _ in
-            views.forEach { $0.removeFromSuperview() }
-        }
+        made.pills.forEach { $0.removeFromSuperview() }
     }
 
     @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {
