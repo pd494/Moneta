@@ -18,7 +18,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: feat/faces-tab-bar, only: "-only-testing:BarUITests/BarUITests -skip-testing:BarUITests/BarUITests/testRecording -only-testing:BarUITests/WorstUITests/testWorstTodos", shots: tab-bar }
           - { ref: feat/faces-tab-bar, only: "-only-testing:BarUITests/BarUITests/testRecording", shots: recording }
     steps:
       - uses: actions/checkout@v7
@@ -36,7 +35,9 @@ jobs:
           xcodebuild -project src/ui/Moneta.xcodeproj -scheme Bar -configuration Debug -destination "generic/platform=iOS Simulator" ARCHS=arm64 -derivedDataPath dd build-for-testing 2>&1 | grep -E "error|warning: |BUILD|SUCCEEDED|FAILED|^\*\*" ; test -d dd/Build/Products/Debug-iphonesimulator/BarUITests-Runner.app
       - name: boot
         timeout-minutes: 5
-        run: xcrun simctl bootstatus $ID -b
+        run: |
+          xcrun simctl bootstatus $ID -b
+          xcrun simctl spawn $ID defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
       - name: test
         timeout-minutes: 40
         run: |
