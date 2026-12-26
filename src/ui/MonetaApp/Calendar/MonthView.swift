@@ -115,6 +115,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     private var parent: MonthGrid?
     private var seen: (selected: Date, shown: Date)?
     private var zoom: CGFloat = 1
+    private var full = CGSize.zero
     private var flung = 0
     private var pinch: (zoom: CGFloat, offset: CGFloat, finger: CGFloat)?
     private var pinching = false
@@ -146,7 +147,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     required init?(coder: NSCoder) { nil }
 
     private var zooms: ClosedRange<CGFloat> { min(1, bounds.width * Self.compactRow / expanded)...1 }
-    private var expanded: CGFloat { bounds.height / Self.weeksShown }
+    private var expanded: CGFloat { full.height / Self.weeksShown }
     private var months: MonthRows { MonthRows(height: expanded * zoom) }
     private var column: CGFloat { bounds.width / 7 }
 
@@ -164,6 +165,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let parent, bounds.height > 0 else { return }
+        fit()
         let months = months
         if contentSize != CGSize(width: bounds.width, height: months.total) {
             contentSize = CGSize(width: bounds.width, height: months.total)
@@ -188,6 +190,16 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         }
     }
 
+    private func fit() {
+        let fitted = CGSize(width: bounds.width, height: full.width == bounds.width ? max(full.height, bounds.height) : bounds.height)
+        guard fitted != full else { return }
+        let row = placed ? contentOffset.y / months.height : 0
+        full = fitted
+        guard placed else { return }
+        contentSize = CGSize(width: bounds.width, height: months.total)
+        contentOffset.y = row * months.height
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         scrolled()
     }
@@ -204,7 +216,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     }
 
     private func scrolled() {
-        guard let parent, bounds.height > 0 else { return }
+        guard let parent, placed, bounds.height > 0 else { return }
         let months = months
         let now = months.visible(offset: contentOffset.y, viewport: bounds.height)
         if now != visible {
@@ -442,24 +454,16 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         guard let made = making, !made.opened else { return }
         made.pills.forEach { $0.settle() }
         making?.opened = true
-        Task {
-            try? await Task.sleep(for: .milliseconds(140))
-            guard making?.opened == true, eventStore.opened == nil else { return }
-            eventStore.sketch = EventStore.Sketch(start: made.first, end: calendar.date(byAdding: .day, value: 1, to: made.last)!, allDay: true, tone: made.tone)
-            if eventStore.draft() { making?.editing = true } else { endMaking() }
-        }
+        guard eventStore.opened == nil else { return }
+        eventStore.sketch = EventStore.Sketch(start: made.first, end: calendar.date(byAdding: .day, value: 1, to: made.last)!, allDay: true, tone: made.tone)
+        if eventStore.draft() { making?.editing = true } else { endMaking() }
     }
 
     private func endMaking() {
         stopScrolling()
         guard let made = making else { return }
         making = nil
-        let views = made.pills
-        UIView.animate(withDuration: 0.2) {
-            views.forEach { $0.alpha = 0 }
-        } completion: { _ in
-            views.forEach { $0.removeFromSuperview() }
-        }
+        made.pills.forEach { $0.removeFromSuperview() }
     }
 
     @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {

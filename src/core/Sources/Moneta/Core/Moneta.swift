@@ -11,7 +11,7 @@ public struct Moneta: Sendable {
     package let insights: TimeInsights
     package let issues: Issues
     package let timeBlocking: TimeBlocking
-    package let todos: Todos
+    public let todos: Todos
     package let capture: SentenceCapture
 
     public init(backend url: URL, sessionFile: String? = ProcessInfo.processInfo.environment["MONETA_SESSION_FILE"]) {

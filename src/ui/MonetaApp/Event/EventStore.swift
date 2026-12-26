@@ -12,6 +12,7 @@ import os
     struct Drawn: Sendable {
         var occurrences = Occurrences([], zone: .current)
         var rows: [CalendarEvent] = []
+        var blocks: [String: Date] = [:]
         var zone = TimeZone.current
         var version = 0
     }
@@ -20,6 +21,7 @@ import os
         var event: Event
         let times: Sketch
         var new = false
+        var reveals = false
 
         var id: String { event.id }
     }
@@ -146,6 +148,16 @@ import os
 
     var homeTone: Tone { Tone(hex: home?.backgroundColor) }
 
+    func draft(at start: Date) -> Bool {
+        sketch = Sketch(start: start, end: start + 3600, allDay: false, tone: homeTone)
+        guard draft() else {
+            sketch = nil
+            return false
+        }
+        opened?.reveals = true
+        return true
+    }
+
     func draft() -> Bool {
         guard let sketch, let calendar = home else { return false }
         var edit = EventEdit()
@@ -164,10 +176,50 @@ import os
         var edit = edit
         edit.id = draft.id
         guard let calendar = edit.calendar ?? draft.calendar else { return }
+        create(edit, in: calendar)
+    }
+
+    private func block(of todo: Todo) -> Event? {
+        let blocks = loaded.events.filter { $0.todo == todo.id && rules(of: $0).isEmpty && editable($0) }
+        return blocks.first { calendar(of: $0).map(isShown) == true } ?? blocks.first
+    }
+
+    func length(of todo: Todo) -> TimeInterval {
+        guard let block = block(of: todo), !block.start.isDay else { return todo.blockLength }
+        return block.end.instant(in: drawn.zone).timeIntervalSince(block.start.instant(in: drawn.zone))
+    }
+
+    func block(_ todo: Todo, at start: Date) {
+        let end = start + length(of: todo)
+        var edit = EventEdit()
+        if let block = block(of: todo) {
+            let old = (block.start.instant(in: drawn.zone), block.end.instant(in: drawn.zone), block.start.isDay)
+            edit.setTimes(start: start, end: end, allDay: false, from: old, zone: drawn.zone)
+            if let calendar = calendar(of: block), !isShown(calendar) { toggle(calendar) }
+            return land(save(block, .edit(edit), scope: .this))
+        }
+        edit.start = start
+        edit.end = end
+        guard let calendar = home else {
+            failure = "Couldn't schedule the to-do."
+            return land(nil)
+        }
+        edit.id = Self.newID
+        edit.allDay = false
+        edit.startZone = drawn.zone
+        edit.block(todo)
+        create(edit, in: calendar.id)
+    }
+
+    private func land(_ landing: Int?) {
+        if let landing { sketch?.landing = landing } else { sketch = nil }
+    }
+
+    private func create(_ edit: EventEdit, in calendar: String) {
         let landing = commit(failure: "Couldn't create the event.") { try $0.creating(edit, in: calendar, zone: $1) } call: { [edit] in
             _ = try await moneta.events.create(in: calendar, edit)
         }
-        if let landing { sketch?.landing = landing } else { sketch = nil }
+        land(landing)
     }
 
     func move(_ row: CalendarEvent, to start: Date, _ end: Date, done: @escaping (Int?) -> Void) {
@@ -388,7 +440,8 @@ import os
         try Task.checkCancellation()
         _ = occurrences.occurrences(in: visible)
         try Task.checkCancellation()
-        return Drawn(occurrences: occurrences, rows: items.map { CalendarEvent($0, in: zone) }, zone: zone)
+        let blocks = Dictionary(items.compactMap { item in item.todo.map { ($0, item.start.instant(in: zone)) } }) { $1 }
+        return Drawn(occurrences: occurrences, rows: items.map { CalendarEvent($0, in: zone) }, blocks: blocks, zone: zone)
     }
 
     private static var newID: String { UUID().uuidString.lowercased().replacing("-", with: "") }

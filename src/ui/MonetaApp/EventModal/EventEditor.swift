@@ -10,7 +10,7 @@ struct EventEditor: View {
 
     private enum Pull { case lift, slide }
 
-    static let rise = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.3)
+    static let rise = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.22)
     private static let settle = Animation.spring(duration: 0.35)
     private static let panelSettle = Duration.milliseconds(350)
     private static let side: CGFloat = 8
@@ -92,7 +92,7 @@ struct EventEditor: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Dim(shown: shown, hole: opened.new) {
+            Dim(shown: shown, hole: opened.new && !opened.reveals) {
                 guestQuery = ""
                 close(save: !opened.new)
             }
@@ -347,7 +347,7 @@ struct EventEditor: View {
     private func close(save: Bool) {
         guard !finished else { return }
         guard save && editable && changed else {
-            withAnimation(opened.new ? .easeOut(duration: 0.25) : nil) { eventStore.sketch = nil }
+            eventStore.sketch = nil
             return dismiss()
         }
         if opened.new && form.title.trimmingCharacters(in: .whitespaces).isEmpty {
