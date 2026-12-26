@@ -29,7 +29,7 @@ import XCTest
     func testWorstTodos() {
         launch("worst")
         app.buttons["To-dos"].firstMatch.tap(); sleep(1); shot("w01-todos")
-        app.buttons["New"].firstMatch.tap(); sleep(1); app.buttons["To-do"].firstMatch.tap(); sleep(1)
+        app.buttons["New"].firstMatch.tap(); sleep(1); app.buttons["New to-do"].firstMatch.tap(); sleep(1)
         app.typeText("Ask Aleksandra Wisniewska-Kowalczyk about the northwind-industries-holdings renewal"); shot("w02-long-new")
         app.typeText("\n"); sleep(1); XCTAssertFalse((app.textFields.firstMatch.value as? String ?? "").contains("Ask")); XCTAssertTrue(app.keyboards.firstMatch.exists); shot("w02b-returned"); app.buttons["Close"].firstMatch.tap(); sleep(1)
         app.buttons["Calendar"].firstMatch.tap(); sleep(1)

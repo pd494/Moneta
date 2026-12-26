@@ -37,8 +37,8 @@ import XCTest
     var barY: CGFloat { app.buttons["Calendar"].firstMatch.frame.midY }
 
     func newTodo() {
-        app.buttons["New"].firstMatch.tap(); sleep(1)
-        app.buttons["To-do"].firstMatch.tap()
+        app.buttons["New"].firstMatch.tap(); usleep(500_000)
+        app.buttons["New to-do"].firstMatch.tap()
     }
 
     func split() {

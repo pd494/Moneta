@@ -41,7 +41,7 @@ import XCTest
         bar(340, from: "Calendar"); shot("07-closed")
         app.buttons["To-dos"].firstMatch.tap(); sleep(1)
         bar(-340, from: "To-dos"); shot("08-split-from-todos")
-        pick("To-do")
+        pick("to-do")
         app.typeText("Wrap presents"); shot("09-typing"); app.typeText("\n"); sleep(1)
         XCTAssertTrue(app.buttons["Wrap presents"].exists)
         app.buttons["Close"].firstMatch.tap(); sleep(1); shot("10-added")
@@ -67,8 +67,8 @@ import XCTest
     var barY: CGFloat { app.buttons["Calendar"].firstMatch.frame.midY }
 
     func pick(_ kind: String) {
-        app.buttons["New"].firstMatch.tap(); sleep(1); shot("menu-\(kind)")
-        app.buttons[kind].firstMatch.tap(); sleep(2)
+        app.buttons["New"].firstMatch.tap(); usleep(500_000); shot("menu-\(kind)")
+        app.buttons["New \(kind)"].firstMatch.tap(); sleep(1)
     }
 
     func testAnyHeight() {
@@ -99,10 +99,18 @@ import XCTest
         }
     }
 
+    func testDragLine() {
+        let rest = barY
+        let line = at(app.frame.width / 2, rest - 40)
+        line.press(forDuration: 0.05, thenDragTo: line.withOffset(CGVector(dx: 0, dy: -300)), withVelocity: 700, thenHoldForDuration: 0.1)
+        sleep(1); shot("a-line")
+        XCTAssertEqual(barY, rest - 300, accuracy: 16, "The line above the bar should drag it")
+    }
+
     func testPlusFloats() {
         bar(-340, from: "Calendar")
         let y = barY
-        pick("To-do"); shot("p-todo")
+        pick("to-do"); shot("p-todo")
         XCTAssertEqual(barY, y, accuracy: 6, "Plus moved the split")
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         app.typeText("Wrap presents"); shot("p-typed"); app.typeText("\n"); sleep(1); shot("p-added")
@@ -111,17 +119,17 @@ import XCTest
         XCTAssertTrue(app.buttons["Second one"].exists)
         app.buttons["Close"].firstMatch.tap(); sleep(1); shot("p-closed")
         XCTAssertFalse(app.keyboards.firstMatch.exists)
-        pick("Event"); shot("p-event")
+        pick("event"); shot("p-event")
         XCTAssertEqual(barY, y, accuracy: 6, "Plus moved the split")
         app.typeText("Dinner"); sleep(1); shot("p-event-typed")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09)).tap(); sleep(1); shot("p-event-closed")
         bar(340, from: "Calendar")
-        pick("Event"); shot("p-event-full")
+        pick("event"); shot("p-event-full")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09)).tap(); sleep(1)
         app.buttons["To-dos"].firstMatch.tap(); sleep(1)
-        pick("Event"); shot("p-event-on-todos")
+        pick("event"); shot("p-event-on-todos")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09)).tap(); sleep(1)
-        pick("To-do"); shot("p-todo-on-todos")
+        pick("to-do"); shot("p-todo-on-todos")
     }
 
     func testScheduleOnTheLowerCalendar() {
