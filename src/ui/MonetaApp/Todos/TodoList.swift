@@ -2,18 +2,20 @@ import Moneta
 import SwiftUI
 
 struct TodoList: View {
-    private static let side: CGFloat = 20
-    private static let box: CGFloat = 20
-    private static let row: CGFloat = 50
+    static let side: CGFloat = 16
+    static let box: CGFloat = 20
+    static let row: CGFloat = 50
 
     let panes: Panes
     let top: CGFloat
+    @FocusState private var typing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
             header
             CategoryTabs(panes: panes)
+            BlankTodo(typing: $typing, inline: !panes.isSplit, start: add)
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(todoStore.shown, content: row)
@@ -21,6 +23,7 @@ struct TodoList: View {
                 .padding(.bottom, TabBar.clearance)
             }
             .scrollDisabled(todoStore.carried != nil)
+            .scrollDismissesKeyboard(.interactively)
             .id(todoStore.category.id)
             .overlay {
                 if todoStore.shown.isEmpty {
@@ -38,7 +41,7 @@ struct TodoList: View {
         case .loading:
             EmptyView()
         case .loaded:
-            Text(todoStore.category.list == nil ? "No to-dos yet. Tap + to add one." : "Hold a to-do and drop it on \(todoStore.category.name), or tap +.")
+            Text(todoStore.category.list == nil ? "No to-dos yet." : "Hold a to-do and drop it on \(todoStore.category.name), or add one above.")
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 40)
                 .font(.row)
@@ -60,11 +63,30 @@ struct TodoList: View {
             }
             .font(.allo(24, weight: 700))
             Spacer()
+            Button(action: add) {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus").font(.system(size: 11, weight: .bold))
+                    Text("New to-do")
+                }
+                .font(.allo(14, weight: 600))
+                .foregroundStyle(Color.violet)
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .background(Color.violet.opacity(0.1), in: .capsule)
+                .padding(.vertical, 7)
+                .contentShape(.rect)
+            }
+            .buttonStyle(PressStyle())
         }
         .frame(height: 44)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Self.side)
         .padding(.vertical, 1)
         .padding(.top, panes.inset(.todos, top: top))
+    }
+
+    private func add() {
+        panes.naming = false
+        if panes.isSplit { panes.adding = true } else { typing = true }
     }
 
     private func row(_ todo: Todo) -> some View {
