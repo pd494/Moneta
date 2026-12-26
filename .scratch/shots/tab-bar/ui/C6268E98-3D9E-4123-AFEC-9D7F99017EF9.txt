@@ -1,0 +1,1 @@
+Failed to failed to compute hit point for Button, {{402.3, 108.0}, {44.0, 44.0}}, identifier: 'plus', label: 'New category': Activation point invalid and no suggested hit points based on element frame. (Underlying Error: Activation point invalid and no suggested hit points based on element frame)
