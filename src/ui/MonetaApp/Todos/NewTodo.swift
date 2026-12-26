@@ -39,9 +39,6 @@ struct NewTodo: View {
         .shadow(color: .black.opacity(0.18), radius: 22, y: 10)
         .padding(8)
         .onAppear { focused = true }
-        .onChange(of: focused) { _, focused in
-            if !focused, title.isEmpty { panes.adding = false }
-        }
         .sensoryFeedback(.impact(weight: .light), trigger: added)
         .hotReload()
     }
