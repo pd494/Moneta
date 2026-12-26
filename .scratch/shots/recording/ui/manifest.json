@@ -5,19 +5,63 @@
         "configurationName" : "Test Scheme Action",
         "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
         "deviceName" : "iPhone 18 Pro",
-        "exportedFileName" : "76AC728A-D905-413F-BEBC-6C80C421D20D.png",
+        "exportedFileName" : "5B4EE018-D428-4127-9254-3A79650766E0.txt",
         "isAssociatedWithFailure" : false,
-        "suggestedHumanReadableName" : "menu-event_0_79A5359D-39DA-4C53-B841-226751B7ECF6.png",
-        "timestamp" : 1798253365.232
+        "suggestedHumanReadableName" : "App UI hierarchy for app.moneta_0_B90172AA-BDAE-4566-A48F-A86DA8A2A1CC.ios",
+        "timestamp" : 1798266522.686
       },
       {
         "configurationName" : "Test Scheme Action",
         "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
         "deviceName" : "iPhone 18 Pro",
-        "exportedFileName" : "99B86323-E492-469C-BD5B-A14D271177F3.png",
+        "exportedFileName" : "C7BC58A2-A892-41A3-AE5F-1F92C5034170",
         "isAssociatedWithFailure" : false,
-        "suggestedHumanReadableName" : "menu-to-do_0_70C19E47-DEE1-48BD-A9BA-4412A2A2DE56.png",
-        "timestamp" : 1798253351.365
+        "suggestedHumanReadableName" : "UI Snapshot 2026-12-26 at 06.28.42 AM",
+        "timestamp" : 1798266522.686
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
+        "deviceName" : "iPhone 18 Pro",
+        "exportedFileName" : "23CD5C84-E3A3-48CB-B92B-50BC01388796",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "Synthesized Event 2026-12-26 at 06.28.38 AM",
+        "timestamp" : 1798266518.172
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
+        "deviceName" : "iPhone 18 Pro",
+        "exportedFileName" : "F460ABFB-3DD3-44D7-BB45-CDBFD82FF161.mp4",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "Screen Recording 2026-12-26 at 06.28.16 AM.mp4",
+        "timestamp" : 1798266496.692
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
+        "deviceName" : "iPhone 18 Pro",
+        "exportedFileName" : "E5DA54EA-B0D6-450E-A70F-E753C0631FD8.txt",
+        "isAssociatedWithFailure" : true,
+        "suggestedHumanReadableName" : "Complete Issue Description.txt"
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
+        "deviceName" : "iPhone 18 Pro",
+        "exportedFileName" : "9360809A-497D-4A74-B9B8-3008CA04EE7B.txt",
+        "isAssociatedWithFailure" : true,
+        "suggestedHumanReadableName" : "App UI hierarchy for app.moneta_0_42630F48-9EDA-4438-A9F2-EEF08DB2CF19.ios",
+        "timestamp" : 1798266522.937
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
+        "deviceName" : "iPhone 18 Pro",
+        "exportedFileName" : "F1B18E44-69C3-40F1-89E4-1F11569AD5A7",
+        "isAssociatedWithFailure" : true,
+        "suggestedHumanReadableName" : "UI Snapshot 2026-12-26 at 06.28.42 AM",
+        "timestamp" : 1798266522.937
       }
     ],
     "testIdentifier" : "BarUITests/testRecording()",
