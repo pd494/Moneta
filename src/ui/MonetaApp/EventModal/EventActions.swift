@@ -64,13 +64,13 @@ struct EventActions: View {
                 Image(systemName: symbol)
                 if let text { Text(text) }
             }
-            .pill(on ? Color.chipInk : Color.hint, fill: Color.chipFill)
+            .pill(on ? tone.faint.mix(with: .black, by: 0.35) : Color.hint, fill: on ? tone.fill : Color.chipFill)
             .overlay(alignment: .topTrailing) {
                 if on, badged {
                     badge()
-                        .foregroundStyle(tone.onFaint)
+                        .foregroundStyle(tone.ink)
                         .frame(width: 16, height: 16)
-                        .background(tone.faint, in: .circle)
+                        .background(tone.block, in: .circle)
                         .overlay { Circle().stroke(.white, lineWidth: 1.5) }
                         .offset(x: 3, y: -3)
                         .transition(.scale.combined(with: .opacity))

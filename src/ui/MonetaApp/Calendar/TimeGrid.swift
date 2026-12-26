@@ -80,7 +80,7 @@ struct TimeGrid: View {
     @State private var resizing: EventDrag?
 
     private var scaled: CGFloat { Self.hour * zoom }
-    private var furthest: CGFloat { max(24 * scaled + 2 * Self.edge + TabBar.clearance - viewport.height, 0) }
+    private var furthest: CGFloat { max(24 * scaled + TabBar.clearance - viewport.height, 0) }
     private var single: Bool { step == 1 }
     private var gutter: CGFloat { Self.gutter(step) }
     private var column: CGFloat { (viewport.width - gutter - Self.trail(step)) / CGFloat(step) }
@@ -95,7 +95,7 @@ struct TimeGrid: View {
         Spring(from: zoom, velocity: 0, to: target, start: .now, response: 0.35, damping: 1).run { value in
             guard pinch == nil else { return false }
             zoom = value
-            position.scrollTo(y: Self.edge + start.time * scaled - finger)
+            position.scrollTo(y: start.time * scaled - finger)
             return true
         }
     }
@@ -185,7 +185,7 @@ struct TimeGrid: View {
     private var grid: some View {
         ScrollView {
             ZStack(alignment: .topLeading) {
-                ForEach(0...24, id: \.self) { index in
+                ForEach(1...24, id: \.self) { index in
                     Rectangle()
                         .fill(Color.gridLine)
                         .frame(height: Self.line)
@@ -215,8 +215,7 @@ struct TimeGrid: View {
             .frame(height: 24 * scaled, alignment: .top)
             .coordinateSpace(.named(Self.space))
             .gesture(LongPress(enabled: eventStore.opened == nil) { state, point in held(state) { gridHold(at: point) } moved: { trackGrid(point) } })
-            .padding(.top, Self.edge)
-            .padding(.bottom, Self.edge + TabBar.clearance)
+            .padding(.bottom, TabBar.clearance)
         }
         .scrollPosition($position)
         .scrollDisabled(drag != nil && drag?.selected == false || eventStore.opened?.new == true)
@@ -229,14 +228,14 @@ struct TimeGrid: View {
             MagnifyGesture()
                 .onChanged { value in
                     let finger = value.startLocation.y
-                    let start = pinch ?? (zoom, (offset + finger - Self.edge) / scaled)
+                    let start = pinch ?? (zoom, (offset + finger) / scaled)
                     pinch = start
                     zoom = Spring.rubberBand(start.zoom * value.magnification, in: Self.zooms)
-                    position.scrollTo(y: Self.edge + start.time * scaled - finger)
+                    position.scrollTo(y: start.time * scaled - finger)
                 }
                 .onEnded { value in settle(finger: value.startLocation.y) }
         )
-        .onAppear { position.scrollTo(y: Self.edge + Self.opening * scaled) }
+        .onAppear { position.scrollTo(y: Self.opening * scaled) }
         .onChange(of: eventStore.opened?.id) {
             guard let opened = eventStore.opened, opened.reveals else { return }
             let top: CGFloat = GridPage.hours(opened.times.start, in: Calendar.current.startOfDay(for: opened.times.start)) * scaled
@@ -388,7 +387,7 @@ struct TimeGrid: View {
 
     private var carriedPoint: CGPoint? {
         guard let finger = todoStore.finger, onScreen.contains(finger), finger.y < onScreen.maxY - TabBar.height / 2 else { return nil }
-        return CGPoint(x: finger.x - onScreen.minX, y: finger.y - onScreen.minY + offset - Self.edge)
+        return CGPoint(x: finger.x - onScreen.minX, y: finger.y - onScreen.minY + offset)
     }
 
     private func carry() {
@@ -411,7 +410,7 @@ struct TimeGrid: View {
         let top = GridPage.hours(start, in: day), bottom = max(GridPage.hours(end, in: day), top)
         let index = CGFloat(shown.firstIndex(of: day)!)
         todoStore.carried?.slot = CGRect(x: onScreen.minX + gutter + index * column + Self.inset(step),
-                                         y: onScreen.minY + Self.edge - offset + top * scaled + GridPage.gap,
+                                         y: onScreen.minY - offset + top * scaled + GridPage.gap,
                                          width: max(0, inner - 2), height: max((bottom - top) * scaled - 2 * GridPage.gap, GridPage.shortest))
         guard start != todoStore.carried?.start else { return }
         todoStore.carried?.start = start
@@ -473,7 +472,7 @@ struct TimeGrid: View {
     }
 
     private func pull(_ point: CGPoint) -> CGFloat {
-        let seen = point.y - offset + Self.edge
+        let seen = point.y - offset
         let up = min(max(1 - seen / Self.climbZone, 0), 1)
         let covered = todoStore.carried == nil ? 0 : TabBar.height / 2
         let down = min(max(1 - (viewport.height - covered - seen) / Self.climbZone, 0), 1)

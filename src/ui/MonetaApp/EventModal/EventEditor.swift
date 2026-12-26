@@ -10,11 +10,12 @@ struct EventEditor: View {
 
     private enum Pull { case lift, slide }
 
-    static let rise = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.22)
+    static let rise = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.18)
     private static let settle = Animation.spring(duration: 0.35)
     private static let panelSettle = Duration.milliseconds(350)
     private static let side: CGFloat = 8
     private static let titleSize: CGFloat = 22
+    private static let shortest: CGFloat = 420
 
     let opened: EventStore.Opened
     private let rules: [String]
@@ -111,9 +112,7 @@ struct EventEditor: View {
             withAnimation(reduceMotion ? .easeOut(duration: 0.25) : Self.rise) { shown = true }
         }
         .task {
-            guard opened.new else { return }
-            try? await Task.sleep(for: .milliseconds(60))
-            focus = .title
+            if opened.new { focus = .title }
         }
         .onChange(of: form.title) { _, title in eventStore.sketch?.title = title }
         .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }
@@ -124,7 +123,7 @@ struct EventEditor: View {
         .hotReload()
     }
 
-    private var entrance: CGFloat { shown || reduceMotion || drag.width < 0 ? 0 : space.height + 60 }
+    private var entrance: CGFloat { shown || reduceMotion || drag.width < 0 ? 0 : max(height, Self.shortest) + lift + 20 }
     private var lift: CGFloat { keyboard > 0 ? keyboard + Self.side : 6 }
     private var room: CGFloat { space.height > 0 ? space.height - lift - Self.side : .infinity }
     private var guestRoom: CGFloat { max(132, room - headerHeight - closedRowsHeight - actionsHeight) }
