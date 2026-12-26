@@ -92,7 +92,7 @@ struct EventEditor: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Dim(shown: shown, hole: opened.new) {
+            Dim(shown: shown, hole: opened.new && !opened.reveals) {
                 guestQuery = ""
                 close(save: !opened.new)
             }

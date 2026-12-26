@@ -149,7 +149,6 @@ import os
     var homeTone: Tone { Tone(hex: home?.backgroundColor) }
 
     func draft(at start: Date) -> Bool {
-        sketchFrame = nil
         sketch = Sketch(start: start, end: start + 3600, allDay: false, tone: homeTone)
         guard draft() else {
             sketch = nil
