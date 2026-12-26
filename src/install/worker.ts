@@ -75,7 +75,7 @@ const page = (build: Build, base: string) => `<!doctype html>
   const time = document.querySelector("time");
   time.textContent = new Date(time.dateTime).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit", month: "short", day: "numeric" });
   document.querySelector("a").addEventListener("click", () => {
-    document.querySelector("#status").textContent = "Tap Install in the alert, then go to your Home Screen.";
+    document.querySelector("#status").textContent = "Then check your Home Screen.";
   });
 </script>
 </html>`;
