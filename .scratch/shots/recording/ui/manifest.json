@@ -1,0 +1,26 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
+        "deviceName" : "iPhone 18 Pro",
+        "exportedFileName" : "A7AD7160-BF95-4DDF-9FB3-4331930D1A14.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "menu-event_0_6CA33D01-0EAB-4660-ACBD-7A32DD77E335.png",
+        "timestamp" : 1798251915.978
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
+        "deviceName" : "iPhone 18 Pro",
+        "exportedFileName" : "044B63EE-7E0D-48F5-9AD7-A0D2231C28CA.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "menu-to-do_0_BEA7910E-281B-4FDF-9F05-FB375362F759.png",
+        "timestamp" : 1798251885.643
+      }
+    ],
+    "testIdentifier" : "BarUITests/testRecording()",
+    "testIdentifierURL" : "test://com.apple.xcode/Moneta/BarUITests/BarUITests/testRecording"
+  }
+]
