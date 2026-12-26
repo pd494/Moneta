@@ -6,12 +6,12 @@ struct TabBar: View {
     nonisolated static let grabber: CGFloat = 16
     private static let tab: CGFloat = 122
     private static let flick: CGFloat = 0.14
-    private static let drift: CGFloat = 0.06
     private static let edge: CGFloat = 90
 
     let panes: Panes
     let travel: CGFloat
     let newEvent: () -> Void
+    @State private var choosing = false
     @GestureState private var pulling = false
     @State private var drag: (page: CGFloat, split: CGFloat, sideways: Bool)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -25,6 +25,10 @@ struct TabBar: View {
                 }
                 .frame(height: Self.height)
                 .background(alignment: .leading) { selection }
+                .opacity(choosing ? 0 : 1)
+                .allowsHitTesting(!choosing)
+                .accessibilityHidden(choosing)
+                .overlay { if choosing { choices } }
                 .glassEffect(.regular.interactive(), in: .capsule)
                 add
             }
@@ -38,6 +42,7 @@ struct TabBar: View {
                 .offset(y: -1.75 * Self.grabber)
                 .accessibilityHidden(true)
         }
+        .animation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0.2), value: choosing)
         .highPriorityGesture(pull)
         .onChange(of: pulling) { _, pulling in
             if !pulling { Task { settle(velocity: .zero) } }
@@ -65,6 +70,29 @@ struct TabBar: View {
         .accessibilityAction(named: panes.isSplit ? "Close the split" : "Show both") { panes.toggleSplit() }
     }
 
+    private var choices: some View {
+        HStack(spacing: 0) {
+            choice("New event", "calendar", pick: newEvent)
+            choice("New to-do", "checkmark.circle") { panes.adding = true }
+        }
+    }
+
+    private func choice(_ title: String, _ symbol: String, pick: @escaping () -> Void) -> some View {
+        Button {
+            choosing = false
+            pick()
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
+                Text(title).font(.allo(14.5, weight: 600))
+            }
+            .foregroundStyle(Color.cardInk)
+            .frame(width: Self.tab, height: Self.height)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
     private var selection: some View {
         let split = panes.opened
         return Capsule()
@@ -75,26 +103,27 @@ struct TabBar: View {
     }
 
     private var add: some View {
-        Menu {
-            Button("Event", systemImage: "calendar", action: newEvent)
-            Button("To-do", systemImage: "checkmark.circle") { panes.adding = true }
-        } label: {
+        Button { choosing.toggle() } label: {
             Image(systemName: "plus")
                 .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(Color.cardInk)
+                .rotationEffect(.degrees(choosing ? 45 : 0))
                 .frame(width: Self.height, height: Self.height)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel("New")
+        .accessibilityLabel(choosing ? "Cancel" : "New")
     }
 
     private var pull: some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .updating($pulling) { _, pulling, _ in pulling = true }
             .onChanged { value in
-                if drag == nil { panes.begin() }
+                if drag == nil {
+                    panes.begin()
+                    choosing = false
+                }
                 let sideways = panes.split <= 0 && abs(value.translation.width) > abs(value.translation.height)
                 let start = drag ?? (panes.page, panes.split, sideways)
                 drag = start
@@ -117,7 +146,7 @@ struct TabBar: View {
             if start.sideways {
                 panes.page = panes.page + velocity.width / Self.tab * Self.flick > 0.5 ? 1 : 0
             } else {
-                panes.release(at: panes.split - velocity.height / travel * Self.drift, edge: Self.edge / travel)
+                panes.release(toward: panes.split - velocity.height / travel * Self.flick, edge: Self.edge / travel)
             }
         }
     }

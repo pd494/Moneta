@@ -36,10 +36,10 @@ import SwiftUI
         fill = 0
     }
 
-    func release(at aim: CGFloat, edge: CGFloat) {
+    func release(toward aim: CGFloat, edge: CGFloat) {
         isSplit = aim >= edge && aim <= 1 - edge
         if isSplit {
-            split = aim
+            split = min(max(split, edge), 1 - edge)
         } else if aim < edge {
             split = 0
         } else {
