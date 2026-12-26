@@ -5,19 +5,19 @@
         "configurationName" : "Test Scheme Action",
         "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
         "deviceName" : "iPhone 18 Pro",
-        "exportedFileName" : "A7AD7160-BF95-4DDF-9FB3-4331930D1A14.png",
+        "exportedFileName" : "76AC728A-D905-413F-BEBC-6C80C421D20D.png",
         "isAssociatedWithFailure" : false,
-        "suggestedHumanReadableName" : "menu-event_0_6CA33D01-0EAB-4660-ACBD-7A32DD77E335.png",
-        "timestamp" : 1798251915.978
+        "suggestedHumanReadableName" : "menu-event_0_79A5359D-39DA-4C53-B841-226751B7ECF6.png",
+        "timestamp" : 1798253365.232
       },
       {
         "configurationName" : "Test Scheme Action",
         "deviceId" : "F852F897-E237-4900-A00E-504F5C61EED1",
         "deviceName" : "iPhone 18 Pro",
-        "exportedFileName" : "044B63EE-7E0D-48F5-9AD7-A0D2231C28CA.png",
+        "exportedFileName" : "99B86323-E492-469C-BD5B-A14D271177F3.png",
         "isAssociatedWithFailure" : false,
-        "suggestedHumanReadableName" : "menu-to-do_0_BEA7910E-281B-4FDF-9F05-FB375362F759.png",
-        "timestamp" : 1798251885.643
+        "suggestedHumanReadableName" : "menu-to-do_0_70C19E47-DEE1-48BD-A9BA-4412A2A2DE56.png",
+        "timestamp" : 1798253351.365
       }
     ],
     "testIdentifier" : "BarUITests/testRecording()",
