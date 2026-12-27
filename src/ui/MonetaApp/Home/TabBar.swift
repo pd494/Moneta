@@ -1,126 +1,113 @@
 import SwiftUI
 
 struct TabBar: View {
-    nonisolated static let height: CGFloat = 56
-    nonisolated static let clearance: CGFloat = 104
+    nonisolated static let height: CGFloat = 62
+    nonisolated static let clearance: CGFloat = 110
     nonisolated static let grabber: CGFloat = 16
-    private static let tab: CGFloat = 122
-    private static let choice: CGFloat = 134
-    private static let face: CGFloat = 54
+    private static let bar = (rest: CGSize(width: 188, height: height), split: CGSize(width: 92, height: 40))
+    private static let choices = (rest: CGFloat(260), split: CGFloat(216))
+    private static let gap: CGFloat = 8
     private static let flick: CGFloat = 0.14
     private static let edge: CGFloat = 90
+    private static let notches: CGFloat = 12
 
     let panes: Panes
     let travel: CGFloat
     let newEvent: () -> Void
     @State private var choosing = false
-    @GestureState private var pulling = false
-    @State private var drag: (page: CGFloat, split: CGFloat, sideways: Bool)?
+    @State private var start: CGFloat?
+    @State private var notch = 0
+    @State private var closing = false
+    @State private var day = Calendar.current.component(.day, from: .now)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var tab: CGFloat { Self.tab - (Self.tab - Self.face) * panes.opened }
+    private var size: CGSize {
+        CGSize(width: shrink(Self.bar.rest.width, Self.bar.split.width), height: shrink(Self.bar.rest.height, Self.bar.split.height))
+    }
 
     var body: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 12) {
-                HStack(spacing: 0) {
-                    button(.calendar, "Calendar")
-                    button(.todos, "To-dos")
-                }
-                .background(alignment: .leading) { selection }
-                .frame(width: choosing ? 2 * Self.choice : nil, height: Self.height)
+        let size = size
+        let choices = shrink(Self.choices.rest, Self.choices.split)
+        ZStack {
+            handle.offset(y: -size.height / 2 - 8.5)
+            GlassTabs(panes: panes, day: day, enabled: start == nil && !choosing)
+                .frame(width: size.width, height: size.height)
                 .opacity(choosing ? 0 : 1)
-                .allowsHitTesting(!choosing)
                 .accessibilityHidden(choosing)
-                .overlay { if choosing { choices } }
-                .glassEffect(.regular.interactive(), in: .capsule)
-                add
+            GlassEffectContainer(spacing: Self.gap / 2) {
+                ZStack {
+                    if choosing {
+                        choice.frame(width: choices, height: size.height)
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                            .offset(x: (size.width - choices) / 2)
+                    }
+                    add.offset(x: (size.width + size.height) / 2 + Self.gap)
+                }
             }
         }
-        .overlay(alignment: .top) {
-            Capsule()
-                .fill(Color.cardInk.opacity(0.25))
-                .frame(width: 36, height: 5)
-                .frame(width: 120, height: 2 * Self.grabber)
-                .contentShape(.rect)
-                .offset(y: -1.75 * Self.grabber)
-                .accessibilityHidden(true)
-        }
-        .animation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0.2), value: choosing)
-        .highPriorityGesture(pull)
-        .onChange(of: pulling) { _, pulling in
-            if !pulling { Task { settle(velocity: .zero) } }
-        }
+        .frame(width: 2 * Self.choices.rest - Self.bar.rest.width, height: size.height)
+        .animation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0.1), value: choosing)
+        .gesture(Pull(changed: pull))
         .sensoryFeedback(.selection, trigger: panes.tab)
+        .sensoryFeedback(.selection, trigger: notch)
+        .sensoryFeedback(.impact(weight: .medium), trigger: closing) { _, _ in start != nil }
         .sensoryFeedback(.impact(weight: .light), trigger: panes.isSplit)
+        .task {
+            for await _ in NotificationCenter.default.notifications(named: .NSCalendarDayChanged) {
+                day = Calendar.current.component(.day, from: .now)
+            }
+        }
         .hotReload()
     }
 
-    private func button(_ tab: Panes.Tab, _ title: String) -> some View {
-        let shown = panes.shows(tab)
-        return Button { panes.go(to: tab) } label: {
-            HStack(spacing: 0) {
-                TabFace(tab: tab, awake: shown)
-                Squeeze(amount: panes.opened) {
-                    Text(title)
-                        .font(.allo(14.5, weight: 600))
-                        .foregroundStyle(shown ? Color.violet : .cardInk)
-                        .animation(.easeOut(duration: 0.15), value: shown)
-                        .fixedSize()
-                        .padding(.leading, 7)
-                }
-                .opacity(1 - panes.opened)
-            }
-            .frame(width: self.tab, height: Self.height)
+    private func shrink(_ rest: CGFloat, _ split: CGFloat) -> CGFloat { rest + (split - rest) * panes.opened }
+
+    private var handle: some View {
+        Capsule()
+            .fill(Color.cardInk.opacity(0.25))
+            .frame(width: 36, height: 5)
+            .frame(width: 120, height: 2 * Self.grabber)
             .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(shown ? .isSelected : [])
-        .accessibilityAction(named: panes.isSplit ? "Close the split" : "Show both") { panes.toggleSplit() }
+            .accessibilityElement()
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(panes.isSplit ? "Close the split" : "Show both")
+            .accessibilityAction { panes.toggleSplit() }
     }
 
-    private var choices: some View {
+    private var choice: some View {
         HStack(spacing: 0) {
-            choice("New event", "calendar", pick: newEvent)
+            option("New event", .calendar, pick: newEvent)
             Color.cardInk.opacity(0.12).frame(width: 1, height: 22)
-            choice("New to-do", "checkmark.circle") { panes.adding = true }
+            option("New to-do", .todos) { panes.adding = true }
         }
     }
 
-    private func choice(_ title: String, _ symbol: String, pick: @escaping () -> Void) -> some View {
+    private func option(_ title: String, _ tab: Panes.Tab, pick: @escaping () -> Void) -> some View {
         Button {
             choosing = false
             pick()
         } label: {
-            HStack(spacing: 7) {
-                Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
-                Text(title).font(.allo(14, weight: 600)).fixedSize()
+            HStack(spacing: 6) {
+                Image(uiImage: TabIcon.image(tab, on: true, day: day))
+                    .resizable()
+                    .frame(width: shrink(24, 20), height: shrink(25.7, 21.4))
+                    .accessibilityHidden(true)
+                Text(title).font(.allo(shrink(15, 13), weight: 600)).fixedSize()
             }
             .foregroundStyle(Color.cardInk)
-            .frame(maxWidth: .infinity)
-            .frame(height: Self.height)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-    }
-
-    private var selection: some View {
-        let split = panes.opened
-        return Capsule()
-            .fill(Color.cardInk.opacity(0.07))
-            .frame(width: tab * (1 + split) - 8)
-            .padding(4)
-            .offset(x: (panes.page + (1 - 2 * panes.page) * panes.fill) * tab * (1 - split))
     }
 
     private var add: some View {
         Button { choosing.toggle() } label: {
             Image(systemName: "plus")
-                .font(.system(size: 19, weight: .semibold))
+                .font(.system(size: shrink(21, 16), weight: .semibold))
                 .foregroundStyle(Color.cardInk)
                 .rotationEffect(.degrees(choosing ? 45 : 0))
-                .frame(width: Self.height, height: Self.height)
+                .frame(width: size.height, height: size.height)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
@@ -128,56 +115,52 @@ struct TabBar: View {
         .accessibilityLabel(choosing ? "Cancel" : "New")
     }
 
-    private var pull: some Gesture {
-        DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .updating($pulling) { _, pulling, _ in pulling = true }
-            .onChanged { value in
-                if drag == nil {
-                    panes.begin()
-                    choosing = false
-                }
-                let sideways = panes.split <= 0 && abs(value.translation.width) > abs(value.translation.height)
-                let start = drag ?? (panes.page, panes.split, sideways)
-                drag = start
-                withTransaction(\.tracksVelocity, true) {
-                    if start.sideways {
-                        panes.page = min(max(start.page + value.translation.width / Self.tab, 0), 1)
-                    } else {
-                        let split = start.split - value.translation.height / travel
-                        panes.split = split > 1 ? 1 + (split - 1) * 0.25 : max(split, 0)
-                    }
-                }
-            }
-            .onEnded { settle(velocity: $0.velocity) }
-    }
-
-    private func settle(velocity: CGSize) {
-        guard let start = drag else { return }
-        drag = nil
-        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : Panes.settle) {
-            if start.sideways {
-                panes.page = panes.page + velocity.width / Self.tab * Self.flick > 0.5 ? 1 : 0
-            } else {
-                panes.release(toward: panes.split - velocity.height / travel * Self.flick, edge: Self.edge / travel)
+    private func pull(_ state: UIGestureRecognizer.State, moved: CGFloat, speed: CGFloat) {
+        switch state {
+        case .began:
+            panes.begin()
+            choosing = false
+            start = panes.split
+            closing = panes.split < Panes.lowest
+        case .changed:
+            guard let start else { return }
+            let split = start - moved / travel
+            withTransaction(\.tracksVelocity, true) { panes.split = split > 1 ? 1 + (split - 1) * 0.25 : max(split, 0) }
+            notch = Int(panes.split * Self.notches)
+            closing = panes.split < Panes.lowest
+        default:
+            guard start != nil else { return }
+            start = nil
+            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : Panes.settle) {
+                panes.release(toward: panes.split - speed / travel * Self.flick, edge: Self.edge / travel)
             }
         }
     }
 }
 
-private struct Squeeze: Layout {
-    var amount: CGFloat
+private struct Pull: UIGestureRecognizerRepresentable {
+    let changed: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
 
-    var animatableData: CGFloat {
-        get { amount }
-        set { amount = newValue }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Upright { Upright() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let size = subviews[0].sizeThatFits(.unspecified)
-        return CGSize(width: size.width * (1 - amount), height: size.height)
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        changed(recognizer.state, recognizer.translation(in: nil).y, recognizer.velocity(in: nil).y)
+    }
+}
+
+private final class Upright: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+        let velocity = pan.velocity(in: nil)
+        return abs(velocity.y) > abs(velocity.x)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews[0].place(at: bounds.origin, proposal: .unspecified)
-    }
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 }

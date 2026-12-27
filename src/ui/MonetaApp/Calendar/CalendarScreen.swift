@@ -33,7 +33,7 @@ struct CalendarScreen: View {
                     .background(Color.canvas)
                     .clipShape(rounded(.calendar, corner))
                     .modifier(Away(hidden: panes.isAway(.calendar)))
-                TodoList(panes: panes, top: insets.top)
+                TodoList(panes: panes, top: insets.top, mode: $mode)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .background(Color.canvas)
                     .clipShape(rounded(.todos, corner))
@@ -42,6 +42,9 @@ struct CalendarScreen: View {
             }
             .background(Color.violet)
             .ignoresSafeArea()
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                followKeyboard(note, height: height, insets: insets)
+            }
         }
         .overlay { CarriedTodo() }
         .task(id: phase) { if phase == .active { await eventStore.load() } }
@@ -54,15 +57,6 @@ struct CalendarScreen: View {
             }
         }
         .ignoresSafeArea(.keyboard)
-        .overlay(alignment: .bottom) {
-            Group {
-                if panes.adding { NewTodo(panes: panes) }
-                if panes.naming { NewCategory(panes: panes) }
-            }
-            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-        }
-        .animation(.spring(duration: 0.3), value: panes.adding)
-        .animation(.spring(duration: 0.3), value: panes.naming)
         .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { (panes.adding, panes.naming) = (false, false) } }
         .overlay {
             if let opened = eventStore.opened {
@@ -73,7 +67,7 @@ struct CalendarScreen: View {
         .scopeQuestion()
         .overlay(alignment: .bottom) { failure }
         .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
-        .onChange(of: visible) { old, _ in
+        .onChange(of: mode) { old, _ in
             if old == .month, !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) {
                 selected = Calendar.current.dateInterval(of: .month, for: shown)!.start
             }
@@ -95,14 +89,14 @@ struct CalendarScreen: View {
         VStack(spacing: 0) {
             header
             Group {
-                switch visible {
+                switch mode {
                 case .day: DayView(selected: $selected)
                 case .week: WeekView(selected: $selected)
                 case .month: MonthView(selected: selected, shown: $shown) { open($0) }
                 }
             }
             .id(eventStore.drawn.zone)
-            .animation(.easeOut(duration: 0.2), value: visible)
+            .animation(.easeOut(duration: 0.2), value: mode)
             .keyframeAnimator(initialValue: 1.0, trigger: jumps) { $0.opacity($1) } keyframes: { _ in
                 MoveKeyframe(0)
                 LinearKeyframe(1, duration: 0.15, timingCurve: .easeOut)
@@ -128,6 +122,19 @@ struct CalendarScreen: View {
         }
     }
 
+    private func followKeyboard(_ note: Notification, height: CGFloat, insets: EdgeInsets) {
+        guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+        let keyboard = max(0, height - end.minY)
+        withAnimation(.timingCurve(0.38, 0.7, 0.125, 1, duration: duration)) {
+            if keyboard > 0, panes.adding {
+                panes.lift(to: PaneLayout.split(showing: keyboard + TodoList.typingHeight, of: height, insets: insets))
+            } else {
+                panes.lower()
+            }
+        }
+    }
+
     private func open(_ day: Date) {
         selected = Calendar.current.startOfDay(for: day)
         shown = day
@@ -137,7 +144,7 @@ struct CalendarScreen: View {
     private func newEvent() {
         let calendar = Calendar.current
         var day = selected
-        if visible == .month, !calendar.isDate(selected, equalTo: shown, toGranularity: .month) {
+        if mode == .month, !calendar.isDate(selected, equalTo: shown, toGranularity: .month) {
             day = calendar.dateInterval(of: .month, for: shown)!.start
         }
         let start = calendar.isDateInToday(day)
@@ -153,10 +160,8 @@ struct CalendarScreen: View {
                                       bottomTrailingRadius: upper ? corner : 0, topTrailingRadius: upper ? 0 : corner, style: .continuous)
     }
 
-    private var visible: CalendarMode { panes.isSplit && mode == .month ? .day : mode }
-
     private var header: some View {
-        let title = visible == .month ? shown : selected
+        let title = mode == .month ? shown : selected
         return HStack(spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(title.formatted(.dateTime.month(.wide)))
@@ -176,9 +181,9 @@ struct CalendarScreen: View {
             Spacer()
             Button("Today") {
                 let today = Calendar.current.startOfDay(for: .now)
-                let pages = abs(selected.timeIntervalSince(today)) / 86400 / (visible == .day ? 1 : 7)
-                withAnimation(visible != .month && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = today }
-                if visible != .month && pages >= 3 { jumps += 1 }
+                let pages = abs(selected.timeIntervalSince(today)) / 86400 / (mode == .day ? 1 : 7)
+                withAnimation(mode != .month && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = today }
+                if mode != .month && pages >= 3 { jumps += 1 }
                 shown = .now
             }
             .font(.allo(14, weight: 600))
@@ -190,8 +195,8 @@ struct CalendarScreen: View {
             .contentShape(.capsule)
             .buttonStyle(PressStyle())
             Menu {
-                Picker("View", selection: Binding { visible } set: { mode = $0 }) {
-                    ForEach(CalendarMode.allCases.filter { !panes.isSplit || $0 != .month }, id: \.self) { Text($0.rawValue) }
+                Picker("View", selection: $mode) {
+                    ForEach(CalendarMode.allCases, id: \.self) { Text($0.rawValue) }
                 }
                 if !eventStore.loaded.calendars.isEmpty {
                     Menu("Calendars", systemImage: "calendar") {
@@ -203,7 +208,7 @@ struct CalendarScreen: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Text(visible.rawValue)
+                    Text(mode.rawValue)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 10, weight: .bold))
                 }

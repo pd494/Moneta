@@ -2,18 +2,33 @@ import Moneta
 import SwiftUI
 
 struct TodoList: View {
-    private static let side: CGFloat = 20
-    private static let box: CGFloat = 20
-    private static let row: CGFloat = 50
+    static let side: CGFloat = 16
+    static let box: CGFloat = 20
+    static let row: CGFloat = 50
+    static let typingHeight = Panes.underBar + splitHeader + 3 * row
+    private static let header: CGFloat = 44
+    private static let splitHeader: CGFloat = 32
+    private static let title: CGFloat = 24
+    private static let splitTitle: CGFloat = 17
+    private static let flick: CGFloat = 0.2
+    private static let flickSpeed: CGFloat = 400
 
     let panes: Panes
     let top: CGFloat
+    @Binding var mode: CalendarMode
+    @State private var previousMode: CalendarMode?
+    @State private var width: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            CategoryTabs(panes: panes)
+            Collapse(amount: panes.opened) { CategoryTabs(panes: panes) }
+                .clipped()
+                .opacity(1 - panes.opened)
+                .allowsHitTesting(panes.opened < 0.5)
+                .accessibilityHidden(panes.opened > 0.5)
+            BlankTodo(panes: panes)
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(todoStore.shown, content: row)
@@ -21,13 +36,17 @@ struct TodoList: View {
                 .padding(.bottom, TabBar.clearance)
             }
             .scrollDisabled(todoStore.carried != nil)
+            .scrollDismissesKeyboard(.interactively)
             .id(todoStore.category.id)
             .overlay {
                 if todoStore.shown.isEmpty {
                     empty
                 }
             }
+            .gesture(Swipe(begins: { !panes.isSplit && panes.tab == .todos && todoStore.carried == nil }) { swipe($0, moved: $1, speed: $2) })
         }
+        .animation(.easeOut(duration: 0.2), value: panes.adding)
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
         .sensoryFeedback(.impact(weight: .medium), trigger: todoStore.carried != nil) { _, carrying in carrying }
         .sensoryFeedback(.selection, trigger: todoStore.carried?.start)
         .hotReload()
@@ -38,7 +57,7 @@ struct TodoList: View {
         case .loading:
             EmptyView()
         case .loaded:
-            Text(todoStore.category.list == nil ? "No to-dos yet. Tap + to add one." : "Hold a to-do and drop it on \(todoStore.category.name), or tap +.")
+            Text(todoStore.category.list == nil || panes.isSplit ? "No to-dos yet." : "Hold a to-do and drop it on \(todoStore.category.name), or add one above.")
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 40)
                 .font(.row)
@@ -53,18 +72,48 @@ struct TodoList: View {
     }
 
     private var header: some View {
-        HStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("To-dos").foregroundStyle(Color.cardInk)
-                Text(todoStore.open(in: .all), format: .number).foregroundStyle(Color.hint)
-            }
-            .font(.allo(24, weight: 700))
-            Spacer()
+        let split = panes.opened > 0.5
+        let category = split ? todoStore.category : .all
+        let title = category.id == Category.all.id ? "To-dos" : category.name
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(title).foregroundStyle(Color.cardInk)
+            Text(todoStore.open(in: category), format: .number).foregroundStyle(Color.hint)
         }
-        .frame(height: 44)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 1)
+        .font(.allo(Self.title, weight: 700))
+        .lineLimit(1)
+        .contentTransition(.opacity)
+        .animation(.easeOut(duration: 0.15), value: title)
+        .scaleEffect(1 - (1 - Self.splitTitle / Self.title) * panes.opened, anchor: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: Self.header - (Self.header - Self.splitHeader) * panes.opened)
+        .padding(.horizontal, Self.side)
+        .padding(.vertical, 1 - panes.opened)
         .padding(.top, panes.inset(.todos, top: top))
+    }
+
+    private func swipe(_ state: UIGestureRecognizer.State, moved: CGFloat, speed: CGFloat) {
+        switch state {
+        case .began:
+            panes.begin()
+            previousMode = previousMode ?? mode
+            mode = .month
+        case .changed:
+            withTransaction(\.tracksVelocity, true) { panes.page = min(max(1 - moved / width, 0), 1) }
+        case .ended:
+            let flicked = panes.page == 1 && speed < -Self.flickSpeed
+            land(on: flicked || panes.page - speed / width * Self.flick < 0.5 ? .calendar : .todos)
+        default:
+            land(on: .todos)
+        }
+    }
+
+    private func land(on tab: Panes.Tab) {
+        if tab == .calendar { previousMode = nil }
+        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : Panes.settle) { panes.page = tab.rawValue } completion: {
+            guard panes.page == 1, let previousMode else { return }
+            mode = previousMode
+            self.previousMode = nil
+        }
     }
 
     private func row(_ todo: Todo) -> some View {
@@ -122,11 +171,13 @@ struct TodoList: View {
     private func carry(_ todo: Todo, _ state: UIGestureRecognizer.State, to point: CGPoint) {
         switch state {
         case .began:
+            panes.adding = false
             eventStore.sketch = nil
+            if todoStore.dropped != nil { (eventStore.lifted, todoStore.dropped) = (nil, nil) }
             todoStore.finger = point
-            withAnimation(.spring(duration: 0.3, bounce: 0.4)) { todoStore.carried = TodoStore.Carried(todo: todo, origin: point) }
+            withAnimation(.easeOut(duration: 0.15)) { todoStore.carried = TodoStore.Carried(todo: todo, origin: point) }
         case .changed:
-            let category = todoStore.category(at: point, for: todo)
+            let category = panes.isSplit ? nil : todoStore.category(at: point, for: todo)
             if category != todoStore.carried?.category { todoStore.carried?.category = category }
             todoStore.finger = point
         case .ended:
@@ -141,17 +192,76 @@ struct TodoList: View {
         guard let carried = todoStore.carried, let finger = todoStore.finger else { return }
         todoStore.carried = nil
         let todo = carried.todo
-        let (place, frame): (TodoStore.Dropped.Place, CGRect)
         if let start = carried.start {
             let event = CalendarEvent(id: todo.id, title: todo.title, start: start, end: start + eventStore.length(of: todo), tone: eventStore.homeTone)
-            (place, frame) = (.slot(event), carried.slot)
             eventStore.block(todo, at: start)
-        } else if let category = carried.category {
+            if let landing = eventStore.sketch?.landing {
+                todoStore.dropped = TodoStore.Dropped(id: carried.id, todo: todo, finger: finger, place: .slot(event), frame: carried.slot,
+                                                      clip: carried.clip, monthly: carried.monthly, landing: landing)
+                return
+            }
+        }
+        let (place, frame): (TodoStore.Dropped.Place, CGRect)
+        if let category = carried.category {
             (place, frame) = (.category, todoStore.tabs[category] ?? .zero)
             todoStore.move(todo, to: category)
         } else {
             (place, frame) = (.home, CGRect(origin: carried.origin, size: .zero))
         }
-        if !reduceMotion { todoStore.dropped = TodoStore.Dropped(todo: todo, finger: finger, place: place, frame: frame) }
+        if !reduceMotion { todoStore.dropped = TodoStore.Dropped(id: carried.id, todo: todo, finger: finger, place: place, frame: frame, landed: true) }
+    }
+}
+
+private struct Swipe: UIGestureRecognizerRepresentable {
+    let begins: () -> Bool
+    let changed: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Sideways { Sideways(begins: begins) }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.begins = begins
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        changed(recognizer.state, recognizer.translation(in: nil).x, recognizer.velocity(in: nil).x)
+    }
+}
+
+private final class Sideways: NSObject, UIGestureRecognizerDelegate {
+    var begins: () -> Bool
+
+    init(begins: @escaping () -> Bool) {
+        self.begins = begins
+    }
+
+    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+        let velocity = pan.velocity(in: nil)
+        return begins() && abs(velocity.x) > 1.5 * abs(velocity.y)
+    }
+}
+
+private struct Collapse: Layout {
+    var amount: CGFloat
+
+    var animatableData: CGFloat {
+        get { amount }
+        set { amount = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: size.width, height: size.height * (1 - amount))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }

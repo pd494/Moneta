@@ -20,7 +20,7 @@ struct MonthView: View {
             .font(.allo(11, weight: 600))
             .padding(.bottom, 6)
             .overlay(alignment: .bottom) { Color.gridLine.frame(height: 1) }
-            MonthGrid(selected: selected, shown: $shown, editing: eventStore.opened != nil, open: open)
+            MonthGrid(selected: selected, shown: $shown, editing: eventStore.opened != nil, finger: todoStore.finger, dropped: todoStore.dropped?.id, open: open)
                 .ignoresSafeArea(edges: .bottom)
         }
         .hotReload()
@@ -31,6 +31,8 @@ private struct MonthGrid: UIViewRepresentable {
     let selected: Date
     @Binding var shown: Date
     let editing: Bool
+    let finger: CGPoint?
+    let dropped: UUID?
     let open: (Date) -> Void
 
     func makeCoordinator() -> WeekScroller { WeekScroller() }
@@ -82,6 +84,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     private static let weeksShown: CGFloat = 4
     private static let edge: CGFloat = 56
     private static let scrollFastest: CGFloat = 480
+    private static let hour = 9
     private static let ghostShadow = (opacity: Float(0.18), radius: 10.0, y: 6.0)
 
     private struct Making {
@@ -125,6 +128,10 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     private var spare: [WeekRow] = []
     private var carry: Carry?
     private var making: Making?
+    private var compact = false
+    private var aimed: CGPoint?
+    private var covered: MonthPill?
+    private let spotlight = UIView()
     private var autoscroll: CADisplayLink?
     private let ticks = UISelectionFeedbackGenerator()
     private let thump = UIImpactFeedbackGenerator(style: .medium)
@@ -142,12 +149,18 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
         hold.minimumPressDuration = LongPress.press
         addGestureRecognizer(hold)
+        spotlight.alpha = 0
+        spotlight.isUserInteractionEnabled = false
+        spotlight.layer.cornerRadius = 8
+        spotlight.layer.cornerCurve = .continuous
+        addSubview(spotlight)
     }
 
     required init?(coder: NSCoder) { nil }
 
-    private var zooms: ClosedRange<CGFloat> { min(1, bounds.width * Self.compactRow / expanded)...1 }
-    private var expanded: CGFloat { full.height / Self.weeksShown }
+    private var shortest: CGFloat { full.width * Self.compactRow }
+    private var zooms: ClosedRange<CGFloat> { min(1, shortest / expanded)...1 }
+    private var expanded: CGFloat { max(full.height / Self.weeksShown, shortest) }
     private var months: MonthRows { MonthRows(height: expanded * zoom) }
     private var column: CGFloat { bounds.width / 7 }
 
@@ -156,6 +169,12 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         let now = (parent.selected, parent.shown)
         defer { seen = now }
         landed(eventStore.drawn.version)
+        if parent.dropped == nil { uncover() }
+        if todoStore.dropped?.ready(at: eventStore.drawn.version) == true { Task { [weak self] in self?.receive() } }
+        if parent.finger != aimed {
+            aimed = parent.finger
+            Task { [weak self] in self?.aim() }
+        }
         if !parent.editing, making?.editing == true { endMaking() }
         guard let seen, placed else { return }
         if now.0 != seen.selected { reveal(now.0) }
@@ -191,10 +210,10 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     }
 
     private func fit() {
-        let fitted = CGSize(width: bounds.width, height: full.width == bounds.width ? max(full.height, bounds.height) : bounds.height)
-        guard fitted != full else { return }
+        guard bounds.size != full else { return }
         let row = placed ? contentOffset.y / months.height : 0
-        full = fitted
+        full = bounds.size
+        if !pinching { zoom = compact ? zooms.lowerBound : 1 }
         guard placed else { return }
         contentSize = CGSize(width: bounds.width, height: months.total)
         contentOffset.y = row * months.height
@@ -306,7 +325,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     }
 
     private func edgeScroll(near point: CGPoint) {
-        let near = point.y - contentOffset.y < Self.edge || contentOffset.y + bounds.height - point.y < Self.edge
+        let near = point.y - contentOffset.y < Self.edge || contentOffset.y + bounds.height - underBar - point.y < Self.edge
         if near, autoscroll == nil {
             let link = CADisplayLink(target: self, selector: #selector(scrollStep(_:)))
             link.add(to: .main, forMode: .common)
@@ -317,19 +336,89 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     }
 
     @objc private func scrollStep(_ link: CADisplayLink) {
-        guard let finger = carry?.finger ?? making?.finger else { return stopScrolling() }
+        guard let finger = todoFinger ?? carry?.finger ?? making?.finger else { return stopScrolling() }
         let up = min(max(1 - (finger.y - contentOffset.y) / Self.edge, 0), 1)
-        let down = min(max(1 - (contentOffset.y + bounds.height - finger.y) / Self.edge, 0), 1)
+        let down = min(max(1 - (contentOffset.y + bounds.height - underBar - finger.y) / Self.edge, 0), 1)
         let frame = link.targetTimestamp - link.timestamp
         let y = min(max(contentOffset.y + (down * down - up * up) * Self.scrollFastest * frame, 0), contentSize.height - bounds.height)
         let moved = y - contentOffset.y
         contentOffset.y = y
+        if todoStore.carried != nil { return aim() }
         if making != nil { extend(to: CGPoint(x: finger.x, y: finger.y + moved)) } else { carryTo(CGPoint(x: finger.x, y: finger.y + moved)) }
     }
 
     private func stopScrolling() {
         autoscroll?.invalidate()
         autoscroll = nil
+    }
+
+    private var underBar: CGFloat { todoStore.carried == nil ? 0 : TabBar.height / 2 }
+
+    private var todoFinger: CGPoint? {
+        guard todoStore.carried != nil, let finger = todoStore.finger else { return nil }
+        return convert(finger, from: nil)
+    }
+
+    private func aim() {
+        guard let todo = todoStore.carried?.todo, eventStore.opened == nil, placed, let finger = todoFinger,
+              bounds.contains(finger), finger.y < bounds.maxY - underBar else { return leave() }
+        let week = months.week(at: finger.y)
+        let index = min(max(Int(finger.x / column), 0), 6)
+        let cell = CGRect(x: column * CGFloat(index), y: months.top(of: week), width: column, height: months.height)
+        todoStore.carried?.slot = convert(CGRect(x: cell.minX + WeekRow.inset, y: cell.minY + WeekRow.header,
+                                                 width: column - 2 * WeekRow.inset, height: WeekRow.bar), to: nil)
+        todoStore.carried?.clip = convert(bounds, to: nil)
+        edgeScroll(near: finger)
+        let start = calendar.date(bySettingHour: Self.hour, minute: 0, second: 0, of: days(of: week, step: 7)[index])!
+        guard start != todoStore.carried?.start else { return }
+        let tone = eventStore.homeTone
+        todoStore.carried?.monthly = true
+        todoStore.carried?.start = start
+        eventStore.sketch = EventStore.Sketch(start: start, end: start + eventStore.length(of: todo), allDay: false, tone: tone, title: todo.title)
+        light(cell.insetBy(dx: 1, dy: 1), tone: tone)
+    }
+
+    private func leave() {
+        if carry == nil, making == nil { stopScrolling() }
+        UIView.animate(withDuration: 0.15) { self.spotlight.alpha = 0 }
+        guard todoStore.carried?.start != nil else { return }
+        todoStore.carried?.start = nil
+        eventStore.sketch = nil
+    }
+
+    private func light(_ cell: CGRect, tone: Tone) {
+        sendSubviewToBack(spotlight)
+        spotlight.backgroundColor = UIColor(tone.faint.opacity(0.14))
+        if spotlight.alpha == 0 { spotlight.frame = cell }
+        let animator = UIViewPropertyAnimator(duration: 0.14, timingParameters: Self.follow)
+        animator.addAnimations {
+            self.spotlight.alpha = 1
+            self.spotlight.frame = cell
+        }
+        animator.startAnimation()
+    }
+
+    private func receive() {
+        guard var dropped = todoStore.dropped, dropped.monthly, dropped.ready(at: eventStore.drawn.version) else { return }
+        dropped.landed = true
+        for row in rows.values { row.restyle() }
+        setNeedsLayout()
+        layoutIfNeeded()
+        if let event = dropped.drawn, let pill = rows.values.lazy.compactMap({ $0.pill(showing: event.id, at: event.start) }).first {
+            uncover()
+            covered = pill
+            pill.mask = UIView()
+            dropped.place = .slot(event)
+            dropped.frame = pill.convert(pill.bounds, to: nil)
+            dropped.compact = pill.compact
+            dropped.covers = true
+        }
+        todoStore.dropped = dropped
+    }
+
+    private func uncover() {
+        covered?.mask = nil
+        covered = nil
     }
 
     private func drop() {
@@ -490,6 +579,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         guard let start = pinch else { return }
         pinch = nil
         let target = zoom > start.zoom ? zooms.upperBound : zoom < start.zoom ? zooms.lowerBound : start.zoom
+        if zooms.lowerBound < 1 { compact = target < 1 }
         guard target != zoom else { return pinchEnded() }
         Spring(from: zoom, velocity: 0, to: target, start: .now, response: 0.45, damping: 1).run { [weak self] value in
             guard let self, pinch == nil else { return false }

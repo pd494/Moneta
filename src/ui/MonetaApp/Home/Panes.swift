@@ -6,10 +6,12 @@ import SwiftUI
         case todos = 1
 
         var other: Tab { self == .calendar ? .todos : .calendar }
+        var title: String { self == .calendar ? "Calendar" : "To-dos" }
     }
 
-    static let settle = Animation.spring(duration: 0.42, bounce: 0.18)
-    private static let underBar: CGFloat = 38
+    static let settle = Animation.spring(duration: 0.36, bounce: 0.08)
+    static let underBar: CGFloat = 28
+    static let lowest: CGFloat = 1 / 3
 
     var page: CGFloat = 0
     var split: CGFloat = 0
@@ -17,10 +19,11 @@ import SwiftUI
     private(set) var isSplit = false
     var adding = false
     var naming = false
+    @ObservationIgnored private var resting: CGFloat?
 
     var upper: Tab { page < 0.5 ? .calendar : .todos }
     var tab: Tab { fill > 0.5 ? upper.other : upper }
-    var opened: CGFloat { min(max(split * 4, 0), 1) * (1 - fill) }
+    var opened: CGFloat { min(max(split * 10, 0), 1) * (1 - fill) }
 
     func shows(_ tab: Tab) -> Bool { opened > 0.5 || self.tab == tab }
 
@@ -31,6 +34,12 @@ import SwiftUI
     }
 
     func begin() {
+        (adding, naming) = (false, false)
+        resting = nil
+        unfill()
+    }
+
+    private func unfill() {
         guard fill == 1 else { return }
         page = upper.other.rawValue
         split = 0
@@ -38,14 +47,26 @@ import SwiftUI
     }
 
     func release(toward aim: CGFloat, edge: CGFloat) {
-        isSplit = aim >= edge && aim <= 1 - edge
+        isSplit = aim >= Self.lowest && aim <= 1 - edge
         if isSplit {
-            split = min(max(split, edge), 1 - edge)
-        } else if aim < edge {
+            split = min(max(split, Self.lowest), 1 - edge)
+        } else if aim < Self.lowest {
             split = 0
         } else {
             fill = 1
         }
+    }
+
+    func lift(to height: CGFloat) {
+        guard isSplit, adding, upper == .calendar, height > split else { return }
+        resting = resting ?? split
+        split = height
+    }
+
+    func lower() {
+        guard let resting else { return }
+        self.resting = nil
+        split = resting
     }
 
     func toggleSplit() {
@@ -56,7 +77,8 @@ import SwiftUI
 
     func go(to tab: Tab) {
         guard !isSplit else { return }
-        begin()
+        if tab == .calendar { (adding, naming) = (false, false) }
+        unfill()
         Task { withAnimation(Self.settle) { page = tab.rawValue } }
     }
 }
@@ -65,6 +87,7 @@ struct PaneLayout: Layout {
     private static let gap: CGFloat = 8
     private static let shortest: CGFloat = 160
     private static let reveal: CGFloat = 120
+    private static let highest: CGFloat = 0.85
 
     var page: CGFloat
     var split: CGFloat
@@ -76,8 +99,14 @@ struct PaneLayout: Layout {
         set { (page, split, fill) = (newValue.first, newValue.second.first, newValue.second.second) }
     }
 
+    private static func foot(_ insets: EdgeInsets) -> CGFloat { max(insets.bottom, 12) }
+
     static func travel(_ height: CGFloat, insets: EdgeInsets) -> CGFloat {
-        height - insets.bottom - insets.top - TabBar.height - TabBar.grabber
+        height - foot(insets) - insets.top - TabBar.height - TabBar.grabber
+    }
+
+    static func split(showing shown: CGFloat, of height: CGFloat, insets: EdgeInsets) -> CGFloat {
+        min((shown + gap / 2 - foot(insets) - TabBar.height / 2) / travel(height, insets: insets), highest)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -86,7 +115,7 @@ struct PaneLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let raised = split * Self.travel(bounds.height, insets: insets)
-        let rest = bounds.height - insets.bottom - TabBar.height / 2
+        let rest = bounds.height - Self.foot(insets) - TabBar.height / 2
         for (view, frame) in zip(subviews, frames(in: bounds.size, bar: rest - raised, raised: raised)) {
             view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
         }

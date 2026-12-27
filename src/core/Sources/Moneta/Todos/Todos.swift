@@ -54,7 +54,7 @@ public struct Todos: Sendable {
         return list
     }
 
-    package func renameList(_ id: String, to name: String) async throws -> TodoList {
+    @discardableResult public func renameList(_ id: String, to name: String) async throws -> TodoList {
         var list = try await list(id)
         guard list.id != "inbox" else { throw HTTPError(400, "Inbox is built in and cannot be renamed") }
         try check(listName: name)
@@ -63,7 +63,7 @@ public struct Todos: Sendable {
         return list
     }
 
-    package func reorderList(_ id: String, after previous: String?) async throws {
+    public func reorderList(_ id: String, after previous: String?) async throws {
         let lists = try await lists().filter { $0.id != "inbox" }
         guard lists.contains(where: { $0.id == id }) else { throw HTTPError(404, "no list \(id)") }
         let keys = try Self.orderKeys(placing: [id], after: previous, among: lists.map { ($0.id, $0.orderKey) })
