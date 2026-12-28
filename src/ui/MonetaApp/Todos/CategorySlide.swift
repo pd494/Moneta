@@ -4,13 +4,17 @@ extension TodoStore {
     struct Slide {
         let id: String
         let from: Int
+        let last: Int
         let origin: CGFloat
         var start: CGFloat
         let lead: CGFloat
         var finger: CGFloat
         var slot: Int
 
-        var shift: CGFloat { finger - start - CGFloat(slot - from) * TodoHeader.height }
+        var shift: CGFloat {
+            let rows = min(max((finger - start) / TodoHeader.height, -0.5 - CGFloat(from)), CGFloat(last - from) + 0.5)
+            return (rows - CGFloat(slot - from)) * TodoHeader.height
+        }
     }
 
     var slid: [Category] { sliding.map { ordered(moving: $0.id, to: $0.slot) } ?? lists }
@@ -20,7 +24,7 @@ extension TodoStore {
               let held = entries.first(where: { $0.category?.list != nil && layout.frame(of: $0.id)?.contains(point) == true }),
               let index = lists.firstIndex(where: { $0.id == held.section }) else { return false }
         let lead = point.y - layout.viewport.minY - (CGFloat(index) + 0.5) * TodoHeader.height
-        sliding = Slide(id: held.section, from: index, origin: point.y, start: point.y, lead: lead, finger: point.y, slot: index)
+        sliding = Slide(id: held.section, from: index, last: lists.count - 1, origin: point.y, start: point.y, lead: lead, finger: point.y, slot: index)
         return true
     }
 

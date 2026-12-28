@@ -126,20 +126,10 @@ struct TodoEditor: View {
     }
 
     private var menu: some View {
-        PopupMenu(groups: {
-            [[
-                PopupChoice(title: "Duplicate", symbol: "plus.square.on.square", run: duplicate),
-                PopupChoice(title: "Share", symbol: "square.and.arrow.up") { ShareSheet.show(details) },
-            ]]
-        }) {
+        PopupMenu(groups: { [[PopupChoice(title: "Duplicate", symbol: "plus.square.on.square", run: duplicate)]] }) {
             Image(systemName: "ellipsis").pill(accent)
         }
         .accessibilityLabel("More")
-    }
-
-    private var details: String {
-        let steps = todoStore.steps(of: current).map { "\(todoStore.isDone($0) ? "\u{2713}" : "-") \($0.title)" }
-        return ([current.title, current.due?.text] + steps + [current.notes]).compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     private var pencil: some View {

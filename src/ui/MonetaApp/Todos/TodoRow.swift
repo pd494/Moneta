@@ -41,7 +41,7 @@ private struct TodoLine: View {
             check(done)
             HStack(spacing: 10) {
                 Text(todo.title)
-                    .font(.text(16, weight: 500))
+                    .font(.text(16, weight: 650))
                     .foregroundStyle(overdue ? Color.muted : .cardInk)
                     .strikethrough(done)
                     .lineLimit(3)

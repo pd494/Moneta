@@ -4,14 +4,15 @@ import SwiftUI
 struct EventMenu: View {
     let event: Event
     let times: EventStore.Sketch
-    let accent: Color
+    let ink: Color
+    let fill: Color?
     let duplicate: () -> Void
 
     var body: some View {
         PopupMenu(groups: { [choices] }) {
-            Image(systemName: "ellipsis").pill(accent)
+            Image(systemName: "square.and.arrow.up").pill(ink, fill: fill)
         }
-        .accessibilityLabel("More")
+        .accessibilityLabel("Share or duplicate")
         .hotReload()
     }
 

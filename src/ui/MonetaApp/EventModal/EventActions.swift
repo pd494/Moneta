@@ -4,15 +4,11 @@ import SwiftUI
 struct EventActions: View {
     @Binding var form: EventForm
     let owned: Bool
-    let new: Bool
+    let menu: EventMenu?
     let usual: Event.Visibility
     let tone: Tone
     let toggle: (EventEditor.Panel) -> Void
     let edit: (() -> Void) -> Void
-    let delete: () -> Void
-    let askDelete: () -> Void
-    @State private var deleting = false
-    @State private var chipsWidth: CGFloat = 0
 
     var body: some View {
         HStack(spacing: 10) {
@@ -21,9 +17,8 @@ struct EventActions: View {
                     chips(repeatText: form.repeats.short)
                     chips(repeatText: nil)
                 }
-                .onGeometryChange(for: CGFloat.self, of: \.size.width) { chipsWidth = $0 }
-                .padding(.trailing, new ? 0 : 46)
                 .layoutPriority(1)
+                menu
             } else {
                 Label("View only", systemImage: "eye").pill(Color.muted, fill: .clear).padding(.leading, -10)
             }
@@ -35,13 +30,6 @@ struct EventActions: View {
             }
         }
         .allowsHitTesting(owned)
-        .opacity(deleting ? 0 : 1)
-        .overlay(alignment: .leading) {
-            if owned, !new {
-                HoldToDelete(wide: $deleting, delete: delete, ask: askDelete)
-                    .padding(.leading, deleting ? 0 : chipsWidth + 10)
-            }
-        }
         .animation(.change, value: form.reminders.count)
         .animation(.change, value: form.repeats)
         .padding(.horizontal, 6)
