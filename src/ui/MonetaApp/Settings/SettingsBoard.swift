@@ -22,7 +22,7 @@ struct SettingsBoard: View {
                 }
             }
             section("Week starts on", value: eventStore.weekStart.name) { week }
-            section("Appearance", value: "") {
+            section("Appearance") {
                 strip(Appearance.allCases, picked: appearance, text: \.name, name: \.name) { appearance = $0 }
             }
         }
@@ -63,12 +63,12 @@ struct SettingsBoard: View {
         .accessibilityLabel("Add Google account")
     }
 
-    private func section(_ title: String, value: String, @ViewBuilder content: () -> some View) -> some View {
+    private func section(_ title: String, value: String? = nil, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Text(title).font(.rowValue).foregroundStyle(Color.cardInk).layoutPriority(1)
                 Spacer(minLength: 0)
-                Text(value).font(.row).foregroundStyle(Color.muted).contentTransition(.numericText())
+                if let value { Text(value).font(.row).foregroundStyle(Color.muted).contentTransition(.numericText()) }
             }
             .lineLimit(1)
             content()
