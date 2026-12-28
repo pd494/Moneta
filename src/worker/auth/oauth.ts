@@ -162,8 +162,9 @@ export class OAuth {
     if (account.subject === null) return fail("account_unreadable");
     const { identity, userKey, user } = await userOf(this.env, { kind: this.kind, subject: account.subject });
     if (state.intent === "signin") return this.returnTo(state, { code: await user.signInCode({ userKey, identity, grant, challenge: state.challenge }) });
-    if (!(await user.connectAgent(grant))) return this.returnTo(state, { error: ACCESS_DENIED, error_description: "open Moneta and sign in with this Google account first" });
-    const { redirectTo } = await helpers.completeAuthorization({ request: state.request, userId: userKey, metadata: {}, scope: state.request.scope, props: { userKey } });
+    const connected = await user.connectAgent(grant);
+    if (connected === null) return this.returnTo(state, { error: ACCESS_DENIED, error_description: "open Moneta and sign in with this Google account first" });
+    const { redirectTo } = await helpers.completeAuthorization({ request: state.request, userId: userKey, metadata: {}, scope: state.request.scope, props: { userKey, pass: connected.pass } });
     return redirectTo;
   }
 

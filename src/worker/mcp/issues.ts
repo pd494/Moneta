@@ -36,6 +36,7 @@ function gitHubPath(ref: string): string {
   return `repos/${owner}/${repository}/issues/${number}`;
 }
 
+const literal = (query: string) => query.split(/[\s"\\]+/).filter(Boolean).map((word) => `"${word}"`).join(" ");
 export const canClose = (issue: Issue) => issue.provider === "linear" || !/\/pull\/\d+/.test(issue.url);
 
 export class Issues {
@@ -94,7 +95,7 @@ export class Issues {
   private async searchGitHub(query: string): Promise<Issue[]> {
     const found = await Promise.all(
       ["is:pr archived:false (author:@me OR assignee:@me OR review-requested:@me)", "is:issue archived:false (author:@me OR assignee:@me)"].map(async (mine) => {
-        const q = `${query} ${mine} is:open`.trim();
+        const q = `${literal(query)} ${mine} is:open`.trim();
         const search = { q, advanced_search: "true", per_page: "100", sort: "updated" };
         return z.object({ items: z.array(GitHubIssue) }).parse(await this.gitHub("GET", "search/issues", search)).items;
       }),
