@@ -29,7 +29,7 @@ struct SettingsList: View {
         SettingGroup("Connections") { Connections(show: show) }
         SettingGroup("Calendar") {
             ForEach(SettingSection.allCases) { section in SettingLink(title: section.title) { show(.section(section)) } }
-            SettingLink(title: "Calendars") { show(.calendars) }
+            if !accountStore.needsCalendar { SettingLink(title: "Calendars") { show(.calendars) } }
         }
         SettingGroup("Moneta") {
             SettingAction(title: signingOut ? "Signing out…" : "Sign out", busy: signingOut, run: leave)
