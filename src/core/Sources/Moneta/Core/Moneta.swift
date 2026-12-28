@@ -17,7 +17,7 @@ public struct Moneta: Sendable {
     public init(
         backend url: URL, sessionFile: String? = ProcessInfo.processInfo.environment["MONETA_SESSION_FILE"], database: LocalDatabase? = nil
     ) {
-        backend = Backend(url: url, sessionFile: sessionFile)
+        backend = Backend(url: url, sessionFile: sessionFile, database: database)
         let google = Google(backend: backend)
         calendars = Calendars(google: google)
         events = Events(google: google, calendars: calendars)

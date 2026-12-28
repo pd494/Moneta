@@ -132,7 +132,7 @@ struct TodoCache {
     }
 
     func clear() throws {
-        try queue.write { try $0.execute(sql: "DELETE FROM todoRecord; DELETE FROM todoCursor; DELETE FROM todoWrite") }
+        try queue.write { try $0.execute(sql: "DELETE FROM todoRecord; DELETE FROM todoCursor") }
     }
 
     private static func replace(_ id: Int, with write: TodoWrite, _ db: Database) throws {

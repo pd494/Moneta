@@ -96,15 +96,6 @@ import Testing
     #expect(await backend.session == nil)
 }
 
-@Test func aSignOutTheServerDidNotConfirmKeepsTheSession() async throws {
-    let file = temporaryPath()
-    defer { try? FileManager.default.removeItem(atPath: file) }
-    let backend = Backend(url: URL(string: "http://127.0.0.1:1")!, sessionFile: file)
-    try await backend.store("mt_kept")
-    await #expect(throws: URLError.self) { try await backend.signOut() }
-    #expect(await backend.session == "mt_kept")
-}
-
 @Test func aMissingOrEmptySessionFileIsSignedOut() async throws {
     let file = temporaryPath()
     #expect(await backend(file).session == nil)
@@ -169,6 +160,29 @@ import Testing
         #expect((done != nil) == deleted)
         #expect(await backend.session == nil)
         #expect(!FileManager.default.fileExists(atPath: file))
+    }
+
+    @Test func signingOutOfflineEndsTheSessionNowAndOnTheServerLater() async throws {
+        let file = temporaryPath()
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        let backend = Backend(url: URL(string: "https://\(StubbedServer.host)")!, sessionFile: file)
+        URLProtocol.registerClass(StubbedServer.self)
+        defer { URLProtocol.unregisterClass(StubbedServer.self) }
+        StubbedServer.reply = { _ in (404, "") }
+        for token in ["mt_a.1", "mt_b.1"] {
+            try await backend.store(token)
+            try await backend.signOut()
+            await backend.finishSignOuts()
+        }
+        #expect(await backend.session == nil)
+        #expect(!FileManager.default.fileExists(atPath: file))
+        #expect(try String(contentsOfFile: file + ".ended", encoding: .utf8) == "mt_a.1\nmt_b.1")
+        StubbedServer.reply = { request in
+            guard request.httpMethod == "DELETE", request.url?.path() == "/v1/session" else { return (404, "") }
+            return (request.value(forHTTPHeaderField: "Authorization") == "Bearer mt_a.1" ? 204 : 401, "")
+        }
+        await backend.finishSignOuts()
+        #expect(!FileManager.default.fileExists(atPath: file + ".ended"))
     }
 
     @Test(arguments: [404, 500]) func aDeletionTheServerRefusedKeepsTheSession(status: Int) async throws {

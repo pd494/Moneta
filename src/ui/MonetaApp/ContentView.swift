@@ -21,7 +21,11 @@ struct ContentView: View {
             guard EventStore.fixture == nil else { return }
             for await value in await moneta.backend.signedInChanges() {
                 signedIn = value
-                guard !value else { continue }
+                Task { await moneta.backend.finishSignOuts() }
+                if value {
+                    eventStore.readUnsent()
+                    continue
+                }
                 eventStore.clear()
                 eventAlerts.clear()
                 calendarStore.clear()

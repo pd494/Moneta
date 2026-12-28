@@ -516,6 +516,11 @@ import os
         await writes.finishSending(within: limit)
     }
 
+    func readUnsent() {
+        writes.reload()
+        redrawLoaded()
+    }
+
     func clear() {
         session += 1
         loading?.cancel()
@@ -523,7 +528,7 @@ import os
         filling?.cancel()
         filling = nil
         refill = false
-        writes.cancelAll()
+        writes.stop()
         synced = LoadedCalendars()
         loaded = synced
         shown = [:]
