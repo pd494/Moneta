@@ -66,6 +66,8 @@ struct TimeRow: View {
                 .contentShape(.rect)
         }
         .buttonStyle(PressStyle())
+        .accessibilityLabel(panel == .start ? "Starts" : "Ends")
+        .accessibilityValue(value)
     }
 
     private var allDayToggle: some View {

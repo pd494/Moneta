@@ -181,11 +181,6 @@ public struct Events: Sendable {
         do {
             instance = try await live(id, in: calendar)
         } catch where Self.gone(error) {
-            if scope == .following, let split = edit.id {
-                do {
-                    return try await live(split, in: edit.calendar ?? calendar)
-                } catch where Self.gone(error) {}
-            }
             guard let moved = edit.calendar, moved != calendar else { throw error }
             var edit = edit
             edit.calendar = nil
@@ -288,7 +283,7 @@ public struct Events: Sendable {
         return imported
     }
 
-    private func live(_ id: String, in calendar: String) async throws -> Event {
+    func live(_ id: String, in calendar: String) async throws -> Event {
         let event = try await event(id, in: calendar)
         if event.status == "cancelled" { throw HTTPError(410, "the event was deleted", reason: "deleted") }
         if event.recurringEventId != nil && event.originalStartTime == nil { throw HTTPError(410, "missing original occurrence") }
