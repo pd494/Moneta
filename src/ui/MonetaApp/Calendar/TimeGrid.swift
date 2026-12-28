@@ -313,6 +313,7 @@ struct TimeGrid: View {
                 .onChanged { value in pick(.move, from: value.startLocation, to: value.location) }
                 .onEnded { _ in release() })
             .onTapGesture { reopen() }
+            .speaks(event)
             .overlay(alignment: .topTrailing) { if drag.grabbable && first { handle(.start) } }
             .overlay(alignment: .bottomLeading) { if drag.grabbable && last { handle(.end) } }
             .offset(x: gutter + CGFloat(day) * column + Self.inset(step) + inner * drag.left,
@@ -321,7 +322,6 @@ struct TimeGrid: View {
             .animation(.pop, value: drag.end)
             .animation(.pop, value: drag.lifted)
             .transition(.asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: .identity))
-            .accessibilityLabel(event.label)
     }
 
     @ViewBuilder private var sketchLayer: some View {
@@ -394,6 +394,7 @@ struct TimeGrid: View {
             .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
                 .onChanged { value in pick(edge, from: value.startLocation, to: value.location) }
                 .onEnded { _ in release() })
+            .accessibilityElement()
             .accessibilityLabel(edge == .start ? "Change start time" : "Change end time")
     }
 
