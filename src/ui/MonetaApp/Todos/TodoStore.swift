@@ -339,6 +339,8 @@ extension Todo {
         finished = [:]
         carried = nil
         dropped = nil
+        looks = [:]
+        byDate = true
         do {
             try moneta.todos.clear()
         } catch {

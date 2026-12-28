@@ -550,6 +550,8 @@ import os
         UserDefaults.standard.removeObject(forKey: Self.shownKey)
         chosenHome = nil
         UserDefaults.standard.removeObject(forKey: Self.homeKey)
+        weekStart = .monday
+        UserDefaults.standard.removeObject(forKey: Self.weekStartKey)
         drawing?.cancel()
         drawing = nil
         redraw = false

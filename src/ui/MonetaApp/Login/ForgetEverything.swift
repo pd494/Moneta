@@ -1,0 +1,15 @@
+import Foundation
+
+@MainActor func forgetEverything() {
+    preferences.clear()
+    eventStore.clear()
+    eventAlerts.clear()
+    liveEvents.clear()
+    calendarStore.clear()
+    todoStore.clear()
+    contactBook.clear()
+    accountStore.clear()
+    widgetFeed.clear()
+    popups.dismiss()
+    for key in [SearchScreen.recentKey, ZonePicker.recentKey] { UserDefaults.standard.removeObject(forKey: key) }
+}

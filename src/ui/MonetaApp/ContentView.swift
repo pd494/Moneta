@@ -24,18 +24,7 @@ struct ContentView: View {
             guard EventStore.fixture == nil else { return }
             for await value in await moneta.backend.signedInChanges() {
                 signedIn = value
-                if value { UIApplication.shared.registerForRemoteNotifications() }
-                guard !value else { continue }
-                eventStore.clear()
-                eventAlerts.clear()
-                liveEvents.clear()
-                calendarStore.clear()
-                todoStore.clear()
-                contactBook.clear()
-                accountStore.clear()
-                widgetFeed.clear()
-                popups.dismiss()
-                UserDefaults.standard.removeObject(forKey: SearchScreen.recentKey)
+                if value { UIApplication.shared.registerForRemoteNotifications() } else { forgetEverything() }
             }
         }
         .hotReload()
