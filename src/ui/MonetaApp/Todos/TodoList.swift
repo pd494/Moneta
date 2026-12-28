@@ -14,6 +14,7 @@ struct TodoList: View {
     private static let flick: CGFloat = 0.2
     private static let flickSpeed: CGFloat = 400
     private static let edge: CGFloat = 40
+    private static let pause: CGFloat = 14
     private static let nudge: CGFloat = 12
     private static let scrollStep: CGFloat = 7
 
@@ -24,6 +25,7 @@ struct TodoList: View {
     @State private var width: CGFloat = 1
     @State private var position = ScrollPosition(edge: .top)
     @State private var pace: CGFloat = 0
+    @State private var keyboard = CGFloat.infinity
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -39,11 +41,14 @@ struct TodoList: View {
         }
         .animation(.easeOut(duration: 0.2), value: panes.adding)
         .offers(Self.adding, when: panes.shows(.todos))
-        .offers(TodoLook.design, when: panes.shows(.todos))
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
         .modifier(CarryHaptics())
         .onChange(of: todoStore.category.id) { position = ScrollPosition(edge: .top) }
         .task(id: pace) { await scrollAlong() }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            keyboard = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.minY ?? .infinity
+        }
+        .onChange(of: todoStore.added) { Task { await reveal() } }
         .hotReload()
     }
 
@@ -63,20 +68,21 @@ struct TodoList: View {
     }
 
     private func rows(_ entries: [TodoStore.Entry]) -> some View {
-        let look = TodoLook.current, lead = todoStore.lead(of: entries)
-        return LazyVStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(entries) { entry in
                 Group {
-                    if let todo = entry.todo { TodoRow(todo: todo, look: look, leads: todo.id == lead, open: open) } else { TodoHeader(section: entry.section) }
+                    if let todo = entry.todo { TodoRow(todo: todo, open: open) } else { TodoHeader(category: entry.category) }
                 }
+                .padding(.top, entry.spaced ? Self.pause : 0)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.measured(entry.id, $0) }
             }
             FinishedTodos(todos: todoStore.past, open: open)
         }
+        .scrollTargetLayout()
         .coordinateSpace(.named(TodoStore.Layout.space))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { todoStore.layout.content = $0 }
         .gesture(LongPress(enabled: eventStore.opened == nil && todoStore.opened == nil, inWindow: true) { carry($0, to: $1) })
-        .padding(.bottom, TabBar.clearance)
+        .padding(.bottom, covered)
     }
 
     @ViewBuilder private var empty: some View {
@@ -108,10 +114,34 @@ struct TodoList: View {
         .scaleEffect(1 - (1 - Self.splitTitle / Self.title) * panes.opened, anchor: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: Self.header - (Self.header - Self.splitHeader) * panes.opened)
-        .overlay(alignment: .trailing) { if Self.adding.pick == 1 { plus } }
+        .overlay(alignment: .trailing) {
+            HStack(spacing: 0) {
+                if todoStore.category.id == Category.all.id { grouping }
+                if Self.adding.pick == 1 { plus }
+            }
+            .padding(.trailing, -7)
+        }
         .padding(.horizontal, Self.side)
         .padding(.vertical, 1 - panes.opened)
         .padding(.top, panes.inset(.todos, top: top))
+    }
+
+    private var grouping: some View {
+        Menu {
+            Picker("Group to-dos", selection: Bindable(todoStore).byDate.animation(.snappy(duration: 0.3))) {
+                Text("By category and date").tag(true)
+                Text("By category only").tag(false)
+            }
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease")
+                .font(.symbol(14, weight: .semibold))
+                .foregroundStyle(Color.hint)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel("Group to-dos")
+        .accessibilityValue(todoStore.byDate ? "By category and date" : "By category only")
     }
 
     private var plus: some View {
@@ -125,7 +155,6 @@ struct TodoList: View {
                 .contentShape(.rect)
         }
         .buttonStyle(PressStyle())
-        .padding(.trailing, -7)
         .accessibilityLabel("New to-do")
     }
 
@@ -197,6 +226,24 @@ struct TodoList: View {
         guard viewport.contains(point), let origin = todoStore.carried?.origin else { return 0 }
         if point.y < min(viewport.minY + Self.edge, origin.y - Self.nudge) { return -1 }
         return point.y > max(viewport.maxY - TabBar.clearance, origin.y + Self.nudge) ? 1 : 0
+    }
+
+    private var covered: CGFloat {
+        panes.adding ? max(todoStore.layout.viewport.maxY - keyboard, TabBar.clearance) : TabBar.clearance
+    }
+
+    private func reveal() async {
+        guard let added = todoStore.added else { return }
+        try? await Task.sleep(for: .milliseconds(50))
+        if todoStore.layout.rows[added] == nil { position.scrollTo(id: added) }
+        for _ in 0..<30 where todoStore.layout.rows[added] == nil { try? await Task.sleep(for: .milliseconds(16)) }
+        let layout = todoStore.layout
+        guard added == todoStore.added, let row = layout.rows[added], let frame = layout.frame(of: added) else { return }
+        var clear = layout.viewport
+        clear.size.height -= covered
+        if clear.contains(frame) { return }
+        let end = max(layout.content.height + covered - layout.viewport.height, 0)
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { position.scrollTo(y: min(max(row.minY - Self.row, 0), end)) }
     }
 
     private func scrollAlong() async {

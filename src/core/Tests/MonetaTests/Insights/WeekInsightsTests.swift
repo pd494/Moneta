@@ -28,7 +28,7 @@ private func week(_ events: [Event], in calendars: Set<String> = ["work", "home"
     #expect(result.meetingHoursByDay == [0, 0, 0, 0, 0, 1, 2])
 }
 
-@Test func aWeekSlicesAllYourTimeByColorAndOnlyInYourCalendars() throws {
+@Test func aWeekSplitsAllYourTimeByCalendarAndOnlyInYourOwn() throws {
     let result = week([
         try slot("alone", "09:00", "12:00"),
         try slot("overlap", "11:00", "13:00", party("accepted", "sam@example.com")),
@@ -38,12 +38,12 @@ private func week(_ events: [Event], in calendars: Set<String> = ["work", "home"
         try slot("colleague", "09:00", "17:00", in: "sam@example.com"),
         try slot("focus", "20:00", "21:00", #""colorId":"9","eventType":"focusTime""#),
     ])
-    #expect(result.slices.map(\.hours) == [4, 1.5, 1, 1])
-    #expect(Set(result.slices.map { $0.colorId ?? $0.calendar }) == ["work", "5", "9", "home"])
+    #expect(result.calendars.map(\.hours) == [6.5, 1])
+    #expect(result.calendars.map(\.id) == ["work", "home"])
     #expect(result.meetingHours == 2 && result.focusHours == 1)
 }
 
-@Test func anEmptyWeekHasNoSlices() {
+@Test func anEmptyWeekHasNoTime() {
     let result = week([])
-    #expect(result.slices.isEmpty && result.people.isEmpty && result.meetingHours == 0 && result.meetingHoursByDay.count == 7)
+    #expect(result.calendars.isEmpty && result.people.isEmpty && result.meetingHours == 0 && result.meetingHoursByDay.count == 7)
 }
