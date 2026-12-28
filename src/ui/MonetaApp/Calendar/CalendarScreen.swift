@@ -104,7 +104,7 @@ struct CalendarScreen: View {
                 pane(TodoList(panes: panes, space: space, mode: $mode), .todos, corner: corner, in: space)
                 TabBar(panes: panes, space: space, newEvent: newEvent)
                     .zIndex(2)
-                if space.beside { SideSeam(panes: panes, space: space, newEvent: newEvent).zIndex(3) }
+                if space.beside { SideSeam(panes: panes, space: space).zIndex(3) }
             }
             .background(Color.violet)
             .ignoresSafeArea()

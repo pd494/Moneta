@@ -6,35 +6,14 @@ struct SideSeam: View {
 
     let panes: Panes
     let space: PaneSpace
-    let newEvent: () -> Void
 
     var body: some View {
         Color.clear
             .contentShape(.rect)
             .allowsHitTesting(panes.isSplit)
             .overlay { handle }
-            .overlay(alignment: .bottom) {
-                if Seam.current != .sheet, panes.opened > 0 {
-                    plus
-                        .padding(.bottom, max(space.insets.bottom, 8))
-                        .opacity(max(0, 2 * panes.opened - 1))
-                        .allowsHitTesting(panes.isSplit)
-                }
-            }
             .modifier(SplitPull(panes: panes, space: space, axis: .horizontal))
             .hotReload()
-    }
-
-    private var plus: some View {
-        Button(action: newEvent) {
-            Image(systemName: "plus")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: Self.touch, height: 56)
-                .contentShape(.rect)
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel("New event")
     }
 
     private var handle: some View {
