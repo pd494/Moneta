@@ -24,20 +24,12 @@ struct CalendarScreen: View {
     var body: some View {
         screen
             .overlay { cards }
-            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
+            .modifier(Haptics())
             .scopeQuestion()
             .overlay(alignment: .bottom) { failure }
-            .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
             .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
             .background(Color.canvas)
             .environment(\.colorScheme, .light)
-            .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
-            .alert("Sign out of Moneta?", isPresented: $signingOut) {
-                Button("Sign out", role: .destructive) {
-                    Task { signOutFailed = (try? await moneta.backend.signOut()) == nil }
-                }
-                Button("Cancel", role: .cancel) {}
-            }
             .hotReload()
     }
 
@@ -247,6 +239,13 @@ struct CalendarScreen: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 1)
+        .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
+        .alert("Sign out of Moneta?", isPresented: $signingOut) {
+            Button("Sign out", role: .destructive) {
+                Task { signOutFailed = (try? await moneta.backend.signOut()) == nil }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
     private func calendarToggle(_ calendar: CalendarListEntry) -> some View {
@@ -268,5 +267,15 @@ private struct Away: ViewModifier {
         content
             .opacity(hidden ? 0 : 1)
             .animation(hidden ? .linear(duration: 0.01).delay(0.5) : nil, value: hidden)
+    }
+}
+
+private struct Haptics: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in
+                old == nil && new != nil && eventStore.opened?.new == false
+            }
+            .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
     }
 }

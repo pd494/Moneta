@@ -25,7 +25,7 @@ struct TabBar: View {
 
     var body: some View {
         ZStack {
-            seam.opacity(splitting).allowsHitTesting(panes.isSplit)
+            if panes.opened > 0 { seam.opacity(splitting).allowsHitTesting(panes.isSplit) }
             handle.offset(y: -(Self.height / 2 + 8.5) * (1 - panes.opened) + (Divider.current == .sheet ? 10 * panes.opened : 0))
             Group {
                 GlassTabs(panes: panes, day: day, enabled: start == nil && !choosing)
@@ -71,7 +71,6 @@ struct TabBar: View {
             .overlay(alignment: .trailing) {
                 if Divider.current != .sheet { plus }
             }
-            .accessibilityHidden(!panes.isSplit)
     }
 
     private var plus: some View {
