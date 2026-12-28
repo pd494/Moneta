@@ -22,7 +22,7 @@ struct Agenda: View {
     let selected: Date
     @Binding var shown: Date
     @State private var plan: Plan?
-    @State private var top: Date?
+    @State private var position = ScrollPosition(idType: Date.self)
     @State private var reported: Date?
 
     var body: some View {
@@ -38,6 +38,8 @@ struct Agenda: View {
         .hotReload()
     }
 
+    private var top: Date? { position.viewID(type: Date.self) }
+
     private func list(_ plan: Plan) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -50,7 +52,7 @@ struct Agenda: View {
             .scrollTargetLayout()
             .padding(.bottom, TabBar.clearance)
         }
-        .scrollPosition(id: $top, anchor: .top)
+        .scrollPosition($position, anchor: .top)
     }
 
     private func more(_ title: String, action: @escaping () -> Void) -> some View {
@@ -69,7 +71,8 @@ struct Agenda: View {
         let range = plan?.range ?? -Self.step...Self.step
         let wanted = min(range.lowerBound, offset - 7)...max(range.upperBound, offset + Self.step)
         if wanted != plan?.range { widen(wanted) }
-        withAnimation(top == nil ? nil : .smooth(duration: 0.3)) { top = plan?.days.first { $0 >= day } }
+        guard let next = plan?.days.first(where: { $0 >= day }) else { return }
+        withAnimation(top == nil ? nil : .smooth(duration: 0.3)) { position.scrollTo(id: next, anchor: .top) }
     }
 
     private func widen(_ range: ClosedRange<Int>) {
@@ -84,7 +87,9 @@ struct Agenda: View {
             next.days.append(day)
             next.events[day] = events
         }
+        let held = top
         plan = next
+        if let held { position.scrollTo(id: held, anchor: .top) }
         eventStore.look(at: DateInterval(start: calendar.date(byAdding: .day, value: range.lowerBound, to: today)!, end: calendar.date(byAdding: .day, value: range.upperBound, to: today)!))
     }
 
