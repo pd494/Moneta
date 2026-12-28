@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Email } from "../core/protocol";
 import type { UserDO } from "../core/user-durable-object";
-import { sameEmail, segment, type Account } from "./google";
+import { popups, ReminderMinutes, sameEmail, segment, type Account } from "./google";
 import { McpTools, type Tool } from "./mcp-tools";
 
 const CALENDAR_COLORS = {
@@ -67,7 +67,7 @@ const Name = z.string().trim().min(1).max(254);
 const Changes = Details.extend(OneCalendar.shape).extend({
   name: Name.optional().describe("For a calendar of someone else, only the user sees the new name."),
   shown: z.boolean().optional().describe("Whether the app shows its events."),
-  reminders: z.array(z.int().min(0).max(40320)).max(5).optional().describe("The reminders of its timed events, in minutes before the start."),
+  reminders: ReminderMinutes.optional().describe("The reminders of its timed events, in minutes before the start."),
   emails: z.array(z.enum(EMAIL_NAMES)).optional().describe("When Google emails the user about this calendar."),
 });
 const People = z.string().describe('An email, "group:" and the email of a group, "domain:" and a domain, or "everyone".');
@@ -197,7 +197,7 @@ export class Calendars {
       summaryOverride: change.name === undefined ? undefined : isOwner ? null : change.name,
       colorId: change.color && String(COLOR_NAMES.indexOf(change.color) + 1),
       selected: change.shown,
-      defaultReminders: change.reminders?.map((minutes) => ({ method: "popup", minutes })),
+      defaultReminders: change.reminders && popups(change.reminders),
       notificationSettings: change.emails && { notifications: change.emails.map((kind) => ({ type: EMAIL_KINDS[kind], method: "email" })) },
     };
     const has = (fields: object) => Object.values(fields).some((value) => value !== undefined);

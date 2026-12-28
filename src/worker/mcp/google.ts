@@ -1,15 +1,13 @@
 import { z } from "zod";
-import { fetchWithTimeout } from "../core/outbound";
 import type { AccountId } from "../core/protocol";
 import type { UserDO } from "../core/user-durable-object";
+import { authorizedFetch } from "./authorized-fetch";
 
 const CALENDAR_API = "https://www.googleapis.com/calendar/v3";
-const REFUSALS = {
-  notFound: "the Google account is gone",
-  needsReauth: "the Google account needs a new sign-in in Moneta",
-  providerUnavailable: "Google is unavailable",
-} as const;
 const Page = z.object({ items: z.array(z.unknown()).default([]), nextPageToken: z.string().optional() });
+
+export const ReminderMinutes = z.array(z.int().min(0).max(40320)).max(5);
+export const popups = (minutes: number[]) => minutes.map((before) => ({ method: "popup", minutes: before }));
 
 export type Account = { id: AccountId; email: string; status: string };
 type Query = Record<string, string>;
@@ -49,15 +47,8 @@ export class Google {
   async call(account: Account, method: string, path: string, query: Query = {}, body?: unknown, api = CALENDAR_API): Promise<unknown> {
     const url = new URL(`${api}/${path}`);
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
-    const send = async (rejected?: string) => {
-      const token = await this.user.vault.mint(account.id, rejected);
-      if (typeof token === "string") throw new Error(REFUSALS[token]);
-      const headers = { authorization: `Bearer ${token.accessToken}`, "content-type": "application/json" };
-      return { token: token.accessToken, response: await fetchWithTimeout(url.href, { method, headers, ...(body !== undefined && { body: JSON.stringify(body) }) }) };
-    };
-    const first = await send();
-    const { response } = first.response.status === 401 ? await send(first.token) : first;
-    if (!response.ok) throw new Error(`Google answered ${response.status}: ${await response.text()}`);
+    const headers = { "content-type": "application/json" };
+    const response = await authorizedFetch(this.user, account.id, { name: "Google", url: url.href, method, headers, body });
     return response.status === 204 ? null : response.json();
   }
 }

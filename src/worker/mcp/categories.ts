@@ -2,7 +2,7 @@ import { z } from "zod";
 import { DEFAULT_LIST, ListBody, type Patch } from "../core/protocol";
 import type { UserDO } from "../core/user-durable-object";
 import { COLOR_NAMES, colorOfHex, COLORS } from "./colors";
-import { McpTools, type Tool } from "./mcp-tools";
+import { McpTools, newId, type Tool } from "./mcp-tools";
 import { appendedKeys, byOrder, placedKeys } from "./order-keys";
 
 const BUILT_IN_NAMES = ["all", "completed", "inbox", "github", "linear"];
@@ -79,7 +79,7 @@ export class Categories {
   private create({ name, color, emoji }: z.output<typeof Style> & { name: string }) {
     const all = this.all();
     this.checkName(name);
-    const id = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+    const id = newId();
     const look = { tone: color ? COLORS[color].hex : usualTone(id, all.length), ...(emoji && { emoji }) };
     const keys = appendedKeys([id], all);
     this.save([...all, { id, name, orderKey: "", look }], keys, id);
@@ -88,7 +88,7 @@ export class Categories {
 
   private update(input: z.output<typeof Style> & z.output<typeof OneCategory> & Placed & { name?: string | undefined }) {
     const all = this.all();
-    const old = this.find(input.category);
+    const old = this.find(input.category, all);
     if (input.name !== undefined && input.name !== old.name) this.checkName(input.name, old.id);
     const before = input.before === undefined || input.before === null ? input.before : this.id(input.before);
     if (before === old.id) throw new Error("a category cannot come before itself");
@@ -136,8 +136,7 @@ export class Categories {
     return (saved.some(({ id }) => id === DEFAULT_LIST) ? saved : [INBOX, ...saved]).sort(byOrder);
   }
 
-  private find(nameOrId: string): Category {
-    const all = this.all();
+  private find(nameOrId: string, all = this.all()): Category {
     const category = all.find(({ id }) => id === nameOrId) ?? all.find(({ name }) => name.toLowerCase() === nameOrId.trim().toLowerCase());
     if (category === undefined) throw new Error(`no category named ${nameOrId}`);
     return category;

@@ -9,9 +9,9 @@ import { fetchWithTimeout } from "../core/outbound";
 const STATE_LIFETIME_MS = 10 * 60 * 1000;
 const TOKEN_TIMEOUT_MS = 45_000;
 const ACCESS_DENIED = "access_denied";
-const GITHUB_API_BASE = "https://api.github.com";
-const GITHUB_HEADERS = { accept: "application/vnd.github+json", "user-agent": "moneta" };
-const LINEAR_API_URL = "https://api.linear.app/graphql";
+export const GITHUB_API_BASE = "https://api.github.com";
+export const GITHUB_HEADERS = { accept: "application/vnd.github+json", "user-agent": "moneta" };
+export const LINEAR_API_URL = "https://api.linear.app/graphql";
 const GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 const LINEAR_REVOKE_URL = "https://api.linear.app/oauth/revoke";
 
