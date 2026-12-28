@@ -96,9 +96,10 @@ struct RowPress: ButtonStyle {
 
 struct Hairline: View {
     var inset: CGFloat = 0
+    var color = Color.hairline
 
     var body: some View {
-        Rectangle().fill(Color.hairline).frame(height: 1).padding(.leading, inset)
+        Rectangle().fill(color).frame(height: 1).padding(.leading, inset)
     }
 }
 
