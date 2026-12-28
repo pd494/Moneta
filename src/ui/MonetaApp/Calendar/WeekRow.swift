@@ -44,20 +44,6 @@ final class WeekRow: UIView {
 
     required init?(coder: NSCoder) { nil }
 
-    override var accessibilityElements: [Any]? {
-        get {
-            var starts = bars.map(\.first)
-            for (day, events) in timed.enumerated() { starts += events.map { _ in day } }
-            return marks.indices.flatMap { day in
-                var found: [UIView] = [marks[day]]
-                for (pill, start) in zip(pills, starts) where start == day && !pill.isHidden { found.append(pill) }
-                if !mores[day].isHidden { found.append(mores[day]) }
-                return found
-            }
-        }
-        set {}
-    }
-
     func pill(at point: CGPoint) -> MonthPill? {
         pills.last { !$0.isHidden && $0.alpha > 0 && $0.frame.insetBy(dx: -Self.inset, dy: -Self.gap / 2).contains(point) }
     }
@@ -125,21 +111,23 @@ final class WeekRow: UIView {
             if crowded && lanes > 0 { lanes -= 1 } else { break }
         } while true
         var index = 0
-        func place(_ rect: CGRect, shown: Bool) {
+        var reachable: [[UIView]] = marks.map { [$0] }
+        func place(_ rect: CGRect, on day: Int, shown: Bool) {
             let item = pills[index]
             index += 1
             if shown || !item.isHidden { item.place(rect) }
             item.reveal(shown, compact: compact, animated: !fresh)
+            if shown { reachable[day].append(item) }
         }
         for bar in bars {
             place(CGRect(x: width * CGFloat(bar.first) + Self.inset, y: first + CGFloat(bar.lane) * pitch,
-                         width: width * CGFloat(bar.last - bar.first + 1) - 2 * Self.inset, height: Self.bar), shown: bar.lane < lanes)
+                         width: width * CGFloat(bar.last - bar.first + 1) - 2 * Self.inset, height: Self.bar), on: bar.first, shown: bar.lane < lanes)
         }
         var ends: [CGFloat] = []
         for (day, events) in timed.enumerated() {
             var y = first + CGFloat(used[day]) * pitch
             for slot in events.indices {
-                place(CGRect(x: width * CGFloat(day) + Self.inset, y: y, width: chip, height: tall[day][slot]), shown: slot < shownTimed[day])
+                place(CGRect(x: width * CGFloat(day) + Self.inset, y: y, width: chip, height: tall[day][slot]), on: day, shown: slot < shownTimed[day])
                 if slot < shownTimed[day] { y += tall[day][slot] + Self.gap }
             }
             ends.append(y)
@@ -156,7 +144,9 @@ final class WeekRow: UIView {
             mores[day].isHidden = count == 0
             mores[day].accessibilityLabel = "\(count) more events"
             mores[day].frame = frame
+            if count > 0 { reachable[day].append(mores[day]) }
         }
+        accessibilityElements = reachable.flatMap(\.self)
     }
 
     private func load(_ week: Int) {

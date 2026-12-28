@@ -39,7 +39,7 @@ struct DayView: View {
             Text(day.formatted(.dateTime.day()))
                 .font(.allo(16, weight: 600))
                 .monospacedDigit()
-                .foregroundStyle(isSelected ? (isToday ? Color.white : Color.canvas) : isToday ? Color.violet : isFirstOfMonth(day) ? Color.nowLine : Color.cardInk)
+                .foregroundStyle(isSelected ? (isToday ? Color.white : Color.canvas) : isToday ? Color.violetInk : isFirstOfMonth(day) ? Color.nowLine : Color.cardInk)
                 .frame(width: Self.mark, height: Self.mark)
                 .background {
                     if isSelected {

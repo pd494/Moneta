@@ -61,7 +61,7 @@ struct SettingsBoard: View {
                 Image(systemName: "plus").font(.symbol(12, weight: .bold))
                 Text(accountStore.linking == .google ? "Adding account…" : "Google account")
             }
-            .pill(.violet)
+            .pill(.violetInk)
         }
         .buttonStyle(PressStyle())
         .disabled(accountStore.linking != nil)

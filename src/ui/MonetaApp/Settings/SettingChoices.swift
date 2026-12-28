@@ -92,7 +92,7 @@ struct SettingChoices: View {
 
     private func options<Option: Hashable>(_ all: [Option], picked: Option, name: KeyPath<Option, String>, pick: @escaping (Option) -> Void) -> some View {
         ForEach(all, id: \.self) { option in
-            Choice(title: option[keyPath: name], on: option == picked, accent: .violet) {
+            Choice(title: option[keyPath: name], on: option == picked, accent: .violetInk) {
                 pick(option)
                 done()
             }
@@ -100,7 +100,7 @@ struct SettingChoices: View {
     }
 
     private func choice(_ calendar: CalendarListEntry, on: Bool, pick: @escaping () -> Void) -> some View {
-        Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, on: on, accent: .violet, action: pick)
+        Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, on: on, accent: .violetInk, action: pick)
     }
 
     private func remove(_ account: Account) {
