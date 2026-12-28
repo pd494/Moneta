@@ -4,7 +4,7 @@ import os
 private let log = Logger(subsystem: "app.moneta", category: "todos")
 
 private let patchesPerRequest = 200
-private let effectTries = 5
+private let longestOutage: TimeInterval = 3600
 
 struct TodoChanges: Decodable {
     let seq: Int
@@ -36,7 +36,7 @@ extension Todos {
         synced.changed = try await pull(into: cache) || !synced.refused.isEmpty
         for (id, write) in try await cache.unsent() where write.patches.isEmpty {
             do {
-                if let error = try await performEffects(of: write, id, in: cache) { synced.refused.append(error) }
+                synced.refused += try await performEffects(of: write, id, in: cache)
             } catch {
                 log.info("Keeping a time block or issue update for later: \(error.localizedDescription)")
                 break
@@ -59,26 +59,29 @@ extension Todos {
         }
     }
 
-    private func performEffects(of write: TodoWrite, _ id: Int, in cache: TodoCache) async throws -> (any Error)? {
-        if write.effects.isEmpty { try await cache.drop(id) }
+    private func performEffects(of write: TodoWrite, _ id: Int, in cache: TodoCache) async throws -> [any Error] {
         var write = write
+        var refused: [any Error] = []
         while let effect = write.effects.first {
             do {
                 try await perform(effect)
             } catch where Events.gone(error) {
-            } catch let error as HTTPError where error.status != 429 {
-                write.failures += 1
-                if error.status >= 500, write.failures < effectTries {
+            } catch where isOffline(error) || error is CancellationError {
+                throw error
+            } catch {
+                if let status = (error as? HTTPError)?.status, status >= 500 || [401, 408, 429].contains(status) {
+                    let since = write.failingSince ?? .now
+                    write.failingSince = since
                     try await cache.update(id, to: write)
-                    throw error
+                    if Date.now.timeIntervalSince(since) < longestOutage { throw error }
                 }
-                try await cache.drop(id)
-                return error
+                refused.append(error)
             }
+            write.failingSince = nil
             write.effects.removeFirst()
             try await cache.update(id, to: write)
         }
-        return nil
+        return refused
     }
 
     private func pull(into cache: TodoCache) async throws -> Bool {
@@ -87,12 +90,10 @@ extension Todos {
         while true {
             let page = try await changes(since: since)
             if page.seq < since {
-                try await cache.forgetRecords()
                 since = 0
-                changed = true
                 continue
             }
-            if try await cache.save(page.records, seq: page.seq) { changed = true }
+            if try await cache.save(page.records, seq: page.seq, replacing: since == 0) || since == 0 { changed = true }
             since = page.seq
             if !page.more { return changed }
         }
@@ -122,8 +123,6 @@ extension Todos {
         guard let reference = Issue.Reference(argument: source.url) else { throw HTTPError(400, "cannot read the issue link \(source.url)") }
         do {
             _ = try await issues.issue(reference, open: open)
-        } catch let error as HTTPError where error.status == 404 || error.status == 410 {
-            return
-        }
+        } catch where Events.gone(error) {}
     }
 }

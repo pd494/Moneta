@@ -46,7 +46,6 @@ import Testing
 
         let synced = try await online { try await again.sync() }
         #expect(synced.refused.isEmpty)
-        #expect(!synced.changed)
         #expect(RecordServer.bodies["todo/" + milk.id]?["title"] == .string("Oat milk"))
         #expect(RecordServer.bodies["todo/" + eggs.id]?["listId"] == .string("home"))
         let sent = RecordServer.patchIDs
@@ -150,18 +149,37 @@ import Testing
         #expect(try await titles(todos).isEmpty)
     }
 
-    @Test func blockUpdatesWaitForTheCalendarAndGiveUpAfterFiveServerErrors() async throws {
+    @Test func blockUpdatesWaitOutAnHourOfServerErrorsAndDoNotBlockTheRest() async throws {
         let todos = try await phone()
         let milk = Todo(title: "Milk")
         try await todos.add(milk)
         try await todos.complete(milk.id, in: newYork)
         RecordServer.calendarStatus = 500
-        for attempt in 1...6 {
+        for _ in 0..<6 {
             try await todos.backend.store("mt_user")
-            let synced = try await online { try await todos.sync() }
-            #expect(synced.refused.count == (attempt == 5 ? 1 : 0))
+            #expect(try await online { try await todos.sync() }.refused.isEmpty)
         }
         #expect(RecordServer.bodies["todo/" + milk.id]?["completedAt"] != nil)
+        let cache = try #require(todos.cache)
+        var (id, write) = try #require(try await cache.unsent().first)
+        write.failingSince = .now - 7200
+        try await cache.update(id, to: write)
+        try await todos.backend.store("mt_user")
+        #expect(try await online { try await todos.sync() }.refused.count == 1)
+        #expect(try await cache.unsent().isEmpty)
+    }
+
+    @Test func aTodoDeletedElsewhereBeforeTheFirstFullSyncGoesAway() async throws {
+        let todos = try await phone()
+        _ = try await online { try await todos.sync() }
+        try await todos.add(Todo(title: "Milk"))
+        let cache = try #require(todos.cache)
+        let (id, write) = try #require(try await cache.unsent().first)
+        try await cache.update(id, to: TodoWrite(patches: [], effects: []), saved: write.patches)
+        #expect(try await titles(todos) == ["Milk"])
+        try await todos.backend.store("mt_user")
+        _ = try await online { try await todos.sync() }
+        #expect(try await titles(todos).isEmpty)
     }
 }
 
@@ -196,7 +214,7 @@ private final class RecordServer: URLProtocol {
             }
             return (200, try text(["seq": .number(Double(seqs.values.max() ?? 0)), "records": .array(records), "more": .bool(false)] as JSON))
         }
-        let sent = try JSONDecoder().decode(JSON.self, from: content(of: request))
+        let sent = try JSONDecoder().decode(JSON.self, from: sentData(of: request))
         guard case .array(let patches)? = sent["patches"] else { return (400, "") }
         if patches.contains(where: { $0["set"]?["title"] == .string("refuse me") }) { return (400, #"{"error":"no"}"#) }
         for patch in patches {
@@ -207,16 +225,6 @@ private final class RecordServer: URLProtocol {
             put(key, (bodies[key] ?? [:]).merging(fields) { $1 })
         }
         return (200, "{}")
-    }
-
-    static func content(of request: URLRequest) -> Data {
-        guard let stream = request.httpBodyStream else { return request.httpBody ?? Data() }
-        stream.open()
-        defer { stream.close() }
-        var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 4096)
-        while stream.hasBytesAvailable, case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 { data.append(buffer, count: count) }
-        return data
     }
 
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host() == host }

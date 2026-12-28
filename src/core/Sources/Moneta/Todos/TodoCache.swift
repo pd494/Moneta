@@ -14,7 +14,7 @@ struct TodoWrite: Codable {
 
     var patches: [JSON]
     var effects: [Effect]
-    var failures = 0
+    var failingSince: Date?
 }
 
 struct TodoRecord: Decodable {
@@ -68,19 +68,19 @@ struct TodoCache {
         try await queue.read { try Int.fetchOne($0, sql: "SELECT seq FROM todoCursor") }
     }
 
-    func bodies(_ kind: String) async throws -> [(id: String, body: [String: JSON])] {
+    func bodies(_ kind: String) async throws -> [String: [String: JSON]] {
         try await queue.read { db in
             var bodies: [String: [String: JSON]] = [:]
             for row in try Row.fetchAll(db, sql: "SELECT id, body FROM todoRecord WHERE kind = ?", arguments: [kind]) {
                 bodies[row["id"]] = try JSONDecoder().decode([String: JSON].self, from: row["body"])
             }
             for (_, write) in try Self.unsent(db) {
-                for patch in write.patches where patch["kind"]?.string == kind {
-                    guard let id = patch["id"]?.string else { continue }
-                    bodies[id] = Self.patched(bodies[id], by: patch)
+                for patch in write.patches {
+                    guard let key = Key(patch), key.kind == kind else { continue }
+                    bodies[key.id] = Self.patched(bodies[key.id], by: patch)
                 }
             }
-            return bodies.map { (id: $0.key, body: $0.value) }
+            return bodies
         }
     }
 
@@ -98,16 +98,8 @@ struct TodoCache {
                 guard let key = Key(patch) else { continue }
                 try Self.store(Self.patched(try Self.body(of: key, db), by: patch), as: key, db)
             }
-            if write.patches.isEmpty && write.effects.isEmpty {
-                try db.execute(sql: "DELETE FROM todoWrite WHERE id = ?", arguments: [id])
-            } else {
-                try db.execute(sql: "UPDATE todoWrite SET data = ? WHERE id = ?", arguments: [try JSONEncoder().encode(write), id])
-            }
+            try Self.replace(id, with: write, db)
         }
-    }
-
-    func drop(_ id: Int) async throws {
-        try await queue.write { try $0.execute(sql: "DELETE FROM todoWrite WHERE id = ?", arguments: [id]) }
     }
 
     func dropRefused(_ id: Int, _ refused: TodoWrite) async throws {
@@ -116,13 +108,14 @@ struct TodoCache {
             let missing = try Set(refused.patches.compactMap(Key.init)).filter { try Self.body(of: $0, db) == nil }
             for (later, var write) in try Self.unsent(db) where later > id {
                 write.patches.removeAll { Key($0).map(missing.contains) == true }
-                try db.execute(sql: "UPDATE todoWrite SET data = ? WHERE id = ?", arguments: [try JSONEncoder().encode(write), later])
+                try Self.replace(later, with: write, db)
             }
         }
     }
 
-    func save(_ records: [TodoRecord], seq: Int) async throws -> Bool {
+    func save(_ records: [TodoRecord], seq: Int, replacing: Bool) async throws -> Bool {
         try await queue.write { db in
+            if replacing { try db.execute(sql: "DELETE FROM todoRecord") }
             var changed = false
             for record in records {
                 let key = Key(kind: record.kind, id: record.id)
@@ -138,12 +131,16 @@ struct TodoCache {
         }
     }
 
-    func forgetRecords() async throws {
-        try await queue.write { try $0.execute(sql: "DELETE FROM todoRecord; DELETE FROM todoCursor") }
-    }
-
     func clear() throws {
         try queue.write { try $0.execute(sql: "DELETE FROM todoRecord; DELETE FROM todoCursor; DELETE FROM todoWrite") }
+    }
+
+    private static func replace(_ id: Int, with write: TodoWrite, _ db: Database) throws {
+        if write.patches.isEmpty && write.effects.isEmpty {
+            try db.execute(sql: "DELETE FROM todoWrite WHERE id = ?", arguments: [id])
+        } else {
+            try db.execute(sql: "UPDATE todoWrite SET data = ? WHERE id = ?", arguments: [try JSONEncoder().encode(write), id])
+        }
     }
 
     private static func unsent(_ db: Database) throws -> [(id: Int, write: TodoWrite)] {
