@@ -11,6 +11,8 @@ export const TOKEN_ENDPOINT = {
   linear: "POST https://api.linear.app/oauth/token",
 } as const satisfies Record<AccountKind, string>;
 
+export const APPLE_TOKEN = "POST https://appleid.apple.com/auth/token";
+export const APPLE_REVOKE = "POST https://appleid.apple.com/auth/revoke";
 export const GOOGLE_REVOKE = "POST https://oauth2.googleapis.com/revoke";
 export const LINEAR_REVOKE = "POST https://api.linear.app/oauth/revoke";
 export const GITHUB_GRANT = "DELETE https://api.github.com/applications/dev-github-client/grant";

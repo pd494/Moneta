@@ -1,7 +1,7 @@
 import { RpcTarget } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { sha256 } from "./crypto";
-import { formatTicket, type AccountId, type AccountKind, type Device, type DeviceToken, type Patch, type Refusal, type SessionId } from "./protocol";
+import { formatTicket, type AccountId, type OAuthKind, type Device, type DeviceToken, type Patch, type Refusal, type SessionId } from "./protocol";
 import { sessions } from "./schema";
 import type { UserDO } from "./user-durable-object";
 
@@ -29,7 +29,7 @@ export class Session extends RpcTarget {
     return this.user.deleteUser();
   }
 
-  async issueLinkTicket(provider: AccountKind): Promise<string> {
+  async issueLinkTicket(provider: OAuthKind): Promise<string> {
     return formatTicket(this.user.userKey(), await this.user.tickets.issue(provider));
   }
 
@@ -41,14 +41,15 @@ export class Session extends RpcTarget {
     return this.user.vault.mint(accountId, rejected);
   }
 
-  async removeAccount(accountId: AccountId): Promise<boolean> {
-    const stopped = await this.user.stopWatching(accountId);
-    if (stopped) this.user.vault.remove(accountId);
-    return stopped;
+  async removeAccount(accountId: AccountId): Promise<"removed" | Refusal> {
+    if (this.user.vault.find(accountId)?.kind === "apple") return "signsIn";
+    if (!(await this.user.stopWatching(accountId))) return "providerUnavailable";
+    this.user.vault.remove(accountId);
+    return "removed";
   }
 
   async watch(accountId: AccountId, calendars: string[]): Promise<string[] | Refusal> {
-    const account = this.user.vault.list().find((candidate) => candidate.id === accountId);
+    const account = this.user.vault.find(accountId);
     if (account === undefined) return "notFound";
     switch (account.kind) {
       case "google":
@@ -57,6 +58,7 @@ export class Session extends RpcTarget {
         return this.user.subscriptions.watch(accountId, calendars);
       case "github":
       case "linear":
+      case "apple":
         return "notCalendar";
       default: {
         const _exhaustive: never = account.kind;

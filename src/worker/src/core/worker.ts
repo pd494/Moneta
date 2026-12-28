@@ -7,14 +7,15 @@ import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { z } from "zod";
+import { AppleId } from "../auth/apple-id";
 import { consentPage } from "../auth/consent-page";
 import { OAuth } from "../auth/oauth";
 import { GoogleChannels } from "../calendar-push/google-channels";
 import { GraphSubscriptions } from "../calendar-push/graph-subscriptions";
 import { randomSecret, sameText } from "./crypto";
 import {
-  ACCOUNT_KINDS,
   AccountId,
+  AppleSignIn,
   Confirm,
   Device,
   DeviceToken,
@@ -23,6 +24,7 @@ import {
   LinkTicketRequest,
   McpProps,
   MintRequest,
+  OAUTH_KINDS,
   Patches,
   Provider,
   SessionRequest,
@@ -54,6 +56,7 @@ export interface Env {
   GITHUB_CLIENT_SECRET: string;
   LINEAR_CLIENT_ID: string;
   LINEAR_CLIENT_SECRET: string;
+  APPLE_CLIENT_ID: string;
   APNS_TEAM_ID: string;
   APNS_KEY_ID: string;
   APNS_KEY: string;
@@ -65,7 +68,7 @@ type App = { Bindings: Env & { OAUTH_PROVIDER: OAuthHelpers }; Variables: { sess
 const MB = 1024 * 1024;
 const MAX_JSON_BYTES = MB;
 const MAX_PATCH_BODY_BYTES = 4 * MB;
-const PROVIDER = `:provider{${ACCOUNT_KINDS.join("|")}}`;
+const PROVIDER = `:provider{${OAUTH_KINDS.join("|")}}`;
 
 const refuse = (status: ContentfulStatusCode, error: string) => new HTTPException(status, { message: error });
 const limit = (maxSize: number) => bodyLimit({ maxSize, onError: () => { throw refuse(413, "payload too large"); } });
@@ -120,6 +123,7 @@ async function body<Schema extends z.ZodType>(c: Context, schema: Schema) {
 
 const REFUSALS = {
   notFound: [404, { error: "account not found" }],
+  signsIn: [400, { error: "an Apple account goes only with the whole user" }],
   notCalendar: [400, { error: "only google and microsoft accounts have calendar notifications" }],
   needsReauth: [409, { reason: "needsReauth" }],
   providerUnavailable: [502, { error: "provider unavailable" }],
@@ -165,6 +169,16 @@ app.post("/v1/session", limit(MAX_JSON_BYTES), async (c) => {
   return c.json(opened);
 });
 
+app.post("/v1/apple/code", limit(MAX_JSON_BYTES), async (c) => {
+  const signIn = await body(c, AppleSignIn);
+  const apple = new AppleId(c.env);
+  if (!apple.configured) return c.json({ error: "sign-in with Apple is not set up", reason: "unavailable" }, 503);
+  const code = await apple.signInCode(signIn);
+  if (code === "providerUnavailable") return refused(c, code);
+  if (code === "invalidCode") throw refuse(401, "invalid code");
+  return c.json({ code });
+});
+
 app.delete("/v1/session", authed, async (c) => {
   await c.var.session.signOut();
   return c.body(null, 204);
@@ -206,7 +220,8 @@ app.post("/v1/accounts/:id/watch", authed, limit(MAX_JSON_BYTES), async (c) => {
 app.delete("/v1/accounts/:id", authed, async (c) => {
   const id = accountIdOf(c);
   const isGoogle = (await c.var.session.me()).accounts.some((account) => account.id === id && account.kind === "google");
-  if (!(await c.var.session.removeAccount(id))) return refused(c, "providerUnavailable");
+  const removed = await c.var.session.removeAccount(id);
+  if (removed !== "removed") return refused(c, removed);
   if (isGoogle) await revokeAgentGrants(c);
   return c.body(null, 204);
 });
