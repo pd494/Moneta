@@ -9,95 +9,86 @@ enum AgendaLook: Int {
 }
 
 struct Agenda: View {
-    let selected: Date
-    @Binding var shown: Date
-    @State private var pages: ClosedRange<Int>
-    @State private var reported: Date?
+    private static let step = 90
+    private static let furthest = 730
 
-    init(selected: Date, shown: Binding<Date>) {
-        self.selected = selected
-        _shown = shown
-        _pages = State(initialValue: window(around: page(containing: selected, step: 7)))
+    private struct Plan {
+        var range: ClosedRange<Int>
+        var days: [Date] = []
+        var events: [Date: [CalendarEvent]] = [:]
     }
 
+    let selected: Date
+    @Binding var shown: Date
+    @State private var plan: Plan?
+    @State private var top: Date?
+    @State private var reported: Date?
+
     var body: some View {
-        ScrollViewReader { reader in
-            ScrollView {
+        ScrollView {
+            if let plan {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(pages, id: \.self) { page in AgendaWeek(page: page) }
+                    if plan.range.lowerBound > -Self.furthest { more("Show earlier") { widen(plan.range.lowerBound - Self.step...plan.range.upperBound) } }
+                    ForEach(plan.days, id: \.self) { day in
+                        AgendaDay(day: day, planned: plan.events[day] ?? [], opensMonth: opensMonth(day, in: plan.days))
+                    }
+                    if plan.range.upperBound < Self.furthest { more("Show later") { widen(plan.range.lowerBound...plan.range.upperBound + Self.step) } }
                 }
                 .scrollTargetLayout()
                 .padding(.bottom, TabBar.clearance)
             }
-            .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.01, look)
-            .onAppear { go(to: selected, reader) }
-            .onChange(of: shown) { _, day in if day != reported { go(to: day, reader) } }
         }
+        .scrollPosition(id: $top, anchor: .top)
+        .onAppear { go(to: selected) }
+        .onChange(of: eventStore.drawn.version) { if let plan { widen(plan.range) } }
+        .onChange(of: top) { _, day in report(day) }
+        .onChange(of: shown) { _, day in if day != reported { go(to: day) } }
         .offers(AgendaLook.design)
         .hotReload()
     }
 
-    private func look(at weeks: [Int]) {
-        guard let first = weeks.min(), let last = weeks.max() else { return }
-        eventStore.look(at: DateInterval(start: start(of: first, step: 7), end: start(of: last + 1, step: 7)))
-        let dates = days(of: first, step: 7)
-        let day = dates.first(where: Calendar.current.isDateInToday) ?? dates[0]
-        guard !Calendar.current.isDate(day, equalTo: shown, toGranularity: .month) else { return }
+    private func more(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.allo(13, weight: 600))
+            .foregroundStyle(Color.violet)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(.rect)
+            .buttonStyle(PressStyle())
+    }
+
+    private func opensMonth(_ day: Date, in days: [Date]) -> Bool {
+        guard let index = days.firstIndex(of: day), index > 0 else { return false }
+        return !Calendar.current.isDate(days[index - 1], equalTo: day, toGranularity: .month)
+    }
+
+    private func go(to moment: Date) {
+        let calendar = Calendar.current
+        let day = calendar.startOfDay(for: moment)
+        let offset = calendar.dateComponents([.day], from: calendar.startOfDay(for: .now), to: day).day!
+        let range = plan?.range ?? -Self.step...Self.step
+        widen(min(range.lowerBound, offset - 7)...max(range.upperBound, offset + Self.step))
+        withAnimation(top == nil ? nil : .smooth(duration: 0.3)) { top = plan?.days.first { $0 >= day } }
+    }
+
+    private func widen(_ range: ClosedRange<Int>) {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        var next = Plan(range: range)
+        for offset in range {
+            let day = calendar.date(byAdding: .day, value: offset, to: today)!
+            let events = eventStore.events(on: day)
+            guard offset == 0 || !events.isEmpty else { continue }
+            next.days.append(day)
+            next.events[day] = events
+        }
+        plan = next
+        eventStore.look(at: DateInterval(start: calendar.date(byAdding: .day, value: range.lowerBound, to: today)!, end: calendar.date(byAdding: .day, value: range.upperBound, to: today)!))
+    }
+
+    private func report(_ day: Date?) {
+        guard let day, !Calendar.current.isDate(day, equalTo: shown, toGranularity: .month) else { return }
         reported = day
         shown = day
-    }
-
-    private func go(to day: Date, _ reader: ScrollViewProxy) {
-        let week = page(containing: day, step: 7)
-        pages = window(around: week)
-        reader.scrollTo(week, anchor: .top)
-        let dates = days(of: week, step: 7)
-        let target = dates.first { $0 >= Calendar.current.startOfDay(for: day) && AgendaWeek.lists($0) }
-        guard let target, target != dates[0] else { return }
-        Task { reader.scrollTo(target, anchor: .top) }
-    }
-}
-
-private struct AgendaWeek: View {
-    static func lists(_ day: Date) -> Bool {
-        Calendar.current.isDateInToday(day) || !eventStore.events(on: day).isEmpty
-    }
-
-    let page: Int
-
-    var body: some View {
-        let dates = days(of: page, step: 7)
-        let planned = dates.map(eventStore.events)
-        let today = dates.contains(where: Calendar.current.isDateInToday)
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(dates.indices, id: \.self) { index in
-                let day = dates[index]
-                if isFirstOfMonth(day) { month(day) }
-                if !planned[index].isEmpty || Calendar.current.isDateInToday(day) { AgendaDay(day: day, planned: planned[index]).id(day) }
-            }
-            if !today, planned.allSatisfy(\.isEmpty) { quiet(dates) }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .hotReload()
-    }
-
-    private func month(_ day: Date) -> some View {
-        Text(day.formatted(.dateTime.month(.wide).year()))
-            .font(.allo(17, weight: 700))
-            .foregroundStyle(Color.cardInk)
-            .padding(.horizontal, AgendaDay.side)
-            .padding(.top, 20)
-            .padding(.bottom, 4)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private func quiet(_ dates: [Date]) -> some View {
-        Text(dates[0].formatted(.dateTime.month(.abbreviated).day()) + " \u{2013} " + dates[6].formatted(.dateTime.month(.abbreviated).day()))
-            .font(.allo(12, weight: 600, digits: true))
-            .foregroundStyle(Color.hint)
-            .padding(.leading, AgendaDay.side + AgendaDay.gutter)
-            .frame(height: 36)
-            .accessibilityValue("Nothing planned")
     }
 }
 
@@ -108,10 +99,27 @@ private struct AgendaDay: View {
 
     let day: Date
     let planned: [CalendarEvent]
+    let opensMonth: Bool
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if opensMonth {
+                Text(day.formatted(.dateTime.month(.wide).year()))
+                    .font(.allo(17, weight: 700))
+                    .foregroundStyle(Color.cardInk)
+                    .padding(.top, 20)
+                    .padding(.bottom, 6)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            agenda
+        }
+        .padding(.horizontal, Self.side)
+        .hotReload()
+    }
+
+    private var agenda: some View {
         let events = planned.sorted { ($0.inAllDayRow ? 0 : 1, $0.start, $0.title, $0.id) < ($1.inAllDayRow ? 0 : 1, $1.start, $1.title, $1.id) }
-        TimelineView(.everyMinute) { clock in
+        return TimelineView(.everyMinute) { clock in
             let today = Calendar.current.isDate(day, inSameDayAs: clock.date)
             let next = today ? events.first { !$0.inAllDayRow && $0.start > clock.date } : nil
             switch AgendaLook.current {
@@ -129,8 +137,6 @@ private struct AgendaDay: View {
                 .padding(.bottom, 8)
             }
         }
-        .padding(.horizontal, Self.side)
-        .hotReload()
     }
 
     @ViewBuilder private func list(_ events: [CalendarEvent], next: CalendarEvent?, today: Bool) -> some View {
