@@ -11,6 +11,7 @@ struct LiveEventWidget: Widget {
                 .activitySystemActionForegroundColor(Color.cardInk)
                 .widgetURL(context.state.link.url())
         } dynamicIsland: { context in
+            LiveDrawing.mark()
             let state = context.state
             let tone = state.event.tone
             return DynamicIsland {

@@ -117,8 +117,9 @@ private struct LiveNote: View {
         return switch liveEvents.status {
         case .none: "No events in the next 3 days. Tap to try it."
         case .next(let event, let appears): "\(Self.name(event)) shows \(Self.time(appears)). Tap to try it now."
-        case .showing(let event): "\(Self.name(event)) should be on your Home Screen now. If it isn't, restart your iPhone."
+        case .showing(let event): "\(Self.name(event)) is on your Home Screen now"
         case .closed(let event): "You closed \(Self.name(event)). Tap to show it again."
+        case .undrawn: "iOS started it but hasn't drawn it. Restart your iPhone, then tap to try again."
         case .failed(let reason): "iOS didn't start it: \(reason) Tap to try again."
         }
     }

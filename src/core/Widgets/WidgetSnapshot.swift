@@ -57,8 +57,10 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 }
 
 extension WidgetSnapshot {
+    public static let group = "group.dev.pd494.moneta"
+
     private static var file: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.dev.pd494.moneta")?.appending(path: "widgets.json")
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appending(path: "widgets.json")
     }
 
     public static func saved() -> WidgetSnapshot? {

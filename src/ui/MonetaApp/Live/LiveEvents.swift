@@ -7,12 +7,14 @@ import os
 
 @MainActor @Observable final class LiveEvents {
     enum Status: Equatable {
-        case none, next(LiveEvent, Date), showing(LiveEvent), closed(LiveEvent), failed(String)
+        case none, next(LiveEvent, Date), showing(LiveEvent), closed(LiveEvent), undrawn, failed(String)
     }
 
     private static let log = Logger(subsystem: "app.moneta.ios", category: "live")
     private static let askedKey = "liveEventsAsked"
     private static let askedByKey = "liveEventsAskedBy"
+    private static let startedKey = "liveEventStarted"
+    private static let drawingTime: TimeInterval = 5
     private static let sampleTime = Duration.seconds(25)
     private static let quiet = "Quiet.wav"
     private static let most = 4
@@ -87,6 +89,7 @@ import os
                 try? await Task.sleep(for: Self.sampleTime)
                 await Self.end(id)
                 sampling = false
+                if !Self.drawn { status = .undrawn }
                 UIApplication.shared.endBackgroundTask(background)
             }
         } catch {
@@ -141,7 +144,13 @@ import os
         guard let event else { return .none }
         let appears = choices.appears(event)
         if appears > now { return .next(event, appears) }
-        return current.contains { $0.content.state.event.id == event.id } ? .showing(event) : .closed(event)
+        guard current.contains(where: { $0.content.state.event.id == event.id }) else { return .closed(event) }
+        return drawn ? .showing(event) : .undrawn
+    }
+
+    private static var drawn: Bool {
+        let started = UserDefaults.standard.object(forKey: startedKey) as? Date ?? .distantPast
+        return started + drawingTime > .now || LiveDrawing.happened(since: started)
     }
 
     private func follow(_ activity: Activity<EventActivity>, _ picked: [LiveEvent], _ choices: LiveChoices, canStart: Bool) async {
@@ -166,7 +175,8 @@ import os
     }
 
     private func begin(_ event: LiveEvent, _ choices: LiveChoices) throws -> String {
-        try Activity.request(attributes: EventActivity(appears: choices.appears(event)), content: Self.content(state(event, choices)), pushType: nil).id
+        UserDefaults.standard.set(Date.now, forKey: Self.startedKey)
+        return try Activity.request(attributes: EventActivity(appears: choices.appears(event)), content: Self.content(state(event, choices)), pushType: nil).id
     }
 
     private func start(_ event: LiveEvent, _ choices: LiveChoices) throws {
