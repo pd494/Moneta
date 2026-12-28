@@ -412,7 +412,7 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         URLProtocol.registerClass(FakeServers.self)
         defer {
             URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
+            try? FileManager.default.removeItem(atPath: FakeServers.sessionFile)
         }
         FakeServers.reply = { FakeServers.backendReply($0) }
         await #expect { try await moneta.events.on("removed").delete("e", in: "work") } throws: { !Events.gone($0) }
@@ -435,7 +435,7 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         URLProtocol.registerClass(FakeServers.self)
         defer {
             URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
+            try? FileManager.default.removeItem(atPath: FakeServers.sessionFile)
         }
         FakeServers.reply = { request in
             let second = request.value(forHTTPHeaderField: "Authorization") == "Bearer t2"
@@ -471,7 +471,7 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         URLProtocol.registerClass(FakeServers.self)
         defer {
             URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
+            try? FileManager.default.removeItem(atPath: FakeServers.sessionFile)
         }
         serveTwoAccounts()
         try await moneta.liveUpdates.register()
