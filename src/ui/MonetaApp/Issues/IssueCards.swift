@@ -34,7 +34,7 @@ struct IssueCards: View {
         }
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
         .onChange(of: issues.first?.id) { pulled = nil }
-        .sensoryFeedback(.selection, trigger: aim) { _, aim in aim != 0 }
+        .sensoryFeedback(.selection, trigger: issues.first.map(aim) ?? 0) { _, aim in aim != 0 }
         .hotReload()
     }
 
@@ -43,13 +43,14 @@ struct IssueCards: View {
         return pulled.x
     }
 
-    private var aim: Int {
-        guard let pulled, abs(pulled.x) > Self.far else { return 0 }
-        return pulled.x > 0 ? 1 : -1
+    private func aim(of issue: Issue) -> Int {
+        let x = offset(of: issue)
+        return abs(x) > Self.far ? (x > 0 ? 1 : -1) : 0
     }
 
-    @ViewBuilder private func card(_ issue: Issue, first: Bool) -> some View {
-        let face = VStack(alignment: .leading, spacing: 0) {
+    private func card(_ issue: Issue, first: Bool) -> some View {
+        let side = aim(of: issue)
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
                 SourceMark(source: issue.kind.source, size: 14)
                 Text(issue.detail).font(.text(13, weight: 600)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
@@ -58,10 +59,10 @@ struct IssueCards: View {
             Spacer(minLength: 8)
             HStack {
                 if issues.count > 1 {
-                    Button { leave(issue, by: -1) } label: { Text("Later").pill(aim < 0 ? .white : .chipInk, fill: aim < 0 ? .muted : .chipFill) }
+                    Button { leave(issue, by: -1) } label: { Text("Later").pill(side < 0 ? .white : .chipInk, fill: side < 0 ? .muted : .chipFill) }
                 }
                 Spacer(minLength: 0)
-                Button { leave(issue, by: 1) } label: { Text("Add to-do").pill(aim > 0 ? .white : .violetInk, fill: aim > 0 ? .violet : .violet.opacity(0.1)) }
+                Button { leave(issue, by: 1) } label: { Text("Add to-do").pill(side > 0 ? .white : .violetInk, fill: side > 0 ? .violet : .violet.opacity(0.1)) }
             }
             .buttonStyle(PressStyle())
         }
@@ -69,7 +70,7 @@ struct IssueCards: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: Self.height * max(1, textSize.scale))
         .background { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.card).shadow(color: .black.opacity(0.08), radius: 8, y: 3) }
-        if first { face.carries(issue) } else { face }
+        .carries(issue, when: first)
     }
 
     private func pull(_ state: UIGestureRecognizer.State, moved: CGFloat, speed: CGFloat) {

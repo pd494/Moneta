@@ -20,16 +20,15 @@ struct IssueTray: View {
     }
 
     private func chip(_ issue: Issue) -> some View {
-        let tone = Category.provider(issue.provider.rawValue).tone
-        return HStack(spacing: 8) {
+        HStack(spacing: 8) {
             SourceMark(source: issue.kind.source, size: 14)
-            Text(issue.title).font(.text(14, weight: 600)).foregroundStyle(tone.ink).lineLimit(1).frame(maxWidth: Self.widest)
-            Image(systemName: "plus").font(.symbol(11, weight: .bold)).foregroundStyle(tone.ink.opacity(0.6))
+            Text(issue.title).font(.text(14, weight: 600)).foregroundStyle(Color.cardInk).lineLimit(1).frame(maxWidth: Self.widest)
+            Image(systemName: "plus").font(.symbol(11, weight: .bold)).foregroundStyle(Color.violetInk)
         }
         .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 12)
         .frame(height: 44)
-        .background(tone.fill, in: .rect(cornerRadius: 13, style: .continuous))
+        .background(Color.chipFill, in: .rect(cornerRadius: 13, style: .continuous))
         .adds(issue)
     }
 }
