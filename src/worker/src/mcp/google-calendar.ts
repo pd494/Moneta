@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fetchWithTimeout } from "../core/outbound";
 import { Email, LocalTime, type AccountId } from "../core/protocol";
 import type { UserDO } from "../core/user-durable-object";
 import { Zone } from "../core/zone";
@@ -328,7 +329,7 @@ export class GoogleCalendar {
       const token = await this.user.vault.mint(account.id, rejected);
       if (typeof token === "string") throw new Error(REFUSALS[token]);
       const headers = { authorization: `Bearer ${token.accessToken}`, "content-type": "application/json" };
-      return { token: token.accessToken, response: await fetch(url, { method, headers, ...(body !== undefined && { body: JSON.stringify(body) }) }) };
+      return { token: token.accessToken, response: await fetchWithTimeout(url.href, { method, headers, ...(body !== undefined && { body: JSON.stringify(body) }) }) };
     };
     const first = await send();
     const { response } = first.response.status === 401 ? await send(first.token) : first;
