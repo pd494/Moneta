@@ -9,7 +9,7 @@ struct Issues: AsyncParsableCommand {
 
     struct Search: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Issues assigned to you and pull requests that ask for your review."
+            abstract: "GitHub issues and pull requests you opened, are assigned or should review, and Linear issues assigned to you."
         )
         @OptionGroup var out: Output
         @Argument var text = ""

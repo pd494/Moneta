@@ -123,7 +123,7 @@ struct TodoList: View {
     private var hint: String {
         let category = todoStore.category
         if category.id == Category.completed.id { return "Nothing completed yet." }
-        if category.provider != nil { return "Nothing assigned to you in \(category.name)." }
+        if category.provider != nil { return "Nothing open for you in \(category.name)." }
         return category.list == nil ? "No to-dos yet." : "Hold a to-do and drop it on \(category.name), or add one above."
     }
 
