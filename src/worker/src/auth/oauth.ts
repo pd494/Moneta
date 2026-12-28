@@ -5,6 +5,7 @@ import type { Env } from "../core/worker";
 import { fetchWithTimeout } from "../core/outbound";
 
 const STATE_LIFETIME_MS = 10 * 60 * 1000;
+const TOKEN_TIMEOUT_MS = 45_000;
 const ACCESS_DENIED = "access_denied";
 const GITHUB_API_BASE = "https://api.github.com";
 const LINEAR_API_URL = "https://api.linear.app/graphql";
@@ -76,7 +77,7 @@ export class OAuth {
   async requestToken(grant: Record<string, string>): Promise<TokenReply> {
     const provider = PROVIDERS[this.kind];
     const body = new URLSearchParams({ ...grant, client_id: this.env[`${provider.client}_CLIENT_ID`], client_secret: this.env[`${provider.client}_CLIENT_SECRET`] });
-    const response = await fetchWithTimeout(provider.tokenUrl, { method: "POST", body, headers: { accept: "application/json" } });
+    const response = await fetchWithTimeout(provider.tokenUrl, { method: "POST", body, headers: { accept: "application/json" } }, TOKEN_TIMEOUT_MS);
     const reply = TokenReply.parse(await response.json());
     if (!response.ok && !("error" in reply)) throw new Error(`token endpoint answered ${response.status}`);
     return reply;
