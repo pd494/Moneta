@@ -10,6 +10,10 @@
 	<true/>
 	<key>NSContactsUsageDescription</key>
 	<string>Moneta shows your contacts and their photos when you invite people to an event.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Moneta shows your workouts and sleep on your calendar. They stay on this iPhone.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Moneta only reads your workouts and sleep. It never changes your health data.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>

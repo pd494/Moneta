@@ -473,7 +473,7 @@ struct TimeGrid: View {
         let (day, hour, fraction) = spot(point)
         let time = EventDrag.time(on: day, hour: hour, calendar: .current)
         let hit = GridPage.slots(on: day, width: inner, scaled: scaled).last { slot in
-            !slot.folded && slot.left <= fraction && fraction <= slot.left + slot.width
+            !slot.folded && !slot.event.fromHealth && slot.left <= fraction && fraction <= slot.left + slot.width
                 && slot.top <= hour && hour <= max(slot.bottom, slot.top + Double(GridPage.shortest / scaled))
         }
         guard let hit else {
