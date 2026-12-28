@@ -93,10 +93,9 @@ public struct LoadedCalendars: Sendable {
         items[source] = items[source]?.map { $0.colored(byCalendar: calendar.backgroundColor) }
     }
 
-    public mutating func drop(_ ids: Set<String>) {
-        guard !ids.isEmpty else { return }
-        listed.removeAll { ids.contains($0.id) }
-        items = items.filter { !ids.contains($0.key.calendar ?? "") }
+    public mutating func drop(_ calendar: String, of account: String?) {
+        listed.removeAll { $0.id == calendar && $0.account == account }
+        items[Source(account: account, calendar: calendar)] = nil
     }
 
     public mutating func apply(_ change: Change) {
@@ -156,8 +155,33 @@ public struct LoadedCalendars: Sendable {
         if moves {
             changes.excluding = exceptions.filter { $0.status == "cancelled" }.compactMap { $0.originalStartTime?.instant(in: seriesZone) }
         }
-        let orphaned = changesCalendar || moves ? exceptions : []
-        return Change(removed: [series] + orphaned, added: [try edited(series, changes, current: series, zone: zone)])
+        let rewritten = try edited(series, changes, current: series, zone: zone)
+        guard !changesCalendar else { return Change(removed: [series] + exceptions, added: [rewritten]) }
+        let live = exceptions.filter { $0.status != "cancelled" }
+        let changed = live.compactMap { item -> (item: Event, slot: Date)? in
+            guard let time = item.originalStartTime, !moves || time.isDay == rewritten.start.isDay else { return nil }
+            return (item, time.instant(in: seriesZone))
+        }
+        let slots = rewritten.slots(through: changed.map(\.slot).max(), in: rewritten.start.zone ?? zone)
+        let kept = try changed.filter { slots.contains($0.slot) }.map {
+            try carried($0.item, from: series, to: rewritten, backTo: moves ? $0.slot : nil, zone: seriesZone)
+        }
+        return Change(removed: [series] + (moves ? exceptions : live), added: [rewritten] + kept)
+    }
+
+    private func carried(_ exception: Event, from old: Event, to new: Event, backTo slot: Date?, zone: TimeZone) throws -> Event {
+        let before = try fields(of: old), after = try fields(of: new)
+        var own = try fields(of: exception)
+        for key in RepeatingEvents.overridable where own[key] == before[key] { own[key] = after[key] }
+        var event = try Event(own)
+        if event.colorId == new.colorId { event.color = new.color }
+        if let slot {
+            let aligned = new.starting(at: slot, in: new.start.zone ?? zone, rules: [])
+            (event.start, event.end) = (aligned.start, aligned.end)
+        } else if exception.start.isDay == old.start.isDay, old.duration(in: zone) != new.duration(in: zone) {
+            event.end = new.starting(at: exception.start.instant(in: zone), in: exception.start.zone ?? zone, rules: []).end
+        }
+        return event
     }
 
     private func forking(

@@ -84,7 +84,7 @@ struct SettingMenu<Option: Hashable>: View {
         }
         .accessibilityLabel(title)
         .accessibilityValue(name(picked))
-        .animation(.snappy(duration: 0.22), value: picked)
+        .animation(.change, value: picked)
         .sensoryFeedback(.selection, trigger: picked)
         .hotReload()
     }

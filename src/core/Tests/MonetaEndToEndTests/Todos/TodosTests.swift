@@ -411,7 +411,6 @@ struct TodosTests {
         await #expect(throws: HTTPError.self) { try await moneta.todos.reorder("no-such-todo", after: nil) }
         await #expect(throws: HTTPError.self) { try await moneta.todos.delete("no-such-todo") }
         await #expect(throws: HTTPError.self) { try await moneta.todos.deleteList("inbox") }
-        await #expect(throws: HTTPError.self) { try await moneta.todos.reorderList("inbox", after: nil) }
         for name in ["", "   ", " Inbox "] {
             await #expect(throws: HTTPError.self) { try await moneta.todos.addList(name: name) }
         }

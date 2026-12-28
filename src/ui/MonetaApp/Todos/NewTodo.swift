@@ -15,8 +15,8 @@ struct BlankTodo: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Image(systemName: "plus")
-                    .font(.symbol(15, weight: .semibold))
-                    .foregroundStyle(panes.adding ? Color.violetInk : .hint)
+                    .font(.symbol(16, weight: .heavy))
+                    .foregroundStyle(panes.adding ? Color.violetInk : .cardInk)
                     .frame(width: TodoList.box, height: TodoList.box)
                     .accessibilityHidden(true)
                 HStack(spacing: 10) {
@@ -36,7 +36,7 @@ struct BlankTodo: View {
             .frame(minHeight: TodoList.row)
         }
         .rowDivider()
-        .animation(.easeOut(duration: 0.15), value: read?.guessedDate)
+        .animation(.fade, value: read?.guessedDate)
         .task(id: [title] + plain) {
             guard !title.isEmpty else { return read = nil }
             let found = await todoStore.read(title, plain: plain)
@@ -82,9 +82,9 @@ private struct TodoField: View {
     let submit: () -> Void
 
     var body: some View {
-        TextField(prompt, text: $title, axis: .vertical)
+        TextField("", text: $title, prompt: Text(prompt).foregroundStyle(Color.muted), axis: .vertical)
             .lineLimit(1...5)
-            .font(.text(16, weight: 500))
+            .font(.text(16, weight: 700))
             .foregroundStyle(Color.cardInk)
             .submitLabel(.done)
             .onChange(of: title) { old, typed in

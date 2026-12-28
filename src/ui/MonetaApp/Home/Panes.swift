@@ -9,7 +9,6 @@ import SwiftUI
         var title: String { self == .calendar ? "Calendar" : "To-dos" }
     }
 
-    static let settle = Animation.spring(duration: 0.36, bounce: 0.08)
     static let headroom: CGFloat = 8
     static let lowest: CGFloat = 0.22
 
@@ -56,13 +55,13 @@ import SwiftUI
     func toggleSplit() {
         begin()
         isSplit.toggle()
-        Task { withAnimation(Self.settle) { split = isSplit ? 0.5 : 0 } }
+        Task { withAnimation(.settle) { split = isSplit ? 0.5 : 0 } }
     }
 
     func go(to tab: Tab) {
         guard !isSplit else { return }
         if tab == .calendar { (adding, naming) = (false, false) }
-        Task { withAnimation(Self.settle) { page = tab.rawValue } }
+        Task { withAnimation(.settle) { page = tab.rawValue } }
     }
 }
 

@@ -49,7 +49,7 @@ struct SignInScreen: View {
                         .transition(.blurReplace)
                 }
             }
-            .animation(.easeOut(duration: 0.2), value: failure)
+            .animation(.fade, value: failure)
         }
         .background { Color.violet.ignoresSafeArea() }
         .environment(\.colorScheme, .light)

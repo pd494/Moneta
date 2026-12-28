@@ -64,7 +64,9 @@ extension WebAuthenticationSession {
             let loaded = try await moneta.backend.accounts()
             guard session == started else { return }
             let changed = !accounts.isEmpty && Set(loaded.map(\.id)) != Set(accounts.map(\.id))
+            let removed = accounts.filter { old in !loaded.contains { $0.id == old.id } }
             accounts = loaded
+            removed.filter { !$0.kind.hasCalendars }.forEach(issueStore.forget)
             accounts.forEach(contactBook.load)
             if changed { eventStore.accountsChanged() }
         } catch {
@@ -101,7 +103,7 @@ extension WebAuthenticationSession {
             if EventStore.fixture == nil { try await moneta.backend.unlink(account.id) }
             guard session == started else { return }
             accounts.removeAll { $0.id == account.id }
-            if account.kind.hasCalendars { eventStore.accountsChanged() }
+            if account.kind.hasCalendars { eventStore.accountsChanged() } else { issueStore.forget(account) }
         } catch {
             Self.log.error("Unlinking \(account.kind.rawValue) failed: \(error.localizedDescription)")
             guard session == started else { return }

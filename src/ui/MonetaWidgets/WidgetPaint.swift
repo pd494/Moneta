@@ -16,18 +16,15 @@ struct WidgetPaint {
 }
 
 extension Date {
-    var clock: String {
-        let minutes = Locale.autoupdatingCurrent.fullDayClock || Calendar.current.component(.minute, from: self) != 0
-        return formatted(minutes ? .dateTime.hour().minute() : .dateTime.hour())
-    }
+    var clock: String { clock(in: .current, short: true) }
 }
 
 extension WidgetSnapshot.Event {
     var hours: String {
         if allDay { return "All day" }
-        if Calendar.current.isDate(start, inSameDayAs: end), start < end { return (start..<end).formatted(date: .omitted, time: .shortened) }
-        let style = end.timeIntervalSince(start) < 86400 ? Date.FormatStyle.dateTime.hour().minute() : .dateTime.weekday().hour().minute()
-        return start < end ? "\(start.formatted(style)) – \(end.formatted(style))" : start.formatted(style)
+        let days = end.timeIntervalSince(start) >= 86400
+        let times = [start, end].map { (days ? $0.formatted(.dateTime.weekday()) + " " : "") + $0.clock }
+        return start < end ? times.joined(separator: " – ") : start.clock
     }
 
     var spoken: String { [title, hours, calendar].compactMap(\.self).joined(separator: ", ") }

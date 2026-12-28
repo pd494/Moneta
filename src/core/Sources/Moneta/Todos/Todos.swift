@@ -4,6 +4,11 @@ import os
 private let log = Logger(subsystem: "app.moneta", category: "todos")
 private let gap = 1 << 32
 
+private struct SavedSetting: Decodable {
+    let id: String
+    let value: String
+}
+
 public struct Todos: Sendable {
     let backend: Backend
     let issues: Issues
@@ -12,9 +17,8 @@ public struct Todos: Sendable {
 
     package func lists() async throws -> [TodoList] {
         var lists = try await records("list", as: TodoList.self)
-        lists.sort { ($0.orderKey, $0.id) < ($1.orderKey, $1.id) }
-        let inbox = lists.firstIndex { $0.id == Todo.inbox }.map { lists.remove(at: $0) }
-        return [inbox ?? TodoList(id: Todo.inbox, name: "Inbox", orderKey: "")] + lists
+        if !lists.contains(where: { $0.id == Todo.inbox }) { lists.append(TodoList(id: Todo.inbox, name: "Inbox", orderKey: "0")) }
+        return lists.sorted { ($0.orderKey, $0.id) < ($1.orderKey, $1.id) }
     }
 
     public func everything() async throws -> (lists: [TodoList], todos: [Todo]) {
@@ -36,13 +40,13 @@ public struct Todos: Sendable {
         throw HTTPError(404, "no list named \(nameOrID)")
     }
 
-    @discardableResult public func addList(name: String, id: String = Todo.newID()) async throws -> TodoList {
+    @discardableResult public func addList(name: String, id: String = Todo.newID(), look: CategoryLook? = nil) async throws -> TodoList {
         try check(listName: name)
-        var list = TodoList(id: id, name: name, orderKey: "")
-        let siblings = try await lists().dropFirst().map { ($0.id, $0.orderKey) }
-        var keys = try appendedKeys([list.id], to: siblings)
+        var list = TodoList(id: id, name: name, orderKey: "", look: look)
+        let siblings = try await lists()
+        var keys = try appendedKeys([list.id], to: siblings.map { ($0.id, $0.orderKey) })
         list.orderKey = keys.removeValue(forKey: list.id)!
-        try await write([set("list", list.id, try fields(list))] + keyPatches("list", keys))
+        try await write([set("list", list.id, try fields(list))] + orderPatches(keys, for: siblings))
         return list
     }
 
@@ -50,15 +54,31 @@ public struct Todos: Sendable {
         var list = try await list(id)
         if list.id != Todo.inbox || name.allSatisfy(\.isWhitespace) { try check(listName: name) }
         list.name = name
-        try await write([set("list", list.id, ["name": .string(name), "orderKey": .string(list.orderKey.isEmpty ? "0" : list.orderKey)])])
+        try await write([set("list", list.id, ["name": .string(name), "orderKey": .string(list.orderKey)])])
         return list
     }
 
+    public func styleList(_ id: String, as look: CategoryLook) async throws {
+        let list = try await list(id)
+        var fields = ["look": try JSON(look)]
+        if list.id == Todo.inbox { fields.merge(["name": .string(list.name), "orderKey": .string(list.orderKey)]) { $1 } }
+        try await write([set("list", list.id, fields)])
+    }
+
+    public func settings() async throws -> [String: String] {
+        let settings = try await records("setting", as: SavedSetting.self)
+        return Dictionary(settings.map { ($0.id, $0.value) }) { $1 }
+    }
+
+    public func saveSetting(_ id: String, _ value: String) async throws {
+        try await write([set("setting", id, ["value": .string(value)])])
+    }
+
     public func reorderList(_ id: String, after previous: String?) async throws {
-        let lists = try await lists().dropFirst()
+        let lists = try await lists()
         guard lists.contains(where: { $0.id == id }) else { throw HTTPError(404, "no list \(id)") }
         let keys = try Self.orderKeys(placing: [id], after: previous, among: lists.map { ($0.id, $0.orderKey) })
-        try await write(keyPatches("list", keys))
+        try await write(orderPatches(keys, for: lists))
     }
 
     package func deleteList(_ id: String) async throws {
@@ -309,6 +329,16 @@ public struct Todos: Sendable {
     private func find(_ id: String, in todos: [Todo]) throws -> Todo {
         guard let todo = todos.first(where: { $0.id == id }) else { throw HTTPError(404, "no todo \(id)") }
         return todo
+    }
+
+    private func orderPatches(_ keys: [String: String], for lists: [TodoList]) -> [JSON] {
+        lists.compactMap { list in
+            keys[list.id].map { key in
+                var fields: [String: JSON] = ["orderKey": .string(key)]
+                if list.id == Todo.inbox { fields["name"] = .string(list.name) }
+                return set("list", list.id, fields)
+            }
+        }
     }
 
     private func keyPatches(_ kind: String, _ keys: [String: String]) -> [JSON] {

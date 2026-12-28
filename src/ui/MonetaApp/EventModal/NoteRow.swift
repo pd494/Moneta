@@ -26,7 +26,7 @@ struct NoteRow: View {
     }
 
     private var field: some View {
-        TextField("", text: $notes, prompt: Text("Add a note").foregroundStyle(Color.hint), axis: .vertical)
+        TextField("", text: $notes, prompt: Text("Add a note").foregroundStyle(Color.muted), axis: .vertical)
             .focused(focus, equals: .notes)
             .fixedSize(horizontal: false, vertical: true)
             .font(.row)
@@ -39,7 +39,7 @@ struct NoteRow: View {
             CopyText(text: notes, font: .text(15, weight: 400), accent: accent, lines: whole ? 0 : lines, shortLinks: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if long {
-                Button(whole ? "Less" : "More") { withAnimation(.snappy(duration: 0.22)) { whole.toggle() } }
+                Button(whole ? "Less" : "More") { withAnimation(.change) { whole.toggle() } }
                     .font(.text(14, weight: 600))
                     .foregroundStyle(Color.muted)
                     .buttonStyle(PressStyle())

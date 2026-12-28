@@ -17,8 +17,8 @@ struct WeekView: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(TimeZone.current.abbreviation(for: selected) ?? "").foregroundStyle(Color.muted)
-                if let second = preferences.secondZone { Text(second.abbreviation(for: selected) ?? "").foregroundStyle(Color.hint) }
-                if preferences.saved.weekNumbers { Text("W\(eventStore.weekStart.number(of: selected))").foregroundStyle(Color.hint) }
+                if let second = preferences.secondZone { Text(second.abbreviation(for: selected) ?? "").foregroundStyle(Color.muted) }
+                if preferences.saved.weekNumbers { Text("W\(eventStore.weekStart.number(of: selected))").foregroundStyle(Color.muted) }
             }
                 .font(.allo(10, weight: 600))
                 .lineLimit(1)
@@ -80,7 +80,7 @@ private struct DayLabelPages: View {
                 .foregroundStyle(today ? .white : first ? Color.nowLine : Color.cardInk)
                 .frame(width: 28, height: 28)
                 .background(today ? Color.violet : first ? Color.firstDay : .clear, in: .circle)
-            if let other = preferences.saved.otherCalendar.day(of: day) { Text(other).font(.allo(10, weight: 500)).foregroundStyle(Color.hint) }
+            if let other = preferences.saved.otherCalendar.day(of: day) { Text(other).font(.allo(10, weight: 500)).foregroundStyle(Color.muted) }
         }
         .padding(.bottom, 6)
         .frame(maxWidth: .infinity)

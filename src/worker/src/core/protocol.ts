@@ -136,7 +136,9 @@ const TODO_FIELDS = {
     .nullable(),
 };
 export const DEFAULT_LIST = "inbox";
-const LIST_FIELDS = { name: z.string().max(200), orderKey };
+const look = z.strictObject({ tone: z.string().regex(/^#[0-9A-Fa-f]{6}$/), emoji: z.string().max(32).optional() });
+const LIST_FIELDS = { name: z.string().max(200), orderKey, look: look.optional() };
+const SETTING_FIELDS = { value: z.string().max(4000) };
 
 function patchOf<const Kind extends string, Fields extends z.ZodRawShape>(kind: Kind, fields: Fields) {
   const envelope = { patchId: reference, kind: z.literal(kind), id: reference };
@@ -147,7 +149,7 @@ function patchOf<const Kind extends string, Fields extends z.ZodRawShape>(kind: 
   return z.discriminatedUnion("delete", [z.object({ ...envelope, set, delete: z.undefined().optional() }), z.object({ ...envelope, delete: z.literal(true), set: z.never().optional() })]);
 }
 
-const Patch = z.discriminatedUnion("kind", [patchOf("todo", TODO_FIELDS), patchOf("list", LIST_FIELDS)]);
+const Patch = z.discriminatedUnion("kind", [patchOf("todo", TODO_FIELDS), patchOf("list", LIST_FIELDS), patchOf("setting", SETTING_FIELDS)]);
 export const TodoBody = z.strictObject(TODO_FIELDS).partial().required({ title: true, listId: true, orderKey: true });
 export const ListBody = z.strictObject(LIST_FIELDS);
 export const LocalTime = z

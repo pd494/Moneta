@@ -17,14 +17,20 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(appearance.scheme)
-        .animation(.spring(duration: 0.4), value: signedIn)
+        .animation(.settle, value: signedIn)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification), perform: popups.followKeyboard)
         .onChange(of: dynamicTypeSize) { textSize.update() }
         .task {
             guard EventStore.fixture == nil else { return }
             for await value in await moneta.backend.signedInChanges() {
                 signedIn = value
-                if !value { forgetEverything() }
+                Task { await moneta.backend.finishSignOuts() }
+                guard value else {
+                    forgetEverything()
+                    continue
+                }
+                eventStore.readUnsent()
+                UIApplication.shared.registerForRemoteNotifications()
             }
         }
         .hotReload()

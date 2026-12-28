@@ -33,7 +33,7 @@ struct RepeatPicker: View {
             }
             Choice(title: "Custom\u{2026}", last: true, on: repeats.every != nil, accent: accent) {
                 if repeats.every == nil { repeats = .every(EventForm.Every(days: [Calendar.current(in: zone).component(.weekday, from: start) - 1])) }
-                withAnimation(.snappy(duration: 0.22)) { customizing = true }
+                withAnimation(.change) { customizing = true }
             }
         }
     }

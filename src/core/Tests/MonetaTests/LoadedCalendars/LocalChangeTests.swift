@@ -177,13 +177,59 @@ private func withExceptions() throws -> LoadedCalendars {
     var calendars = try withExceptions()
     let tuesday = try occurrence(calendars, on: "2027-01-05")
     calendars.apply(try calendars.editing(tuesday, scope: .all, edit { $0.start = ny("2027-01-04 09:00"); $0.end = ny("2027-01-04 09:30") }, zone: newYork))
-    #expect(starts(calendars, "2027-01-05", "2027-01-09") == ["Standup 01-05T09:00:00", "Standup 01-07T09:00:00", "Standup 01-08T09:00:00"])
+    #expect(starts(calendars, "2027-01-05", "2027-01-09") == ["Standup 01-05T09:00:00", "Standup 01-07T09:00:00", "Demo 01-08T09:00:00"])
 }
 
 @Test func renamingAllKeepsItsExceptions() throws {
     var calendars = try withExceptions()
     calendars.apply(try calendars.editing(try occurrence(calendars, on: "2027-01-04"), scope: .all, edit { $0.title = "Sync" }, zone: newYork))
     #expect(starts(calendars, "2027-01-06", "2027-01-09") == ["Sync 01-06T09:00:00", "Demo 01-08T09:00:00"])
+}
+
+@Test func renamingAllAlsoRenamesAMovedOccurrenceThatKeptItsTitle() throws {
+    var calendars = loaded(try daily())
+    let second = try occurrence(calendars, on: "2027-01-05")
+    calendars.apply(try calendars.editing(second, scope: .this, edit { $0.start = ny("2027-01-06 11:00"); $0.location = "Room 9" }, zone: newYork))
+    calendars.apply(try calendars.editing(try occurrence(calendars, on: "2027-01-04"), scope: .all, edit { $0.title = "Sync"; $0.location = "Hall" }, zone: newYork))
+    #expect(starts(calendars, "2027-01-04", "2027-01-07") == ["Sync 01-04T09:00:00", "Sync 01-06T09:00:00", "Sync 01-06T11:00:00"])
+    #expect(calendars.events.compactMap(\.location).sorted() == ["Hall", "Room 9"])
+}
+
+private func weeklyWithChanges() throws -> LoadedCalendars {
+    var calendars = loaded(try stored(#"{"id":"s","summary":"Review","start":\#(timed("2027-01-04 09:00")),"end":\#(timed("2027-01-04 10:00")),"recurrence":["RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=5"]}"#))
+    calendars.apply(try calendars.editing(try occurrence(calendars, on: "2027-01-11"), scope: .this, edit { $0.start = ny("2027-01-19 11:00") }, zone: newYork))
+    calendars.apply(try calendars.editing(try occurrence(calendars, on: "2027-01-18"), scope: .this, edit { $0.title = "Demo" }, zone: newYork))
+    calendars.apply(try calendars.deleting(try occurrence(calendars, on: "2027-01-25"), scope: .this, zone: newYork))
+    return calendars
+}
+
+@Test(arguments: [
+    (edit { $0.recurrence = ["RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=5;BYDAY=MO"] }, [
+        "Review 01-04T09:00:00", "Demo 01-18T09:00:00", "Review 02-01T09:00:00", "Review 02-15T09:00:00", "Review 03-01T09:00:00",
+    ]),
+    (edit { $0.recurrence = [] }, ["Review 01-04T09:00:00"]),
+    (edit { $0.ends = .after(2) }, ["Review 01-04T09:00:00", "Review 01-19T11:00:00"]),
+    (edit { $0.ends = .on(DateComponents(year: 2027, month: 1, day: 6)) }, ["Review 01-04T09:00:00"]),
+    (edit { $0.startZone = TimeZone(identifier: "Europe/London"); $0.endZone = $0.startZone }, [
+        "Review 01-04T09:00:00", "Review 01-11T09:00:00", "Demo 01-18T09:00:00", "Review 02-01T09:00:00",
+    ]),
+    (edit { $0.start = ny("2027-01-04 10:00") }, [
+        "Review 01-04T10:00:00", "Review 01-11T10:00:00", "Review 01-18T10:00:00", "Review 02-01T10:00:00",
+    ]),
+])
+func changingAllKeepsOnlyTheChangedOccurrencesThatStillHaveASlot(change: EventEdit, expected: [String]) throws {
+    var calendars = try weeklyWithChanges()
+    calendars.apply(try calendars.editing(try occurrence(calendars, on: "2027-01-04"), scope: .all, change, zone: newYork))
+    #expect(starts(calendars, "2027-01-01", "2027-04-01") == expected)
+}
+
+@Test func lengtheningAllAlsoSetsTheLengthOfChangedOccurrences() throws {
+    var calendars = try weeklyWithChanges()
+    calendars.apply(try calendars.editing(try occurrence(calendars, on: "2027-02-01"), scope: .this, edit { $0.end = ny("2027-02-01 11:00") }, zone: newYork))
+    calendars.apply(try calendars.editing(try occurrence(calendars, on: "2027-01-04"), scope: .all, edit { $0.end = ny("2027-01-04 10:30") }, zone: newYork))
+    let shown = Occurrences(calendars.events, zone: newYork).occurrences(in: DateInterval(start: ny("2027-01-01 00:00"), end: ny("2027-04-01 00:00")))
+    #expect(shown.map { $0.end.timeIntervalSince($0.start) } == [5400, 5400, 5400, 5400])
+    #expect(starts(calendars, "2027-01-19", "2027-01-20") == ["Review 01-19T11:00:00"])
 }
 
 @Test func movingAllToAnotherCalendarLeavesNoExceptionsBehind() throws {

@@ -20,6 +20,24 @@ public struct LocalDatabase: Sendable {
         queue = Self.inMemory
     }
 
+    func open(for person: String, launching: Bool) throws {
+        try queue.write { db in
+            let owner = try String.fetchOne(db, sql: "SELECT person FROM owner")
+            guard owner != person else { return }
+            if owner != nil || !launching { try Self.clear(db) }
+            try db.execute(sql: "DELETE FROM owner")
+            try db.execute(sql: "INSERT INTO owner (person) VALUES (?)", arguments: [person])
+        }
+    }
+
+    func clear() throws {
+        try queue.write(Self.clear)
+    }
+
+    private static func clear(_ db: Database) throws {
+        try db.execute(sql: "DELETE FROM calendar; DELETE FROM account; DELETE FROM eventWrite; DELETE FROM calendarChange; DELETE FROM issue; DELETE FROM todoRecord; DELETE FROM todoCursor; DELETE FROM todoWrite")
+    }
+
     private static func open(_ file: URL) throws -> DatabaseQueue {
         var folder = file.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -49,6 +67,9 @@ public struct LocalDatabase: Sendable {
         migrator.registerMigration("eventWrites", migrate: CalendarWrites.createTable)
         migrator.registerMigration("todos", migrate: TodoCache.createTables)
         migrator.registerMigration("accounts", migrate: EventCache.createAccountTable)
+        migrator.registerMigration("owner") { try $0.execute(sql: "CREATE TABLE owner (person TEXT NOT NULL)") }
+        migrator.registerMigration("calendarChanges", migrate: CalendarChanges.createTable)
+        migrator.registerMigration("issues", migrate: IssueCache.createTable)
         try migrator.migrate(queue)
         return queue
     }

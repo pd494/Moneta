@@ -50,7 +50,7 @@ struct IssueHeader: View {
     var body: some View {
         HStack(spacing: 6) {
             Text("Assigned to you").foregroundStyle(Color.muted)
-            Text(count, format: .number).foregroundStyle(Color.hint)
+            Text(count, format: .number).foregroundStyle(Color.muted)
         }
         .font(.text(13, weight: 700))
         .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
@@ -97,9 +97,9 @@ extension View {
             .accessibilityAction { todoStore.add(Todo(issue)) }
     }
 
-    func carries(_ issue: Issue) -> some View {
+    func carries(_ issue: Issue, when active: Bool = true) -> some View {
         opacity(todoStore.carried?.todo.issue?.id == issue.id ? 0.25 : 1)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { issueStore.frames[issue.id] = $0 }
+            .onGeometryChange(for: CGRect?.self) { active ? $0.frame(in: .global) : nil } action: { issueStore.frames[issue.id] = $0 }
             .onDisappear { issueStore.frames[issue.id] = nil }
     }
 

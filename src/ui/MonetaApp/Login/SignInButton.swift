@@ -25,7 +25,7 @@ struct PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(configuration.isPressed ? .spring(duration: 0.12) : .spring(duration: 0.32, bounce: 0.3), value: configuration.isPressed)
+            .animation(configuration.isPressed ? .press : .pop, value: configuration.isPressed)
             .sensoryFeedback(.selection, trigger: configuration.isPressed) { _, pressed in pressed }
     }
 }

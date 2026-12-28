@@ -36,10 +36,7 @@ struct QuestionCard: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var shape: UnevenRoundedRectangle {
-        let bottom: CGFloat = low && popups.keyboard == 0 ? 46 : 30
-        return UnevenRoundedRectangle(topLeadingRadius: 30, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: 30, style: .continuous)
-    }
+    private var shape: UnevenRoundedRectangle { .card(atBottom: low && popups.keyboard == 0) }
 
     @ViewBuilder private var buttons: some View {
         if question.choices.count == 1 {
@@ -92,7 +89,7 @@ struct QuestionCard: View {
             .onChanged { drag = $0.translation.height }
             .onEnded { value in
                 if value.translation.height > 60 || value.predictedEndTranslation.height > 200 { return popups.dismiss() }
-                withAnimation(.spring(duration: 0.35)) { drag = 0 }
+                withAnimation(.settle) { drag = 0 }
             }
     }
 }

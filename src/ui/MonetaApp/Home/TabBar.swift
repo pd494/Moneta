@@ -50,7 +50,7 @@ struct TabBar: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: Self.height)
-        .animation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0.1), value: choosing)
+        .animation(reduceMotion ? nil : .change, value: choosing)
         .gesture(Pull(changed: pull))
         .sensoryFeedback(.selection, trigger: panes.tab)
         .sensoryFeedback(.selection, trigger: notch)
@@ -93,7 +93,7 @@ struct TabBar: View {
             let event = eventStore.events(on: now.date).first { !$0.inAllDayRow && !$0.declined && $0.end > now.date }
             HStack(spacing: 5) {
                 if let event {
-                    Text(event.start > now.date ? event.start.formatted(.dateTime.hour().minute()) : "Now").foregroundStyle(.white.opacity(0.7)).fixedSize()
+                    Text(event.start > now.date ? EventForm.clock(event.start) : "Now").foregroundStyle(.white.opacity(0.7)).fixedSize()
                     Text(event.label).foregroundStyle(.white)
                 } else {
                     Text("Nothing left today").foregroundStyle(.white.opacity(0.7))
@@ -178,7 +178,7 @@ struct TabBar: View {
         default:
             guard start != nil else { return }
             start = nil
-            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : Panes.settle) {
+            withAnimation(reduceMotion ? .fade : .settle) {
                 panes.release(toward: panes.split - speed / travel * Self.flick, highest: highest)
             }
         }

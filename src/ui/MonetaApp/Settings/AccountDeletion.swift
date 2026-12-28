@@ -21,7 +21,7 @@ struct AccountDeletion: View {
                     .padding(.horizontal, 6)
             }
         }
-        .animation(.easeOut(duration: 0.15), value: deleting)
+        .animation(.fade, value: deleting)
         .hotReload()
     }
 

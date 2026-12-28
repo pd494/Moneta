@@ -28,7 +28,7 @@ struct CalendarRow: View {
                 Line(symbol: "calendar", tint: open == .calendar ? accent : .soft) {
                     HStack(spacing: 8) {
                         RowText(entry.map(EventStore.label) ?? "Calendar", on: entry != nil).padding(.trailing, 40)
-                        if editable { Chevron(open: open == .calendar, accent: accent).frame(width: 24, height: 24) }
+                        if editable { Chevron(open: open == .calendar, accent: accent) }
                     }
                 }
                 .contentShape(.rect)
@@ -45,7 +45,6 @@ struct CalendarRow: View {
                 }
                 .padding(.top, -8)
                 .padding(.leading, 36)
-                .padding(.trailing, 6)
                 .padding(.bottom, 10)
             }
         }

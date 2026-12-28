@@ -12,7 +12,7 @@ struct Toast<Trigger: Hashable>: View {
         HStack(spacing: 4) {
             Text(text).lineLimit(1).minimumScaleFactor(0.8)
             if let undo {
-                Button { withAnimation(.spring(duration: 0.3), undo) } label: {
+                Button { withAnimation(.settle, undo) } label: {
                     Text("Undo")
                         .padding(.horizontal, 12)
                         .frame(minHeight: 28)
@@ -21,7 +21,6 @@ struct Toast<Trigger: Hashable>: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(PressStyle())
-                .accessibilityLabel("Undo delete")
             }
         }
         .font(.text(14, weight: 600))
@@ -41,6 +40,6 @@ struct Toast<Trigger: Hashable>: View {
     }
 
     private func dismiss() {
-        withAnimation(.spring(duration: 0.3), hide)
+        withAnimation(.settle, hide)
     }
 }

@@ -1,6 +1,8 @@
 import CryptoKit
 import Foundation
-import Security
+import os
+
+private let log = Logger(subsystem: "app.moneta", category: "session")
 
 public enum AccountKind: String, Codable, Sendable {
     case google, microsoft, github, linear, apple
@@ -65,8 +67,11 @@ public actor Backend {
     static let signedOut = HTTPError(401, "signed out: sign in again")
 
     let url: URL
-    private let sessionFile: String?
+    private let stored: SessionStore
+    private let ended: SessionStore
+    private let database: LocalDatabase?
     private(set) var session: String?
+    private var forgetsLateChanges = false
     private var unreadableSession: (any Error)?
     private var linked: [Account]?
     public private(set) var appleUser: String?
@@ -76,11 +81,15 @@ public actor Backend {
     private var signedInWatcher: AsyncStream<Bool>.Continuation?
     public nonisolated let launchedSignedIn: Bool
 
-    package init(url: URL, sessionFile: String?) {
+    package init(url: URL, sessionFile: String?, database: LocalDatabase? = nil) {
         self.url = url
-        self.sessionFile = sessionFile
+        self.database = database
+        stored = SessionStore(file: sessionFile, name: "session")
+        ended = SessionStore(file: sessionFile, name: "ended")
         do {
-            session = try Self.storedSession(file: sessionFile)
+            let token = try stored.read()
+            if let token { try database?.open(for: Self.person(of: token), launching: true) }
+            session = token
         } catch {
             unreadableSession = error
         }
@@ -94,6 +103,14 @@ public actor Backend {
         signedInWatcher = watcher
         if unreadableSession == nil { watcher.yield(session != nil) }
         return changes
+    }
+
+    public var signedOut: Bool { session == nil && unreadableSession == nil }
+
+    public func registerDevice(_ token: Data, sandbox: Bool, bundleID: String) async throws {
+        let token = token.map { String(format: "%02x", $0) }.joined()
+        let body: JSON = ["token": .string(token), "environment": .string(sandbox ? "sandbox" : "production"), "bundleId": .string(bundleID)]
+        _ = try await request("POST", "v1/devices", body: body, as: JSON?.self)
     }
 
     public func accounts() async throws -> [Account] {
@@ -174,17 +191,54 @@ public actor Backend {
         linked?.removeAll { $0.id == id }
     }
 
-    public func signOut(everywhere: Bool = false) async throws {
+    public func signOut() throws {
+        let token = try bearer()
+        try forget()
+        try ended.save((endedSessions() + [token]).joined(separator: "\n"))
+        try store(nil)
+    }
+
+    public func signOutEverywhere() async throws {
         let sent = try bearer()
         do {
-            _ = try await send("DELETE", url.appending(path: everywhere ? "v1/sessions" : "v1/session"), bearer: sent, as: JSON?.self)
+            _ = try await send("DELETE", url.appending(path: "v1/sessions"), bearer: sent, as: JSON?.self)
         } catch let error as HTTPError where error.status == 401 {}
-        try endSession(sent)
+        guard session == sent else { return }
+        try store(nil)
+        try forget()
     }
+
+    public func finishSignOuts() async {
+        do {
+            if forgetsLateChanges, session == nil { try database?.clear() }
+            forgetsLateChanges = false
+            for token in try endedSessions() {
+                do {
+                    _ = try await send("DELETE", url.appending(path: "v1/session"), bearer: token, as: JSON?.self)
+                } catch let error as HTTPError where error.status == 401 {}
+                let left = try endedSessions().filter { $0 != token }
+                try ended.save(left.isEmpty ? nil : left.joined(separator: "\n"))
+            }
+        } catch {
+            log.info("Ending a session on the server waits: \(error.localizedDescription)")
+        }
+    }
+
+    private func forget() throws {
+        forgetsLateChanges = true
+        try database?.clear()
+    }
+
+    private func endedSessions() throws -> [String] {
+        try ended.read()?.split(separator: "\n").map(String.init) ?? []
+    }
+
+    private static func person(of token: String) -> String { String(token.prefix { $0 != "." }) }
 
     public func deleteAccount() async throws {
         _ = try await request("DELETE", "v1/me", as: JSON?.self)
         try store(nil)
+        try forget()
     }
 
     nonisolated func request<T: Decodable>(
@@ -261,11 +315,8 @@ public actor Backend {
     }
 
     func store(_ token: String?) throws {
-        if let sessionFile {
-            try writeSessionFile(sessionFile, token)
-        } else {
-            try writeKeychain(token)
-        }
+        if let token { try database?.open(for: Self.person(of: token), launching: false) }
+        try stored.save(token)
         session = token
         unreadableSession = nil
         tokens = [:]
@@ -287,7 +338,9 @@ public actor Backend {
     private func readAgainIfUnreadable() {
         guard session == nil, unreadableSession != nil else { return }
         do {
-            session = try Self.storedSession(file: sessionFile)
+            let token = try stored.read()
+            if let token { try database?.open(for: Self.person(of: token), launching: true) }
+            session = token
             unreadableSession = nil
             if session != nil { signedInWatcher?.yield(true) }
         } catch {
@@ -308,56 +361,6 @@ public actor Backend {
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
-    }
-
-    private static var keychainItem: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "moneta", kSecAttrAccount as String: "session"]
-    }
-
-    private static func storedSession(file: String?) throws -> String? {
-        guard let file else { return try keychainSession() }
-        let text: String
-        do {
-            text = try String(contentsOfFile: file, encoding: .utf8)
-        } catch CocoaError.fileReadNoSuchFile {
-            return nil
-        }
-        let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if token.isEmpty { return nil }
-        return token
-    }
-
-    private static func keychainSession() throws -> String? {
-        var result: CFTypeRef?
-        let query = keychainItem.merging([kSecReturnData as String: true]) { $1 }
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = result as? Data else { throw HTTPError(500, "keychain error \(status)") }
-        return String(decoding: data, as: UTF8.self)
-    }
-
-    private func writeSessionFile(_ file: String, _ token: String?) throws {
-        do {
-            try FileManager.default.removeItem(atPath: file)
-        } catch CocoaError.fileNoSuchFile {}
-        guard let token else { return }
-        let bytes = Array(token.utf8)
-        let descriptor = open(file, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard descriptor >= 0 else { throw HTTPError(500, "cannot write the session to \(file)") }
-        defer { close(descriptor) }
-        guard write(descriptor, bytes, bytes.count) == bytes.count else { throw HTTPError(500, "cannot write the session to \(file)") }
-    }
-
-    private func writeKeychain(_ token: String?) throws {
-        guard let token else {
-            let deleted = SecItemDelete(Self.keychainItem as CFDictionary)
-            guard deleted == errSecSuccess || deleted == errSecItemNotFound else { throw HTTPError(500, "keychain error \(deleted)") }
-            return
-        }
-        let fields: [String: Any] = [kSecValueData as String: Data(token.utf8), kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
-        var status = SecItemUpdate(Self.keychainItem as CFDictionary, fields as CFDictionary)
-        if status == errSecItemNotFound { status = SecItemAdd(Self.keychainItem.merging(fields) { $1 } as CFDictionary, nil) }
-        guard status == errSecSuccess else { throw HTTPError(500, "keychain error \(status)") }
     }
 
     private func loopback<T>(open: @escaping @Sendable (URL) -> Void, _ body: (String, (URL) async throws -> URL) async throws -> T) async throws -> T {

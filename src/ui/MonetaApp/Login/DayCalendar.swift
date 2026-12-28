@@ -1,3 +1,4 @@
+import Moneta
 import SwiftUI
 
 struct DayFrame {
@@ -87,11 +88,8 @@ func hours(_ duration: String) -> Double {
     return duration.hasSuffix("m") ? value / 60 : value
 }
 
-func twelve(_ hour: Int) -> Int { hour % 12 == 0 ? 12 : hour % 12 }
-
 func hourLabel(_ row: Int) -> String {
-    let hour = (DayFrame.start + row + 24) % 24
-    return "\(twelve(hour)) \(hour < 12 ? "AM" : "PM")"
+    Locale.autoupdatingCurrent.clock((DayFrame.start + row + 24) % 24, short: true)
 }
 
 struct DayCalendar: View {
@@ -109,12 +107,12 @@ struct DayCalendar: View {
                 .offset(x: DayFrame.inset, y: DayFrame.top)
             Rectangle()
                 .fill(Color.cardInk.opacity(0.08))
-                .frame(width: frame.eventWidth, height: 0.5)
+                .frame(width: frame.eventWidth, height: 1)
                 .offset(x: frame.eventX, y: DayFrame.header - 13)
             ForEach(0...DayFrame.rows, id: \.self) { index in
                 Rectangle()
                     .fill(Color.cardInk.opacity(0.06))
-                    .frame(width: frame.eventWidth, height: 0.5)
+                    .frame(width: frame.eventWidth, height: 1)
                     .offset(x: frame.eventX, y: frame.line(Double(index)))
             }
             ForEach(dayEvents, id: \.title) { event in
@@ -127,7 +125,7 @@ struct DayCalendar: View {
                 .strokeBorder(Color.violet.opacity(0.6), lineWidth: 1.5)
                 .slot(hover ?? 0, length, in: frame)
                 .opacity(hover == nil ? 0 : 1)
-                .animation(.spring(duration: 0.22, bounce: 0.15), value: hover)
+                .animation(.change, value: hover)
         }
         .frame(width: frame.cal.width, height: frame.cal.height, alignment: .topLeading)
         .position(x: frame.cal.midX, y: frame.cal.midY)
@@ -157,7 +155,7 @@ struct DayCalendar: View {
                         .fill(Color.nowLine)
                         .frame(width: 7, height: 7)
                         .position(x: frame.eventX, y: y)
-                    Text(clockLabel(timeline.date))
+                    Text(EventForm.clock(timeline.date).prefix { $0 != " " })
                         .font(.allo(10, weight: 600))
                         .foregroundStyle(Color.nowLine)
                         .gutter(y)
@@ -166,11 +164,6 @@ struct DayCalendar: View {
             .frame(width: frame.cal.width, height: frame.cal.height, alignment: .topLeading)
         }
     }
-}
-
-private func clockLabel(_ date: Date) -> String {
-    let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-    return "\(twelve(parts.hour ?? 0)):" + String(format: "%02d", parts.minute ?? 0)
 }
 
 private struct WeekHeader: View {
@@ -189,7 +182,7 @@ private struct WeekHeader: View {
                     .font(.allo(17, weight: 700))
                     .foregroundStyle(Color.cardInk)
                 Text(today.formatted(.dateTime.year()))
-                    .font(.allo(10.5, weight: 500))
+                    .font(.allo(11, weight: 500))
                     .foregroundStyle(Color.muted)
             }
             .fixedSize()
