@@ -76,7 +76,7 @@ struct CalendarScreen: View {
             .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { (panes.adding, panes.naming) = (false, false) } }
             .onChange(of: eventStore.sketch?.start) { old, start in
                 guard old != nil, eventStore.opened?.new == true, let start, !Calendar.current.isDate(start, inSameDayAs: selected) else { return }
-                turn(to: Calendar.current.startOfDay(for: start))
+                show(start)
             }
             .onChange(of: mode) { old, _ in
                 if old == .month, !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) {
@@ -178,16 +178,18 @@ struct CalendarScreen: View {
         mode = .day
     }
 
-    private func turn(to day: Date) {
-        let pages = abs(selected.timeIntervalSince(day)) / 86400 / (mode == .day ? 1 : 7)
-        withAnimation(mode != .month && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = day }
-        if mode != .month && pages >= 3 { jumps += 1 }
-    }
-
     private func showTodos() {
         todoStore.selected = Category.all.id
         searching = false
         panes.go(to: .todos)
+    }
+
+    private func show(_ moment: Date) {
+        let day = Calendar.current.startOfDay(for: moment)
+        let pages = abs(selected.timeIntervalSince(day)) / 86400 / (mode == .day ? 1 : 7)
+        withAnimation(mode != .month && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = day }
+        if mode != .month && pages >= 3 { jumps += 1 }
+        shown = moment
     }
 
     private func newEvent() {
@@ -240,10 +242,7 @@ struct CalendarScreen: View {
             }
             .buttonStyle(PressStyle())
             .accessibilityLabel("Search")
-            Button("Today") {
-                turn(to: Calendar.current.startOfDay(for: .now))
-                shown = .now
-            }
+            Button("Today") { show(.now) }
             .font(.allo(14, weight: 600))
             .foregroundStyle(Color.violet)
             .padding(.horizontal, 12)

@@ -3,7 +3,7 @@ import SwiftUI
 
 struct EventEditor: View {
     enum Panel: Hashable {
-        case start, end, zone, calendar, color, repeats, alerts, guests, place
+        case start, end, zone, calendar, color, repeats, alerts, guests, findTime, place
     }
 
     enum Field: Hashable { case title, zone, guests, place, notes, reply, step(String) }
@@ -23,6 +23,7 @@ struct EventEditor: View {
     private let rules: [String]
     @State private var initial: EventForm
     @State private var form: EventForm
+    @State private var guestTimes: GuestTimes
     @State private var editing: Bool
     @State private var open: Panel?
     @State private var customRepeat = false
@@ -54,6 +55,7 @@ struct EventEditor: View {
         let form = Self.form(for: opened, rules: opened.new ? [] : rules)
         _initial = State(initialValue: form)
         _form = State(initialValue: opened.copied.map { form.copying($0, rules: rules, start: opened.times.start) } ?? form)
+        _guestTimes = State(initialValue: GuestTimes(opened))
         _editing = State(initialValue: opened.new)
     }
 
@@ -126,6 +128,7 @@ struct EventEditor: View {
         .task {
             if opened.new { focus = .title }
         }
+        .task(id: guestSearch) { await guestTimes.load(guestSearch) }
         .onChange(of: reopened) { _, again in if again { reopen() } }
         .onChange(of: eventAlerts.tapped) { _, tapped in if tapped != nil { leave() } }
         .onChange(of: form.title) { _, title in eventStore.sketch?.title = title }
@@ -141,16 +144,17 @@ struct EventEditor: View {
     private var entrance: CGFloat { shown || reduceMotion || drag.width < 0 ? 0 : max(height, Self.shortest) + lift + 20 }
     private var lift: CGFloat { keyboard > 0 ? keyboard + Self.side : 6 }
     private var room: CGFloat { space.height > 0 ? space.height - lift - Self.side : .infinity }
-    private var guestRoom: CGFloat { max(132, room - headerHeight - closedRowsHeight - actionsHeight) }
+    private var guestRoom: CGFloat { max(132, room - headerHeight - closedRowsHeight - findTimeHeight - actionsHeight) }
+    private var findTimeHeight: CGFloat { guestSearch == nil ? 0 : FindTimeRow.height }
     private var footer: CGFloat { keyboard > 0 ? 10 : 22 }
     private var content: CGFloat { headerHeight + rowsHeight + actionsHeight }
-    private var page: Panel? { open == .alerts || open == .repeats || open == .zone ? open : nil }
+    private var page: Panel? { [.alerts, .repeats, .zone, .findTime].contains(open) ? open : nil }
 
     private var height: CGFloat {
         if page == .zone { return min(max(content, Self.zonePage), room) }
-        guard page == .repeats, choicesHeight > 0 else { return min(content, room) }
+        guard page == .repeats || page == .findTime, choicesHeight > 0 else { return min(content, room) }
         let choices = SlidingPage<EmptyView, EmptyView>.header + choicesHeight + footer
-        return min(customRepeat ? choices : max(choices, content), room)
+        return min(page == .findTime || customRepeat ? choices : max(choices, content), room)
     }
 
     private var card: some View {
@@ -160,7 +164,7 @@ struct EventEditor: View {
                 .accessibilityHidden(page != nil)
             if let page {
                 ChoicesPage(form: $form, customRepeat: $customRepeat, moreBelow: $choicesBelow, height: $choicesHeight, panel: page,
-                            times: times, ownZone: initial.zone, footer: footer, accent: accent, focus: $focus, keepTyping: keepTyping,
+                            times: times, ownZone: initial.zone, footer: footer, accent: accent, focus: $focus, keepTyping: keepTyping, findTime: findTime,
                             back: { back(from: page) }, picked: { toggle(page) })
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                     .zIndex(1)
@@ -186,7 +190,7 @@ struct EventEditor: View {
                     VStack(alignment: .leading, spacing: 0) { rows }
                         .padding(.horizontal, 12)
                         .onGeometryChange(for: CGFloat.self, of: \.size.height) { rows in
-                            if open == nil { closedRowsHeight = rows }
+                            if open == nil { closedRowsHeight = rows - findTimeHeight }
                             withAnimation(rowsHeight > 0 ? .snappy(duration: 0.22) : nil) { rowsHeight = rows }
                         }
                 }
@@ -299,6 +303,9 @@ struct EventEditor: View {
         CalendarRow(form: $form, entry: entry, open: open, editable: editable, new: opened.new, accent: accent, toggle: toggle)
             .geometryGroup()
         guestRow.geometryGroup()
+        if let guestSearch {
+            FindTimeRow(busy: guestTimes.verdict(guestSearch, start: times.wrappedValue.start, end: times.wrappedValue.end, name: guestName)?.busy) { toggle(.findTime) }
+        }
         PlaceRow(form: $form, query: $placeQuery, meetLink: opened.event.videoLink, open: open, owned: owned, editable: editable, accent: accent, focus: $focus, toggle: toggle, edit: edit)
             .geometryGroup()
         NoteRow(notes: $form.notes, owned: owned, editable: editable, accent: accent, focus: $focus, edit: edit)
@@ -313,6 +320,23 @@ struct EventEditor: View {
         } else if owned {
             AddRow(symbol: "person.2", prompt: "Add people") { edit { toggle(.guests) } }
         }
+    }
+
+    private var guestSearch: GuestTimes.Search? {
+        let now = times.wrappedValue
+        return editable && !now.allDay ? guestTimes.search(for: form.guests, at: now.start) : nil
+    }
+
+    private var findTime: FindTimeList {
+        FindTimeList(guestTimes: guestTimes, search: guestSearch, times: times.wrappedValue, accent: accent, name: guestName) { time in
+            times.wrappedValue.start = time.start
+            times.wrappedValue.end = time.end
+            toggle(.findTime)
+        }
+    }
+
+    private func guestName(_ email: String) -> String {
+        contactBook.name(of: form.guests.first { $0.email == email } ?? EventForm.Guest(email: email, name: email))
     }
 
     private var dismissDrag: some Gesture {

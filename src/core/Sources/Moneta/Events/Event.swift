@@ -89,7 +89,7 @@ public struct Event: Codable, Sendable, Identifiable {
         public internal(set) var comment: String?
         package var additionalGuests: Int?
         package var resource: Bool?
-        package var me: Bool?
+        public var me: Bool?
 
         func has(_ address: String) -> Bool { email.caseInsensitiveCompare(address) == .orderedSame }
     }

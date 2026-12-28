@@ -15,6 +15,7 @@ struct ChoicesPage: View {
     let accent: Color
     var focus: FocusState<EventEditor.Field?>.Binding
     let keepTyping: () -> Void
+    let findTime: FindTimeList
     let back: () -> Void
     let picked: () -> Void
     @State private var choosingEnd = false
@@ -44,6 +45,7 @@ struct ChoicesPage: View {
         switch panel {
         case .alerts: "Remind me"
         case .zone: "Time zone"
+        case .findTime: "Find a time"
         default: customRepeat ? "Custom repeat" : "Repeat"
         }
     }
@@ -84,6 +86,7 @@ struct ChoicesPage: View {
         Group {
             switch panel {
             case .alerts: alerts
+            case .findTime: findTime
             case .zone: ZonePicker(query: zoneQuery, search: zones, picked: form.zone, own: ownZone, accent: accent, pick: pick)
             default: repeats
             }
