@@ -170,8 +170,9 @@ struct EventForm: Equatable {
     static let quickReminders = [0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080]
     static let mostReminders = 5
     static let colors: [(id: String, name: String, hex: UInt32)] = [
-        ("3", "Grape", 0x6F63D9), ("9", "Blueberry", 0x5496EE), ("10", "Basil", 0x42B780),
-        ("5", "Banana", 0xE8AA25), ("6", "Tangerine", 0xE07A2F), ("4", "Flamingo", 0xD9468A),
+        ("3", "Grape", 0x6F63D9), ("1", "Lavender", 0x8B9BE8), ("9", "Blueberry", 0x5496EE), ("7", "Peacock", 0x2E9FC4),
+        ("2", "Sage", 0x5FB3A1), ("10", "Basil", 0x42B780), ("5", "Banana", 0xE8AA25), ("6", "Tangerine", 0xE07A2F),
+        ("11", "Tomato", 0xD9493C), ("4", "Flamingo", 0xD9468A), ("8", "Graphite", 0x7C818E),
     ]
 
     var title: String

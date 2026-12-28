@@ -5,6 +5,7 @@ struct EventActions: View {
     @Binding var form: EventForm
     let owned: Bool
     let new: Bool
+    let usual: Event.Visibility
     let tone: Tone
     let toggle: (EventEditor.Panel) -> Void
     let edit: (() -> Void) -> Void
@@ -92,10 +93,13 @@ struct EventActions: View {
         .sensoryFeedback(.selection, trigger: form.busy)
     }
 
+    private static func hides(_ visibility: Event.Visibility) -> Bool { visibility == .private || visibility == .confidential }
+
     private var privacy: some View {
-        let hidden = form.visibility == .private || form.visibility == .confidential
+        let hidden = Self.hides(form.visibility)
+        let other: Event.Visibility = hidden ? .public : .private
         return Button {
-            edit { withAnimation(.snappy(duration: 0.22)) { form.visibility = hidden ? .public : .private } }
+            edit { withAnimation(.snappy(duration: 0.22)) { form.visibility = Self.hides(usual) == hidden ? other : usual } }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: hidden ? "lock.fill" : "lock.open.fill")

@@ -32,6 +32,7 @@ struct EventEditor: View {
     @State private var placeQuery = ""
     @State private var titleHint = "New event"
     @State private var confirmingDelete = false
+    @State private var confirmingCreate = false
     @State private var shown = false
     @State private var finished = false
     @State private var drag = CGSize.zero
@@ -62,7 +63,10 @@ struct EventEditor: View {
     private static func form(for opened: EventStore.Opened, rules: [String]) -> EventForm {
         let defaults = eventStore.calendar(of: opened.event)?.defaultReminders ?? []
         var form = EventForm(opened.event, rules: rules, start: opened.times.start, defaults: defaults)
-        if opened.new { form.visibility = .private }
+        if opened.new {
+            form.visibility = .private
+            form.busy = !opened.times.allDay
+        }
         return form
     }
 
@@ -133,8 +137,13 @@ struct EventEditor: View {
         .onChange(of: eventAlerts.tapped) { _, tapped in if tapped != nil { leave() } }
         .onChange(of: form.title) { _, title in eventStore.sketch?.title = title }
         .onChange(of: firstDay) { old, new in form.follow(from: old, to: new, initial: initial) }
+        .onChange(of: times.wrappedValue.allDay) { _, allDay in if opened.new { form.busy = !allDay } }
         .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }
         .sensoryFeedback(.selection, trigger: open)
+        .confirmationDialog("Create this event?", isPresented: $confirmingCreate, titleVisibility: .visible) {
+            Button("Create") { close(save: true) }
+            Button("Discard", role: .destructive) { close(save: false) }
+        }
         .confirmationDialog("Delete event?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete Event", role: .destructive, action: delete)
         }
@@ -218,7 +227,7 @@ struct EventEditor: View {
                         eventStore.respond(to: opened.event, answer, comment: note) { if $0 != nil { sent() } }
                     }
                 }
-                EventActions(form: $form, owned: owned, new: opened.new, tone: tone, toggle: toggle, edit: edit, delete: delete) { confirmingDelete = true }
+                EventActions(form: $form, owned: owned, new: opened.new, usual: initial.visibility, tone: tone, toggle: toggle, edit: edit, delete: delete) { confirmingDelete = true }
                     .padding(.horizontal, 12)
                     .padding(.bottom, footer)
             }
@@ -408,8 +417,13 @@ struct EventEditor: View {
     }
 
     private func leave() {
-        if !opened.new { guestQuery = "" }
-        close(save: !opened.new)
+        guard opened.new else {
+            guestQuery = ""
+            return close(save: true)
+        }
+        let form = finishedForm
+        if !form.guests.isEmpty { return confirmingCreate = true }
+        close(save: !form.title.trimmingCharacters(in: .whitespaces).isEmpty)
     }
 
     private func close(save: Bool) {

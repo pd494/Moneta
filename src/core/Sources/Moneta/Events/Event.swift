@@ -187,16 +187,16 @@ public struct Event: Codable, Sendable, Identifiable {
 
     public var notes: String {
         guard let description else { return "" }
-        var parts = description.split(separator: "<", omittingEmptySubsequences: false)
-        var text = String(parts.removeFirst())
-        for part in parts {
-            guard let close = part.firstIndex(of: ">"), close != part.startIndex else {
-                text += "<" + part
-                continue
-            }
-            let tag = part[..<close].lowercased()
-            if ["/p", "/li"].contains(tag) || tag.wholeMatch(of: /br\s*\/?/) != nil { text += "\n" }
-            text += part[part.index(after: close)...]
+        var text = description
+        if text.contains("<") {
+            text = text
+                .replacing(/<a\s[^>]*?href\s*=\s*["']([^"']*)["'][^>]*>(.*?)<\/a>/.ignoresCase().dotMatchesNewlines()) { link in
+                    let address = String(link.1), name = link.2.replacing(/<[^>]*>/, with: "")
+                    let same = name.isEmpty || address.replacing(/^(mailto:|https?:\/\/)|\/$/, with: "") == name.replacing(/^https?:\/\/|\/$/, with: "")
+                    return same ? String(name.isEmpty ? address[...] : name[...]) : "\(name) (\(address))"
+                }
+                .replacing(/<br\s*\/?>|<\/(p|li|div|h[1-6])>/.ignoresCase(), with: "\n")
+                .replacing(/<\/?(p|li|div|h[1-6]|a|b|i|u|s|em|strong|strike|span|font|ul|ol|table|tbody|tr|td|th|hr|pre|code|blockquote|sub|sup|small|img|html-blob)(\s[^>]*)?\/?>/.ignoresCase(), with: "")
         }
         if text.contains("&") {
             text = text.replacing("&nbsp;", with: " ").replacing("&lt;", with: "<").replacing("&gt;", with: ">")

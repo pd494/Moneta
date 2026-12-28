@@ -277,7 +277,7 @@ struct GuestSearch: View {
     private var typed: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
 
     private var invite: String? {
-        typed.contains("@") && !people.contains { $0.email == typed } && !guests.contains { $0.email == typed } ? typed : nil
+        EventForm.Guest.isEmail(typed) && !people.contains { $0.email == typed } && !guests.contains { $0.email == typed } ? typed : nil
     }
 
     private var matches: [EventForm.Guest] {
@@ -287,7 +287,7 @@ struct GuestSearch: View {
     }
 
     private func submit() {
-        if typed.contains("@"), !guests.contains(where: { $0.email == typed }) {
+        if EventForm.Guest.isEmail(typed), !guests.contains(where: { $0.email == typed }) {
             add(people.first { $0.email == typed } ?? EventForm.Guest(email: typed, name: typed))
         }
         Task { focus.wrappedValue = .guests }
