@@ -90,7 +90,7 @@ public struct Todos: Sendable {
         try find(id, in: try await records("todo", as: Todo.self))
     }
 
-    package func all(in list: String = "inbox") async throws -> [Todo] {
+    package func all(in list: String) async throws -> [Todo] {
         let id = try await self.list(list).id
         let todos = try await records("todo", as: Todo.self).filter { $0.listId == id }
         return todos.sorted { ($0.orderKey, $0.id) < ($1.orderKey, $1.id) }
