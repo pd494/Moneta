@@ -1,0 +1,68 @@
+import SwiftUI
+
+struct SettingsCard: View {
+    enum Design: Int { case list, board }
+
+    let closed: () -> Void
+    @AppStorage("settingsDesign") private var design = Design.list
+    @State private var page: SettingsList.Page?
+    @State private var closing = false
+    @State private var pageBelow = false
+    @State private var pageHeight: CGFloat = 0
+    @State private var askingSignOut = false
+    @State private var signingOut = false
+    @State private var signOutFailed = false
+
+    var body: some View {
+        Card(closing: closing, paged: page != nil, target: nil, pageHeight: pageHeight, leave: { _ in closing = true }, left: closed) {
+            Text("Settings").font(.allo(22, weight: 600)).foregroundStyle(Color.cardInk).accessibilityAddTraits(.isHeader)
+        } rows: {
+            switch design {
+            case .list: SettingsList(show: show)
+            case .board: SettingsBoard()
+            }
+        } actions: {
+            signOut
+        } page: { footer in
+            if let page {
+                SlidingPage(title: page.title, footer: footer, moreBelow: $pageBelow, height: $pageHeight, back: { show(nil) }) {
+                    SettingChoices(page: page) { show(nil) }
+                }
+            }
+        }
+        .sensoryFeedback(.selection, trigger: page)
+        .alert("Sign out of Moneta?", isPresented: $askingSignOut) {
+            Button("Sign out", role: .destructive, action: leave)
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
+        .hotReload()
+    }
+
+    private var signOut: some View {
+        Button { askingSignOut = true } label: {
+            HStack(spacing: 14) {
+                SettingSymbol(name: "rectangle.portrait.and.arrow.right").frame(width: 26)
+                Text(signingOut ? "Signing out…" : "Sign out").font(.row).foregroundStyle(Color.cardInk)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6)
+            .frame(minHeight: 48)
+            .contentShape(.rect)
+        }
+        .buttonStyle(RowPress())
+        .disabled(signingOut)
+    }
+
+    private func show(_ next: SettingsList.Page?) {
+        withAnimation(.snappy(duration: 0.3)) { page = next }
+    }
+
+    private func leave() {
+        signingOut = true
+        Task {
+            signOutFailed = (try? await moneta.backend.signOut()) == nil
+            signingOut = false
+        }
+    }
+}

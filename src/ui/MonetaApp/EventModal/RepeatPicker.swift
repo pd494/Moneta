@@ -74,7 +74,7 @@ struct RepeatPicker: View {
             .font(.row)
             if every.unit == .week {
                 HStack(spacing: 0) {
-                    ForEach(0..<7, id: \.self) { day in
+                    ForEach(eventStore.weekStart.week.map { $0.rawValue - 1 }, id: \.self) { day in
                         let on = every.days.contains(day)
                         Button {
                             if on { binding.wrappedValue.days.remove(day) } else { binding.wrappedValue.days.insert(day) }

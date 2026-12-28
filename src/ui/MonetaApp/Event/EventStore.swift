@@ -6,6 +6,8 @@ import os
 
 @MainActor @Observable final class EventStore {
     private static let shownKey = "shownCalendars"
+    private static let homeKey = "defaultCalendar"
+    private static let weekStartKey = "weekStart"
     private static let log = Logger(subsystem: "app.moneta.ios", category: "events")
 
     struct Drawn: Sendable {
@@ -48,6 +50,8 @@ import os
 
     private(set) var loaded = LoadedCalendars()
     private(set) var shown = UserDefaults.standard.dictionary(forKey: shownKey) as? [String: Bool] ?? [:]
+    private(set) var weekStart = WeekStart(rawValue: UserDefaults.standard.integer(forKey: weekStartKey)) ?? .monday
+    private var chosenHome = UserDefaults.standard.string(forKey: homeKey)
     private(set) var drawn = Drawn() { didSet { weeks = [:] } }
     var opened: Opened?
     var asking: Question?
@@ -143,7 +147,19 @@ import os
     }
 
     var home: CalendarListEntry? {
-        writable.first { $0.primary == true && isShown($0) } ?? writable.first(where: isShown) ?? writable.first
+        writable.first { $0.id == chosenHome && isShown($0) } ?? writable.first { $0.primary == true && isShown($0) } ?? writable.first(where: isShown) ?? writable.first
+    }
+
+    func setHome(_ calendar: CalendarListEntry) {
+        chosenHome = calendar.id
+        UserDefaults.standard.set(calendar.id, forKey: Self.homeKey)
+        if !isShown(calendar) { toggle(calendar) }
+    }
+
+    func setWeekStart(_ day: WeekStart) {
+        weekStart = day
+        weeks = [:]
+        UserDefaults.standard.set(day.rawValue, forKey: Self.weekStartKey)
     }
 
     var homeTone: Tone { Tone(hex: home?.backgroundColor) }
@@ -402,6 +418,8 @@ import os
         loaded = LoadedCalendars()
         shown = [:]
         UserDefaults.standard.removeObject(forKey: Self.shownKey)
+        chosenHome = nil
+        UserDefaults.standard.removeObject(forKey: Self.homeKey)
         drawing?.cancel()
         drawing = nil
         redraw = false

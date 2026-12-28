@@ -1,4 +1,3 @@
-import Moneta
 import SwiftUI
 
 enum CalendarMode: String, CaseIterable {
@@ -14,8 +13,7 @@ struct CalendarScreen: View {
     @AppStorage("calendarMode") private var mode = CalendarMode.month
     @State private var selected = Calendar.current.startOfDay(for: .now)
     @State private var shown = Date.now
-    @State private var signOutFailed = false
-    @State private var signingOut = false
+    @State private var settings = false
     @State private var jumps = 0
     @State private var panes = Panes()
     @Environment(\.scenePhase) private var phase
@@ -70,24 +68,16 @@ struct CalendarScreen: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
         .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
+        .overlay { if settings { SettingsCard { settings = false } } }
+        .sensoryFeedback(.impact(weight: .light), trigger: settings) { _, open in open }
         .scopeQuestion()
         .overlay(alignment: .bottom) { failure }
         .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
-        .onChange(of: mode) { old, _ in
-            if old == .month, !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) {
-                selected = Calendar.current.dateInterval(of: .month, for: shown)!.start
-            }
-        }
+        .onChange(of: mode) { old, _ in if old == .month { selectShownMonth() } }
+        .onChange(of: eventStore.weekStart) { if mode == .month { selectShownMonth() } }
         .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
         .background(Color.canvas)
         .environment(\.colorScheme, .light)
-        .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
-        .alert("Sign out of Moneta?", isPresented: $signingOut) {
-            Button("Sign out", role: .destructive) {
-                Task { signOutFailed = (try? await moneta.backend.signOut()) == nil }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
         .hotReload()
     }
 
@@ -102,6 +92,7 @@ struct CalendarScreen: View {
                 }
             }
             .id(eventStore.drawn.zone)
+            .id(eventStore.weekStart)
             .animation(.easeOut(duration: 0.2), value: mode)
             .keyframeAnimator(initialValue: 1.0, trigger: jumps) { $0.opacity($1) } keyframes: { _ in
                 MoveKeyframe(0)
@@ -145,6 +136,11 @@ struct CalendarScreen: View {
         selected = Calendar.current.startOfDay(for: day)
         shown = day
         mode = .day
+    }
+
+    private func selectShownMonth() {
+        guard !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) else { return }
+        selected = Calendar.current.dateInterval(of: .month, for: shown)!.start
     }
 
     private func newEvent() {
@@ -204,14 +200,7 @@ struct CalendarScreen: View {
                 Picker("View", selection: $mode) {
                     ForEach(CalendarMode.allCases, id: \.self) { Text($0.rawValue) }
                 }
-                if !eventStore.loaded.calendars.isEmpty {
-                    Menu("Calendars", systemImage: "calendar") {
-                        ForEach(eventStore.loaded.calendars, id: \.id, content: calendarToggle)
-                    }
-                }
-                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                    signingOut = true
-                }
+                Button("Settings", systemImage: "gearshape") { settings = true }
             } label: {
                 HStack(spacing: 4) {
                     Text(mode.rawValue)
@@ -229,17 +218,6 @@ struct CalendarScreen: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 1)
-    }
-
-    private func calendarToggle(_ calendar: CalendarListEntry) -> some View {
-        Toggle(isOn: Binding { eventStore.isShown(calendar) } set: { _ in eventStore.toggle(calendar) }) {
-            Label {
-                Text(EventStore.label(calendar))
-            } icon: {
-                Image(uiImage: UIImage(systemName: "circle.fill")!.withTintColor(UIColor(Tone(hex: calendar.backgroundColor).faint), renderingMode: .alwaysOriginal))
-            }
-        }
-        .menuActionDismissBehavior(.disabled)
     }
 }
 

@@ -11,8 +11,8 @@ struct MonthView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(Array("MTWTFSS".enumerated()), id: \.offset) { letter in
-                    Text(String(letter.element))
+                ForEach(week(of: selected), id: \.self) { day in
+                    Text(day.formatted(.dateTime.weekday(.narrow)))
                         .foregroundStyle(Color.muted)
                         .frame(maxWidth: .infinity)
                 }
