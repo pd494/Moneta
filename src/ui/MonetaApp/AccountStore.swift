@@ -41,8 +41,6 @@ extension AccountKind {
 
     func removable(_ account: Account) -> Bool { account.id != google.first?.id }
 
-    func account(_ kind: AccountKind) -> Account? { accounts.first { $0.kind == kind } }
-
     func load() async {
         guard EventStore.fixture == nil else { return }
         let started = session
@@ -103,4 +101,8 @@ extension AccountKind {
         session += 1
         accounts = []
     }
+}
+
+extension Account {
+    var guest: EventForm.Guest { EventForm.Guest(email: email, name: email) }
 }

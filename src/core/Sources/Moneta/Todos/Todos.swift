@@ -39,7 +39,7 @@ public struct Todos: Sendable {
     @discardableResult public func addList(name: String, id: String = Todo.newID()) async throws -> TodoList {
         try check(listName: name)
         var list = TodoList(id: id, name: name, orderKey: "")
-        let siblings = try await lists().filter { $0.id != Todo.inbox }.map { ($0.id, $0.orderKey) }
+        let siblings = try await lists().dropFirst().map { ($0.id, $0.orderKey) }
         var keys = try appendedKeys([list.id], to: siblings)
         list.orderKey = keys.removeValue(forKey: list.id)!
         try await write([set("list", list.id, try fields(list))] + keyPatches("list", keys))
@@ -55,7 +55,7 @@ public struct Todos: Sendable {
     }
 
     public func reorderList(_ id: String, after previous: String?) async throws {
-        let lists = try await lists().filter { $0.id != Todo.inbox }
+        let lists = try await lists().dropFirst()
         guard lists.contains(where: { $0.id == id }) else { throw HTTPError(404, "no list \(id)") }
         let keys = try Self.orderKeys(placing: [id], after: previous, among: lists.map { ($0.id, $0.orderKey) })
         try await write(keyPatches("list", keys))

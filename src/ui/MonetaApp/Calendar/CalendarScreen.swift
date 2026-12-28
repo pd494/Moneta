@@ -1,3 +1,4 @@
+import Moneta
 import SwiftUI
 
 enum CalendarMode: String, CaseIterable {
@@ -71,6 +72,7 @@ struct CalendarScreen: View {
                     selected = Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day))!
                 }
             }
+            .onOpenURL(perform: follow)
             .ignoresSafeArea(.keyboard)
             .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { (panes.adding, panes.naming) = (false, false) } }
             .onChange(of: eventStore.sketch?.start) { old, start in
@@ -167,6 +169,18 @@ struct CalendarScreen: View {
             } else {
                 panes.lower()
             }
+        }
+    }
+
+    private func follow(_ link: URL) {
+        guard let link = WidgetLink(link) else { return }
+        popups.dismiss()
+        (settings, searching, managingCalendars, reviewingWeek, jumping) = (false, false, false, false, false)
+        switch link {
+        case .day(let day):
+            panes.go(to: .calendar)
+            open(day)
+        case .todos: panes.go(to: .todos)
         }
     }
 

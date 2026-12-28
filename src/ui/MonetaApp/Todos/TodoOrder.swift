@@ -102,7 +102,7 @@ extension TodoStore {
     }
 
     func accepts(_ todo: Todo, in section: String) -> Bool {
-        section == self.section(of: todo) || lists.contains { $0.id == section } && category(of: todo, in: section).id == section
+        section == self.section(of: todo) || category(of: todo, in: section).id == section
     }
 
     private func home(of todo: Todo) -> Spot? {
