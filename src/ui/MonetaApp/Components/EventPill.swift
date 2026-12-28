@@ -8,6 +8,7 @@ struct EventPill: View {
     var detail = ""
     var answer = Event.Response.accepted
     var chip = false
+    var done: Bool?
     let size: CGSize
 
     private var ink: Color { tone.ink(answer) }
@@ -21,6 +22,7 @@ struct EventPill: View {
         let room = max(0, size.width - Self.narrowEdge - Self.narrowBar - Self.narrowTrail)
         HStack(spacing: 0) {
             tone.bar(height, slot: narrow ? Self.narrowBar : Grid.bar, answer: answer)
+            if done != nil, !narrow { Color.clear.frame(width: Grid.mark + Self.boxGap) }
             Group {
                 if (chip || height < 24) && detail.isEmpty {
                     Text(title).font(font).lineLimit(1)
@@ -44,15 +46,16 @@ struct EventPill: View {
         .padding(.leading, narrow ? Self.narrowEdge : Grid.edge)
         .padding(.trailing, narrow ? Self.narrowTrail : Grid.trail)
         .frame(width: size.width, height: height, alignment: .leading)
-        .strikethrough(answer == .declined)
+        .strikethrough(answer == .declined || done == true)
         .background { tone.surface(RoundedRectangle(cornerRadius: Self.radius(height), style: .continuous), answer) }
         .clipped()
-        .opacity(answer == .declined ? 0.5 : 1)
+        .opacity(answer == .declined || done == true ? 0.5 : 1)
+        .animation(.change, value: done)
         .hotReload()
     }
 
     private func wide(font: Font, uiFont: UIFont, lines: Int) -> some View {
-        let line = size.width - Grid.edge - Grid.bar - Grid.trail
+        let line = size.width - Grid.edge - Grid.bar - Grid.trail - (done == nil ? 0 : Grid.mark + Self.boxGap)
         let beside = Self.rows(title, in: line - Self.length(detail), font: uiFont)
         let length = beside.count <= max(1, lines) && beside.allSatisfy { !$0.overflows } ? detail : ""
         let rows = length == detail ? beside : Self.rows(title, in: line, font: uiFont)
@@ -62,6 +65,7 @@ struct EventPill: View {
         }
     }
 
+    private static let boxGap: CGFloat = 6
     private static let narrowEdge: CGFloat = 2.5
     static let narrowBar: CGFloat = 3.75
     static let narrowTrail: CGFloat = 2

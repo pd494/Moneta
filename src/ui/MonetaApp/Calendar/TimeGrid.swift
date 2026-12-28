@@ -296,7 +296,7 @@ struct TimeGrid: View {
         let width = max(0, inner * drag.width - 2)
         let event = CalendarEvent(id: row.id, title: row.title, start: drag.start, end: drag.end, tone: row.tone)
         let shadow = drag.lifted ? Self.liftedShadow : Self.restingShadow
-        return EventPill(title: event.label, tone: event.tone, detail: event.duration, answer: row.answer, size: CGSize(width: width, height: height))
+        return EventBlock(event: row, detail: event.duration, size: CGSize(width: width, height: height))
             .scaleEffect(drag.lifted ? Self.lift : 1)
             .shadow(color: .black.opacity(shadow.opacity), radius: shadow.radius, y: shadow.y)
             .contentShape(.rect)
@@ -391,7 +391,7 @@ struct TimeGrid: View {
     @ViewBuilder private func liftedBar(width: CGFloat, height: CGFloat, dates: [Date]) -> some View {
         let moved = drag.map { CalendarEvent(id: "", title: "", start: $0.start, end: $0.end, tone: $0.tone) }
         if let drag, drag.bar, let row = drag.row, let moved, let first = dates.firstIndex(where: moved.overlaps), let last = dates.lastIndex(where: moved.overlaps) {
-            EventPill(title: row.label, tone: row.tone, answer: row.answer, chip: true, size: CGSize(width: width * CGFloat(last - first + 1) - 4, height: height))
+            EventBlock(event: row, chip: true, size: CGSize(width: width * CGFloat(last - first + 1) - 4, height: height))
                 .scaleEffect(drag.lifted ? Self.lift : 1)
                 .shadow(color: .black.opacity(Self.liftedShadow.opacity), radius: Self.liftedShadow.radius, y: Self.liftedShadow.y)
                 .offset(x: width * CGFloat(first) + 2, y: CGFloat(drag.lane) * (height + 2))

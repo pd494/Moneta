@@ -64,8 +64,7 @@ struct DayEvents: View {
                 VStack(spacing: 4) {
                     ForEach(events, id: \.self) { event in
                         Button { open(event) } label: {
-                            EventPill(title: event.label, tone: event.tone, answer: event.answer, chip: true,
-                                      size: CGSize(width: Self.width, height: Self.row))
+                            EventBlock(event: event, chip: true, size: CGSize(width: Self.width, height: Self.row))
                         }
                         .buttonStyle(PressStyle())
                     }

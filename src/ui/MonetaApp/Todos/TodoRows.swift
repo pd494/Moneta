@@ -5,6 +5,7 @@ struct DueRow: View {
     private static let morning = 9
 
     @Binding var due: Due?
+    let minutes: Int?
     let block: Date?
     let open: Bool
     let editable: Bool
@@ -13,12 +14,13 @@ struct DueRow: View {
 
     var body: some View {
         let shown = due ?? block.map { .at($0) }
+        let end = due.flatMap { due in due.timed ? minutes.map { due.start + Double($0 * 60) } : nil }
         VStack(alignment: .leading, spacing: 0) {
             Button(action: toggle) {
                 Line(symbol: "calendar", tint: open ? accent : .soft) {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 8) {
-                            RowText(shown?.text ?? "Add a date", on: shown != nil)
+                            RowText((shown?.text ?? "Add a date") + (end.map { " \u{2013} " + EventForm.clock($0) } ?? ""), on: shown != nil)
                             if editable { Chevron(open: open, accent: accent) }
                         }
                         if let block, shown != .at(block) {
