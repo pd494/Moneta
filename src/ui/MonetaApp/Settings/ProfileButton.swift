@@ -4,6 +4,8 @@ import SwiftUI
 struct ProfileButton: View {
     static let place = Design("Picture", count: 2)
 
+    var size: CGFloat = 30
+    var reach: CGFloat?
     let open: () -> Void
 
     private var expired: Bool { accountStore.accounts.contains { $0.status == .needsReauth } }
@@ -11,13 +13,13 @@ struct ProfileButton: View {
     var body: some View {
         Button(action: open) {
             picture
-                .frame(width: 30, height: 30)
+                .frame(width: size, height: size)
                 .overlay(alignment: .topTrailing) {
                     if expired {
                         Circle().fill(Color.nowLine).stroke(Color.canvas, lineWidth: 2).frame(width: 10, height: 10)
                     }
                 }
-                .frame(height: 44)
+                .frame(width: reach, height: reach ?? 44)
                 .contentShape(.rect)
         }
         .buttonStyle(PressStyle())
@@ -28,12 +30,12 @@ struct ProfileButton: View {
 
     @ViewBuilder private var picture: some View {
         if let account = accountStore.calendarAccounts.first {
-            Face(guest: account.guest, size: 30)
+            Face(guest: account.guest, size: size)
         } else {
             Image(systemName: "person.fill")
-                .font(.system(size: 14, weight: .bold))
+                .font(.system(size: size * 14 / 30, weight: .bold))
                 .foregroundStyle(Color.soft)
-                .frame(width: 30, height: 30)
+                .frame(width: size, height: size)
                 .background(Color.chipFill, in: .circle)
         }
     }
