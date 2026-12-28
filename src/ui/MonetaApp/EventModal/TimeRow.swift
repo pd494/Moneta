@@ -23,6 +23,7 @@ struct TimeRow: View {
                         ViewThatFits(in: .horizontal) {
                             range(size: times.allDay ? 16 : 19)
                             range(size: times.allDay ? 13 : 16)
+                            if times.allDay { range(size: 13, weekday: false) }
                         }
                         Spacer(minLength: 6)
                         if editable, !stacked { allDayToggle }
@@ -49,12 +50,12 @@ struct TimeRow: View {
 
     private var stacked: Bool { textSize.scale > Self.roomy }
 
-    private func range(size: CGFloat) -> some View {
+    private func range(size: CGFloat, weekday: Bool = true) -> some View {
         HStack(spacing: 8) {
-            timeButton(.start, times.allDay ? EventForm.day(times.start) : EventForm.clock(times.start, in: zones.start), size: size)
+            timeButton(.start, times.allDay ? EventForm.day(times.start, weekday: weekday) : EventForm.clock(times.start, in: zones.start), size: size)
             if editable || !times.allDay || !oneDay {
                 Image(systemName: "arrow.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
-                timeButton(.end, times.allDay ? EventForm.day(times.lastDay) : EventForm.clock(times.end, in: zones.end), size: size)
+                timeButton(.end, times.allDay ? EventForm.day(times.lastDay, weekday: weekday) : EventForm.clock(times.end, in: zones.end), size: size)
             }
         }
     }

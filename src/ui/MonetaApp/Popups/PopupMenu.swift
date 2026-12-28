@@ -27,6 +27,7 @@ struct MenuCard: View {
         .frame(minWidth: 180)
         .fixedSize()
         .background { RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.raised).shadow(color: .black.opacity(0.16), radius: 20, y: 8) }
+        .rim(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .accessibilityElement(children: .contain)
         .hotReload()
     }
