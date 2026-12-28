@@ -1,11 +1,11 @@
 import DataDetection
 import Foundation
 
-package enum Priority: String, Codable {
+public enum Priority: String, Codable, Sendable, CaseIterable {
     case low, medium, high
 }
 
-package enum Due: Codable {
+public enum Due: Codable, Hashable, Sendable {
     case day(DateComponents)
     case at(Date)
 
@@ -13,7 +13,7 @@ package enum Due: Codable {
         case day, at
     }
 
-    package func date(in zone: TimeZone) -> Date {
+    public func date(in zone: TimeZone) -> Date {
         switch self {
         case .day(let day): Calendar.gregorian(zone).date(from: day)!
         case .at(let date): date
@@ -34,7 +34,7 @@ package enum Due: Codable {
         self = found.due
     }
 
-    package init(from decoder: any Decoder) throws {
+    public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
         guard let text = try container.decodeIfPresent(String.self, forKey: .day) else {
             self = .at(try container.decode(Date.self, forKey: .at))
@@ -47,7 +47,7 @@ package enum Due: Codable {
         self = .day(DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 
-    package func encode(to encoder: any Encoder) throws {
+    public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: Key.self)
         switch self {
         case .day(let day): try container.encode(day.text, forKey: .day)
@@ -106,21 +106,21 @@ package enum Due: Codable {
     }
 }
 
-package struct Repeat: Codable {
+public struct Repeat: Codable, Hashable, Sendable {
     package var kind = "schedule"
-    package var rule: String
+    public package(set) var rule: String
 
-    package init(rule: String) {
+    public init(rule: String) {
         self.rule = rule
     }
 
-    package init?(argument unit: String) {
+    public init?(argument unit: String) {
         var text = "every \(unit)"
         guard let found = Self.take(from: &text), text.isEmpty else { return nil }
         self = found
     }
 
-    package func next(after due: Due?, in zone: TimeZone, now: Date = .now, inclusive: Bool = false) throws -> Due {
+    public func next(after due: Due?, in zone: TimeZone, now: Date = .now, inclusive: Bool = false) throws -> Due {
         let calendar = Calendar.gregorian(zone)
         var fields: [String: String] = [:]
         for part in rule.split(separator: ";") {
@@ -241,23 +241,23 @@ package enum TodoGroup: String, CaseIterable {
 
 public struct Todo: Codable, Sendable, Identifiable {
     public package(set) var id: String
-    public package(set) var title: String
-    package var notes: String?
-    public package(set) var listId: String
+    public var title: String
+    public var notes: String?
+    public var listId: String
     package var orderKey: String
-    package var due: Due?
+    public var due: Due?
     package var deadline: Due?
-    public package(set) var estimateMinutes: Int?
-    package var priority: Priority?
-    package var `repeat`: Repeat?
+    public var estimateMinutes: Int?
+    public var priority: Priority?
+    public var `repeat`: Repeat?
     public package(set) var completedAt: Date?
-    package var parentId: String?
+    public var parentId: String?
     package var source: IssueSource?
 
     public var provider: String? { source?.provider }
 
-    public init(title: String, listId: String = "inbox") {
-        id = Self.newID()
+    public init(id: String = newID(), title: String, listId: String = "inbox") {
+        self.id = id
         self.title = title
         self.listId = listId
         orderKey = ""
@@ -268,6 +268,16 @@ public struct Todo: Codable, Sendable, Identifiable {
         listId = list
     }
 
+    public mutating func take(_ new: Todo, over old: Todo) {
+        if new.title != old.title { title = new.title }
+        if new.notes != old.notes { notes = new.notes }
+        if new.listId != old.listId { move(to: new.listId) }
+        if new.due != old.due { due = new.due }
+        if new.estimateMinutes != old.estimateMinutes { estimateMinutes = new.estimateMinutes }
+        if new.priority != old.priority { priority = new.priority }
+        if new.repeat != old.repeat { `repeat` = new.repeat }
+    }
+
     package func group(in zone: TimeZone, on now: Date = .now) -> TodoGroup {
         if completedAt != nil { return .completed }
         guard let due = due?.date(in: zone) else { return .noDate }
@@ -276,6 +286,10 @@ public struct Todo: Codable, Sendable, Identifiable {
         if due > now { return .later }
         let yesterday = calendar.adding(days: -1, to: now)
         return calendar.isDate(due, inSameDayAs: yesterday) ? .yesterday : .earlier
+    }
+
+    public init(parsing text: String, lists: [(id: String, name: String)], in zone: TimeZone) async throws {
+        try await self.init(parsing: text, lists: lists.map { TodoList(id: $0.id, name: $0.name, orderKey: "") }, in: zone)
     }
 
     package init(parsing text: String, lists: [TodoList], in zone: TimeZone, now: Date = .now) async throws {

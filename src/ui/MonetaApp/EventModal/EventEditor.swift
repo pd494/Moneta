@@ -6,7 +6,7 @@ struct EventEditor: View {
         case start, end, calendar, color, repeats, alerts, guests, place
     }
 
-    enum Field: Hashable { case title, guests, place, notes }
+    enum Field: Hashable { case title, guests, place, notes, step(String) }
 
     private enum Pull { case lift, slide }
 
@@ -95,7 +95,7 @@ struct EventEditor: View {
 
     private var repeatDetail: String? {
         if case .every(let every) = form.repeats, !owned || every.hidesDays { return every.text }
-        return owned || form.repeats == .never ? nil : form.repeatText(form.repeats, start: times.wrappedValue.start)
+        return owned || form.repeats == .never ? nil : form.repeats.text(start: times.wrappedValue.start)
     }
 
     var body: some View {
@@ -142,7 +142,7 @@ struct EventEditor: View {
 
     private var height: CGFloat {
         let fitsChoices = page == .repeats && customRepeat && choicesHeight > 0
-        return min(fitsChoices ? ChoicesPage.header + choicesHeight + footer : content, room)
+        return min(fitsChoices ? SlidingPage<EmptyView>.header + choicesHeight + footer : content, room)
     }
 
     private var card: some View {
@@ -344,7 +344,7 @@ struct EventEditor: View {
             keepTyping()
         }
         if next == .place { placeQuery = form.location }
-        if next == .repeats { customRepeat = form.every != nil }
+        if next == .repeats { customRepeat = form.repeats.every != nil }
         withAnimation(.snappy(duration: 0.3)) { open = next }
     }
 

@@ -11,6 +11,7 @@ extension Todo {
 @MainActor @Observable final class TodoStore {
     private static let log = Logger(subsystem: "app.moneta.ios", category: "todos")
     private static let looksKey = "categoryLooks"
+    private static let rolling = Duration.milliseconds(700)
 
     struct Carried {
         let id = UUID()
@@ -21,6 +22,7 @@ extension Todo {
         var clip: CGRect?
         var monthly = false
         var category: String?
+        var spot: Spot?
     }
 
     struct Dropped {
@@ -55,7 +57,8 @@ extension Todo {
         case loading, loaded, failed
     }
 
-    private(set) var todos: [Todo] = [] {
+    var opened: Todo?
+    var todos: [Todo] = [] {
         didSet {
             guard let carried, !todos.contains(where: { $0.id == carried.todo.id }) else { return }
             self.carried = nil
@@ -67,6 +70,7 @@ extension Todo {
     var dropped: Dropped?
     var selected = Category.all.id
     @ObservationIgnored var tabs: [String: CGRect] = [:]
+    @ObservationIgnored var layout = Layout()
     private(set) var lists: [Category] = []
     private var looks: [String: Category.Look] = UserDefaults.standard.data(forKey: TodoStore.looksKey).flatMap { try? JSONDecoder().decode([String: Category.Look].self, from: $0) } ?? [:] {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(looks), forKey: Self.looksKey) }
@@ -77,17 +81,19 @@ extension Todo {
     @ObservationIgnored private var saving = 0
     @ObservationIgnored private var changes = 0
     @ObservationIgnored private var stale = false
+    @ObservationIgnored private var syncing: Task<Void, Never>?
+    @ObservationIgnored private var outdated = true
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var last: Task<Void, Never>?
+    @ObservationIgnored var reading: Task<Void, Never>?
 
     var categories: [Category] {
         [.all] + lists + Set(todos.compactMap(\.provider)).sorted().map(Category.provider)
     }
 
     var category: Category { categories.first { $0.id == selected } ?? .all }
-    var shown: [Todo] { todos.filter(category.holds) }
 
-    func open(in category: Category) -> Int { todos.count { !isDone($0) && category.holds($0) } }
+    func open(in category: Category) -> Int { todos.count { $0.parentId == nil && !isDone($0) && category.holds($0) } }
 
     func category(of todo: Todo) -> Category? {
         lists.first { $0.list == todo.listId } ?? todo.provider.map(Category.provider)
@@ -105,7 +111,7 @@ extension Todo {
 
     private static func look(at index: Int) -> Category.Look { Category.Look(tone: Category.tones[index % Category.tones.count].hex) }
 
-    private func home(_ category: Category) -> String { category.list ?? "inbox" }
+    func home(_ category: Category) -> String { category.list ?? "inbox" }
 
     func hover(from start: Date, to end: Date) {
         guard let title = carried?.todo.title else { return }
@@ -122,33 +128,60 @@ extension Todo {
     func isDone(_ todo: Todo) -> Bool { finished[todo.id] ?? (todo.completedAt != nil) }
 
     func load() async {
-        guard EventStore.fixture == nil else { return status = .loaded }
-        guard saving == 0 else { return stale = true }
+        #if DEBUG
+        if EventStore.fixture != nil {
+            if status != .loaded { (lists, todos, status) = (TodoFixture.lists, TodoFixture.todos, .loaded) }
+            return
+        }
+        #endif
+        guard saving == 0, syncing == nil else { return stale = true }
+        let started = session
+        let task = Task {
+            repeat {
+                stale = false
+                await sync()
+            } while stale && saving == 0
+            if session == started { syncing = nil }
+        }
+        syncing = task
+        await task.value
+    }
+
+    private func sync() async {
         if status == .failed { status = .loading }
-        stale = false
-        let started = session, before = changes
+        let started = session
         do {
-            let loaded = try await moneta.todos.everything()
+            if status == .loading, try await moneta.todos.saved { try await show() }
+            let synced = try await moneta.todos.sync()
             guard session == started else { return }
-            guard changes == before else { return await load() }
-            let today = Calendar.current.startOfDay(for: .now)
-            lists = loaded.lists.filter { $0.id != "inbox" }.enumerated().map { index, list in
-                let look = looks[list.id] ?? Self.look(at: index)
-                if looks[list.id] == nil { looks[list.id] = look }
-                return .list(id: list.id, name: list.name, look: look)
-            }
-            todos = loaded.todos.filter { $0.completedAt.map { $0 >= today } ?? true }.reversed()
-            finished = [:]
-            status = .loaded
+            for error in synced.refused { Self.log.error("A to-do change was refused: \(error.localizedDescription)") }
+            if !synced.refused.isEmpty { eventStore.failure = "Couldn't save a to-do change." }
+            if synced.changed { outdated = true }
+            if outdated { try await show() }
         } catch {
-            if session == started, status == .loading { status = .failed }
-            Self.log.error("Loading to-dos failed: \(error.localizedDescription)")
+            if session == started, status == .loading, !Task.isCancelled { status = .failed }
+            Self.log.error("Syncing to-dos failed: \(error.localizedDescription)")
         }
     }
 
-    func add(_ title: String) {
+    private func show() async throws {
+        let started = session, before = changes
+        let loaded = try await moneta.todos.everything()
+        guard session == started else { return }
+        guard changes == before, saving == 0 else { return outdated = true }
+        lists = loaded.lists.filter { $0.id != "inbox" }.enumerated().map { index, list in
+            let look = looks[list.id] ?? Self.look(at: index)
+            if looks[list.id] == nil { looks[list.id] = look }
+            return .list(id: list.id, name: list.name, look: look)
+        }
+        todos = loaded.todos.reversed()
+        finished = [:]
+        outdated = false
+        status = .loaded
+    }
+
+    func add(_ todo: Todo) {
         if category.provider != nil { selected = Category.all.id }
-        let todo = Todo(title: title, listId: home(category))
         withAnimation(.spring(duration: 0.3)) { todos.insert(todo, at: 0) }
         save(failure: "Couldn't add the to-do.") {
             try await moneta.todos.add(todo)
@@ -162,6 +195,7 @@ extension Todo {
         finished[todo.id] = done
         toggles[todo.id, default: 0] += 1
         let toggle = toggles[todo.id]
+        if done, let next = try? todo.repeat?.next(after: todo.due, in: .current) { roll(todo, to: next) }
         save(failure: "Couldn't save the to-do.") {
             if done {
                 return try await moneta.todos.complete(todo.id, in: .current)
@@ -172,7 +206,20 @@ extension Todo {
             guard done == (saved.completedAt != nil), let index = todos.firstIndex(where: { $0.id == saved.id }) else { return }
             todos[index] = saved
         } undo: { [self] in
-            if toggles[todo.id] == toggle { finished[todo.id] = nil }
+            guard toggles[todo.id] == toggle else { return }
+            finished[todo.id] = nil
+            if todo.repeat != nil, let index = todos.firstIndex(where: { $0.id == todo.id }) { todos[index].due = todo.due }
+        }
+    }
+
+    private func roll(_ todo: Todo, to due: Due) {
+        Task {
+            try? await Task.sleep(for: Self.rolling)
+            guard finished[todo.id] == true, let index = todos.firstIndex(where: { $0.id == todo.id }) else { return }
+            withAnimation(.spring(duration: 0.35)) {
+                todos[index].due = due
+                for id in [todo.id] + steps(of: todo).map(\.id) { finished[id] = false }
+            }
         }
     }
 
@@ -254,14 +301,14 @@ extension Todo {
         looks[category.id] = nil
         withAnimation(.snappy(duration: 0.25)) {
             lists.removeAll { $0.id == category.id }
-            for index in todos.indices where held.contains(todos[index].id) { todos[index].move(to: "inbox") }
+            for index in todos.indices where held.contains(todos[index].id) { todos[index].listId = "inbox" }
         }
         save(failure: "Couldn't remove the category.") {
             try await moneta.todos.dissolveList(category.id)
         } undo: { [self] in
             looks[category.id] = look
             lists.insert(category, at: min(position, lists.count))
-            for index in todos.indices where held.contains(todos[index].id) { todos[index].move(to: home(category)) }
+            for index in todos.indices where held.contains(todos[index].id) { todos[index].listId = home(category) }
         }
     }
 
@@ -269,25 +316,36 @@ extension Todo {
         session += 1
         last?.cancel()
         last = nil
+        reading?.cancel()
+        reading = nil
         saving = 0
         stale = false
+        syncing?.cancel()
+        syncing = nil
+        outdated = true
         status = .loading
         todos = []
+        opened = nil
         lists = []
         selected = Category.all.id
         finished = [:]
         carried = nil
         dropped = nil
+        do {
+            try moneta.todos.clear()
+        } catch {
+            Self.log.error("Clearing the saved to-dos failed: \(error.localizedDescription)")
+        }
     }
 
-    private func save<Saved: Sendable>(failure: String, _ call: @escaping @Sendable () async throws -> Saved, saved: @escaping @MainActor (Saved) -> Void = { _ in },
+    func save<Saved: Sendable>(failure: String, _ call: @escaping @Sendable () async throws -> Saved, saved: @escaping @MainActor (Saved) -> Void = { _ in },
                                        undo: @escaping @MainActor () -> Void) {
         guard EventStore.fixture == nil else { return }
         saving += 1
         changes += 1
         let started = session
         last = Task { [last] in
-            await last?.value
+            await withTaskCancellationHandler { await last?.value } onCancel: { last?.cancel() }
             guard session == started else { return }
             do {
                 let result = try await call()
@@ -297,11 +355,11 @@ extension Todo {
                 guard session == started else { return }
                 eventStore.failure = failure
                 withAnimation(.spring(duration: 0.3)) { undo() }
-                stale = true
+                outdated = true
             }
             guard session == started else { return }
             saving -= 1
-            if saving == 0, stale { await load() }
+            if saving == 0 { Task { await load() } }
         }
     }
 }
