@@ -137,7 +137,7 @@ private func ids(_ days: [SearchResults.Day]) -> [[String]] { days.map { $0.hits
     #expect(ids(birthday.exact.upcoming) == [["birthday"]])
     #expect(ids(birthday.similar.earlier) == [["bday"]])
     #expect(try ids(results("plane oslo", events).similar.earlier) == [["flights"]])
-    #expect(try ids(results("doctor", events).similar.upcoming) == [["visit"]])
+    for text in ["doctor", "docto", "doct"] { #expect(try ids(results(text, events).similar.upcoming) == [["visit"]], "\(text)") }
     #expect(try results("workout", [], todos: [Todo(title: "Gym bag")]).similar.todos.map(\.title) == ["Gym bag"])
 }
 

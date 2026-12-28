@@ -71,9 +71,9 @@ struct Meanings: Sendable {
         "email mail reply message",
     ].map { Set($0.split(separator: " ").map { singular(String($0)) }) }
 
-    static func similar(to word: String) -> Set<String> {
+    static func similar(to word: String, unfinished: Bool = false) -> Set<String> {
         let word = singular(word)
-        return groups.filter { $0.contains(word) }.reduce(into: []) { $0.formUnion($1) }
+        return groups.filter { $0.contains(word) || unfinished && word.count > 3 && $0.contains { $0.hasPrefix(word) } }.reduce(into: []) { $0.formUnion($1) }
     }
 
     static func singular(_ word: String) -> String {

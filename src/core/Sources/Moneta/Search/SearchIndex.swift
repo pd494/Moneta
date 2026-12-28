@@ -61,7 +61,10 @@ public struct SearchIndex: Sendable, Identifiable {
             exact = respelled
         }
         if exact.isEmpty, similar.isEmpty {
-            for index in query.words.indices { query.words[index].similar.formUnion(known(meanings.near(query.words[index].text))) }
+            for index in query.words.indices {
+                let word = query.words[index].text
+                query.words[index].similar.formUnion(known(Meanings.similar(to: word, unfinished: true).union(meanings.near(word))))
+            }
             guard let near = found(query) else { return nil }
             similar = near
             if near.isEmpty {
