@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TimeRow: View {
     private static let morning = 9
+    private static let roomy: CGFloat = 1.25
 
     @Binding var times: EventStore.Sketch
     let zones: (start: TimeZone, end: TimeZone)
@@ -22,10 +23,9 @@ struct TimeRow: View {
                         ViewThatFits(in: .horizontal) {
                             range(size: times.allDay ? 16 : 19)
                             range(size: times.allDay ? 13 : 16)
-                            range(size: (times.allDay ? 13 : 16) / textSize.scale)
                         }
                         Spacer(minLength: 6)
-                        if editable { allDayToggle }
+                        if editable, !stacked { allDayToggle }
                     }
                     Text([detail, repeats].compactMap { $0 }.joined(separator: " \u{00B7} "))
                         .font(.text(13, weight: 600))
@@ -37,6 +37,7 @@ struct TimeRow: View {
                             .foregroundStyle(Color.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    if editable, stacked { allDayToggle.padding(.top, 6) }
                 }
             }
             if editable, !times.allDay, away || open == .start { zoneButton.transition(.opacity) }
@@ -45,6 +46,8 @@ struct TimeRow: View {
         .clipped()
         .hotReload()
     }
+
+    private var stacked: Bool { textSize.scale > Self.roomy }
 
     private func range(size: CGFloat) -> some View {
         HStack(spacing: 8) {
@@ -76,8 +79,8 @@ struct TimeRow: View {
             Toggle("All day", isOn: Binding { times.allDay } set: { setAllDay($0) })
                 .labelsHidden()
                 .tint(accent)
-                .scaleEffect(0.62)
-                .frame(width: 40, height: 24)
+                .scaleEffect(stacked ? 0.8 : 0.62)
+                .frame(width: stacked ? 52 : 40, height: 24)
         }
         .sensoryFeedback(.selection, trigger: times.allDay)
     }
