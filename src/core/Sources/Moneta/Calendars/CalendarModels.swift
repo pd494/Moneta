@@ -24,30 +24,34 @@ public struct Reminder: Codable, Hashable, Sendable {
     }
 }
 
-package struct CalendarNotification: Codable, Equatable {
-    package enum Kind: String, Codable {
+public struct CalendarNotification: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable, CaseIterable {
         case eventCreation, eventChange, eventCancellation, eventResponse, agenda
     }
 
     package let type: Kind
     package let method: String
+
+    static func sent(_ kinds: Set<Kind>) -> [CalendarNotification] {
+        Kind.allCases.filter(kinds.contains).map { CalendarNotification(type: $0, method: "email") }
+    }
 }
 
 public struct CalendarListEntry: Codable, Equatable, Sendable, Identifiable {
-    package struct NotificationSettings: Codable, Equatable {
+    package struct NotificationSettings: Codable, Equatable, Sendable {
         package let notifications: [CalendarNotification]
     }
 
     public let id: String
     public private(set) var summary: String
     package private(set) var summaryOverride: String?
-    package let description: String?
-    public let timeZone: String?
+    public private(set) var description: String?
+    public private(set) var timeZone: String?
     package private(set) var colorId: String?
     public private(set) var backgroundColor: String?
     package let foregroundColor: String?
     public private(set) var defaultReminders: [Reminder]?
-    package let notificationSettings: NotificationSettings?
+    package private(set) var notificationSettings: NotificationSettings?
     public let accessRole: Role?
     public let selected: Bool?
     public let primary: Bool?
@@ -74,6 +78,8 @@ public struct CalendarListEntry: Codable, Equatable, Sendable, Identifiable {
     }
 
     public var name: String { summaryOverride ?? summary }
+
+    public var emails: Set<CalendarNotification.Kind> { Set(notificationSettings?.notifications.map(\.type) ?? []) }
 
     public var writable: Bool { accessRole == .owner || accessRole == .writer }
 
@@ -103,23 +109,35 @@ public struct CalendarListEntry: Codable, Equatable, Sendable, Identifiable {
             entry.backgroundColor = color
         }
         if let reminders = edit.reminders { entry.defaultReminders = reminders }
+        if let description = edit.description { entry.description = description.isEmpty ? nil : description }
+        if let timeZone = edit.timeZone { entry.timeZone = timeZone.identifier }
+        if let emails = edit.emails { entry.notificationSettings = NotificationSettings(notifications: CalendarNotification.sent(emails)) }
         return entry
     }
 }
 
-public enum CalendarRemoval: Sendable {
+public enum CalendarRemoval: String, Codable, Sendable {
     case unsubscribe, delete
 }
 
-public struct CalendarEdit: Sendable {
+public struct CalendarEdit: Codable, Sendable {
     public var name: String?
     public var color: String?
     public var reminders: [Reminder]?
+    public var description: String?
+    public var timeZone: TimeZone?
+    public var emails: Set<CalendarNotification.Kind>?
 
-    public init(name: String? = nil, color: String? = nil, reminders: [Reminder]? = nil) {
+    public init(
+        name: String? = nil, color: String? = nil, reminders: [Reminder]? = nil, description: String? = nil, timeZone: TimeZone? = nil,
+        emails: Set<CalendarNotification.Kind>? = nil
+    ) {
         self.name = name
         self.color = color
         self.reminders = reminders
+        self.description = description
+        self.timeZone = timeZone
+        self.emails = emails
     }
 }
 

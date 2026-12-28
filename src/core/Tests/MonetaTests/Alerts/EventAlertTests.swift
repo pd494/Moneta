@@ -160,3 +160,33 @@ func aCallLinkIsFoundInThePlaceAndTheNotes(_ details: String, _ link: String?) t
     #expect([afternoon, midnight].map { $0.clock(in: newYork, locale: british) } == ["14:05", "0:00"])
     #expect([afternoon, midnight].map { $0.clock(in: newYork, locale: american) } == ["2:05 pm", "12:00 am"])
 }
+
+@Test func anAllDayEventUsesTheAlertsOfItsCalendar() throws {
+    let alerts = EventAlert.soonest(
+        60, of: [try allDay(), try allDay(popups()).renamed("muted")], in: [work], allDay: ["work": [420, -540]], after: at("2027-01-04 08:00", newYork), zone: newYork)
+    #expect(alerts.map(\.fires) == [at("2027-01-05 17:00", newYork), at("2027-01-06 09:00", newYork)])
+    #expect(alerts.map(\.body) == ["Tomorrow, all day", "Today, all day"])
+}
+
+@Test func anAlertLaterTodayStillFiresForAnAllDayEvent() throws {
+    let alerts = EventAlert.soonest(60, of: [try allDay()], in: [work], allDay: ["work": [-540]], after: at("2027-01-06 08:00", newYork), zone: newYork)
+    #expect(alerts.map(\.fires) == [at("2027-01-06 09:00", newYork)])
+}
+
+@Test func unansweredInvitationsStayQuietWhenOnlyAnsweredOnesAlert() throws {
+    func invited(_ answer: String) throws -> Event {
+        try event(#""attendees":[{"email":"me@example.com","self":true,"responseStatus":"\#(answer)"}]"#, id: answer)
+    }
+    let events = [try event(), try invited("needsAction"), try invited("tentative"), try invited("accepted")]
+    let alerts = EventAlert.soonest(60, of: events, in: [work], answeredOnly: true, after: monday, zone: newYork)
+    #expect(Set(alerts.map(\.event)) == ["a", "tentative", "accepted"])
+    #expect(soonest(events).count == 4)
+}
+
+private extension Event {
+    func renamed(_ id: String) -> Event {
+        var event = self
+        event.id = id
+        return event
+    }
+}

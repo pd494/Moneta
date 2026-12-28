@@ -10,26 +10,37 @@ import os
     private(set) var arriving: [CalendarListEntry] = []
     private(set) var unreachable: Set<String> = []
     private var sharing: [String: Pending<[AclRule], AclRule>] = [:]
-    @ObservationIgnored private var edits: [String: Pending<CalendarListEntry, CalendarEdit>] = [:]
-    @ObservationIgnored private var removed: Set<String> = []
+    @ObservationIgnored private(set) lazy var changes = CalendarChanges(EventStore.fixture == nil ? database : LocalDatabase()) { change in
+        if EventStore.fixture == nil { try await change.send(to: moneta.calendars) }
+    } done: { [unowned self] change, error in
+        if let error {
+            Self.log.error("Changing a calendar failed: \(error.localizedDescription)")
+            eventStore.failure = Self.failure(of: change)
+        } else if case .remove = change.call {
+            sharing[change.calendar] = nil
+        }
+        eventStore.update()
+    }
     @ObservationIgnored private var writes: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var session = 0
 
-    private var mine: CalendarListEntry? { eventStore.loaded.calendars.first { $0.primary == true } }
+    private var mine: CalendarListEntry? { eventStore.loaded.calendars.first { $0.primary == true && !eventStore.isOutlook($0.id) } }
+    var canAdd: Bool { mine != nil }
 
     func me(on calendar: CalendarListEntry) -> String? {
         eventStore.loaded.calendars.first { $0.primary == true && $0.account == calendar.account }?.id
     }
 
     func edit(_ calendar: CalendarListEntry, _ edit: CalendarEdit) {
-        let id = calendar.id
-        edits[id, default: Pending(calendar) { $0.applying($1) }].add(edit)
+        changes.add(CalendarChange(calendar, .edit(edit)))
         eventStore.update()
-        write(id, failure: "Couldn't save the change.") {
-            try await moneta.calendars.on(calendar.account).edit(id, edit)
-        } done: { [self] saved in
-            edits[id]?.finishFirst(kept: saved)
-            eventStore.update()
+    }
+
+    private static func failure(of change: CalendarChange) -> String {
+        switch change.call {
+        case .edit: "Couldn't save the change."
+        case .remove(.delete): "Couldn't delete the calendar."
+        case .remove(.unsubscribe): "Couldn't unsubscribe."
         }
     }
 
@@ -43,6 +54,7 @@ import os
     }
 
     func subscribe(to id: String, name: String, added: @escaping () -> Void = {}) {
+        if changes.withdrawRemoval(of: id) { eventStore.update() }
         if let listed = eventStore.loaded.calendars.first(where: { $0.id.lowercased() == id.lowercased() }) {
             if !eventStore.isShown(listed) { eventStore.toggle(listed) }
             return added()
@@ -65,10 +77,11 @@ import os
         arriving.append(calendar)
         Task {
             await previous?.value
+            await changes.finishSending()
             do {
                 let listed = try await EventStore.fixture == nil ? call() : calendar
                 guard session == started else { return }
-                removed.remove(listed.id)
+                changes.forget(listed.id)
                 eventStore.update(refreshing: true) { synced in
                     let others = synced.calendars.filter { $0.account == account && $0.id != listed.id }
                     synced.add(.calendars(others + [listed], account: account))
@@ -86,25 +99,8 @@ import os
 
     func remove(_ calendar: CalendarListEntry) {
         guard let removal = calendar.removal(for: me(on: calendar)) else { return }
-        let id = calendar.id
-        removed.insert(id)
+        changes.add(CalendarChange(calendar, .remove(removal)))
         eventStore.update()
-        write(id, failure: removal == .delete ? "Couldn't delete the calendar." : "Couldn't unsubscribe.") {
-            do {
-                switch removal {
-                case .delete: try await moneta.calendars.on(calendar.account).delete(id)
-                case .unsubscribe: try await moneta.calendars.on(calendar.account).unsubscribe(id)
-                }
-            } catch where Events.gone(error) {}
-        } done: { [self] gone in
-            if gone {
-                edits[id] = nil
-                sharing[id] = nil
-                return
-            }
-            removed.remove(id)
-            eventStore.update()
-        }
     }
 
     func people(on calendar: CalendarListEntry) -> [AclRule]? {
@@ -151,16 +147,6 @@ import os
         return try await moneta.calendars.on(calendar.account).sharing(calendar.id)
     }
 
-    func follow(_ arrival: Events.Arrival) {
-        guard case .calendars(let listed, _) = arrival else { return }
-        for calendar in listed { edits[calendar.id]?.saved = calendar }
-    }
-
-    func keepChanges(in loaded: inout LoadedCalendars) {
-        for edit in edits.values { loaded.replace(edit.shown) }
-        loaded.drop(removed)
-    }
-
     private func write(
         _ id: String, failure: String, call: @escaping @Sendable () async throws -> Void, done: @escaping (Bool) -> Void
     ) {
@@ -186,9 +172,8 @@ import os
         session += 1
         writes.values.forEach { $0.cancel() }
         writes = [:]
-        edits = [:]
         sharing = [:]
-        removed = []
+        changes.stop()
         arriving = []
         unreachable = []
     }

@@ -70,11 +70,11 @@ final class WeekRow: UIView {
         let scale = traitCollection.displayScale
         let snapped = (top * scale).rounded(.down) / scale
         let nudge = top - snapped
-        frame = CGRect(x: 0, y: snapped, width: width * 7, height: height + nudge)
-        line.frame = CGRect(x: 0, y: nudge, width: bounds.width, height: Self.divider)
         let fresh = week != self.week
         if fresh || stale { load(week) }
-        let compact = height < width * 7 * Self.full / 440
+        frame = CGRect(x: 0, y: snapped, width: width * CGFloat(max(timed.count, 1)), height: height + nudge)
+        line.frame = CGRect(x: 0, y: nudge, width: bounds.width, height: Self.divider)
+        let compact = height < bounds.width * Self.full / 440
         let chip = width - 2 * Self.inset
         let bottom = nudge + height - Self.gap
         let first = nudge + Self.header
@@ -111,7 +111,7 @@ final class WeekRow: UIView {
             if crowded && lanes > 0 { lanes -= 1 } else { break }
         } while true
         var index = 0
-        var reachable: [[UIView]] = marks.map { [$0] }
+        var reachable: [[UIView]] = marks.prefix(timed.count).map { [$0] }
         func place(_ rect: CGRect, on day: Int, shown: Bool) {
             let item = pills[index]
             index += 1
@@ -133,6 +133,11 @@ final class WeekRow: UIView {
             ends.append(y)
         }
         for (day, mark) in marks.enumerated() {
+            mark.isHidden = day >= timed.count
+            guard day < timed.count else {
+                mores[day].isHidden = true
+                continue
+            }
             mark.place(CGRect(x: width * CGFloat(day), y: nudge, width: width, height: Self.header))
             let count = hidden[day]
             let frame = CGRect(x: width * CGFloat(day) + Self.inset, y: min(ends[day], bottom - Self.more), width: chip, height: Self.more)
@@ -162,7 +167,7 @@ final class WeekRow: UIView {
         }
         timed = data.timed
         bars = data.bars
-        for (mark, date) in zip(marks, data.dates) { mark.show(date) }
+        for (mark, date) in zip(marks, data.dates) { mark.show(date, numbered: date == data.dates.first) }
         let events = bars.map { $0.event } + timed.flatMap { $0 }
         while pills.count < events.count {
             let pill = MonthPill()
@@ -181,6 +186,8 @@ private final class DayMark: PixelView {
 
     private let circle = UIView()
     private let number = UILabel()
+    private let other = UILabel()
+    private let weekNumber = UILabel()
 
     init() {
         super.init(frame: .zero)
@@ -190,18 +197,26 @@ private final class DayMark: PixelView {
         circle.backgroundColor = UIColor(Color.violet)
         addSubview(circle)
         addSubview(number)
+        for label in [other, weekNumber] {
+            label.font = .allo(9, weight: 600, digits: true)
+            label.textColor = UIColor(Color.hint)
+            addSubview(label)
+        }
     }
 
     required init?(coder: NSCoder) { nil }
 
-    func show(_ date: Date) {
+    func show(_ date: Date, numbered: Bool) {
         let today = calendar.isDateInToday(date)
         let day = calendar.component(.day, from: date)
         number.text = day == 1 && !today ? date.formatted(.dateTime.month(.abbreviated).day()) : "\(day)"
         number.textColor = UIColor(today ? Color.white : Color.cardInk)
         number.font = .allo(Self.size, weight: today ? 700 : 600, digits: true)
         circle.isHidden = !today
-        accessibilityLabel = (today ? "Today, " : "") + date.formatted(.dateTime.weekday(.wide).month(.wide).day())
+        other.text = preferences.saved.otherCalendar.day(of: date)
+        let week = numbered && preferences.saved.weekNumbers ? eventStore.weekStart.number(of: date) : nil
+        weekNumber.text = week.map { "\($0)" }
+        accessibilityLabel = (today ? "Today, " : "") + date.formatted(.dateTime.weekday(.wide).month(.wide).day()) + (week.map { ", week \($0)" } ?? "")
         setNeedsLayout()
     }
 
@@ -210,6 +225,9 @@ private final class DayMark: PixelView {
         circle.frame = snap(CGRect(x: (bounds.width - Self.circle) / 2, y: Self.middle - Self.circle / 2, width: Self.circle, height: Self.circle))
         let size = number.intrinsicContentSize
         number.frame = snap(CGRect(x: (bounds.width - size.width) / 2, y: Self.middle - size.height / 2, width: size.width, height: size.height))
+        let below = other.intrinsicContentSize
+        other.frame = snap(CGRect(x: (bounds.width - below.width) / 2, y: bounds.height - below.height + 2, width: below.width, height: below.height))
+        weekNumber.frame = snap(CGRect(origin: CGPoint(x: 3, y: 2), size: weekNumber.intrinsicContentSize))
     }
 }
 

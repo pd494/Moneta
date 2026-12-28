@@ -1,14 +1,20 @@
+import BackgroundTasks
 import Moneta
 import SwiftUI
 import UserNotifications
+import os
 
 @MainActor let eventAlerts = EventAlerts()
 
 @MainActor @Observable final class EventAlerts: NSObject {
+    nonisolated static let refreshID = "app.moneta.ios.alerts"
+    private static let refreshDelay: TimeInterval = 900
+    private static let refreshLimit = Duration.seconds(20)
+    private static let log = Logger(subsystem: "app.moneta", category: "alerts")
+
     private enum Action: String { case join, snooze }
 
     private nonisolated static let most = 60
-    private nonisolated static let snooze: TimeInterval = 300
     private static let demoDelay: TimeInterval = 5
 
     private(set) var denied = false
@@ -18,7 +24,8 @@ import UserNotifications
     @ObservationIgnored private var planning: Task<Void, Never>?
 
     func listen() {
-        let snooze = UNNotificationAction(identifier: Action.snooze.rawValue, title: "Snooze 5 min", options: [], icon: UNNotificationActionIcon(systemImageName: "clock"))
+        let minutes = preferences.saved.snoozeMinutes
+        let snooze = UNNotificationAction(identifier: "\(Action.snooze.rawValue) \(minutes)", title: "Snooze \(minutes) min", options: [], icon: UNNotificationActionIcon(systemImageName: "clock"))
         let join = UNNotificationAction(identifier: Action.join.rawValue, title: "Join", options: .foreground, icon: UNNotificationActionIcon(systemImageName: "video"))
         let center = UNUserNotificationCenter.current()
         center.setNotificationCategories([
@@ -43,15 +50,44 @@ import UserNotifications
             await last?.value
             guard !Task.isCancelled else { return }
             let fixture = EventStore.fixture != nil
-            let alerts = if fixture { demo(loaded) } else { await Self.soonest(in: loaded, calendars) }
+            let alerts = if fixture { demo(loaded) } else { await Self.soonest(in: loaded, calendars, preferences.saved) }
             let allowed = await Self.allowed(asking: asks && !alerts.isEmpty)
             guard !Task.isCancelled else { return }
             asks = false
             denied = allowed == false
             guard allowed == true, !fixture || !alerts.isEmpty else { return }
-            await Self.schedule(alerts, in: loaded, calendars)
+            await Self.schedule(alerts, in: loaded, calendars, sound: preferences.saved.alertSound)
             demonstrated = fixture && !Task.isCancelled
         }
+    }
+
+    func askForRefresh() {
+        guard EventStore.fixture == nil else { return }
+        let request = BGAppRefreshTaskRequest(identifier: Self.refreshID)
+        request.earliestBeginDate = .now + Self.refreshDelay
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            Self.log.error("Asking for a background refresh failed: \(error.localizedDescription)")
+        }
+    }
+
+    func refresh() async {
+        let sync = Task { await eventStore.refreshInBackground() }
+        let limit = Task {
+            try await Task.sleep(for: Self.refreshLimit)
+            sync.cancel()
+        }
+        let saved = await withTaskCancellationHandler { await sync.value } onCancel: { sync.cancel() }
+        limit.cancel()
+        if await moneta.backend.signedOut {
+            eventStore.clear()
+            return clear()
+        }
+        askForRefresh()
+        guard saved else { return }
+        plan()
+        await planning?.value
     }
 
     func clear() {
@@ -74,8 +110,9 @@ import UserNotifications
         return event.map { [EventAlert($0, start: fires + 600, fires: fires, zone: .current)] } ?? []
     }
 
-    @concurrent private static func soonest(in loaded: LoadedCalendars, _ calendars: [CalendarListEntry]) async -> [EventAlert] {
-        EventAlert.soonest(most, of: loaded.events, in: calendars, after: .now, zone: .current)
+    @concurrent private static func soonest(in loaded: LoadedCalendars, _ calendars: [CalendarListEntry], _ choices: Preferences.Saved) async -> [EventAlert] {
+        guard choices.alerts else { return [] }
+        return EventAlert.soonest(most, of: loaded.events, in: calendars, allDay: choices.allDayAlerts, answeredOnly: choices.alertsAnsweredOnly, after: .now, zone: .current)
     }
 
     @concurrent private static func allowed(asking: Bool) async -> Bool? {
@@ -89,7 +126,7 @@ import UserNotifications
         }
     }
 
-    @concurrent private static func schedule(_ alerts: [EventAlert], in loaded: LoadedCalendars, _ calendars: [CalendarListEntry]) async {
+    @concurrent private static func schedule(_ alerts: [EventAlert], in loaded: LoadedCalendars, _ calendars: [CalendarListEntry], sound: Bool) async {
         let center = UNUserNotificationCenter.current()
         let pending = await center.pendingNotificationRequests()
         guard !Task.isCancelled else { return }
@@ -102,9 +139,9 @@ import UserNotifications
             return event.declined || event.start.instant(in: .current) != alert.start
         }
         center.removePendingNotificationRequests(withIdentifiers: stale.map(\.identifier))
-        let kept = pending.compactMap(\.content.alert)
+        let kept = pending.filter { ($0.content.sound != nil) == sound }.compactMap(\.content.alert)
         for alert in alerts where !kept.contains(alert) && !Task.isCancelled {
-            try? await center.add(alert.request)
+            try? await center.add(alert.request(sound: sound))
         }
     }
 }
@@ -123,8 +160,10 @@ extension EventAlerts: UNUserNotificationCenterDelegate {
     ) {
         defer { completionHandler() }
         guard let alert = response.notification.request.content.alert else { return }
-        switch Action(rawValue: response.actionIdentifier) {
-        case .snooze: center.add(alert.snoozed(until: .now + Self.snooze, zone: .current).request)
+        let action = response.actionIdentifier.split(separator: " ")
+        let minutes = action.last.flatMap { Double($0) } ?? 0
+        switch action.first.flatMap({ Action(rawValue: String($0)) }) {
+        case .snooze: center.add(alert.snoozed(until: .now + minutes * 60, zone: .current).request(sound: response.notification.request.content.sound != nil))
         case .join: Task { @MainActor in if let call = alert.call { await UIApplication.shared.open(call) } }
         case nil: Task { @MainActor in tapped = alert }
         }
@@ -135,11 +174,11 @@ private extension EventAlert {
     static let plainCategory = "event"
     static let callCategory = "call"
 
-    var request: UNNotificationRequest {
+    func request(sound: Bool) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        content.sound = .default
+        content.sound = sound ? .default : nil
         content.categoryIdentifier = call == nil ? Self.plainCategory : Self.callCategory
         content.threadIdentifier = event
         content.userInfo = ["alert": try! JSONEncoder().encode(self)]

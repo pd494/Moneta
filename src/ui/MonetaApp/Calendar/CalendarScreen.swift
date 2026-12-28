@@ -8,10 +8,12 @@ enum CalendarMode: String, CaseIterable {
     case week = "Week"
     case month = "Month"
 
-    var step: Int {
+    @MainActor var name: String { self == .threeDays ? "\(step) days" : rawValue }
+
+    @MainActor var step: Int {
         switch self {
         case .day: 1
-        case .threeDays: 3
+        case .threeDays: preferences.saved.customDays
         case .agenda, .week, .month: 7
         }
     }
@@ -46,7 +48,7 @@ struct CalendarScreen: View {
             .guestQuestion()
             .overlay(alignment: .bottom) { toast }
             .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
-            .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.deleted)
+            .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.undoable)
             .background(Color.canvas)
             .hotReload()
     }
@@ -59,7 +61,7 @@ struct CalendarScreen: View {
             .offers(ProfileButton.place, when: !panes.isSplit && panes.tab == .calendar)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
-            .task(id: phase) { if phase == .active { await accountStore.load() } }
+            .task(id: phase) { if phase == .active { await accountStore.load(); await issueStore.load() } }
             .onChange(of: phase) { if phase == .background { eventStore.finishInBackground() } }
     }
 
@@ -81,6 +83,8 @@ struct CalendarScreen: View {
             }
             .onChange(of: mode) { old, _ in if !old.pages, let day = browsed { selected = day } }
             .onChange(of: eventStore.weekStart) { if !mode.pages, let day = browsed { selected = day } }
+            .onChange(of: preferences.saved) { if !mode.pages, let day = browsed { selected = day } }
+            .onChange(of: todoStore.finishedCount) { if !preferences.saved.finishedTodos { eventStore.preferencesChanged() } }
     }
 
     private var layout: some View {
@@ -133,12 +137,13 @@ struct CalendarScreen: View {
             Group {
                 switch mode {
                 case .day: DayView(selected: $selected)
-                case .threeDays, .week: WeekView(selected: $selected, step: mode.step).id(mode)
+                case .threeDays, .week: WeekView(selected: $selected, step: mode.step).id([mode.rawValue, "\(mode.step)"])
                 case .agenda: Agenda(selected: selected, shown: $shown)
                 case .month: MonthView(selected: selected, shown: $shown) { open($0) }
                 }
             }
             .id(eventStore.drawn.zone)
+            .id(CalendarLook(preferences.saved))
             .id(mode == .day ? nil : eventStore.weekStart)
             .animation(.easeOut(duration: 0.2), value: mode)
             .keyframeAnimator(initialValue: 1.0, trigger: jumps) { $0.opacity($1) } keyframes: { _ in
@@ -150,8 +155,8 @@ struct CalendarScreen: View {
 
     private var toast: some View {
         ZStack(alignment: .bottom) {
-            if let deleted = eventStore.deleted {
-                Toast(text: "Event deleted", shown: .seconds(5), trigger: deleted, undo: eventStore.undoDelete) { eventStore.deleted = nil }
+            if let undoable = eventStore.undoable {
+                Toast(text: undoable.text, shown: .seconds(5), trigger: undoable, undo: eventStore.undo) { eventStore.undoable = nil }
             } else if let message = eventStore.failure {
                 Toast(text: message, shown: .seconds(3), trigger: message) { eventStore.failure = nil }
             }
@@ -287,7 +292,7 @@ struct CalendarScreen: View {
             .buttonStyle(PressStyle())
             PopupMenu(groups: { views }) {
                 HStack(spacing: 4) {
-                    Text(mode.rawValue)
+                    Text(mode.name)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 10, weight: .bold))
                 }
@@ -304,7 +309,7 @@ struct CalendarScreen: View {
     }
 
     private var views: [[PopupChoice]] {
-        let modes = CalendarMode.allCases.map { mode in PopupChoice(title: mode.rawValue, on: mode == self.mode) { self.mode = mode } }
+        let modes = CalendarMode.allCases.map { mode in PopupChoice(title: mode.name, on: mode == self.mode) { self.mode = mode } }
         let calendars = PopupChoice(title: "Calendars", symbol: "calendar") { managingCalendars = true }
         let week = PopupChoice(title: "Your week", symbol: "chart.bar") { reviewingWeek = true }
         return [modes, eventStore.loaded.calendars.isEmpty ? [week] : [calendars, week]]
@@ -330,6 +335,22 @@ private struct Away: ViewModifier {
         content
             .opacity(hidden ? 0 : 1)
             .animation(hidden ? .linear(duration: 0.01).delay(0.5) : nil, value: hidden)
+    }
+}
+
+private struct CalendarLook: Hashable {
+    let weekends: Bool
+    let weekNumbers: Bool
+    let fadesPast: Bool
+    let roomyShortEvents: Bool
+    let otherCalendar: OtherCalendar
+
+    init(_ saved: Preferences.Saved) {
+        weekends = saved.weekends
+        weekNumbers = saved.weekNumbers
+        fadesPast = saved.fadesPast
+        roomyShortEvents = saved.roomyShortEvents
+        otherCalendar = saved.otherCalendar
     }
 }
 

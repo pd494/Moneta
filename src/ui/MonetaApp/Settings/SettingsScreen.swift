@@ -1,8 +1,7 @@
 import SwiftUI
 
 struct SettingsScreen: View {
-    private static let design = Design("Settings", count: 2)
-    private static let edge: CGFloat = 18
+    private static let edge: CGFloat = 16
     private static let letGo: CGFloat = 120
 
     let close: () -> Void
@@ -14,12 +13,12 @@ struct SettingsScreen: View {
         NavigationStack(path: $pages) {
             choices
                 .navigationDestination(for: SettingChoices.Page.self) { page in
-                    ScrollView {
-                        SettingChoices(page: page) { pages.removeAll() }
-                            .padding(.horizontal, Self.edge)
-                            .padding(.vertical, 12)
+                    if page == .calendars {
+                        CalendarsView()
+                    } else {
+                        SettingPage(title: page.title) { SettingChoices(page: page, show: show) { pages.removeLast() } }
+                            .scrollDismissesKeyboard(.interactively)
                     }
-                    .calendarPage(page.title)
                 }
         }
         .tint(Color.cardInk)
@@ -36,25 +35,8 @@ struct SettingsScreen: View {
     }
 
     private var choices: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if Self.design.pick == 0 { SettingsList(show: show) } else { SettingsBoard(show: show) }
-                ActionRow(symbol: "rectangle.portrait.and.arrow.right", title: signingOut ? "Signing out…" : "Sign out", busy: signingOut) { askToLeave() }
-                ActionRow(symbol: "trash", title: "Delete account") { show(.deletion) }
-                Text("That's all. Back to your day.")
-                    .font(.text(13, weight: 500))
-                    .foregroundStyle(Color.hint)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 28)
-            }
-            .padding(.horizontal, Self.edge)
-            .padding(.vertical, 12)
-        }
-        .calendarPage("Settings")
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) { Button("Back", systemImage: "chevron.left", action: close) }
-            ToolbarItem(placement: .topBarTrailing) { DesignSwitch(only: Self.design) }.sharedBackgroundVisibility(.hidden)
-        }
+        SettingPage(title: "Settings") { SettingsList(signingOut: signingOut, show: show, leave: askToLeave) }
+            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Back", systemImage: "chevron.left", action: close) } }
     }
 
     private var pull: some Gesture {
@@ -83,7 +65,7 @@ struct SettingsScreen: View {
     private func warnOfLoss() {
         popups.ask(PopupQuestion(
             title: "Some changes haven't been sent",
-            message: "Google can't be reached. Signing out now loses them.",
+            message: "Moneta can't send them right now. Signing out loses them.",
             choices: [PopupChoice(title: "Sign out anyway", destructive: true) { Task { await endSession() } }],
             cancel: "Stay") { signingOut = false })
     }

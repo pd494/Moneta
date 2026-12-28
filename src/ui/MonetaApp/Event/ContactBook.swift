@@ -26,7 +26,7 @@ import SwiftUI
     }
 
     func load(_ account: Account) {
-        guard photos[account.email] == nil else { return }
+        guard account.kind == .google, photos[account.email] == nil else { return }
         let started = session
         Task {
             guard let owner = try? await moneta.contacts.owner(of: account.id, photoSize: 96), session == started else { return }

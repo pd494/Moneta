@@ -4,6 +4,11 @@ import os
 private let log = Logger(subsystem: "app.moneta", category: "todos")
 private let gap = 1 << 32
 
+private struct SavedSetting: Decodable {
+    let id: String
+    let value: String
+}
+
 public struct Todos: Sendable {
     let backend: Backend
     let issues: Issues
@@ -36,9 +41,9 @@ public struct Todos: Sendable {
         throw HTTPError(404, "no list named \(nameOrID)")
     }
 
-    @discardableResult public func addList(name: String, id: String = Todo.newID()) async throws -> TodoList {
+    @discardableResult public func addList(name: String, id: String = Todo.newID(), look: CategoryLook? = nil) async throws -> TodoList {
         try check(listName: name)
-        var list = TodoList(id: id, name: name, orderKey: "")
+        var list = TodoList(id: id, name: name, orderKey: "", look: look)
         let siblings = try await lists().dropFirst().map { ($0.id, $0.orderKey) }
         var keys = try appendedKeys([list.id], to: siblings)
         list.orderKey = keys.removeValue(forKey: list.id)!
@@ -52,6 +57,22 @@ public struct Todos: Sendable {
         list.name = name
         try await write([set("list", list.id, ["name": .string(name), "orderKey": .string(list.orderKey.isEmpty ? "0" : list.orderKey)])])
         return list
+    }
+
+    public func styleList(_ id: String, as look: CategoryLook) async throws {
+        let list = try await list(id)
+        var fields = ["look": try JSON(look)]
+        if list.orderKey.isEmpty { fields.merge(["name": .string(list.name), "orderKey": .string("0")]) { $1 } }
+        try await write([set("list", list.id, fields)])
+    }
+
+    public func settings() async throws -> [String: String] {
+        let settings = try await records("setting", as: SavedSetting.self)
+        return Dictionary(settings.map { ($0.id, $0.value) }) { $1 }
+    }
+
+    public func saveSetting(_ id: String, _ value: String) async throws {
+        try await write([set("setting", id, ["value": .string(value)])])
     }
 
     public func reorderList(_ id: String, after previous: String?) async throws {
@@ -111,18 +132,14 @@ public struct Todos: Sendable {
     }
 
     package func importIssue(_ issue: Issue, into list: String = Todo.inbox) async throws -> Todo {
-        if let existing = try await todo(of: issue) { return existing }
-        var todo = Todo(title: issue.title, listId: try await self.list(list).id)
-        todo.source = IssueSource(
-            provider: issue.kind == .linearIssue ? "linear" : "github", ref: issue.id, url: issue.url.absoluteString, title: issue.title,
-            state: issue.isOpen ? "open" : "closed")
-        return try await add(todo)
+        try await add(Todo(issue, listId: try await self.list(list).id))
     }
 
     @discardableResult public func add(_ todo: Todo) async throws -> Todo {
         var todo = todo
         try todo.validate()
         let all = try await records("todo", as: Todo.self)
+        if let ref = todo.source?.ref, let existing = all.first(where: { $0.source?.ref == ref }) { return existing }
         var keys = try appendedKeys([todo.id], to: all.map { ($0.id, $0.orderKey) })
         todo.orderKey = keys.removeValue(forKey: todo.id)!
         try await write([set("todo", todo.id, try fields(todo))] + keyPatches("todo", keys))

@@ -31,6 +31,11 @@ public struct LoadedCalendars: Sendable {
 
     public var events: [Event] { events(in: calendars) }
 
+    public func events(shownIn shown: Set<String>, with preferences: ShownEvents, finished: Set<String> = []) -> [Event] {
+        let events = events(shownIn: shown)
+        return preferences == ShownEvents() && finished.isEmpty ? events : events.filter { preferences.includes($0) && $0.todo.map(finished.contains) != true }
+    }
+
     public func events(shownIn shown: Set<String>) -> [Event] {
         let sources = calendars.filter { shown.contains($0.id) }
         let events = events(in: sources)
@@ -88,10 +93,9 @@ public struct LoadedCalendars: Sendable {
         items[source] = items[source]?.map { $0.colored(byCalendar: calendar.backgroundColor) }
     }
 
-    public mutating func drop(_ ids: Set<String>) {
-        guard !ids.isEmpty else { return }
-        listed.removeAll { ids.contains($0.id) }
-        items = items.filter { !ids.contains($0.key.calendar ?? "") }
+    public mutating func drop(_ calendar: String, of account: String?) {
+        listed.removeAll { $0.id == calendar && $0.account == account }
+        items[Source(account: account, calendar: calendar)] = nil
     }
 
     public mutating func apply(_ change: Change) {
@@ -151,8 +155,19 @@ public struct LoadedCalendars: Sendable {
         if moves {
             changes.excluding = exceptions.filter { $0.status == "cancelled" }.compactMap { $0.originalStartTime?.instant(in: seriesZone) }
         }
-        let orphaned = changesCalendar || moves ? exceptions : []
-        return Change(removed: [series] + orphaned, added: [try edited(series, changes, current: series, zone: zone)])
+        let rewritten = try edited(series, changes, current: series, zone: zone)
+        guard !changesCalendar, !moves else { return Change(removed: [series] + exceptions, added: [rewritten]) }
+        let kept = exceptions.filter { $0.status != "cancelled" }
+        return Change(removed: [series] + kept, added: [rewritten] + (try kept.map { try following($0, from: series, to: rewritten) }))
+    }
+
+    private func following(_ exception: Event, from old: Event, to new: Event) throws -> Event {
+        let before = try fields(of: old), after = try fields(of: new)
+        var own = try fields(of: exception)
+        for key in RepeatingEvents.overridable where own[key] == before[key] { own[key] = after[key] }
+        var event = try Event(own)
+        if event.colorId == new.colorId { event.color = new.color }
+        return event
     }
 
     private func forking(

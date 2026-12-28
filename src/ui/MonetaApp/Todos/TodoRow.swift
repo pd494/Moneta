@@ -8,7 +8,7 @@ struct TodoRow: View {
     var body: some View {
         let done = todoStore.isDone(todo)
         TodoLine(todo: todo)
-            .overlay(alignment: .bottom) { Color.gridLine.frame(height: 1).padding(.leading, TodoList.side + TodoList.box + 12) }
+            .rowDivider()
             .contentShape(.rect)
             .opacity(todoStore.carried?.todo.id == todo.id ? 0.25 : 1)
             .onTapGesture { open(todo) }
@@ -162,5 +162,11 @@ struct FinishedTodos: View {
             }
         }
         .hotReload()
+    }
+}
+
+extension View {
+    func rowDivider() -> some View {
+        overlay(alignment: .bottom) { Color.gridLine.frame(height: 1).padding(.leading, TodoList.side + TodoList.box + 12) }
     }
 }

@@ -161,7 +161,7 @@ public struct Repeat: Codable, Hashable, Sendable {
                 occurs = weekdays.map { $0.contains(weekdayCodes[parts.weekday! - 1]) } ?? (parts.weekday == origin.weekday)
                 period = (days + (origin.weekday! + 5) % 7) / 7
             case "MONTHLY":
-                occurs = parts.day == monthDay
+                occurs = weekdays.map { $0.contains { calendar.isDay(day, $0) } } ?? (parts.day == monthDay)
                 period = (parts.year! - origin.year!) * 12 + parts.month! - origin.month!
             case "YEARLY":
                 occurs = parts.month == origin.month && parts.day == origin.day
@@ -186,6 +186,17 @@ public struct Repeat: Codable, Hashable, Sendable {
     static func take(from text: inout String) -> Repeat? {
         if let match = text.take(/\bevery month on the ([1-9]|[12]\d|3[01])(?:st|nd|rd|th)\b/.ignoresCase()) {
             return Repeat(rule: "FREQ=MONTHLY;BYMONTHDAY=\(match.1)")
+        }
+        if let match = text.take(/\bevery month on the (first|1st|second|2nd|third|3rd|fourth|4th|last) (mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?\b/.ignoresCase())
+            ?? text.take(/\b(?:on )?(?:the )?(first|1st|second|2nd|third|3rd|fourth|4th|last) (mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)? of (?:every|each) month\b/.ignoresCase()) {
+            let place = switch match.1.lowercased() {
+            case "first", "1st": "1"
+            case "second", "2nd": "2"
+            case "third", "3rd": "3"
+            case "fourth", "4th": "4"
+            default: "-1"
+            }
+            return Repeat(rule: "FREQ=MONTHLY;BYDAY=" + place + match.2.prefix(2).uppercased())
         }
         if let match = text.take(/\bevery (?:(other|[1-9]\d{0,2})(?: weeks? on)? )?((?:(?:weekday|(?:mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?)\b(?:,\s*and\s+|,\s*|\s+and\s+)?)+)/.ignoresCase()) {
             let words = match.2.lowercased().split { !$0.isLetter }.filter { $0 != "and" }
@@ -219,10 +230,21 @@ package struct IssueSource: Codable {
     }
 }
 
+public struct CategoryLook: Codable, Equatable, Sendable {
+    public var tone: String
+    public var emoji: String?
+
+    public init(tone: String, emoji: String? = nil) {
+        self.tone = tone
+        self.emoji = emoji
+    }
+}
+
 public struct TodoList: Codable, Sendable {
     public package(set) var id: String
     public package(set) var name: String
     package var orderKey: String
+    public package(set) var look: CategoryLook?
 
     static func take(from text: inout String, in lists: [TodoList]) -> TodoList? {
         let longestFirst = lists.sorted { $0.name.count > $1.name.count }
@@ -266,6 +288,11 @@ public struct Todo: Codable, Sendable, Identifiable {
     package var source: IssueSource?
 
     public var provider: String? { source?.provider }
+    public var issue: (kind: Issue.Kind, id: String, url: URL)? {
+        guard let source, let url = URL(string: source.url) else { return nil }
+        let kind: Issue.Kind = source.provider == "linear" ? .linearIssue : source.isIssue ? .githubIssue : .githubPullRequest
+        return (kind, source.ref, url)
+    }
 
     public static let inbox = "inbox"
 
@@ -276,6 +303,12 @@ public struct Todo: Codable, Sendable, Identifiable {
         self.title = title
         self.listId = listId
         orderKey = ""
+    }
+
+    public init(_ issue: Issue, listId: String = Todo.inbox) {
+        self.init(title: issue.title, listId: listId)
+        source = IssueSource(
+            provider: issue.provider.rawValue, ref: issue.id, url: issue.url.absoluteString, title: issue.title, state: issue.isOpen ? "open" : "closed")
     }
 
     public mutating func move(to list: String) {
@@ -362,6 +395,14 @@ let maxEstimate = 1440
 
 private let longestRepeatSearchDays = 2922
 let minutesPerDay = 1440
+
+extension Calendar {
+    fileprivate func isDay(_ date: Date, _ entry: String) -> Bool {
+        guard entry.suffix(2) == weekdayCodes[component(.weekday, from: date) - 1], let place = Int(entry.dropLast(2)) else { return false }
+        let day = component(.day, from: date), days = range(of: .day, in: .month, for: date)!.count
+        return place > 0 ? (day - 1) / 7 + 1 == place : (days - day) / 7 + 1 == -place
+    }
+}
 
 extension String {
     mutating func take<Output>(_ regex: Regex<Output>) -> Regex<Output>.Match? {

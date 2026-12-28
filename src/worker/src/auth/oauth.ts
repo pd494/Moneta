@@ -80,6 +80,10 @@ export class OAuth {
     private readonly kind: AccountKind,
   ) {}
 
+  get configured(): boolean {
+    return Boolean(this.env[`${PROVIDERS[this.kind].client}_CLIENT_ID`]);
+  }
+
   async requestToken(grant: Record<string, string>): Promise<TokenReply> {
     const provider = PROVIDERS[this.kind];
     const body = new URLSearchParams({ ...grant, client_id: this.env[`${provider.client}_CLIENT_ID`], client_secret: this.env[`${provider.client}_CLIENT_SECRET`] });
@@ -217,7 +221,7 @@ export class OAuth {
 
   private async readGithubEmail(accessToken: string): Promise<string> {
     const headers = { ...GITHUB_HEADERS, authorization: `Bearer ${accessToken}` };
-    const response = await fetch(`${GITHUB_API_BASE}/user/emails`, { headers });
+    const response = await fetchWithTimeout(`${GITHUB_API_BASE}/user/emails`, { headers });
     const primary = GithubEmails.parse(await response.json()).find((entry) => entry.primary && entry.verified);
     return Email.parse(primary?.email);
   }

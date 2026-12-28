@@ -111,7 +111,7 @@ struct ChoicesPage: View {
     }
 
     private var alerts: some View {
-        let full = form.reminders.count >= EventForm.mostReminders
+        let full = form.reminders.count >= (eventStore.isOutlook(form.calendar) ? 1 : EventForm.mostReminders)
         return VStack(spacing: 0) {
             if eventAlerts.denied { AlertsOffRow() }
             ReminderChoices(picked: form.reminders, full: full, accent: accent, detail: time) { form.toggleReminder($0) }
