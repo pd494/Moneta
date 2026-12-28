@@ -5,8 +5,8 @@ struct BlankTodo: View {
     let panes: Panes
     @State private var title = ""
     @State private var added = 0
-    @State private var read: Todo?
-    @State private var plain = false
+    @State private var read: TodoSentence?
+    @State private var plain: [String] = []
     @FocusState private var typing: Bool
 
     private var prompt: String { todoStore.category.list == nil ? "New to-do" : "New to-do in \(todoStore.category.name)" }
@@ -19,13 +19,16 @@ struct BlankTodo: View {
                     .foregroundStyle(panes.adding ? Color.violetInk : .hint)
                     .frame(width: TodoList.box, height: TodoList.box)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 10) {
                     TodoField(prompt: prompt, title: $title) {
                         if title.isEmpty { panes.adding = false } else { add() }
                     }
+                    .tints(read?.understood, in: $title, color: .violet.opacity(0.14), plain: $plain)
                     .focused($typing)
                     .allowsHitTesting(typing)
-                    if let read, !plain, !read.said.isEmpty { understood(read).transition(.opacity) }
+                    if let date = read?.guessedDate {
+                        Text(date).font(.text(13, weight: 500)).foregroundStyle(Color.muted).lineLimit(1).fixedSize().transition(.opacity).accessibilityHidden(true)
+                    }
                 }
                 .padding(.vertical, 12)
             }
@@ -33,11 +36,10 @@ struct BlankTodo: View {
             .frame(minHeight: TodoList.row)
         }
         .rowDivider()
-        .animation(.easeOut(duration: 0.15), value: read?.said)
-        .animation(.easeOut(duration: 0.15), value: plain)
-        .task(id: title) {
-            guard !title.isEmpty else { return (read, plain) = (nil, false) }
-            let found = await todoStore.read(title)
+        .animation(.easeOut(duration: 0.15), value: read?.guessedDate)
+        .task(id: [title] + plain) {
+            guard !title.isEmpty else { return read = nil }
+            let found = await todoStore.read(title, plain: plain)
             if !Task.isCancelled { read = found }
         }
         .contentShape(.rect)
@@ -54,24 +56,6 @@ struct BlankTodo: View {
         .hotReload()
     }
 
-    private func understood(_ todo: Todo) -> some View {
-        HStack(alignment: .top, spacing: 4) {
-            Text(todo.said)
-                .font(.text(13, weight: 600))
-                .foregroundStyle(Color.violetInk)
-                .padding(.top, 4)
-            Button { plain = true } label: {
-                Image(systemName: "xmark")
-                    .font(.symbol(9, weight: .bold))
-                    .foregroundStyle(Color.hint)
-                    .frame(width: 32, height: 24)
-                    .contentShape(Rectangle().inset(by: -6))
-            }
-            .buttonStyle(PressStyle())
-            .accessibilityLabel("Keep it as plain text")
-        }
-    }
-
     private func start() {
         panes.naming = false
         if !panes.shows(.todos) { panes.go(to: .todos) }
@@ -85,7 +69,7 @@ struct BlankTodo: View {
 
     private func add() {
         let typed = title.trimmingCharacters(in: .whitespacesAndNewlines), kept = plain
-        (title, plain) = ("", false)
+        (title, plain) = ("", [])
         guard !typed.isEmpty else { return }
         todoStore.add(typed, plain: kept)
         added += 1

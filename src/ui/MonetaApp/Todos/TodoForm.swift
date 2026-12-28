@@ -92,23 +92,23 @@ extension Priority {
     static let order: [Priority?] = [nil, .low, .medium, .high]
 
     var name: String { rawValue.capitalized }
+}
 
-    var tone: Tone {
-        switch self {
-        case .low: Tone(hex: "#5496EE")
-        case .medium: Tone(hex: "#E07A2F")
-        case .high: Tone(hex: "#FF3B30")
-        }
+extension TodoSentence {
+    @MainActor var understood: Understood {
+        let repeats = todo.repeat == nil ? nil : todo.cadence.text(start: todo.due?.start ?? .now)
+        let category = todoStore.category(of: todo).flatMap { $0.id == todoStore.category.id ? nil : $0.name }
+        let parts = [todo.due?.text, todo.estimateMinutes.map(Todo.length), repeats, todo.priority.map { "\($0.name) priority" }, category]
+        return Understood(text: text, phrases: phrases, spoken: parts.compactMap(\.self).joined(separator: ", "))
+    }
+
+    var guessedDate: String? {
+        let named = phrases.contains { text[$0].contains(/\b(today|tonight|tomorrow)\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d|\d\/\d/.ignoresCase()) }
+        return named ? nil : todo.due?.text
     }
 }
 
 extension Todo {
-    @MainActor var said: String {
-        let repeats = self.repeat == nil ? nil : cadence.text(start: due?.start ?? .now)
-        let category = todoStore.category(of: self).flatMap { $0.id == todoStore.category.id ? nil : $0.name }
-        return [due?.text, estimateMinutes.map(Self.length), repeats, priority.map { "\($0.name) priority" }, category].compactMap(\.self).joined(separator: " \u{00B7} ")
-    }
-
     var cadence: EventForm.Repeat { EventForm.repeating(self.repeat.map { ["RRULE:" + $0.rule] } ?? [], start: due?.start ?? .now) }
 
     static func length(_ minutes: Int) -> String { EventForm.length(.now, .now + Double(minutes * 60)) }

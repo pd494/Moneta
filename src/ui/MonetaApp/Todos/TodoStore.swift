@@ -11,6 +11,7 @@ extension Todo {
 @MainActor @Observable final class TodoStore {
     private static let log = Logger(subsystem: "app.moneta.ios", category: "todos")
     private static let looksKey = "categoryLooks"
+    private static let byDateKey = "todosByDate"
     private static let rolling = Duration.milliseconds(700)
 
     struct Carried {
@@ -69,6 +70,10 @@ extension Todo {
     var finger: CGPoint?
     var dropped: Dropped?
     var selected = Category.all.id
+    var byDate = UserDefaults.standard.object(forKey: TodoStore.byDateKey) as? Bool ?? true {
+        didSet { UserDefaults.standard.set(byDate, forKey: Self.byDateKey) }
+    }
+    private(set) var added: String?
     @ObservationIgnored var tabs: [String: CGRect] = [:]
     @ObservationIgnored var layout = Layout()
     private(set) var lists: [Category] = []
@@ -184,6 +189,7 @@ extension Todo {
     func add(_ todo: Todo) {
         if let provider = category.provider, provider != todo.provider { selected = Category.all.id }
         withAnimation(.spring(duration: 0.3)) { todos.insert(todo, at: 0) }
+        added = todo.id
         save(failure: "Couldn't add the to-do.") {
             try await moneta.todos.add(todo)
         } saved: { [self] saved in
