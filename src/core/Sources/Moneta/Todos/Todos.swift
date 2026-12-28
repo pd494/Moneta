@@ -58,7 +58,9 @@ public struct Todos: Sendable {
 
     public func styleList(_ id: String, as look: TodoList.Look) async throws {
         let list = try await list(id)
-        try await write([set("list", list.id, ["look": JSON(look)])])
+        var fields = ["look": try JSON(look)]
+        if list.orderKey.isEmpty { fields.merge(["name": .string(list.name), "orderKey": .string("0")]) { $1 } }
+        try await write([set("list", list.id, fields)])
     }
 
     public func settings() async throws -> [String: String] {

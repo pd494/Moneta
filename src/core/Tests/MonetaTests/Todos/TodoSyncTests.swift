@@ -138,6 +138,15 @@ import Testing
         #expect(try await todos.everything().lists.first { $0.id == "home" }?.look == look)
     }
 
+    @Test func theInboxCanHaveALook() async throws {
+        let todos = try await phone()
+        let look = TodoList.Look(tone: "#6F63D9", emoji: "📥")
+        try await todos.styleList("inbox", as: look)
+        #expect(try await online { try await todos.sync() }.refused.isEmpty)
+        let inbox = try #require(try await todos.everything().lists.first)
+        #expect(inbox.name == "Inbox" && inbox.look == look)
+    }
+
     @Test func renamingACategoryKeepsTheLookChangedElsewhere() async throws {
         let todos = try await phone()
         try await todos.addList(name: "Home", id: "home", look: TodoList.Look(tone: "#111111"))
