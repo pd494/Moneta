@@ -1,11 +1,10 @@
 import { z } from "zod";
-import { fetchWithTimeout } from "../core/outbound";
+import { GITHUB_API_BASE, GITHUB_HEADERS, LINEAR_API_URL } from "../auth/oauth";
 import type { TodoBody } from "../core/protocol";
 import type { UserDO } from "../core/user-durable-object";
+import { authorizedFetch, ProviderError } from "./authorized-fetch";
 import { McpTools, type Tool } from "./mcp-tools";
 
-const GITHUB_API = "https://api.github.com";
-const LINEAR_API = "https://api.linear.app/graphql";
 const PROVIDERS = ["github", "linear"] as const;
 const PROVIDER_NAMES = { github: "GitHub", linear: "Linear" } as const;
 const CLOSED_TYPES = ["completed", "canceled", "duplicate"];
@@ -44,10 +43,10 @@ export class Issues {
     McpTools.tool({
       name: "list_issues",
       title: "List issues",
-      description: "Lists the user's open GitHub issues, pull requests and Linear issues, from the accounts linked in Moneta. add_todo with an issue makes one a to-do.",
+      description: "Lists the open GitHub issues and pull requests the user opened, is assigned or should review, and the open Linear issues assigned to them, from the accounts linked in Moneta. add_todo with an issue makes one a to-do.",
       input: z.object({ provider: z.enum(PROVIDERS).optional(), query: z.string().default("").describe("Text to find.") }),
       annotations: { readOnlyHint: true },
-      run: (input) => this.assigned(input),
+      run: (input) => this.list(input),
     }),
   ];
 
@@ -58,7 +57,21 @@ export class Issues {
     return linearIssue(await this.linearIssue(ref));
   }
 
-  async setOpen(issue: Issue, open: boolean): Promise<Issue> {
+  async follow(issue: Issue, open: boolean): Promise<Issue> {
+    if (!this.isLinked(issue.provider)) return issue;
+    try {
+      return { ...issue, state: (await this.setOpen(issue, open)).state };
+    } catch (error) {
+      if (error instanceof ProviderError && [404, 410].includes(error.status)) return issue;
+      throw error;
+    }
+  }
+
+  private isLinked(provider: Provider): boolean {
+    return this.user.vault.list().some(({ kind }) => kind === provider);
+  }
+
+  private async setOpen(issue: Issue, open: boolean): Promise<Issue> {
     if (issue.provider === "github") {
       return gitHubIssue(GitHubIssue.parse(await this.gitHub("PATCH", gitHubPath(issue.ref), {}, { state: open ? "open" : "closed" })));
     }
@@ -72,20 +85,21 @@ export class Issues {
     return linearIssue(reply.issueUpdate.issue);
   }
 
-  private async assigned({ provider, query }: { provider?: Provider | undefined; query: string }): Promise<Issue[]> {
-    const linked = PROVIDERS.filter((kind) => (provider === undefined ? this.user.vault.list().some((account) => account.kind === kind) : kind === provider));
+  private async list({ provider, query }: { provider?: Provider | undefined; query: string }): Promise<Issue[]> {
+    const linked = PROVIDERS.filter((kind) => (provider === undefined ? this.isLinked(kind) : kind === provider));
     const search = { github: () => this.searchGitHub(query), linear: () => this.searchLinear(query) };
     return (await Promise.all(linked.map((kind) => search[kind]()))).flat();
   }
 
   private async searchGitHub(query: string): Promise<Issue[]> {
     const found = await Promise.all(
-      ["assignee:@me", "is:pr review-requested:@me"].map(async (mine) => {
+      ["is:pr archived:false (author:@me OR assignee:@me OR review-requested:@me)", "is:issue archived:false (author:@me OR assignee:@me)"].map(async (mine) => {
         const q = `${query} ${mine} is:open`.trim();
-        return z.object({ items: z.array(GitHubIssue) }).parse(await this.gitHub("GET", "search/issues", { q, per_page: "100", sort: "updated" })).items;
+        const search = { q, advanced_search: "true", per_page: "100", sort: "updated" };
+        return z.object({ items: z.array(GitHubIssue) }).parse(await this.gitHub("GET", "search/issues", search)).items;
       }),
     );
-    return [...new Map(found.flat().map((issue) => [issue.html_url, gitHubIssue(issue)])).values()];
+    return found.flat().map(gitHubIssue);
   }
 
   private async searchLinear(text: string): Promise<Issue[]> {
@@ -101,29 +115,23 @@ export class Issues {
   }
 
   private async gitHub(method: string, path: string, query: Record<string, string> = {}, body?: unknown): Promise<unknown> {
-    const headers = { accept: "application/vnd.github+json", "user-agent": "moneta" };
-    return this.send("github", `${GITHUB_API}/${path}?${new URLSearchParams(query)}`, { method, headers, ...(body !== undefined && { body: JSON.stringify(body) }) });
+    return this.send("github", { url: `${GITHUB_API_BASE}/${path}?${new URLSearchParams(query)}`, method, headers: GITHUB_HEADERS, body });
   }
 
   private async linear(query: string, variables: Record<string, unknown>): Promise<unknown> {
     const headers = { "content-type": "application/json" };
-    const reply = LinearReply.parse(await this.send("linear", LINEAR_API, { method: "POST", headers, body: JSON.stringify({ query, variables }) }));
-    if (reply.errors !== undefined) throw new Error(`Linear answered: ${reply.errors[0]?.message ?? "unknown error"}`);
+    const reply = LinearReply.parse(await this.send("linear", { url: LINEAR_API_URL, method: "POST", headers, body: { query, variables } }));
+    if (reply.errors !== undefined) {
+      const message = reply.errors[0]?.message ?? "unknown error";
+      throw new ProviderError(`Linear answered: ${message}`, message.startsWith("Entity not found") ? 404 : 400);
+    }
     return reply.data;
   }
 
-  private async send(kind: Provider, url: string, init: { method: string; headers: Record<string, string>; body?: string }): Promise<unknown> {
+  private async send(kind: Provider, request: { url: string; method: string; headers: Record<string, string>; body?: unknown }): Promise<unknown> {
     const name = PROVIDER_NAMES[kind];
     const account = this.user.vault.list().find((candidate) => candidate.kind === kind);
     if (account === undefined) throw new Error(`no ${name} account is linked in Moneta`);
-    const attempt = async (rejected?: string) => {
-      const token = await this.user.vault.mint(account.id, rejected);
-      if (typeof token === "string") throw new Error(token === "needsReauth" ? `the ${name} account needs a new sign-in in Moneta` : `${name} is unavailable`);
-      return { token: token.accessToken, response: await fetchWithTimeout(url, { ...init, headers: { ...init.headers, authorization: `Bearer ${token.accessToken}` } }) };
-    };
-    const first = await attempt();
-    const { response } = first.response.status === 401 ? await attempt(first.token) : first;
-    if (!response.ok) throw new Error(`${name} answered ${response.status}: ${await response.text()}`);
-    return response.json();
+    return (await authorizedFetch(this.user, account.id, { ...request, name })).json();
   }
 }

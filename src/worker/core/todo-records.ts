@@ -1,5 +1,5 @@
 import { and, eq, gt, isNull, like, lt, max } from "drizzle-orm";
-import { DEFAULT_LIST, MAX_PATCHES, Patches, type Patch, type RecordBody, type RecordKind, type SessionId, type StoredRecord } from "./protocol";
+import { DEFAULT_LIST, Patches, type Patch, type RecordBody, type RecordKind, type SessionId, type StoredRecord } from "./protocol";
 import { RecordSeal } from "./record-seal";
 import { appliedPatches, records } from "./schema";
 import type { UserDO } from "./user-durable-object";
@@ -23,8 +23,7 @@ export class Records {
   }
 
   write(patches: readonly Patch[]): void {
-    const batches = Array.from({ length: Math.ceil(patches.length / MAX_PATCHES) }, (_, index) => patches.slice(index * MAX_PATCHES, (index + 1) * MAX_PATCHES));
-    this.apply(batches.flatMap((batch) => Patches.parse({ patches: batch }).patches), Date.now(), null);
+    this.apply(Patches.shape.patches.element.array().parse(patches), Date.now(), null);
   }
 
   currentSeq(): number {

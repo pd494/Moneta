@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { grantFor, linkAccount, signIn } from "../support/accounts";
 import { connectAgent, type Agent } from "../support/agent";
-import { googleCalendar } from "../support/calendars";
+import { events, googleCalendar } from "../support/calendars";
 import { LINEAR_VIEWER, TOKEN_ENDPOINT } from "../support/endpoints";
 import { callsTo, fakeProviders, jsonOf, type ProviderCall } from "../support/providers";
 
@@ -36,10 +36,10 @@ beforeEach(async () => {
 });
 
 describe("GitHub issues", () => {
-  it("lists assigned issues and pull requests to review once", async () => {
-    fakeProviders({ [`GET ${GITHUB}/search/issues`]: ({ url }) => Response.json({ items: url.searchParams.get("q")?.includes("review-requested") ? [pull] : [issue(), pull] }) });
+  it("lists your issues and pull requests", async () => {
+    fakeProviders({ [`GET ${GITHUB}/search/issues`]: ({ url }) => Response.json({ items: url.searchParams.get("q")?.startsWith("is:pr") ? [pull] : [issue()] }) });
     const issues = await agent.result<{ ref: string }[]>("list_issues");
-    expect(issues.map(({ ref }) => ref)).toEqual(["pd494/moneta#12", "pd494/moneta#13"]);
+    expect(issues.map(({ ref }) => ref)).toEqual(["pd494/moneta#13", "pd494/moneta#12"]);
   });
 
   it("becomes one to-do, and closes and opens with it", async () => {
@@ -57,6 +57,19 @@ describe("GitHub issues", () => {
     expect((await agent.call("complete_todo", { id })).isError).toBe(true);
     const { todos } = await agent.result<{ todos: { id: string }[] }>("list_todos");
     expect(todos.map((todo) => todo.id)).toEqual([id]);
+  });
+
+  it("completes a to-do whose issue is gone", async () => {
+    const { id } = await agent.result<{ id: string }>("add_todo", { issue: "pd494/moneta#12" });
+    fakeProviders({ [`PATCH ${GITHUB}/${ISSUE}`]: () => new Response("gone", { status: 404 }) });
+    expect(await agent.result("complete_todo", { id })).toMatchObject({ completed: true });
+  });
+
+  it("leaves the issue open when Google fails first", async () => {
+    const { id } = await agent.result<{ id: string }>("add_todo", { issue: "pd494/moneta#12" });
+    fakeProviders({ [events("GET")]: () => new Response("down", { status: 503 }) });
+    expect((await agent.call("complete_todo", { id })).isError).toBe(true);
+    expect(callsTo(calls, `PATCH ${GITHUB}/${ISSUE}`)).toEqual([]);
   });
 
   it("does not close a pull request", async () => {

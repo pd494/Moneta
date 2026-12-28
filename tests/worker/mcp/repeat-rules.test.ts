@@ -10,7 +10,7 @@ describe("splitting a repeat in two", () => {
   it("ends the first part one second before the split, and keeps the end of the second", () => {
     const rules = new RepeatRules(["RRULE:FREQ=WEEKLY;UNTIL=20270301T145959Z;BYDAY=MO"], ZONE, false);
     expect(rules.before(SLOT)).toEqual(["RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20270118T145959Z"]);
-    expect(rules.from(SLOT, unmoved)).toEqual(["RRULE:FREQ=WEEKLY;UNTIL=20270301T145959Z;BYDAY=MO"]);
+    expect(rules.from(SLOT, unmoved)).toEqual(["RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20270301T145959Z"]);
   });
 
   it("gives the second part the rest of the count", () => {
@@ -35,8 +35,8 @@ describe("splitting a repeat in two", () => {
 });
 
 describe("moving a repeat that ends", () => {
-  it("lets the last occurrence move to any time of its day", () => {
-    const rules = new RepeatRules(["RRULE:FREQ=WEEKLY;UNTIL=20270301T150000Z", "RRULE:FREQ=DAILY;UNTIL=20270301"], ZONE, false);
-    expect(rules.untilEndOfDay()).toEqual(["RRULE:FREQ=WEEKLY;UNTIL=20270302T045959Z", "RRULE:FREQ=DAILY;UNTIL=20270301"]);
+  it("moves the end along, so that it keeps its last occurrence and gets no new one", () => {
+    const rules = new RepeatRules(["RRULE:FREQ=WEEKLY;UNTIL=20270301T150000Z", "EXDATE:20270125T150000Z"], ZONE, false);
+    expect(rules.moved((epoch) => epoch + 24 * 3_600_000)).toEqual(["RRULE:FREQ=WEEKLY;UNTIL=20270302T150000Z", "EXDATE:20270126T150000Z"]);
   });
 });

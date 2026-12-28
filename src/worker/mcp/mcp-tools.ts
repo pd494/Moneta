@@ -11,6 +11,8 @@ export type Tool<Input extends z.ZodObject = z.ZodObject> = {
   run(input: z.output<Input>): Promise<unknown>;
 };
 
+export const newId = () => crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+
 const INSTRUCTIONS =
   "Times are wall-clock times in the user's calendar time zone: YYYY-MM-DD for a day, YYYY-MM-DDTHH:MM for a moment. " +
   "An all-day event ends on the day after its last day. A to-do is not on the calendar until schedule_todo gives it a time block.";

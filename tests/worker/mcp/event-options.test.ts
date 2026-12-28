@@ -88,6 +88,12 @@ describe("copying and restoring events", () => {
     });
   });
 
+  it("copies one event from a whole series", async () => {
+    const { agent, calls } = await agentWith(["copy"], [{ id: "run", status: "confirmed", recurrence: ["RRULE:FREQ=WEEKLY"], ...TIMES }]);
+    await agent.result("duplicate_event", { id: "run", start: "2027-01-07T12:00" });
+    expect(jsonOf(callsTo(calls, events("POST"))[0])).not.toHaveProperty("recurrence");
+  });
+
   it("brings back a deleted event", async () => {
     const { agent, calls } = await agentWith([], [{ id: "call", status: "cancelled", ...TIMES }]);
     await agent.result("restore_event", { id: "call" });
@@ -107,6 +113,16 @@ describe("answering invitations", () => {
   it("refuses an event that the user is not invited to", async () => {
     const { agent } = await agentWith([], [{ id: "call", status: "confirmed", ...TIMES }]);
     expect(await agent.call("answer_invitation", { id: "call", answer: "yes" })).toEqual({ isError: true, text: "the user is not a guest of this event" });
+  });
+});
+
+describe("a whole series that ends", () => {
+  it("moves its end with its start, and leaves it alone when only the length changes", async () => {
+    const { agent, calls } = await agentWith([], [{ id: "run", status: "confirmed", recurrence: ["RRULE:FREQ=DAILY;UNTIL=20270201T150000Z"], ...TIMES }]);
+    await agent.result("update_event", { id: "run", scope: "all", end: "2027-01-05T12:00" });
+    expect(patchOf(calls, "run")).not.toHaveProperty("recurrence");
+    await agent.result("update_event", { id: "run", scope: "all", start: "2027-01-05T11:00" });
+    expect(jsonOf(callsTo(calls, events("PATCH", "primary", "run"))[1])).toMatchObject({ recurrence: ["RRULE:FREQ=DAILY;UNTIL=20270201T160000Z"] });
   });
 });
 
