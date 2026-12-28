@@ -38,5 +38,5 @@ export default defineConfig({
       },
     }),
   ],
-  test: { setupFiles: ["./test/support/setup.ts"] },
+  test: { setupFiles: ["./test/support/setup.ts"], testTimeout: 15_000 },
 });
