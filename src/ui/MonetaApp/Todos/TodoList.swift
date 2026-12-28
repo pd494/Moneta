@@ -74,7 +74,7 @@ struct TodoList: View {
             if let provider, issues != .list { IssuePicker(provider: provider, look: issues) }
             ForEach(entries) { entry in
                 Group {
-                    if let todo = entry.todo { TodoRow(todo: todo, lined: !headed, open: open) } else if let category = entry.category {
+                    if let todo = entry.todo { TodoRow(todo: todo, open: open) } else if let category = entry.category {
                         TodoHeader(category: category, count: todoStore.open(in: category), first: entry.id == entries.first?.id)
                     }
                 }

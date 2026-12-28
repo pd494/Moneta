@@ -31,7 +31,6 @@ private struct IssueRow: View {
         .padding(.horizontal, TodoList.side)
         .frame(minHeight: TodoList.row)
         .adds(issue)
-        .rowDivider()
         .hotReload()
     }
 }
