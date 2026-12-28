@@ -26,8 +26,7 @@ struct TodoList: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let entries = todoStore.entries, look = TodoLook.current
-        let lead = todoStore.lead(of: entries)
+        let entries = todoStore.entries
         VStack(spacing: 0) {
             header
             CategoryTabs(panes: panes)
@@ -35,32 +34,7 @@ struct TodoList: View {
                 .frame(height: Self.adding.pick == 0 || panes.adding ? nil : 0, alignment: .top)
                 .clipped()
                 .accessibilityHidden(Self.adding.pick == 1 && !panes.adding)
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(entries) { entry in
-                        Group {
-                            if let todo = entry.todo { TodoRow(todo: todo, look: look, leads: todo.id == lead, open: open) } else { TodoHeader(section: entry.section) }
-                        }
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.layout.rows[entry.id] = $0 }
-                    }
-                    FinishedTodos(todos: todoStore.past, open: open)
-                }
-                .coordinateSpace(.named(TodoStore.Layout.space))
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { todoStore.layout.content = $0 }
-                .gesture(LongPress(enabled: eventStore.opened == nil && todoStore.opened == nil, inWindow: true) { carry($0, to: $1) })
-                .padding(.bottom, TabBar.clearance)
-            }
-            .scrollPosition($position)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { todoStore.layout.viewport = $0 }
-            .scrollDisabled(todoStore.carried != nil)
-            .scrollDismissesKeyboard(.interactively)
-            .id(todoStore.category.id)
-            .overlay {
-                if entries.isEmpty, todoStore.past.isEmpty {
-                    empty
-                }
-            }
-            .gesture(Swipe(begins: { !panes.isSplit && panes.tab == .todos && todoStore.carried == nil }) { swipe($0, moved: $1, speed: $2) })
+            list(entries)
         }
         .animation(.easeOut(duration: 0.2), value: panes.adding)
         .offers(Self.adding, when: panes.shows(.todos))
@@ -72,6 +46,38 @@ struct TodoList: View {
         .onChange(of: todoStore.category.id) { position = ScrollPosition(edge: .top) }
         .task(id: pace) { await scrollAlong() }
         .hotReload()
+    }
+
+    private func list(_ entries: [TodoStore.Entry]) -> some View {
+        ScrollView { rows(entries) }
+            .scrollPosition($position)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { todoStore.layout.viewport = $0 }
+            .scrollDisabled(todoStore.carried != nil)
+            .scrollDismissesKeyboard(.interactively)
+            .id(todoStore.category.id)
+            .overlay {
+                if entries.isEmpty, todoStore.past.isEmpty {
+                    empty
+                }
+            }
+            .gesture(Swipe(begins: { !panes.isSplit && panes.tab == .todos && todoStore.carried == nil }) { swipe($0, moved: $1, speed: $2) })
+    }
+
+    private func rows(_ entries: [TodoStore.Entry]) -> some View {
+        let look = TodoLook.current, lead = todoStore.lead(of: entries)
+        return LazyVStack(spacing: 0) {
+            ForEach(entries) { entry in
+                Group {
+                    if let todo = entry.todo { TodoRow(todo: todo, look: look, leads: todo.id == lead, open: open) } else { TodoHeader(section: entry.section) }
+                }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.layout.rows[entry.id] = $0 }
+            }
+            FinishedTodos(todos: todoStore.past, open: open)
+        }
+        .coordinateSpace(.named(TodoStore.Layout.space))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { todoStore.layout.content = $0 }
+        .gesture(LongPress(enabled: eventStore.opened == nil && todoStore.opened == nil, inWindow: true) { carry($0, to: $1) })
+        .padding(.bottom, TabBar.clearance)
     }
 
     @ViewBuilder private var empty: some View {

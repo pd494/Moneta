@@ -8,7 +8,6 @@ struct TabBar: View {
     private static let choices: CGFloat = 260
     private static let gap: CGFloat = 8
     private static let flick: CGFloat = 0.14
-    private static let edge: CGFloat = 90
     private static let notches: CGFloat = 12
 
     let panes: Panes
@@ -158,7 +157,7 @@ struct TabBar: View {
         .accessibilityLabel(choosing ? "Cancel" : "New")
     }
 
-    private var highest: CGFloat { 1 - Self.edge / travel }
+    private var highest: CGFloat { PaneLayout.highest(travel) }
 
     private func pull(_ state: UIGestureRecognizer.State, moved: CGFloat, speed: CGFloat) {
         switch state {
