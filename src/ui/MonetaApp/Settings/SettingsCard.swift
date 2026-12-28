@@ -10,7 +10,6 @@ struct SettingsCard: View {
     @State private var pageHeight: CGFloat = 0
     @State private var askingSignOut = false
     @State private var signingOut = false
-    @State private var signOutFailed = false
 
     var body: some View {
         Card(closing: closing, paged: page != nil, target: nil, pageHeight: pageHeight, leave: { _ in closing = true }, left: closed) {
@@ -35,7 +34,6 @@ struct SettingsCard: View {
             Button("Sign out", role: .destructive, action: leave)
             Button("Cancel", role: .cancel) {}
         }
-        .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
         .hotReload()
     }
 
@@ -61,7 +59,7 @@ struct SettingsCard: View {
     private func leave() {
         signingOut = true
         Task {
-            signOutFailed = (try? await moneta.backend.signOut()) == nil
+            if (try? await moneta.backend.signOut()) == nil { eventStore.failure = "Couldn't sign out. Try again." }
             signingOut = false
         }
     }
