@@ -10,11 +10,13 @@ struct EventEditor: View {
 
     private enum Pull { case lift, slide }
 
-    static let rise = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.3)
+    static let rise = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.18)
+    private static let typing = Animation.spring(duration: 0.344, bounce: 0)
     private static let settle = Animation.spring(duration: 0.35)
     private static let panelSettle = Duration.milliseconds(350)
     private static let side: CGFloat = 8
     private static let titleSize: CGFloat = 22
+    private static let shortest: CGFloat = 420
 
     let opened: EventStore.Opened
     private let rules: [String]
@@ -45,17 +47,23 @@ struct EventEditor: View {
 
     init(opened: EventStore.Opened) {
         self.opened = opened
-        let event = opened.event
-        rules = eventStore.rules(of: event)
-        var form = EventForm(event, rules: rules, start: opened.times.start, defaults: eventStore.calendar(of: event)?.defaultReminders ?? [])
-        if opened.new { form.visibility = .private }
+        rules = eventStore.rules(of: opened.event)
+        let form = Self.form(for: opened, rules: rules)
         _initial = State(initialValue: form)
         _form = State(initialValue: form)
         _editing = State(initialValue: opened.new)
     }
 
+    private static func form(for opened: EventStore.Opened, rules: [String]) -> EventForm {
+        let defaults = eventStore.calendar(of: opened.event)?.defaultReminders ?? []
+        var form = EventForm(opened.event, rules: rules, start: opened.times.start, defaults: defaults)
+        if opened.new { form.visibility = .private }
+        return form
+    }
+
     private var owned: Bool { opened.new || eventStore.editable(opened.event) }
     private var editable: Bool { owned && editing }
+    private var reopened: Bool { finished && !opened.new && eventStore.sketch != nil }
     private var changed: Bool { opened.new || finishedForm != initial || moved }
 
     private var finishedForm: EventForm {
@@ -92,8 +100,8 @@ struct EventEditor: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Dim(shown: shown, hole: opened.new) {
-                guestQuery = ""
+            Dim(shown: shown, hole: opened.new && !opened.reveals) {
+                if !opened.new { guestQuery = "" }
                 close(save: !opened.new)
             }
                 .ignoresSafeArea()
@@ -104,6 +112,7 @@ struct EventEditor: View {
                 .opacity(shown || !reduceMotion ? 1 : 0)
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .bottom)
+        .allowsHitTesting(!finished)
         .onGeometryChange(for: CGSize.self, of: \.size) { space = $0 }
         .ignoresSafeArea(.all, edges: .bottom)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification), perform: followKeyboard)
@@ -111,10 +120,9 @@ struct EventEditor: View {
             withAnimation(reduceMotion ? .easeOut(duration: 0.25) : Self.rise) { shown = true }
         }
         .task {
-            guard opened.new else { return }
-            try? await Task.sleep(for: .milliseconds(60))
-            focus = .title
+            if opened.new { focus = .title }
         }
+        .onChange(of: reopened) { _, again in if again { reopen() } }
         .onChange(of: form.title) { _, title in eventStore.sketch?.title = title }
         .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }
         .sensoryFeedback(.selection, trigger: open)
@@ -124,7 +132,7 @@ struct EventEditor: View {
         .hotReload()
     }
 
-    private var entrance: CGFloat { shown || reduceMotion || drag.width < 0 ? 0 : space.height + 60 }
+    private var entrance: CGFloat { shown || reduceMotion || drag.width < 0 ? 0 : max(height, Self.shortest) + lift + 20 }
     private var lift: CGFloat { keyboard > 0 ? keyboard + Self.side : 6 }
     private var room: CGFloat { space.height > 0 ? space.height - lift - Self.side : .infinity }
     private var guestRoom: CGFloat { max(132, room - headerHeight - closedRowsHeight - actionsHeight) }
@@ -213,7 +221,7 @@ struct EventEditor: View {
         .padding(.horizontal, 18)
         .padding(.bottom, 10)
         .contentShape(.rect)
-        .onTapGesture { focus = nil }
+        .onTapGesture { dropKeyboard() }
         .gesture(dismissDrag)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
     }
@@ -298,19 +306,21 @@ struct EventEditor: View {
                 let ended = pull, move = value.translation, thrown = value.predictedEndTranslation
                 pull = nil
                 if ended == .lift, move.height > 90 || thrown.height > 240 { return close(save: false) }
-                if ended == .slide, move.width < -100 || thrown.width < -260 {
-                    withAnimation(.easeOut(duration: 0.22)) { drag.width = -space.width - 40 }
-                    return close(save: false)
-                }
+                if ended == .slide, move.width < -100 || thrown.width < -260 { return close(save: false) }
                 withAnimation(Self.settle) { drag = .zero }
             }
     }
 
     private func followKeyboard(_ note: Notification) {
-        guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        guard !finished || reduceMotion, let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         let height = max(0, UIScreen.main.bounds.height - end.minY)
-        withAnimation(.timingCurve(0.38, 0.7, 0.125, 1, duration: duration)) { keyboard = height > 0 ? max(keyboard, height) : 0 }
+        withAnimation(duration > 0 ? Self.typing : nil) { keyboard = height > 0 ? max(keyboard, height) : 0 }
+    }
+
+    private func dropKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        focus = nil
     }
 
     private func keepTyping() {
@@ -347,7 +357,7 @@ struct EventEditor: View {
     private func close(save: Bool) {
         guard !finished else { return }
         guard save && editable && changed else {
-            withAnimation(opened.new ? .easeOut(duration: 0.25) : nil) { eventStore.sketch = nil }
+            eventStore.sketch = nil
             return dismiss()
         }
         if opened.new && form.title.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -372,10 +382,27 @@ struct EventEditor: View {
     }
 
     private func dismiss() {
+        let motion = keyboard > 0 ? Self.typing : Self.rise
         finished = true
-        focus = nil
-        withAnimation(reduceMotion ? .easeOut(duration: 0.25) : Self.rise) { shown = false } completion: {
-            if eventStore.opened?.id == opened.id { eventStore.opened = nil }
+        dropKeyboard()
+        withAnimation(reduceMotion ? .easeOut(duration: 0.25) : motion) {
+            shown = false
+            if drag.width < 0 { drag.width = -space.width - 40 }
+        } completion: {
+            if finished, eventStore.opened?.id == opened.id { eventStore.opened = nil }
+        }
+    }
+
+    private func reopen() {
+        let fresh = Self.form(for: opened, rules: rules)
+        (initial, form) = (fresh, fresh)
+        (editing, customRepeat, finished) = (false, false, false)
+        (guestQuery, placeQuery) = ("", "")
+        open = nil
+        withAnimation(reduceMotion ? .easeOut(duration: 0.25) : Self.rise) {
+            shown = true
+            drag = .zero
+            keyboard = 0
         }
     }
 }

@@ -46,10 +46,11 @@ public struct EventDrag: Sendable, Equatable {
         }
     }
 
-    public static func held(at finger: Date, calendar: Calendar) -> (start: Date, end: Date) {
-        let last = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: finger))! - created
+    public static func held(at finger: Date, calendar: Calendar, length: TimeInterval = created) -> (start: Date, end: Date) {
+        let first = calendar.startOfDay(for: finger)
+        let last = max(first, calendar.date(byAdding: .day, value: 1, to: first)! - length)
         let start = min(snapped(finger, calendar: calendar, rule: .down), last)
-        return (start, start + created)
+        return (start, start + length)
     }
 
     public static func swept(from anchor: Date, to finger: Date, calendar: Calendar) -> (start: Date, end: Date) {

@@ -62,6 +62,18 @@ private func edit(_ configure: (inout EventEdit) -> Void) -> EventEdit {
     #expect(calendars.events.isEmpty)
 }
 
+@Test func aBlockedTodoKeepsItsTodoAfterCreatingAndMoving() throws {
+    var calendars = loaded()
+    let todo = Todo(title: "Plan")
+    calendars.apply(try calendars.creating(edit { $0.id = "new"; $0.start = ny("2027-01-05 10:00"); $0.end = ny("2027-01-05 10:30"); $0.block(todo) }, in: "home", zone: newYork))
+    let made = try #require(calendars.events.first { $0.id == "new" })
+    #expect(made.todo == todo.id)
+    #expect(made.summary == "Plan")
+    #expect(!made.done)
+    let moved = try calendars.editing(made, scope: .this, edit { $0.start = ny("2027-01-05 12:00"); $0.end = ny("2027-01-05 12:30") }, zone: newYork)
+    #expect(moved.added.first?.todo == todo.id)
+}
+
 @Test func aCreatedAllDayEventCoversItsDay() throws {
     let change = try loaded().creating(edit { $0.id = "day"; $0.allDay = true; $0.start = ny("2027-01-05"); $0.end = ny("2027-01-06"); $0.startZone = newYork }, in: "work", zone: newYork)
     let made = try #require(change.added.first)

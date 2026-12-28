@@ -1,0 +1,307 @@
+import Moneta
+import SwiftUI
+import os
+
+@MainActor let todoStore = TodoStore()
+
+extension Todo {
+    var blockLength: TimeInterval { TimeInterval(blockMinutes * 60) }
+}
+
+@MainActor @Observable final class TodoStore {
+    private static let log = Logger(subsystem: "app.moneta.ios", category: "todos")
+    private static let looksKey = "categoryLooks"
+
+    struct Carried {
+        let id = UUID()
+        let todo: Todo
+        let origin: CGPoint
+        var start: Date?
+        var slot = CGRect.zero
+        var clip: CGRect?
+        var monthly = false
+        var category: String?
+    }
+
+    struct Dropped {
+        enum Place {
+            case slot(CalendarEvent), category, home
+        }
+
+        let id: UUID
+        let todo: Todo
+        let finger: CGPoint
+        var place: Place
+        var frame: CGRect
+        var clip: CGRect?
+        var monthly = false
+        var compact = true
+        var landing: Int?
+        var landed = false
+        var covers = false
+
+        @MainActor var drawn: CalendarEvent? {
+            guard case .slot(let event) = place else { return nil }
+            return eventStore.events(on: event.start).first { $0.start == event.start && eventStore.event($0)?.todo == todo.id }
+        }
+
+        @MainActor func ready(at version: Int) -> Bool {
+            guard !landed, let landing else { return false }
+            return version >= landing
+        }
+    }
+
+    enum Status {
+        case loading, loaded, failed
+    }
+
+    private(set) var todos: [Todo] = [] {
+        didSet {
+            guard let carried, !todos.contains(where: { $0.id == carried.todo.id }) else { return }
+            self.carried = nil
+            eventStore.sketch = nil
+        }
+    }
+    var carried: Carried? { didSet { if carried == nil { finger = nil } } }
+    var finger: CGPoint?
+    var dropped: Dropped?
+    var selected = Category.all.id
+    @ObservationIgnored var tabs: [String: CGRect] = [:]
+    private(set) var lists: [Category] = []
+    private var looks: [String: Category.Look] = UserDefaults.standard.data(forKey: TodoStore.looksKey).flatMap { try? JSONDecoder().decode([String: Category.Look].self, from: $0) } ?? [:] {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(looks), forKey: Self.looksKey) }
+    }
+    private var finished: [String: Bool] = [:]
+    @ObservationIgnored private var toggles: [String: Int] = [:]
+    private(set) var status = Status.loading
+    @ObservationIgnored private var saving = 0
+    @ObservationIgnored private var changes = 0
+    @ObservationIgnored private var stale = false
+    @ObservationIgnored private var session = 0
+    @ObservationIgnored private var last: Task<Void, Never>?
+
+    var categories: [Category] {
+        [.all] + lists + Set(todos.compactMap(\.provider)).sorted().map(Category.provider)
+    }
+
+    var category: Category { categories.first { $0.id == selected } ?? .all }
+    var shown: [Todo] { todos.filter(category.holds) }
+
+    func open(in category: Category) -> Int { todos.count { !isDone($0) && category.holds($0) } }
+
+    func category(of todo: Todo) -> Category? {
+        lists.first { $0.list == todo.listId } ?? todo.provider.map(Category.provider)
+    }
+
+    func category(at point: CGPoint, for todo: Todo) -> String? {
+        categories.first { category in
+            category.provider == nil && home(category) != todo.listId && tabs[category.id]?.contains(point) == true
+        }?.id
+    }
+
+    var nextLook: Category.Look { Self.look(at: lists.count) }
+
+    func look(of category: Category) -> Category.Look { looks[category.id] ?? nextLook }
+
+    private static func look(at index: Int) -> Category.Look { Category.Look(tone: Category.tones[index % Category.tones.count].hex) }
+
+    private func home(_ category: Category) -> String { category.list ?? "inbox" }
+
+    func hover(from start: Date, to end: Date) {
+        guard let title = carried?.todo.title else { return }
+        carried?.start = start
+        eventStore.sketch = EventStore.Sketch(start: start, end: end, allDay: false, tone: eventStore.homeTone, title: title)
+    }
+
+    func unhover() {
+        guard carried?.start != nil else { return }
+        carried?.start = nil
+        eventStore.sketch = nil
+    }
+
+    func isDone(_ todo: Todo) -> Bool { finished[todo.id] ?? (todo.completedAt != nil) }
+
+    func load() async {
+        guard EventStore.fixture == nil else { return status = .loaded }
+        guard saving == 0 else { return stale = true }
+        if status == .failed { status = .loading }
+        stale = false
+        let started = session, before = changes
+        do {
+            let loaded = try await moneta.todos.everything()
+            guard session == started else { return }
+            guard changes == before else { return await load() }
+            let today = Calendar.current.startOfDay(for: .now)
+            lists = loaded.lists.filter { $0.id != "inbox" }.enumerated().map { index, list in
+                let look = looks[list.id] ?? Self.look(at: index)
+                if looks[list.id] == nil { looks[list.id] = look }
+                return .list(id: list.id, name: list.name, look: look)
+            }
+            todos = loaded.todos.filter { $0.completedAt.map { $0 >= today } ?? true }.reversed()
+            finished = [:]
+            status = .loaded
+        } catch {
+            if session == started, status == .loading { status = .failed }
+            Self.log.error("Loading to-dos failed: \(error.localizedDescription)")
+        }
+    }
+
+    func add(_ title: String) {
+        if category.provider != nil { selected = Category.all.id }
+        let todo = Todo(title: title, listId: home(category))
+        withAnimation(.spring(duration: 0.3)) { todos.insert(todo, at: 0) }
+        save(failure: "Couldn't add the to-do.") {
+            try await moneta.todos.add(todo)
+        } undo: { [self] in
+            todos.removeAll { $0.id == todo.id }
+        }
+    }
+
+    func toggle(_ todo: Todo) {
+        let done = !isDone(todo)
+        finished[todo.id] = done
+        toggles[todo.id, default: 0] += 1
+        let toggle = toggles[todo.id]
+        save(failure: "Couldn't save the to-do.") {
+            if done {
+                return try await moneta.todos.complete(todo.id, in: .current)
+            } else {
+                return try await moneta.todos.reopen(todo)
+            }
+        } saved: { [self] saved in
+            guard done == (saved.completedAt != nil), let index = todos.firstIndex(where: { $0.id == saved.id }) else { return }
+            todos[index] = saved
+        } undo: { [self] in
+            if toggles[todo.id] == toggle { finished[todo.id] = nil }
+        }
+    }
+
+    func move(_ todo: Todo, to id: String) {
+        guard let category = categories.first(where: { $0.id == id }), let index = todos.firstIndex(where: { $0.id == todo.id }) else { return }
+        let list = home(category)
+        var moved = todos[index]
+        moved.move(to: list)
+        withAnimation(.spring(duration: 0.3)) { todos[index] = moved }
+        save(failure: "Couldn't move the to-do.") {
+            try await moneta.todos.move(todo.id, to: list)
+        } undo: { [self] in
+            if let index = todos.firstIndex(where: { $0.id == todo.id }) { todos[index].move(to: todo.listId) }
+        }
+    }
+
+    func addCategory(_ name: String, look: Category.Look) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        if let existing = categories.first(where: { $0.name.lowercased() == name.lowercased() }) { return selected = existing.id }
+        let id = Todo.newID()
+        looks[id] = look
+        withAnimation(.snappy(duration: 0.25)) {
+            lists.append(.list(id: id, name: name, look: look))
+            selected = id
+        }
+        save(failure: "Couldn't add the category.") {
+            try await moneta.todos.addList(name: name, id: id)
+        } undo: { [self] in
+            lists.removeAll { $0.id == id }
+            looks[id] = nil
+        }
+    }
+
+    func style(_ category: Category, as look: Category.Look) {
+        guard let index = lists.firstIndex(where: { $0.id == category.id }) else { return }
+        looks[category.id] = look
+        lists[index] = .list(id: category.id, name: lists[index].name, look: look)
+    }
+
+    func rename(_ category: Category, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let old = lists.first(where: { $0.id == category.id })?.name, name != old,
+              !categories.contains(where: { $0.id != category.id && $0.name.lowercased() == name.lowercased() }) else { return }
+        show(name, for: category)
+        save(failure: "Couldn't rename the category.") {
+            try await moneta.todos.renameList(category.id, to: name)
+        } undo: { [self] in
+            show(old, for: category)
+        }
+    }
+
+    private func show(_ name: String, for category: Category) {
+        guard let index = lists.firstIndex(where: { $0.id == category.id }) else { return }
+        lists[index] = .list(id: category.id, name: name, look: look(of: category))
+    }
+
+    func reorder(_ category: Category, to index: Int) {
+        guard let old = lists.firstIndex(where: { $0.id == category.id }), lists.indices.contains(index), index != old else { return }
+        place(category.id, at: index)
+        let previous = index > 0 ? lists[index - 1].id : nil
+        save(failure: "Couldn't move the category.") {
+            try await moneta.todos.reorderList(category.id, after: previous)
+        } undo: { [self] in
+            place(category.id, at: old)
+        }
+    }
+
+    private func place(_ id: String, at index: Int) {
+        guard let old = lists.firstIndex(where: { $0.id == id }) else { return }
+        var moved = lists
+        moved.insert(moved.remove(at: old), at: min(index, lists.count - 1))
+        lists = moved
+    }
+
+    func remove(_ category: Category) {
+        guard let position = lists.firstIndex(where: { $0.id == category.id }) else { return }
+        let look = looks[category.id], held = Set(todos.filter(category.holds).map(\.id))
+        looks[category.id] = nil
+        withAnimation(.snappy(duration: 0.25)) {
+            lists.removeAll { $0.id == category.id }
+            for index in todos.indices where held.contains(todos[index].id) { todos[index].move(to: "inbox") }
+        }
+        save(failure: "Couldn't remove the category.") {
+            try await moneta.todos.dissolveList(category.id)
+        } undo: { [self] in
+            looks[category.id] = look
+            lists.insert(category, at: min(position, lists.count))
+            for index in todos.indices where held.contains(todos[index].id) { todos[index].move(to: home(category)) }
+        }
+    }
+
+    func clear() {
+        session += 1
+        last?.cancel()
+        last = nil
+        saving = 0
+        stale = false
+        status = .loading
+        todos = []
+        lists = []
+        selected = Category.all.id
+        finished = [:]
+        carried = nil
+        dropped = nil
+    }
+
+    private func save<Saved: Sendable>(failure: String, _ call: @escaping @Sendable () async throws -> Saved, saved: @escaping @MainActor (Saved) -> Void = { _ in },
+                                       undo: @escaping @MainActor () -> Void) {
+        guard EventStore.fixture == nil else { return }
+        saving += 1
+        changes += 1
+        let started = session
+        last = Task { [last] in
+            await last?.value
+            guard session == started else { return }
+            do {
+                let result = try await call()
+                if session == started { saved(result) }
+            } catch {
+                Self.log.error("Saving a to-do failed: \(error.localizedDescription)")
+                guard session == started else { return }
+                eventStore.failure = failure
+                withAnimation(.spring(duration: 0.3)) { undo() }
+                stale = true
+            }
+            guard session == started else { return }
+            saving -= 1
+            if saving == 0, stale { await load() }
+        }
+    }
+}

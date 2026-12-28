@@ -223,7 +223,7 @@ final class MonthPill: PixelView {
     private let bar = UIView()
     private(set) var event: CalendarEvent?
     private var showing = false
-    private var compact = false
+    private(set) var compact = false
 
     init() {
         super.init(frame: .zero)
