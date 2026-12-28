@@ -18,7 +18,7 @@ struct DueRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 8) {
                             RowText(due?.text ?? "Add a date", on: due != nil)
-                            if editable { Chevron(open: open, accent: accent).frame(width: 24, height: 24) }
+                            if editable { Chevron(open: open, accent: accent) }
                         }
                         if let block {
                             Text("On your calendar \(Due.name(block)), \(EventForm.clock(block))")
@@ -108,7 +108,7 @@ struct CategoryRow: View {
                         .foregroundStyle(category.tone.faint)
                         .frame(width: 22, height: 24)
                     RowText(category.name)
-                    if editable { Chevron(open: open, accent: accent).frame(width: 24, height: 24) }
+                    if editable { Chevron(open: open, accent: accent) }
                 }
                 .padding(.vertical, 12)
                 .padding(.horizontal, 6)
@@ -123,7 +123,6 @@ struct CategoryRow: View {
                 }
                 .padding(.top, -8)
                 .padding(.leading, 36)
-                .padding(.trailing, 6)
                 .padding(.bottom, 10)
             }
         }
@@ -180,7 +179,7 @@ struct StepRows: View {
     private var fold: some View {
         let saved = todoStore.todos.filter { todo in steps.contains { $0.id == todo.id } }
         let done = saved.count(where: todoStore.isDone)
-        return Button { withAnimation(.snappy(duration: 0.3)) { open.toggle() } } label: {
+        return Button { withAnimation(.change) { open.toggle() } } label: {
             Line(symbol: "checklist", tint: open ? accent : .soft) {
                 HStack(spacing: 8) {
                     RowText("Subtasks")
@@ -188,9 +187,9 @@ struct StepRows: View {
                         .font(.row)
                         .foregroundStyle(Color.muted)
                         .contentTransition(.numericText(value: Double(done)))
-                        .animation(.snappy(duration: 0.25), value: done)
+                        .animation(.change, value: done)
                         .fixedSize()
-                    Chevron(open: open, accent: accent).frame(width: 24, height: 24)
+                    Chevron(open: open, accent: accent)
                 }
             }
             .contentShape(.rect)
@@ -223,7 +222,7 @@ struct StepRows: View {
                 Button { remove(id) } label: {
                     Image(systemName: "xmark")
                         .font(.symbol(11, weight: .bold))
-                        .foregroundStyle(Color.hint)
+                        .foregroundStyle(Color.soft)
                         .frame(width: 36, height: Self.row)
                         .contentShape(.rect)
                 }
@@ -256,7 +255,7 @@ struct StepRows: View {
     }
 
     private func field(_ text: Binding<String>, prompt: String, id: String, submit: @escaping () -> Void) -> some View {
-        TextField("", text: text, prompt: Text(prompt).foregroundStyle(Color.hint), axis: .vertical)
+        TextField("", text: text, prompt: Text(prompt).foregroundStyle(Color.muted), axis: .vertical)
             .focused(focus, equals: .step(id))
             .fixedSize(horizontal: false, vertical: true)
             .font(.row)
@@ -269,13 +268,13 @@ struct StepRows: View {
 
     private func add() {
         guard !next.title.allSatisfy(\.isWhitespace) else { return focus.wrappedValue = nil }
-        withAnimation(.snappy(duration: 0.22)) { steps.append(next) }
+        withAnimation(.change) { steps.append(next) }
         next = TodoForm.Step(title: "")
     }
 
     private func remove(_ id: String) {
         if focus.wrappedValue == .step(id) { focus.wrappedValue = .step(TodoEditor.newStep) }
-        withAnimation(.snappy(duration: 0.22)) { steps.removeAll { $0.id == id } }
+        withAnimation(.change) { steps.removeAll { $0.id == id } }
     }
 }
 
@@ -301,7 +300,7 @@ struct TodoActions: View {
             Spacer(minLength: 46)
         }
         .overlay(alignment: .trailing) { HoldToDelete(wide: $deleting, name: "to-do", delete: delete, ask: askDelete) }
-        .animation(.snappy(duration: 0.22), value: form)
+        .animation(.change, value: form)
         .sensoryFeedback(.selection, trigger: form.priority)
         .padding(.horizontal, 6)
         .padding(.top, 12)
@@ -330,7 +329,7 @@ struct TodoActions: View {
                 Image(systemName: symbol)
                 if let text { Text(text) }
             }
-            .pill(tone?.label ?? Color.hint, fill: tone?.fill ?? Color.chipFill)
+            .pill(tone?.label ?? Color.muted, fill: tone?.fill ?? Color.chipFill)
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(name)

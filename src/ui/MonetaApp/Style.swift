@@ -43,8 +43,8 @@ extension Color {
     static let violetInk = Color(light: 0x6F63D9, dark: 0x9D93F5)
     static let paleViolet = Color(light: 0xDCD7FB, dark: 0x37325F)
     static let paleGray = Color(light: 0xE3E3E3, dark: 0x3A3A3E)
-    static let free = Color(light: 0x1E8E4E, dark: 0x45C07A)
-    static let open = Color(light: 0x2563EB, dark: 0x6C9BFF)
+    static let free = Color(light: 0x1B8045, dark: 0x45C07A)
+    static let busy = Color(light: 0xD70015, dark: 0xFF6961)
     static let nowLine = Color(0xFF3B30)
     static let firstDay = Color.nowLine.opacity(0.15)
     static let darkInk = Color(0x1C1C1E)
@@ -56,10 +56,18 @@ extension Color {
     static let gridLine = Color(light: 0xEEEEEE, dark: 0x252528)
     static let muted = Color(light: 0x6E6E73, dark: 0x98989D)
     static let soft = Color(0x8E8E93)
-    static let hint = Color(0x9A9AA0)
     static let chipFill = Color(light: 0xF1F1F5, dark: 0x2C2C30)
     static let chipInk = Color(light: 0x3A3A3C, dark: 0xD6D6DA)
     static let moreFill = Color.soft.opacity(0.16)
     static let rowOff = Color(light: 0xC2C2C8, dark: 0x55555B)
     static let grabber = Color(light: 0xDCDCE0, dark: 0x48484C)
+}
+
+extension Animation {
+    static let press = spring(duration: 0.12)
+    static let fade = easeOut(duration: 0.18)
+    static let follow = timingCurve(0.32, 0.72, 0, 1, duration: 0.16)
+    static let change = snappy(duration: 0.24)
+    static let settle = spring(duration: 0.344)
+    static let pop = spring(duration: 0.28, bounce: 0.3)
 }

@@ -36,7 +36,7 @@ struct PlaceSearch<Trailing: View>: View {
                         }
                     if !query.isEmpty || !location.isEmpty {
                         Button { if query.isEmpty { location = "" } else { query = "" } } label: {
-                            Image(systemName: "xmark.circle.fill").font(.symbol(16, weight: .bold)).foregroundStyle(Color.hint)
+                            Image(systemName: "xmark.circle.fill").font(.symbol(16, weight: .bold)).foregroundStyle(Color.soft)
                                 .frame(width: 32, height: 32)
                                 .contentShape(.rect)
                         }
@@ -62,7 +62,7 @@ struct PlaceSearch<Trailing: View>: View {
             }
             .padding(.top, -8)
         }
-        .animation(.easeOut(duration: 0.15), value: places)
+        .animation(.fade, value: places)
         .onChange(of: query, initial: true) { _, typed in finder.search(typed) }
         .hotReload()
     }

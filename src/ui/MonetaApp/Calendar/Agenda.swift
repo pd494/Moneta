@@ -66,7 +66,7 @@ struct Agenda: View {
         if widened { widen(wanted) }
         guard let next = plan?.days.first(where: { $0 >= day }) else { return }
         guard !widened else { return hold(next) }
-        withAnimation(.smooth(duration: 0.3)) { position.scrollTo(id: next, anchor: .top) }
+        withAnimation(.settle) { position.scrollTo(id: next, anchor: .top) }
     }
 
     private func hold(_ day: Date) {
@@ -178,7 +178,7 @@ private struct AgendaRow: View {
                     Text(EventForm.clock(event.end)).foregroundStyle(Color.muted)
                 }
             }
-            .font(.text(12.5, weight: 600, digits: true))
+            .font(.text(13, weight: 600, digits: true))
             .lineLimit(1)
             .frame(width: Self.clock * textSize.scale, alignment: .trailing)
             Capsule()
@@ -208,7 +208,7 @@ private struct AgendaDetail: View {
     var body: some View {
         let parts = [time, eventStore.event(event)?.placeName].compactMap(\.self)
         Group {
-            if !parts.isEmpty { Text(parts.joined(separator: " \u{00B7} ")).font(.text(12.5, weight: 500, digits: true)).lineLimit(1) }
+            if !parts.isEmpty { Text(parts.joined(separator: " \u{00B7} ")).font(.text(13, weight: 500, digits: true)).lineLimit(1) }
         }
         .hotReload()
     }

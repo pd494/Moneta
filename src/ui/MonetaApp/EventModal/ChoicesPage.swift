@@ -33,7 +33,7 @@ struct ChoicesPage: View {
                 .onChange(of: endRows) {
                     Task {
                         try? await Task.sleep(for: EventEditor.panelSettle)
-                        if choosingEnd { withAnimation(.snappy(duration: 0.22)) { proxy.scrollTo(Self.list, anchor: .bottom) } }
+                        if choosingEnd { withAnimation(.change) { proxy.scrollTo(Self.list, anchor: .bottom) } }
                     }
                 }
         }
@@ -64,7 +64,7 @@ struct ChoicesPage: View {
                     }
                 if !zoneQuery.isEmpty {
                     Button { zoneQuery = "" } label: {
-                        Image(systemName: "xmark.circle.fill").font(.symbol(16, weight: .bold)).foregroundStyle(Color.hint)
+                        Image(systemName: "xmark.circle.fill").font(.symbol(16, weight: .bold)).foregroundStyle(Color.soft)
                             .frame(width: 32, height: 32)
                             .contentShape(.rect)
                     }
@@ -99,7 +99,7 @@ struct ChoicesPage: View {
         return VStack(spacing: 0) {
             RepeatPicker(repeats: $form.repeats, customizing: $customRepeat, start: start, zone: zone, weekdaysOfMonth: true, accent: accent, picked: picked)
             if form.repeats != .never {
-                Hairline(inset: 6)
+                Hairline().padding(.horizontal, 6)
                 RepeatEnds(ends: $form.ends, open: $choosingEnd, start: start, zone: zone, accent: accent, keepTyping: keepTyping)
             }
         }

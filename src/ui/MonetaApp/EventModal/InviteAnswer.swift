@@ -28,9 +28,9 @@ struct InviteAnswer: View {
         }
         .padding(.horizontal, 18)
         .padding(.top, 8)
-        .animation(.easeOut(duration: 0.18), value: answer)
-        .animation(.snappy(duration: 0.22), value: writing)
-        .animation(.snappy(duration: 0.22), value: note)
+        .animation(.fade, value: answer)
+        .animation(.change, value: writing)
+        .animation(.change, value: note)
         .sensoryFeedback(.selection, trigger: answer)
         .onChange(of: focus.wrappedValue) { _, field in if field != .reply, typed == note { writing = false } }
         .hotReload()
@@ -97,7 +97,7 @@ struct InviteAnswer: View {
                 .padding(.vertical, 10)
             Button { send(typed) { writing = false } } label: {
                 Image(systemName: "arrow.up")
-                    .pill(typed == note ? Color.hint : Color.card, fill: typed == note ? Color.chipFill : Color.cardInk)
+                    .pill(typed == note ? Color.soft : Color.card, fill: typed == note ? Color.chipFill : Color.cardInk)
                     .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                     .contentShape(.rect)
             }

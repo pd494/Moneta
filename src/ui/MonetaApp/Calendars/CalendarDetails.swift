@@ -79,7 +79,7 @@ struct CalendarDetails: View {
     }
 
     private var description: some View {
-        TextField("", text: $about, prompt: Text("Add a description").font(.row).foregroundStyle(Color.hint), axis: .vertical)
+        TextField("", text: $about, prompt: Text("Add a description").font(.row).foregroundStyle(Color.muted), axis: .vertical)
             .font(.row)
             .foregroundStyle(Color.cardInk)
             .tint(.violet)
@@ -98,10 +98,10 @@ struct CalendarDetails: View {
 
     private func copyAddress() {
         UIPasteboard.general.string = calendar.id
-        withAnimation(.snappy(duration: 0.22)) { copied = true }
+        withAnimation(.change) { copied = true }
         Task {
             try? await Task.sleep(for: .seconds(1.5))
-            withAnimation(.snappy(duration: 0.22)) { copied = false }
+            withAnimation(.change) { copied = false }
         }
     }
 
@@ -167,7 +167,7 @@ struct CalendarNameField<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 10) {
             ColorDot(tone: tone, size: 12, checked: false)
-            TextField("", text: $name, prompt: Text("Calendar name").font(.text(22, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
+            TextField("", text: $name, prompt: Text("Calendar name").font(.text(22, weight: 400)).foregroundStyle(Color.muted), axis: .vertical)
                 .font(.text(22, weight: 600))
                 .foregroundStyle(Color.cardInk)
                 .tint(tone.faint)

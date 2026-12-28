@@ -14,7 +14,7 @@ struct ProfileButton: View {
                 .frame(width: 30, height: 30)
                 .overlay(alignment: .topTrailing) {
                     if expired {
-                        Circle().fill(Color.nowLine).stroke(Color.canvas, lineWidth: 2).frame(width: 10, height: 10).offset(x: 2, y: -2)
+                        Circle().fill(Color.nowLine).stroke(Color.canvas, lineWidth: 2).frame(width: 10, height: 10)
                     }
                 }
                 .frame(height: 44)

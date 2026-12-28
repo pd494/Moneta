@@ -19,7 +19,7 @@ struct MonthView: View {
             }
             .font(.allo(11, weight: 600))
             .padding(.bottom, 6)
-            .overlay(alignment: .bottom) { Color.gridLine.frame(height: 1) }
+            .overlay(alignment: .bottom) { Hairline() }
             .accessibilityHidden(true)
             MonthGrid(selected: selected, shown: $shown, editing: eventStore.opened != nil, finger: todoStore.finger, dropped: todoStore.dropped?.id, open: open)
                 .ignoresSafeArea(edges: .bottom)
@@ -101,8 +101,6 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         var last: Date { max(anchor, day) }
     }
 
-    private static let follow = UICubicTimingParameters(controlPoint1: CGPoint(x: 0.32, y: 0.72), controlPoint2: CGPoint(x: 0, y: 1))
-
     private struct Carry {
         let event: CalendarEvent
         let source: MonthPill
@@ -143,6 +141,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         super.init(frame: .zero)
         delegate = self
         showsVerticalScrollIndicator = false
+        scrollsToTop = false
         decelerationRate = .fast
         contentInsetAdjustmentBehavior = .never
         addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched)))
@@ -405,12 +404,14 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         sendSubviewToBack(spotlight)
         spotlight.backgroundColor = UIColor(tone.faint.opacity(0.14))
         if spotlight.alpha == 0 { spotlight.frame = cell }
-        let animator = UIViewPropertyAnimator(duration: 0.14, timingParameters: Self.follow)
-        animator.addAnimations {
+        follow {
             self.spotlight.alpha = 1
             self.spotlight.frame = cell
         }
-        animator.startAnimation()
+    }
+
+    private func follow(_ changes: @escaping () -> Void) {
+        UIViewPropertyAnimator(duration: 0.16, controlPoint1: CGPoint(x: 0.32, y: 0.72), controlPoint2: CGPoint(x: 0, y: 1), animations: changes).startAnimation()
     }
 
     private func receive() {
@@ -548,9 +549,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
             for (pill, frame) in zip(made.pills, bars) { pill.bounds.size = frame.size; pill.center = CGPoint(x: frame.midX, y: frame.midY) }
         }
         guard animated else { return place() }
-        let animator = UIViewPropertyAnimator(duration: 0.14, timingParameters: Self.follow)
-        animator.addAnimations(place)
-        animator.startAnimation()
+        follow(place)
     }
 
     private func madeIt() {

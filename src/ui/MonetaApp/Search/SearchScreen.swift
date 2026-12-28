@@ -76,7 +76,7 @@ struct SearchScreen: View {
                     .font(.symbol(14, weight: .bold))
                     .foregroundStyle(Color.soft)
                     .accessibilityHidden(true)
-                TextField("", text: $text, prompt: Text("Search events and to-dos").foregroundStyle(Color.hint))
+                TextField("", text: $text, prompt: Text("Search events and to-dos").foregroundStyle(Color.muted))
                     .font(.row)
                     .foregroundStyle(Color.cardInk)
                     .tint(.violet)
@@ -89,7 +89,7 @@ struct SearchScreen: View {
                     Button { text = "" } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.symbol(16, weight: .bold))
-                            .foregroundStyle(Color.hint)
+                            .foregroundStyle(Color.soft)
                             .frame(width: 32, height: 40)
                             .contentShape(.rect)
                     }
@@ -239,7 +239,7 @@ private struct SearchRow<Leading: View>: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 8)
             .frame(minHeight: 52)
-            .overlay(alignment: .bottom) { Hairline(inset: 42) }
+            .overlay(alignment: .bottom) { Hairline(inset: 42).padding(.trailing, 6) }
             .contentShape(.rect)
         }
         .buttonStyle(RowPress())

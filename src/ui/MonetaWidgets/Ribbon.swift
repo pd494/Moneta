@@ -57,7 +57,7 @@ struct Hours: View {
             ForEach(marks, id: \.self) { mark in
                 let place = day.share(of: mark) * space.size.width
                 if place < space.size.width - Self.room {
-                    Text(mark.formatted(.dateTime.hour())).fixedSize().offset(x: place)
+                    Text(mark.clock).fixedSize().offset(x: place)
                 }
             }
         }

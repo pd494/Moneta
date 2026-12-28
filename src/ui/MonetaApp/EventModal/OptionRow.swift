@@ -36,7 +36,7 @@ struct RowText: View {
     var body: some View {
         Text(text)
             .font(on ? .rowValue : .row)
-            .foregroundStyle(on ? Color.cardInk : Color.hint)
+            .foregroundStyle(on ? Color.cardInk : Color.muted)
             .lineLimit(1)
             .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
             .contentShape(.rect)
@@ -67,6 +67,7 @@ struct Chevron: View {
             .font(.symbol(12, weight: .bold))
             .foregroundStyle(open ? accent : Color.soft)
             .rotationEffect(.degrees(open ? 180 : 0))
+            .frame(width: 24, height: 24, alignment: .trailing)
             .hotReload()
     }
 }
@@ -89,7 +90,7 @@ struct RowPress: ButtonStyle {
         configuration.label
             .background(Color.chipFill.opacity(configuration.isPressed ? 1 : 0), in: .rect(cornerRadius: 10, style: .continuous))
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .animation(configuration.isPressed ? .spring(duration: 0.12) : .spring(duration: 0.3, bounce: 0.2), value: configuration.isPressed)
+            .animation(configuration.isPressed ? .press : .pop, value: configuration.isPressed)
     }
 }
 
@@ -97,7 +98,7 @@ struct Hairline: View {
     var inset: CGFloat = 0
 
     var body: some View {
-        Rectangle().fill(Color.gridLine).frame(height: 0.5).padding(.leading, inset)
+        Rectangle().fill(Color.gridLine).frame(height: 1).padding(.leading, inset)
     }
 }
 
@@ -123,7 +124,7 @@ struct OptionRow<Leading: View>: View {
             }
             .padding(.horizontal, 6)
             .frame(minHeight: 48)
-            .overlay(alignment: .bottom) { Hairline(inset: 42) }
+            .overlay(alignment: .bottom) { Hairline(inset: 42).padding(.trailing, 6) }
             .contentShape(.rect)
         }
         .buttonStyle(RowPress())

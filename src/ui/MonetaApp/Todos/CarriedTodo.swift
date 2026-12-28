@@ -4,7 +4,6 @@ import SwiftUI
 struct CarriedTodo: View {
     static let size = CGSize(width: 260, height: 46)
     private static let above: CGFloat = 44
-    private static let morph = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.2)
     private static let settle = Duration.milliseconds(300)
     private static let patience = Duration.seconds(1)
 
@@ -14,7 +13,7 @@ struct CarriedTodo: View {
         GeometryReader { space in
             if let moving {
                 TodoMorph(travel: moving.travel, tint: moving.tint, moving: moving, space: space.size)
-                    .animation(reduceMotion ? nil : Self.morph, value: [moving.travel, moving.tint])
+                    .animation(reduceMotion ? nil : .follow, value: [moving.travel, moving.tint])
                     .id(moving.id)
                     .transition(.opacity)
             }
@@ -42,7 +41,7 @@ struct CarriedTodo: View {
         try? await Task.sleep(for: dropped.landed ? Self.settle : Self.patience)
         guard !Task.isCancelled, todoStore.dropped?.id == dropped.id else { return }
         if case .slot(let event) = dropped.place, eventStore.lifted?.id == event.id { eventStore.lifted = nil }
-        withAnimation(dropped.covers ? nil : .easeOut(duration: 0.15)) { todoStore.dropped = nil }
+        withAnimation(dropped.covers ? nil : .fade) { todoStore.dropped = nil }
     }
 }
 
@@ -65,7 +64,7 @@ struct CarriedTodo: View {
         id = carried.id
         self.finger = finger
         event = CalendarEvent(id: carried.todo.id, title: carried.todo.title, start: start, end: eventStore.sketch?.end ?? start, tone: eventStore.homeTone)
-        detail = carried.start?.formatted(.dateTime.hour().minute()) ?? ""
+        detail = carried.start.map { EventForm.clock($0) } ?? ""
         target = carried.slot
         clip = carried.clip
         monthly = carried.monthly
@@ -108,8 +107,6 @@ struct CarriedTodo: View {
 }
 
 private struct TodoMorph: View, Animatable {
-    private static let follow = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.14)
-
     var travel: CGFloat
     var tint: CGFloat
     let moving: Moving
@@ -123,7 +120,7 @@ private struct TodoMorph: View, Animatable {
 
     var body: some View {
         TodoBlock(target: moving.target, travel: travel, tint: tint, moving: moving, space: space)
-            .animation(travel > 0 && !reduceMotion ? Self.follow : nil, value: moving.target)
+            .animation(travel > 0 && !reduceMotion ? .follow : nil, value: moving.target)
     }
 }
 
@@ -159,7 +156,7 @@ private struct TodoBlock: View, Animatable {
             .transaction { $0.animation = nil }
             .shadow(color: .black.opacity(moving.lands ? 0 : 0.18), radius: 12, y: 6)
             .scaleEffect(scale)
-            .animation(moving.lands ? .spring(duration: 0.26, bounce: 0.5) : .easeOut(duration: 0.2), value: scale)
+            .animation(moving.lands ? .pop : .fade, value: scale)
             .position(x: frame.midX, y: frame.midY)
             .clipShape(Path(mix(whole, moving.clip ?? whole)))
             .transaction { $0.animation = nil }
