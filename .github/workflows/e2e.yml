@@ -46,18 +46,21 @@ jobs:
         env:
           MONETA_SESSION_FILE: ${{ runner.temp }}/moneta-session
 
-  # GitHub cancels a job that waits too long for a Mac. It ran no steps, so it is
-  # not a result, and a new run takes its place.
+  # GitHub drops a job that waits too long for a Mac. That is not a result, so a new
+  # run takes its place. GitHub can report such a job as failed or as cancelled, so
+  # its message decides.
   again:
     needs: e2e
-    if: ${{ !cancelled() && needs.e2e.result == 'cancelled' }}
+    if: ${{ always() && needs.e2e.result != 'success' }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
+      checks: read
     steps:
       - run: |
-          steps=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.name == "e2e") | .steps | length')
-          if [[ $steps == 0 ]]; then
+          job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.name == "e2e") | .id')
+          reason=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" --jq '.[].message')
+          if [[ $reason == *"not acquired by Runner"* ]]; then
             gh workflow run e2e.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f replaces="$GITHUB_RUN_ID"
           fi
         env:

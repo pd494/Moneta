@@ -46,7 +46,7 @@ private func loadedCalendars(_ calendars: [[String: Any]], _ events: [[String: A
     var loaded = LoadedCalendars()
     let entries: [CalendarListEntry] = decoded(calendars.map { $0.merging(["account": "me"]) { mine, _ in mine } })
     let accounts = Dictionary(entries.map { ($0.id, $0.account) }) { $1 }
-    for account in ["me", "job"] { loaded.add(.calendars(entries.filter { $0.account == account }, account: account)) }
+    for account in ["me", "job", "school"] { loaded.add(.calendars(entries.filter { $0.account == account }, account: account)) }
     for (calendar, events) in Dictionary(grouping: events, by: { $0["calendar"] as? String ?? "" }) {
         let account = accounts[calendar] ?? nil
         loaded.add(.events(decoded(events.map { $0.merging(["account": account ?? "me"]) { $1 } }), calendar: calendar, account: account))

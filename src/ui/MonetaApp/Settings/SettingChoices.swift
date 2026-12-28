@@ -3,10 +3,12 @@ import SwiftUI
 
 struct SettingChoices: View {
     enum Page: Hashable {
-        case account(Account), section(SettingSection), calendars, home, zone, secondZone, deletion
+        case accounts, connections, account(Account), section(SettingSection), calendars, home, zone, secondZone, deletion
 
         var title: String {
             switch self {
+            case .accounts: "Accounts"
+            case .connections: "Connections"
             case .account(let account): account.kind.hasCalendars ? "Account" : account.kind.name
             case .section(let section): section.title
             case .calendars: "Calendars"
@@ -32,6 +34,8 @@ struct SettingChoices: View {
     var body: some View {
         Group {
             switch page {
+            case .accounts: AccountsPage(show: show)
+            case .connections: ConnectionsPage(show: show)
             case .account(let account): self.account(account)
             case .section(let section): SettingRows(section: section, show: show)
             case .calendars: EmptyView()
@@ -45,30 +49,37 @@ struct SettingChoices: View {
     }
 
     @ViewBuilder private func account(_ account: Account) -> some View {
-        SettingGroup(account.email) {
+        let calendars = eventStore.calendars(of: account)
+        SettingGroup {
+            HStack(spacing: 14) {
+                if account.kind.hasCalendars { AccountFace(account: account, size: 40) } else { SourceMark(source: account.kind.source, size: 26) }
+                AccountWords(account: account)
+            }
+            .settingRow()
+            .accessibilityElement(children: .combine)
             if accountStore.accounts.first(where: { $0.id == account.id })?.status == .needsReauth {
                 SettingAction(title: accountStore.linking == account.kind ? "Signing in…" : "Sign in again", busy: accountStore.linking != nil) {
                     Task { await accountStore.link(account.kind, email: account.kind.hasCalendars ? account.email : nil, with: browser) }
                 }
             }
-            ForEach(eventStore.calendars(of: account), id: \.id) { CalendarLine(calendar: $0) }
         }
-        if IssueStore.providers.contains(account.kind) {
-            Caption("If you remove \(account.kind.name), your to-dos stay, but ticking one off won't close its issue.")
-        }
+        if !calendars.isEmpty { SettingGroup("Calendars", inset: CalendarLine.inset) { ForEach(calendars) { CalendarLine(calendar: $0) } } }
         if accountStore.removable(account) {
-            HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: {
-                popups.ask(PopupQuestion(title: "Remove this account?", choices: [PopupChoice(title: "Remove", destructive: true) { remove(account) }]))
-            })
-                .padding(.horizontal, 6)
+            VStack(alignment: .leading, spacing: 8) {
+                HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: {
+                    popups.ask(PopupQuestion(title: "Remove this account?", choices: [PopupChoice(title: "Remove", destructive: true) { remove(account) }]))
+                })
+                if IssueStore.providers.contains(account.kind) {
+                    Caption("If you remove \(account.kind.name), your to-dos stay, but ticking one off won't close its issue.")
+                }
+            }
         }
     }
 
     private var home: some View {
         ForEach(accountStore.calendarAccounts.filter { account in eventStore.writable.contains { $0.account == account.id } }) { account in
-            VStack(alignment: .leading, spacing: 0) {
-                SectionTitle(account.email).padding(.horizontal, 6).padding(.bottom, 4)
-                let calendars = eventStore.writable.filter { $0.account == account.id }
+            let calendars = eventStore.writable.filter { $0.account == account.id }
+            SettingChoiceCard(account.email) {
                 ForEach(calendars, id: \.id) { calendar in
                     Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, last: calendar.id == calendars.last?.id, on: calendar.id == eventStore.home?.id, accent: .violetInk) {
                         eventStore.setHome(calendar)
