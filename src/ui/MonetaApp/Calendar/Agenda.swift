@@ -1,13 +1,6 @@
 import Moneta
 import SwiftUI
 
-enum AgendaLook: Int {
-    case tiles, rows
-
-    @MainActor static let design = Design("Agenda", count: 2)
-    @MainActor static var current: AgendaLook { AgendaLook(rawValue: design.pick) ?? .tiles }
-}
-
 struct Agenda: View {
     private static let step = 90
     private static let furthest = 730
@@ -34,7 +27,6 @@ struct Agenda: View {
         .onChange(of: ObjectIdentifier(eventStore.drawn.occurrences)) { if let plan { widen(plan.range) } }
         .onChange(of: top) { _, day in report(day) }
         .onChange(of: shown) { _, day in if day != reported { go(to: day) } }
-        .offers(AgendaLook.design)
         .hotReload()
     }
 
@@ -107,9 +99,7 @@ struct Agenda: View {
 }
 
 private struct AgendaDay: View {
-    static let side: CGFloat = 16
-    static let gutter: CGFloat = 48
-    private static let mark: CGFloat = 32
+    private static let side: CGFloat = 16
 
     let day: Date
     let events: [CalendarEvent]
@@ -135,20 +125,11 @@ private struct AgendaDay: View {
         TimelineView(.everyMinute) { clock in
             let today = Calendar.current.isDate(day, inSameDayAs: clock.date)
             let next = today ? events.first { !$0.inAllDayRow && $0.start > clock.date } : nil
-            switch AgendaLook.current {
-            case .tiles:
-                HStack(alignment: .top, spacing: 0) {
-                    date(today)
-                    VStack(alignment: .leading, spacing: 4) { list(events, next: next, today: today) }
-                }
-                .padding(.vertical, 6)
-            case .rows:
-                VStack(alignment: .leading, spacing: 0) {
-                    heading(today)
-                    list(events, next: next, today: today)
-                }
-                .padding(.bottom, 8)
+            VStack(alignment: .leading, spacing: 0) {
+                heading(today)
+                list(events, next: next, today: today)
             }
+            .padding(.bottom, 8)
         }
     }
 
@@ -161,35 +142,12 @@ private struct AgendaDay: View {
         }
         ForEach(events, id: \.self) { event in
             if event == next { AgendaNow() }
-            Button { eventStore.open(event) } label: {
-                switch AgendaLook.current {
-                case .tiles: AgendaTile(event: event)
-                case .rows: AgendaRow(event: event)
-                }
-            }
+            Button { eventStore.open(event) } label: { AgendaRow(event: event) }
             .buttonStyle(PressStyle())
             .fadesWhenOver(event)
             .speaks(event)
         }
         if today, next == nil, events.contains(where: { !$0.inAllDayRow }) { AgendaNow() }
-    }
-
-    private func date(_ today: Bool) -> some View {
-        VStack(spacing: 2) {
-            Text(day.formatted(.dateTime.weekday(.abbreviated)))
-                .font(.allo(11, weight: 600))
-                .foregroundStyle(today ? Color.violetInk : Color.muted)
-            Text(day.formatted(.dateTime.day()))
-                .font(.allo(17, weight: today ? 700 : 600, digits: true))
-                .foregroundStyle(today ? Color.white : Color.cardInk)
-                .frame(width: Self.mark, height: Self.mark)
-                .background(today ? Color.violet : .clear, in: .circle)
-        }
-        .frame(width: Self.mark)
-        .frame(width: Self.gutter, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel((today ? "Today, " : "") + day.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-        .accessibilityAddTraits(.isHeader)
     }
 
     private func heading(_ today: Bool) -> some View {
@@ -202,30 +160,6 @@ private struct AgendaDay: View {
         .padding(.bottom, 4)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
-    }
-}
-
-private struct AgendaTile: View {
-    let event: CalendarEvent
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Capsule().fill(event.tone.faint).frame(width: Tone.barWidth)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(event.label).font(.text(15, weight: 600)).strikethrough(event.declined).lineLimit(2)
-                if !event.allDay { AgendaDetail(event: event, time: event.when).foregroundStyle(event.tone.ink.opacity(0.75)) }
-            }
-            .multilineTextAlignment(.leading)
-        }
-        .foregroundStyle(event.tone.ink)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background { event.tone.surface(RoundedRectangle(cornerRadius: 10, style: .continuous), event.answer) }
-        .opacity(event.declined ? 0.5 : 1)
-        .contentShape(.rect)
-        .hotReload()
     }
 }
 
