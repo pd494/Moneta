@@ -35,7 +35,8 @@ struct OutlookEventBody {
 
     func requireNotice(_ notify: Notify) throws {
         let hasGuests = current?.hasGuests == true || fields["attendees"]?.list.isEmpty == false
-        guard notify == .none, hasGuests, current?.isOrganizer != false, !mailedFields.isDisjoint(with: fields.keys) else { return }
+        let mails = !mailedFields.isDisjoint(with: fields.keys) || !excluded.isEmpty
+        guard notify == .none, hasGuests, current?.isOrganizer != false, mails else { return }
         throw Self.wouldMail
     }
 

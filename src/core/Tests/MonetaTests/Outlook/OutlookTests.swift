@@ -172,6 +172,24 @@ private func calls(_ graph: FakeGraph) -> [(call: String, query: [String: String
     #expect(graph.writes == ["PATCH me/calendars/work/events/one", "DELETE me/calendars/work/events/one"])
 }
 
+@Test func aSeriesWithAGuestOnOneChangedOccurrenceIsNotChangedMovedOrDeletedWithoutNotice() async throws {
+    let invited = details.replacingOccurrences(of: #""seriesMasterId""#, with: #""attendees":[{"emailAddress":{"address":"sam@example.com"}}],"seriesMasterId""#)
+    let graph = FakeGraph { call, _ in call == "GET me/calendars/work/events/series" ? daily : call == "POST $batch" ? invited : "null" }
+    let weekly: [String: JSON] = ["recurrence": .array([.string("RRULE:FREQ=WEEKLY")])]
+    await #expect { try await graph.events.update("series", in: "work", fields: weekly, notify: .none) } throws: { Events.wouldMailGuests($0) }
+    await #expect { try await graph.events.delete("series", in: "work") } throws: { Events.wouldMailGuests($0) }
+    await #expect(throws: HTTPError.self) { try await graph.service.request("POST", "calendars/work/events/series/move", query: ["destination": "home"]) }
+    #expect(graph.writes == ["POST $batch", "POST $batch", "POST $batch"])
+}
+
+@Test func excludingADateOfAMeetingWithoutNoticeSendsNothing() async throws {
+    let series = daily.replacingOccurrences(of: #""iCalUId""#, with: #""attendees":[{"emailAddress":{"address":"sam@example.com"}}],"iCalUId""#)
+    let graph = FakeGraph { call, _ in call == "GET me/calendars/work/events/series" ? series : "null" }
+    let rules: [String: JSON] = ["recurrence": .array([.string("RRULE:FREQ=DAILY"), .string("EXDATE:20270315T130000Z")])]
+    await #expect { try await graph.events.update("series", in: "work", fields: rules, notify: .none) } throws: { Events.wouldMailGuests($0) }
+    #expect(graph.writes.isEmpty)
+}
+
 @Test(arguments: [(Event.Response.accepted, "accept"), (.declined, "decline"), (.tentative, "tentativelyAccept")])
 func answeringUsesTheOutlookActionAndKeepsItsOwnNotice(response: Event.Response, action: String) async throws {
     let invitation = meeting.replacingOccurrences(of: #""isOrganizer":true"#, with: #""isOrganizer":false"#).replacingOccurrences(of: "sam@", with: "me@")

@@ -241,12 +241,14 @@ struct Outlook: CalendarService {
 
         let resetsOccurrences = current.isMaster && body.fields["recurrence"]?["pattern"] != nil && fields["start"] == nil
         let before = resetsOccurrences ? try await occurrences(of: [current], in: calendar).first : nil
+        let exceptions = before.map(Self.exceptions) ?? []
+        if notify == .none, current.isOrganizer, exceptions.contains(where: \.hasGuests) { throw OutlookEventBody.wouldMail }
         var event = current
         if !body.fields.isEmpty {
             event = try await saved(graph.call("PATCH", Self.event(id, in: calendar), body: body.json), body)
         }
         let cancelled = body.excluded + (before.map { master in master.cancelledOccurrences.compactMap(master.cancelledSlot) } ?? [])
-        try await redo(before.map(Self.exceptions) ?? [], cancelled: cancelled, of: event, in: calendar)
+        try await redo(exceptions, cancelled: cancelled, of: event, in: calendar)
         return try event.google
     }
 
@@ -289,22 +291,28 @@ struct Outlook: CalendarService {
     private func delete(_ id: String, in calendar: String, notify: Notify) async throws -> JSON {
         if notify == .none {
             let event = try await event(id, in: calendar)
-            if event.isOrganizer && event.hasGuests { throw OutlookEventBody.wouldMail }
+            if event.isOrganizer, try await invites(event, in: calendar) { throw OutlookEventBody.wouldMail }
         }
         return try await graph.call("DELETE", Self.event(id, in: calendar))
     }
 
+    private func invites(_ event: OutlookEvent, in calendar: String) async throws -> Bool {
+        if event.hasGuests || !event.isMaster { return event.hasGuests }
+        return try await occurrences(of: [event], in: calendar).flatMap(Self.exceptions).contains(where: \.hasGuests)
+    }
+
     private func move(_ id: String, from calendar: String, to destination: String) async throws -> JSON {
         let source = try await event(id, in: calendar)
-        guard !source.hasGuests, source.isOrganizer, source.raw["hasAttachments"] != .bool(true) else {
+        let master = source.isMaster ? try await occurrences(of: [source], in: calendar).first : nil
+        let exceptions = master.map(Self.exceptions) ?? []
+        guard !source.hasGuests, !exceptions.contains(where: \.hasGuests), source.isOrganizer, source.raw["hasAttachments"] != .bool(true) else {
             throw OutlookEventBody.unsupported("moving an event with guests or attachments to another calendar is")
         }
         let html = try await graph.call("GET", Self.event(id, in: calendar), query: ["$select": "body"], bodyFormat: .html)
-        let master = source.isMaster ? try await occurrences(of: [source], in: calendar).first : nil
         var body = try OutlookEventBody(source.google.fields, current: nil, dayZone: .current)
         if let text = html["body"], !source.isOnline { body.replaceBody(text) }
         let cancelled = master.map { master in master.cancelledOccurrences.compactMap(master.cancelledSlot) } ?? []
-        let copy = try await create(body, in: destination, cancelled: cancelled, exceptions: master.map(Self.exceptions) ?? [])
+        let copy = try await create(body, in: destination, cancelled: cancelled, exceptions: exceptions)
         try await graph.call("DELETE", Self.event(id, in: calendar))
         return try copy.google
     }
