@@ -85,7 +85,6 @@ extension TodoStore {
         save(failure: "Couldn't move the to-do.") {
             if due != todo.due { try await moneta.todos.edit(todo.id) { $0.due = due } }
             try await moneta.todos.reorder(todo.id, after: below)
-        } saved: { _ in
         } undo: { [self] in
             restore([todo.id], from: before)
         }
