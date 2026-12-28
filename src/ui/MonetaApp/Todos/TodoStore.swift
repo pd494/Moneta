@@ -237,6 +237,7 @@ extension Todo {
     }
 
     func saveSetting(_ id: String, _ value: String, undo: @escaping @MainActor () -> Void) {
+        unsharedSettings[id] = nil
         save(failure: "Couldn't save the setting.") {
             try await moneta.todos.saveSetting(id, value)
         } undo: { undo() }
