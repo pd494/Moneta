@@ -75,6 +75,7 @@ private final class PopupWindow: UIWindow {
         super.init(windowScene: windowScene)
         let host = UIHostingController(rootView: PopupLayer())
         host.view.backgroundColor = .clear
+        host.safeAreaRegions = []
         rootViewController = host
         windowLevel = .alert
         accessibilityViewIsModal = true
