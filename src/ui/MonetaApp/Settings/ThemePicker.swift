@@ -18,7 +18,7 @@ struct ThemePicker: View {
             VStack(spacing: 10) {
                 preview(theme)
                     .padding(3)
-                    .overlay { RoundedRectangle(cornerRadius: 21, style: .continuous).strokeBorder(Color.violet, lineWidth: 2.5).opacity(on ? 1 : 0) }
+                    .overlay { RoundedRectangle(cornerRadius: 21, style: .continuous).strokeBorder(Color.violetInk, lineWidth: 2.5).opacity(on ? 1 : 0) }
                 Text(theme.name).font(.text(14, weight: 600)).foregroundStyle(on ? Color.violetInk : Color.muted)
             }
             .contentShape(.rect)

@@ -28,7 +28,7 @@ struct HoldToDelete: View {
         }
         .clipShape(.capsule)
         .contentShape(.capsule)
-        .onLongPressGesture(minimumDuration: 1, maximumDistance: 40, perform: finish, onPressingChanged: press)
+        .onLongPressGesture(minimumDuration: 1, maximumDistance: 10, perform: finish, onPressingChanged: press)
         .task(id: holding) {
             guard !holding, wide else { return }
             try? await Task.sleep(for: .milliseconds(700))

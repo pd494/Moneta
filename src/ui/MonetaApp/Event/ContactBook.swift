@@ -1,15 +1,22 @@
 import Contacts
 import Moneta
+import OSLog
 import SwiftUI
 
 @MainActor let contactBook = ContactBook()
 
 @MainActor @Observable final class ContactBook {
+    private static let log = Logger(subsystem: "app.moneta.ios", category: "contacts")
+    private static let portraitFolder = URL.cachesDirectory.appending(path: "portraits")
+    private static let photoSize = 192
+
     private(set) var people: [EventForm.Guest] = []
+    private(set) var portraits: [String: UIImage] = [:]
     private(set) var faces: [String: UIImage] = [:]
     private(set) var photos: [String: URL] = [:]
     private(set) var names: [String: String] = [:]
     @ObservationIgnored private var asked = false
+    @ObservationIgnored private var loaded: Set<String> = []
     @ObservationIgnored private var looked: Set<String> = []
     @ObservationIgnored private var session = 0
 
@@ -26,18 +33,32 @@ import SwiftUI
     }
 
     func load(_ account: Account) {
-        guard account.kind == .google, photos[account.email] == nil else { return }
-        let started = session
+        guard account.kind.hasCalendars, EventStore.fixture == nil, loaded.insert(account.id).inserted else { return }
+        let email = account.guest.email, saved = Self.portraitFolder.appending(path: account.id), started = session
+        if let data = try? Data(contentsOf: saved) { portraits[email] = UIImage(data: data) }
         Task {
-            guard let owner = try? await moneta.contacts.owner(of: account.id, photoSize: 96), session == started else { return }
-            if let photo = owner.photo { photos[account.email] = photo }
-            if let name = owner.name { names[account.email] = name }
+            if account.kind == .google, let name = try? await moneta.contacts.owner(of: account.id, photoSize: Self.photoSize).name, session == started { names[email] = name }
+        }
+        Task {
+            do {
+                let data = try await moneta.contacts.photo(of: account, size: Self.photoSize)
+                guard session == started else { return }
+                portraits[email] = data.flatMap(UIImage.init(data:))
+                try FileManager.default.createDirectory(at: Self.portraitFolder, withIntermediateDirectories: true)
+                if let data { try data.write(to: saved) } else { try? FileManager.default.removeItem(at: saved) }
+            } catch {
+                Self.log.error("Loading the photo of an account failed: \(error.localizedDescription)")
+                if session == started { loaded.remove(account.id) }
+            }
         }
     }
 
     func clear() {
         session += 1
         looked = []
+        loaded = []
+        portraits = [:]
+        try? FileManager.default.removeItem(at: Self.portraitFolder)
         photos = [:]
         names = [:]
     }

@@ -123,6 +123,17 @@ package func send<T: Decodable>(
     }
 }
 
+func download(_ url: URL, bearer: String? = nil) async throws -> Data? {
+    try requireSecure(url)
+    var request = URLRequest(url: url)
+    if let bearer { request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
+    let (data, response) = try await URLSession.shared.data(for: request, delegate: KeepBearer())
+    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    if status == 404 { return nil }
+    guard (200..<300).contains(status) else { throw failure(status, data) }
+    return data
+}
+
 func withQuery(_ url: URL, _ query: [String: String]) -> URL {
     if query.isEmpty { return url }
     var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!

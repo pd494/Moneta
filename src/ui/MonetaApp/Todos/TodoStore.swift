@@ -222,6 +222,7 @@ extension Todo {
         }
         if let byDate = settings[Self.byDateKey] { groupsByDate = byDate == "true" }
         preferences.follow(settings)
+        liveDesign.follow(settings)
         eventStore.follow(settings)
         healthStore.follow(settings)
         var mine = preferences.settings.merging(eventStore.settings) { $1 }.merging(healthStore.settings) { $1 }
@@ -283,6 +284,8 @@ extension Todo {
         for await _ in sending {}
         hasUnsent = (try? await moneta.todos.hasUnsent) ?? false
     }
+
+    func todo(of issue: Issue) -> Todo? { todos.first { $0.issue?.id == issue.id } }
 
     func add(_ todo: Todo) {
         if let issue = todo.issue, todos.contains(where: { $0.issue?.id == issue.id }) { return }
@@ -448,6 +451,7 @@ extension Todo {
     }
 
     func clear() {
+        liveDesign.clear()
         session += 1
         last?.cancel()
         last = nil

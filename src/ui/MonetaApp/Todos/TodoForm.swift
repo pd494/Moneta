@@ -18,11 +18,11 @@ struct TodoForm: Equatable {
     var repeats: EventForm.Repeat
     var steps: [Step]
 
-    init(_ todo: Todo, steps: [Todo]) {
+    init(_ todo: Todo, steps: [Todo], planned: Due? = nil) {
         title = todo.title
         notes = todo.notes ?? ""
         list = todo.listId
-        due = todo.due
+        due = todo.due ?? planned
         minutes = todo.estimateMinutes
         priority = todo.priority
         repeats = todo.cadence
@@ -34,7 +34,8 @@ struct TodoForm: Equatable {
         todo.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if notes != initial.notes { todo.notes = notes }
         if list != initial.list { todo.move(to: list) }
-        todo.due = due
+        let movesBlock = old.due == nil && initial.due != nil && due?.timed == true && repeats == initial.repeats
+        if due != initial.due || repeats != initial.repeats, !movesBlock { todo.due = due }
         todo.estimateMinutes = minutes
         todo.priority = priority
         if repeats != initial.repeats || repeats.followsDate && due != initial.due { todo.repeat = rule }
