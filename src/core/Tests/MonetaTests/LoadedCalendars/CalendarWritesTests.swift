@@ -114,9 +114,24 @@ private func offline(_ name: String) -> (any Error)? { URLError(.notConnectedToI
         await server.settle()
         #expect(server.sent == ["Dinner", "Supper"])
         #expect(try server.one().summary == "Supper")
-        #expect(server.writes.confirm(server.writes.sent, by: .changes([], deleted: [], calendar: "work", account: nil)))
+        let nothingNew = Events.Arrival.changes([], deleted: [], calendar: "work", account: nil)
+        #expect(!server.writes.confirm(server.writes.sent, by: nothingNew))
+        #expect(server.writes.confirm(server.writes.sent, by: nothingNew))
         server.restart()
         #expect(server.writes.changes.isEmpty)
+    }
+
+    @Test func signingOutWaitsForAChangeThatIsBeingSent() async throws {
+        let server = try Server()
+        let gate = AsyncStream<Void>.makeStream()
+        server.gate = gate.stream
+        try server.rename(server.one(), to: "Dinner")
+        await server.settle()
+        await server.writes.finishSending(within: .milliseconds(100))
+        #expect(server.results.isEmpty)
+        gate.continuation.finish()
+        await server.writes.finishSending(within: .seconds(5))
+        #expect(server.results == ["saved Dinner"])
     }
 
     @Test func aRefusedChangeIsUndoneForGood() async throws {
@@ -222,7 +237,7 @@ private func offline(_ name: String) -> (any Error)? { URLError(.notConnectedToI
         await server.settle()
         #expect(!server.writes.confirm(sent, by: .changes([], deleted: ["one"], calendar: "work", account: nil)))
         #expect(server.writes.changes.count == 2)
-        #expect(server.writes.confirm(sent, by: .changes([], deleted: [], calendar: "home", account: nil)))
+        #expect(try server.writes.confirm(sent, by: .changes([server.one()], deleted: [], calendar: "home", account: nil)))
         #expect(server.writes.changes.map { $0.added.map(\.summary) } == [["Later"]])
     }
 
