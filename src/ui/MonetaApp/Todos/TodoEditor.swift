@@ -98,6 +98,7 @@ struct TodoEditor: View {
             Group {
                 if editing {
                     TextField("", text: $form.title, prompt: Text(titleHint).font(.text(Self.titleSize, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
+                        .lineLimit(8)
                         .fixedSize(horizontal: false, vertical: true)
                         .focused($focus, equals: .title)
                         .submitLabel(.done)
