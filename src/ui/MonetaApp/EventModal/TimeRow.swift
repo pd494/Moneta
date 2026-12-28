@@ -40,7 +40,7 @@ struct TimeRow: View {
         HStack(spacing: 8) {
             timeButton(.start, times.allDay ? EventForm.day(times.start) : EventForm.clock(times.start), size: size)
             if editable || !times.allDay || !oneDay {
-                Image(systemName: "arrow.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.hint)
+                Image(systemName: "arrow.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.hint)
                 timeButton(.end, times.allDay ? EventForm.day(times.lastDay) : EventForm.clock(times.end), size: size)
             }
         }

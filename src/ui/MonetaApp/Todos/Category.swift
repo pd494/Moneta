@@ -149,7 +149,7 @@ struct CategoryTabs: View {
     private var new: some View {
         Button { withAnimation(quick) { panes.naming = true } } label: {
             HStack(spacing: 5) {
-                Image(systemName: "plus").font(.system(size: 11, weight: .bold))
+                Image(systemName: "plus").font(.symbol(11, weight: .bold))
                 Text("Category")
             }
             .font(.text(14, weight: 600))
@@ -395,7 +395,7 @@ private struct EditCategory: View {
             LookPicker(look: todoStore.look(of: category)) { todoStore.style(category, as: $0) }
             Button(action: remove) {
                 HStack(spacing: 6) {
-                    Image(systemName: "trash").font(.system(size: 13, weight: .bold))
+                    Image(systemName: "trash").font(.symbol(13, weight: .bold))
                     Text("Remove category").font(.text(14, weight: 600))
                 }
                 .foregroundStyle(Color.nowLine)
@@ -479,7 +479,7 @@ private struct LookPicker: View {
                 if let other {
                     Text(other).font(.system(size: 22))
                 } else {
-                    Image(systemName: "face.smiling").font(.system(size: 19, weight: .medium)).foregroundStyle(Color.muted)
+                    Image(systemName: "face.smiling").font(.symbol(19, weight: .medium)).foregroundStyle(Color.muted)
                 }
             }
             .modifier(EmojiCell(chosen: other != nil, tone: tone, size: Self.cell))

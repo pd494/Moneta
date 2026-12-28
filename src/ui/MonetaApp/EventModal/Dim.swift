@@ -7,7 +7,7 @@ struct Dim: View {
     @State private var origin = CGPoint.zero
 
     var body: some View {
-        Color(light: .black.opacity(0.14), dark: .black.opacity(0.5))
+        Color.scrim
             .opacity(shown ? 1 : 0)
             .ignoresSafeArea()
             .onGeometryChange(for: CGPoint.self, of: { $0.frame(in: .global).origin }) { origin = $0 }

@@ -35,17 +35,23 @@ extension Color {
     }
 
     init(light: Color, dark: Color) {
-        self.init(UIColor { UIColor($0.userInterfaceStyle == .dark ? dark : light) })
+        let (light, dark) = (UIColor(light), UIColor(dark))
+        self.init(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
     }
 
     static let violet = Color(light: 0x6F63D9, dark: 0x7D72E8)
+    static let paleViolet = Color(light: 0xDCD7FB, dark: 0x37325F)
+    static let paleGray = Color(light: 0xE3E3E3, dark: 0x3A3A3E)
     static let free = Color(light: 0x1E8E4E, dark: 0x45C07A)
     static let open = Color(light: 0x2563EB, dark: 0x6C9BFF)
     static let nowLine = Color(0xFF3B30)
     static let firstDay = Color.nowLine.opacity(0.15)
-    static let cardInk = Color(light: 0x1C1C1E, dark: 0xF2F2F4)
+    static let darkInk = Color(0x1C1C1E)
+    static let darkCanvas = Color(0x111113)
+    static let cardInk = Color(light: darkInk, dark: Color(0xF2F2F4))
     static let card = Color(light: 0xFFFFFF, dark: 0x1C1C1E)
-    static let canvas = Color(light: 0xFAFAFA, dark: 0x111113)
+    static let canvas = Color(light: Color(0xFAFAFA), dark: darkCanvas)
+    static let scrim = Color(light: .black.opacity(0.14), dark: .black.opacity(0.5))
     static let gridLine = Color(light: 0xEEEEEE, dark: 0x252528)
     static let muted = Color(light: 0x6E6E73, dark: 0x98989D)
     static let soft = Color(0x8E8E93)

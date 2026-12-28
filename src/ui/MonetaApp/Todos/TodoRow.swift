@@ -83,7 +83,7 @@ private struct TodoFacts: View {
                 if let minutes = todo.estimateMinutes { Text(Todo.length(minutes)) }
                 if !steps.isEmpty { Text("\(done)/\(steps.count)").accessibilityLabel("\(done) of \(steps.count) subtasks done") }
                 if todo.repeat != nil {
-                    Image(systemName: "arrow.trianglehead.2.clockwise").font(.system(size: 11, weight: .semibold)).accessibilityLabel("Repeats")
+                    Image(systemName: "arrow.trianglehead.2.clockwise").font(.symbol(11, weight: .semibold)).accessibilityLabel("Repeats")
                 }
             }
             .font(.text(13, weight: 500))

@@ -22,7 +22,7 @@ struct SettingsBoard: View {
                 }
             }
             section("Week starts on", value: eventStore.weekStart.name) { week }
-            section("Appearance", value: "") {
+            section("Appearance") {
                 strip(Appearance.allCases, picked: appearance, text: \.name, name: \.name) { appearance = $0 }
             }
         }
@@ -42,7 +42,7 @@ struct SettingsBoard: View {
                 Text(account.email).font(.rowValue).foregroundStyle(Color.cardInk).truncationMode(.middle)
                 Spacer(minLength: 0)
                 if account.status == .needsReauth { Text("Sign in again").font(.row).foregroundStyle(Color.nowLine).layoutPriority(1) }
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.soft)
+                Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
             }
             .lineLimit(1)
             .contentShape(.rect.inset(by: -8))
@@ -53,7 +53,7 @@ struct SettingsBoard: View {
     private var addAccount: some View {
         Button { Task { await accountStore.link(.google, with: browser) } } label: {
             HStack(spacing: 6) {
-                Image(systemName: "plus").font(.system(size: 12, weight: .bold))
+                Image(systemName: "plus").font(.symbol(12, weight: .bold))
                 Text(accountStore.linking == .google ? "Adding account…" : "Google account")
             }
             .pill(.violet)
@@ -63,12 +63,12 @@ struct SettingsBoard: View {
         .accessibilityLabel("Add Google account")
     }
 
-    private func section(_ title: String, value: String, @ViewBuilder content: () -> some View) -> some View {
+    private func section(_ title: String, value: String? = nil, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Text(title).font(.rowValue).foregroundStyle(Color.cardInk).layoutPriority(1)
                 Spacer(minLength: 0)
-                Text(value).font(.row).foregroundStyle(Color.muted).contentTransition(.numericText())
+                if let value { Text(value).font(.row).foregroundStyle(Color.muted).contentTransition(.numericText()) }
             }
             .lineLimit(1)
             content()
