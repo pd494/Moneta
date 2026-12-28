@@ -40,8 +40,9 @@ jobs:
           ref: feat/faces-tab-bar
       - name: archive
         run: |
+          grep -q 'PRODUCT_BUNDLE_IDENTIFIER = dev.pd494.moneta;' src/ui/Moneta.xcodeproj/project.pbxproj || id=PRODUCT_BUNDLE_IDENTIFIER=dev.pd494.moneta
           build() { xcodebuild -quiet -project src/ui/Moneta.xcodeproj -scheme MonetaApp -configuration Release -destination generic/platform=iOS \
-            -derivedDataPath "$RUNNER_TEMP/dd" -archivePath "$RUNNER_TEMP/Moneta.xcarchive" PRODUCT_BUNDLE_IDENTIFIER=dev.pd494.moneta \
+            -derivedDataPath "$RUNNER_TEMP/dd" -archivePath "$RUNNER_TEMP/Moneta.xcarchive" ${id:-} \
             CURRENT_PROJECT_VERSION=$((GITHUB_RUN_NUMBER + 100)) "$@" archive; }
           build CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES || build CODE_SIGNING_ALLOWED=NO
       - name: upload
