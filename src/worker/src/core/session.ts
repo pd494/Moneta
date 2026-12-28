@@ -42,14 +42,14 @@ export class Session extends RpcTarget {
   }
 
   async removeAccount(accountId: AccountId): Promise<"removed" | Refusal> {
-    if (this.user.vault.list().some((account) => account.id === accountId && account.kind === "apple")) return "signsIn";
+    if (this.user.vault.find(accountId)?.kind === "apple") return "signsIn";
     if (!(await this.user.stopWatching(accountId))) return "providerUnavailable";
     this.user.vault.remove(accountId);
     return "removed";
   }
 
   async watch(accountId: AccountId, calendars: string[]): Promise<string[] | Refusal> {
-    const account = this.user.vault.list().find((candidate) => candidate.id === accountId);
+    const account = this.user.vault.find(accountId);
     if (account === undefined) return "notFound";
     switch (account.kind) {
       case "google":

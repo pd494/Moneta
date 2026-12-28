@@ -53,6 +53,10 @@ export class Vault {
     return this.user.db.select(SUMMARY).from(accounts).orderBy(accounts.createdAt, accounts.id).all();
   }
 
+  find(id: AccountId) {
+    return this.user.db.select(SUMMARY).from(accounts).where(eq(accounts.id, id)).get();
+  }
+
   remove(id: AccountId): void {
     this.user.db.delete(accounts).where(eq(accounts.id, id)).run();
     this.minted.delete(id);

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { decodeBase64Url, encodeBase64Url, hmacHex, open, pkceChallenge, randomSecret, seal } from "../core/crypto";
 import { logError } from "../core/log";
-import { Email, UserKey, type OAuthKind } from "../core/protocol";
+import { Email, UserKey, type Grant, type OAuthKind } from "../core/protocol";
 import type { Env } from "../core/worker";
 
 const STATE_LIFETIME_MS = 10 * 60 * 1000;
@@ -53,6 +53,13 @@ export function idTokenOf<Claims extends z.ZodType>(claims: Claims) {
   const payload = z.string().transform((token) => token.split(".")[1]).pipe(z.string());
   return payload.transform((encoded): unknown => JSON.parse(new TextDecoder().decode(decodeBase64Url(encoded)))).pipe(claims);
 }
+
+export async function signInCodeFor(env: Env, { subject, grant, challenge }: { subject: string; grant: Grant; challenge: string }): Promise<string> {
+  const identity = `${grant.kind}:${subject}`;
+  const userKey = UserKey.parse(await hmacHex({ key: env.ROUTING_KEY, message: identity }));
+  return env.USER.getByName(userKey).signInCode({ userKey, identity, grant, challenge });
+}
+
 const GoogleIdToken = idTokenOf(
   z.object({ sub: z.string(), email: Email, email_verified: z.boolean().optional() }).refine((claims) => claims.email_verified !== false, "google email is not verified"),
 );
@@ -148,9 +155,7 @@ export class OAuth {
       return { account: held.id, code: held.code };
     }
     if (account.subject === null) return { error: "account_unreadable" };
-    const identity = `${this.kind}:${account.subject}`;
-    const userKey = UserKey.parse(await hmacHex({ key: this.env.ROUTING_KEY, message: identity }));
-    return { code: await this.env.USER.getByName(userKey).signInCode({ userKey, identity, grant, challenge: state.challenge }) };
+    return { code: await signInCodeFor(this.env, { subject: account.subject, grant, challenge: state.challenge }) };
   }
 
   private async requestRevocation(token: string): Promise<Response | null> {

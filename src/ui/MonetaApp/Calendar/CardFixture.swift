@@ -3,10 +3,11 @@ import Foundation
 import Moneta
 
 enum CardFixture {
-    private static let several = UserDefaults.standard.string(forKey: "calendarData") == "accounts"
+    private static let data = UserDefaults.standard.string(forKey: "calendarData")
+    private static let several = data == "accounts"
 
     static var accounts: [Account] {
-        if UserDefaults.standard.string(forKey: "calendarData") == "none" { return decoded([["id": "apple", "kind": "apple", "email": "", "status": "active"]] + IssueFixture.accounts) }
+        if data == "none" { return decoded([["id": "apple", "kind": "apple", "email": "", "status": "active"]] + IssueFixture.accounts) }
         let accounts = [("me", "me@example.com", "active"), ("job", "aleksandra.wisniewska@northwind-industries.example.com", "active"), ("school", "sam@school.example.com", "needsReauth")]
         let json = accounts.prefix(several ? 3 : 1).map { ["id": $0, "kind": "google", "email": $1, "status": $2] }
         return decoded(json + IssueFixture.accounts)

@@ -1,9 +1,8 @@
 import { z } from "zod";
-import { hmacHex, signedJwt } from "../core/crypto";
+import { signedJwt } from "../core/crypto";
 import { logError } from "../core/log";
-import { UserKey } from "../core/protocol";
 import type { Env } from "../core/worker";
-import { idTokenOf } from "./oauth";
+import { idTokenOf, signInCodeFor } from "./oauth";
 
 const APPLE_URL = "https://appleid.apple.com";
 const CLIENT_SECRET_LIFETIME_SECONDS = 5 * 60;
@@ -27,9 +26,7 @@ export class AppleId {
       logError("apple refused a sign-in", { status: response.status }, AppleRefusal.safeParse(reply).data?.error);
       return "invalidCode";
     }
-    const identity = `apple:${grant.id_token.sub}`;
-    const userKey = UserKey.parse(await hmacHex({ key: this.env.ROUTING_KEY, message: identity }));
-    return this.env.USER.getByName(userKey).signInCode({ userKey, identity, grant: { kind: "apple", email: "", refreshToken: grant.refresh_token }, challenge });
+    return signInCodeFor(this.env, { subject: grant.id_token.sub, grant: { kind: "apple", email: "", refreshToken: grant.refresh_token }, challenge });
   }
 
   async revoke(refreshToken: string): Promise<void> {

@@ -25,8 +25,15 @@ public struct Account: Codable, Equatable, Identifiable, Sendable {
 }
 
 private struct Me: Decodable {
+    private static let applePrefix = "apple:"
+
     let identity: String?
     let accounts: [Account]
+
+    var appleUser: String? {
+        guard let identity, identity.hasPrefix(Self.applePrefix) else { return nil }
+        return String(identity.dropFirst(Self.applePrefix.count))
+    }
 }
 
 private struct Ticket: Decodable {
@@ -99,7 +106,7 @@ public actor Backend {
         guard turn > answered else { return linked ?? accounts }
         answered = turn
         linked = accounts
-        appleUser = me.identity.flatMap { $0.hasPrefix("apple:") ? String($0.dropFirst(6)) : nil }
+        appleUser = me.appleUser
         return accounts
     }
 
