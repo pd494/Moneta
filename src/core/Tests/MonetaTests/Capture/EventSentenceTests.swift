@@ -84,6 +84,13 @@ private func read(
     #expect(await read("Gym every thursday")?.times == card)
 }
 
+@Test func theLastFridayOfEveryMonthStartsOnTheNextOne() async {
+    let dinner = await read("Dinner every month on the last friday", card: times("2026-12-28 16:00", "2026-12-28 17:00"))
+    #expect(dinner?.title == "Dinner")
+    #expect(dinner?.rule == "RRULE:FREQ=MONTHLY;BYDAY=-1FR")
+    #expect(dinner?.times == times("2027-01-29 16:00", "2027-01-29 17:00"))
+}
+
 @Test func wordsThatAreNotUsedKeepTheirSpelling() async {
     let friday = finder("Friday at 2pm", "2027-01-01 14:00")
     #expect(await read("Review 3-4 options Friday at 2pm", friday)?.title == "Review 3-4 options")
