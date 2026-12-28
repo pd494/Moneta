@@ -31,9 +31,9 @@ struct PopupQuestion {
     private(set) var keyboard: CGFloat = 0
     @ObservationIgnored private var window: UIWindow?
 
-    var room: ClosedRange<CGFloat> {
-        let edges = window?.safeAreaInsets ?? .zero
-        return edges.top...UIScreen.main.bounds.height - max(keyboard, edges.bottom)
+    var edges: (top: CGFloat, bottom: CGFloat) {
+        let safe = window?.safeAreaInsets ?? .zero
+        return (safe.top, max(keyboard, safe.bottom))
     }
 
     func ask(_ question: PopupQuestion) { show(.question(question)) }
