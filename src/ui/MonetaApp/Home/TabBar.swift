@@ -64,9 +64,11 @@ struct TabBar: View {
         .hotReload()
     }
 
+    private var reach: CGFloat { Seam.current == .sheet ? 44 : 22 + Seam.current.gap / 2 }
+
     private var seam: some View {
         Color.clear
-            .frame(height: Seam.current == .sheet ? 44 : 22 + Seam.current.gap / 2)
+            .frame(height: reach)
             .contentShape(.rect)
             .frame(height: 44, alignment: .top)
             .overlay(alignment: .leading) { if Seam.current != .sheet { plus } }
@@ -80,7 +82,7 @@ struct TabBar: View {
                 .foregroundStyle(.white)
                 .padding(.leading, TodoList.side)
                 .frame(width: 60, height: 44, alignment: .leading)
-                .contentShape(.rect)
+                .contentShape(Rectangle().size(width: 60, height: reach))
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel("New event")
