@@ -89,10 +89,35 @@ import Testing
         let bad = Todo(title: "refuse me"), good = Todo(title: "Good")
         try await todos.add(bad)
         try await todos.add(good)
+        try await todos.edit(bad.id) { $0.estimateMinutes = 5 }
         let synced = try await online { try await todos.sync() }
         #expect(synced.refused.count == 1)
         #expect(synced.changed)
         #expect(try await titles(todos) == ["Good"])
+        #expect(RecordServer.bodies.keys.sorted() == ["todo/" + good.id])
+    }
+
+    @Test func clearedNotesAreSentAsEmptyText() async throws {
+        let todos = try await phone()
+        var todo = Todo(title: "Milk")
+        todo.notes = "Whole"
+        try await todos.add(todo)
+        try await todos.edit(todo.id) { $0.notes = nil }
+        try await todos.edit(todo.id) { _ in }
+        _ = try await online { try await todos.sync() }
+        #expect(RecordServer.bodies["todo/" + todo.id]?["notes"] == .string(""))
+        #expect(try await todos.cache?.unsent().isEmpty == true)
+    }
+
+    @Test func anEditToATodoDeletedElsewhereLeavesNothingBehind() async throws {
+        RecordServer.put("todo/a", ["title": .string("A"), "listId": .string("inbox"), "orderKey": .string("1")])
+        let todos = try await phone()
+        _ = try await online { try await todos.sync() }
+        try await todos.edit("a") { $0.estimateMinutes = 5 }
+        RecordServer.put("todo/a", nil)
+        try await todos.backend.store("mt_user")
+        _ = try await online { try await todos.sync() }
+        #expect(try await titles(todos).isEmpty)
     }
 
     @Test func aFailingServerKeepsTheChange() async throws {
@@ -177,6 +202,7 @@ private final class RecordServer: URLProtocol {
         for patch in patches {
             patchIDs.append(patch["patchId"]!.string!)
             let key = patch["kind"]!.string! + "/" + patch["id"]!.string!
+            if seqs[key] != nil, bodies[key] == nil { continue }
             guard case .object(let fields)? = patch["set"] else { put(key, nil); continue }
             put(key, (bodies[key] ?? [:]).merging(fields) { $1 })
         }

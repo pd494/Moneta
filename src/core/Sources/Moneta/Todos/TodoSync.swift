@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let log = Logger(subsystem: "app.moneta", category: "todos")
 
 private let patchesPerRequest = 200
 private let effectTries = 5
@@ -22,17 +25,22 @@ extension Todos {
     public func sync() async throws -> Synced {
         guard let cache else { return Synced() }
         var synced = Synced()
-        for (id, write) in try await cache.unsent() where !write.patches.isEmpty {
+        while let (id, write) = try await cache.unsent().first(where: { !$0.write.patches.isEmpty }) {
             do {
                 try await sendPatches(of: write, id, in: cache)
             } catch let error as HTTPError where [400, 413, 422].contains(error.status) {
-                try await cache.drop(id)
+                try await cache.dropRefused(id, write)
                 synced.refused.append(error)
             }
         }
         synced.changed = try await pull(into: cache) || !synced.refused.isEmpty
         for (id, write) in try await cache.unsent() where write.patches.isEmpty {
-            if let error = try await performEffects(of: write, id, in: cache) { synced.refused.append(error) }
+            do {
+                if let error = try await performEffects(of: write, id, in: cache) { synced.refused.append(error) }
+            } catch {
+                log.info("Keeping a time block or issue update for later: \(error.localizedDescription)")
+                break
+            }
         }
         return synced
     }
@@ -52,6 +60,7 @@ extension Todos {
     }
 
     private func performEffects(of write: TodoWrite, _ id: Int, in cache: TodoCache) async throws -> (any Error)? {
+        if write.effects.isEmpty { try await cache.drop(id) }
         var write = write
         while let effect = write.effects.first {
             do {
@@ -61,7 +70,7 @@ extension Todos {
                 write.failures += 1
                 if error.status >= 500, write.failures < effectTries {
                     try await cache.update(id, to: write)
-                    return nil
+                    throw error
                 }
                 try await cache.drop(id)
                 return error

@@ -234,7 +234,7 @@ public struct Todos: Sendable {
         let after = try fields(todo)
         var changes = after.filter { before[$0.key] != $0.value }
         for key in before.keys where after[key] == nil {
-            changes[key] = .null
+            changes[key] = key == "notes" ? .string("") : .null
         }
         if !changes.isEmpty { patches.append(set("todo", id, changes)) }
         return (todo, patches)
@@ -288,6 +288,7 @@ public struct Todos: Sendable {
     }
 
     private func write(_ patches: [JSON], then effects: [TodoWrite.Effect] = []) async throws {
+        if patches.isEmpty && effects.isEmpty { return }
         if let cache { return try await cache.add(TodoWrite(patches: patches, effects: effects)) }
         try await send(patches)
         for effect in effects { try await perform(effect) }

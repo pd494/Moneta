@@ -29,6 +29,16 @@ struct TodoCache {
     private struct Key: Hashable {
         let kind: String
         let id: String
+
+        init(kind: String, id: String) {
+            self.kind = kind
+            self.id = id
+        }
+
+        init?(_ patch: JSON) {
+            guard let kind = patch["kind"]?.string, let id = patch["id"]?.string else { return nil }
+            self.init(kind: kind, id: id)
+        }
     }
 
     private let queue: DatabaseQueue
@@ -85,8 +95,7 @@ struct TodoCache {
     func update(_ id: Int, to write: TodoWrite, saved patches: [JSON] = []) async throws {
         try await queue.write { db in
             for patch in patches {
-                guard let kind = patch["kind"]?.string, let target = patch["id"]?.string else { continue }
-                let key = Key(kind: kind, id: target)
+                guard let key = Key(patch) else { continue }
                 try Self.store(Self.patched(try Self.body(of: key, db), by: patch), as: key, db)
             }
             if write.patches.isEmpty && write.effects.isEmpty {
@@ -99,6 +108,17 @@ struct TodoCache {
 
     func drop(_ id: Int) async throws {
         try await queue.write { try $0.execute(sql: "DELETE FROM todoWrite WHERE id = ?", arguments: [id]) }
+    }
+
+    func dropRefused(_ id: Int, _ refused: TodoWrite) async throws {
+        try await queue.write { db in
+            try db.execute(sql: "DELETE FROM todoWrite WHERE id = ?", arguments: [id])
+            let missing = try Set(refused.patches.compactMap(Key.init)).filter { try Self.body(of: $0, db) == nil }
+            for (later, var write) in try Self.unsent(db) where later > id {
+                write.patches.removeAll { Key($0).map(missing.contains) == true }
+                try db.execute(sql: "UPDATE todoWrite SET data = ? WHERE id = ?", arguments: [try JSONEncoder().encode(write), later])
+            }
+        }
     }
 
     func save(_ records: [TodoRecord], seq: Int) async throws -> Bool {
@@ -138,7 +158,7 @@ struct TodoCache {
     }
 
     private static func patched(_ body: [String: JSON]?, by patch: JSON) -> [String: JSON]? {
-        guard case .object(let fields)? = patch["set"] else { return nil }
+        guard case .object(let fields)? = patch["set"], body != nil || fields["orderKey"] != nil && (fields["title"] ?? fields["name"]) != nil else { return nil }
         return (body ?? [:]).merging(fields) { _, new in new }
     }
 

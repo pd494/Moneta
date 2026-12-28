@@ -120,11 +120,11 @@ extension Todo {
             repeat {
                 stale = false
                 await sync()
-            } while stale && saving == 0 && !Task.isCancelled
+            } while stale && saving == 0
             if session == started { syncing = nil }
         }
         syncing = task
-        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        await task.value
     }
 
     private func sync() async {
@@ -325,7 +325,7 @@ extension Todo {
         changes += 1
         let started = session
         last = Task { [last] in
-            await last?.value
+            await withTaskCancellationHandler { await last?.value } onCancel: { last?.cancel() }
             guard session == started else { return }
             do {
                 let result = try await call()
