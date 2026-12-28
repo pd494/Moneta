@@ -277,6 +277,16 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         #expect(await moneta.backend.session == nil)
     }
 
+    @Test func aDeleteOnAnAccountThatWasRemovedFails() async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        FakeServers.reply = { FakeServers.backendReply($0) }
+        await #expect { try await moneta.events.on("removed").delete("e", in: "work") } throws: { !Events.gone($0) }
+    }
+
     @Test func anUnlinkedAccountLeavesWithItsEvents() async throws {
         serveTwoAccounts()
         try await load()
@@ -336,7 +346,7 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         var arrivals = 0
         for try await arrival in moneta.events.everyCalendar(cachedIn: cache) {
             switch arrival {
-            case .accounts, .calendars: continue
+            case .accounts, .calendars, .unavailable: continue
             case .events, .changes: arrivals += 1
             }
         }

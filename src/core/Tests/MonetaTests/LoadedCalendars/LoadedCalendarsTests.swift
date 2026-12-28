@@ -132,6 +132,10 @@ private let guest = #","attendees":[{"email":"me@example.com","self":true,"respo
     }
     #expect(loaded.calendars.map(\.account) == ["two"])
     #expect(loaded.events.map(\.id) == ["two"])
+    loaded.add(.unavailable(account: "two"))
+    #expect(loaded.events.map(\.id) == ["one"])
+    loaded.add(.calendars([writer], account: "two"))
+    #expect(loaded.events.map(\.id) == ["two"])
     loaded.add(.accounts(["one"]))
     #expect(loaded.events.map(\.id) == ["one"])
 }

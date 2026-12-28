@@ -23,12 +23,8 @@ public struct LoadedCalendars: Sendable {
 
     public private(set) var calendars: [CalendarListEntry] = []
     private var accounts: [String?] = []
-    private var listed: [CalendarListEntry] = [] {
-        didSet {
-            let best = Dictionary(listed.map { ($0.id, $0) }) { ($1.accessRole ?? .none) > ($0.accessRole ?? .none) ? $1 : $0 }
-            calendars = listed.filter { best[$0.id]?.account == $0.account }
-        }
-    }
+    private var listed: [CalendarListEntry] = [] { didSet { pickCalendars() } }
+    private var unavailable: Set<String?> = [] { didSet { if unavailable != oldValue { pickCalendars() } } }
     private var items: [Source: [Event]] = [:]
 
     public init() {}
@@ -53,9 +49,14 @@ public struct LoadedCalendars: Sendable {
             accounts = ids
             listed = ids.flatMap { id in listed.filter { $0.account == id } }
             items = items.filter { ids.contains($0.key.account ?? "") }
+        case .unavailable(let account):
+            let before = calendars
+            unavailable.insert(account)
+            return calendars != before
         case .calendars(let entries, let account):
+            let recovered = unavailable.remove(account) != nil
             let entries = entries.map { $0.owned(by: account) }
-            guard entries != listed.filter({ $0.account == account }) else { return false }
+            guard entries != listed.filter({ $0.account == account }) else { return recovered }
             if !accounts.contains(account) { accounts.append(account) }
             listed = accounts.flatMap { id in id == account ? entries : listed.filter { $0.account == id } }
             let colors = Dictionary(entries.map { ($0.id, $0.backgroundColor) }) { $1 }
@@ -72,6 +73,12 @@ public struct LoadedCalendars: Sendable {
             items[source, default: []] += events
         }
         return true
+    }
+
+    private mutating func pickCalendars() {
+        func rank(_ entry: CalendarListEntry) -> (Int, Role) { (unavailable.contains(entry.account) ? 0 : 1, entry.accessRole ?? .none) }
+        let best = Dictionary(listed.map { ($0.id, $0) }) { rank($1) > rank($0) ? $1 : $0 }
+        calendars = listed.filter { best[$0.id]?.account == $0.account }
     }
 
     public mutating func apply(_ change: Change) {
