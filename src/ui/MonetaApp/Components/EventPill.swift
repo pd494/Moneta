@@ -1,5 +1,6 @@
 import Moneta
 import SwiftUI
+import Synchronization
 
 struct EventPill: View {
     let title: String
@@ -125,6 +126,8 @@ struct EventPill: View {
 }
 
 struct Tone: Hashable {
+    private static let paints = Mutex<[UInt32: Paint]>([:])
+
     static let blue = Tone(hex: "#5496EE")
     static let yellow = Tone(hex: "#E8AA25")
     static let green = Tone(hex: "#42B780")
@@ -133,53 +136,64 @@ struct Tone: Hashable {
     static let lengthPoints: CGFloat = 11
     static let lengthWeight: CGFloat = 500
 
-    let faint: Color
+    private let hex: UInt32
+    private let paint: Paint
 
     init(hex: String?) {
-        faint = Color(hex.flatMap { UInt32($0.dropFirst(), radix: 16) } ?? 0x5496EE)
+        let hex = hex.flatMap { UInt32($0.dropFirst(), radix: 16) } ?? 0x5496EE
+        self.hex = hex
+        paint = Self.paints.withLock { paints in
+            if let paint = paints[hex] { return paint }
+            let paint = Paint(hex)
+            paints[hex] = paint
+            return paint
+        }
     }
+
+    static func == (one: Tone, other: Tone) -> Bool { one.hex == other.hex }
+
+    func hash(into hasher: inout Hasher) { hasher.combine(hex) }
 
     static let barWidth: CGFloat = 2.25
     static let outline: CGFloat = 1.25
     private static let stripe: CGFloat = 8
-    @MainActor private static var striped: [Tone: UIImage] = [:]
+    @MainActor private static var striped: [ColorScheme: [Tone: UIImage]] = [:]
 
-    @MainActor var stripes: UIImage {
-        if let made = Self.striped[self] { return made }
+    @MainActor func stripes(_ scheme: ColorScheme) -> UIImage {
+        if let made = Self.striped[scheme]?[self] { return made }
         let side = Self.stripe
+        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
+        let (back, line) = (UIColor(fill).resolvedColor(with: traits), UIColor(block).resolvedColor(with: traits))
         let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
-            UIColor(faint.mix(with: .white, by: 0.82)).setFill()
+            back.setFill()
             context.fill(CGRect(x: 0, y: 0, width: side, height: side))
-            UIColor(block).setStroke()
+            line.setStroke()
             for shift in [-side, 0, side] {
-                let line = UIBezierPath()
-                line.move(to: CGPoint(x: shift - side, y: 2 * side))
-                line.addLine(to: CGPoint(x: shift + 2 * side, y: -side))
-                line.lineWidth = side / 2.8
-                line.stroke()
+                let path = UIBezierPath()
+                path.move(to: CGPoint(x: shift - side, y: 2 * side))
+                path.addLine(to: CGPoint(x: shift + 2 * side, y: -side))
+                path.lineWidth = side / 2.8
+                path.stroke()
             }
         }
-        Self.striped[self] = image
+        Self.striped[scheme, default: [:]][self] = image
         return image
     }
 
     @MainActor @ViewBuilder func surface(_ shape: RoundedRectangle, _ answer: Event.Response) -> some View {
         switch answer {
         case .needsAction: shape.fill(Color.canvas).overlay { shape.strokeBorder(faint, lineWidth: Self.outline) }
-        case .tentative: shape.fill(ImagePaint(image: Image(uiImage: stripes)))
+        case .tentative: Stripes(tone: self, shape: shape)
         case .accepted, .declined: shape.fill(block)
         }
     }
 
-    var fill: Color { faint.mix(with: .white, by: 0.8) }
-    var block: Color { faint.mix(with: .white, by: 0.64) }
-    var ink: Color { faint.mix(with: .black, by: 0.55) }
-
-    var onFaint: Color {
-        let color = faint.resolve(in: EnvironmentValues())
-        let luminance = 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
-        return 1.05 / (luminance + 0.05) < 3 ? .cardInk : .white
-    }
+    var faint: Color { paint.faint }
+    var fill: Color { paint.fill }
+    var block: Color { paint.block }
+    var ink: Color { paint.ink }
+    var label: Color { paint.label }
+    var onFaint: Color { paint.onFaint }
 
     func bar(_ height: CGFloat, slot: CGFloat = Grid.bar) -> some View {
         Capsule()
@@ -196,6 +210,40 @@ struct Tone: Hashable {
                 .foregroundStyle(ink.opacity(0.6))
                 .fixedSize()
         }
+    }
+}
+
+private final class Paint: Sendable {
+    let faint: Color
+    let fill: Color
+    let block: Color
+    let ink: Color
+    let label: Color
+    let onFaint: Color
+
+    init(_ hex: UInt32) {
+        let faint = Color(hex)
+        func mixed(_ light: Color, _ amount: Double, dark: Color, _ darkAmount: Double) -> Color {
+            Color(light: faint.mix(with: light, by: amount), dark: faint.mix(with: dark, by: darkAmount))
+        }
+        self.faint = faint
+        fill = mixed(.white, 0.8, dark: .darkCanvas, 0.7)
+        block = mixed(.white, 0.64, dark: .darkCanvas, 0.6)
+        ink = mixed(.black, 0.55, dark: .white, 0.62)
+        label = mixed(.black, 0.35, dark: .white, 0.4)
+        let color = faint.resolve(in: EnvironmentValues())
+        let luminance = 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
+        onFaint = 1.05 / (luminance + 0.05) < 3 ? .darkInk : .white
+    }
+}
+
+private struct Stripes: View {
+    let tone: Tone
+    let shape: RoundedRectangle
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        shape.fill(ImagePaint(image: Image(uiImage: tone.stripes(scheme)))).hotReload()
     }
 }
 

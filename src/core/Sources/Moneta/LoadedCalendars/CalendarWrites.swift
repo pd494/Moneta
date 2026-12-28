@@ -217,6 +217,10 @@ extension Events.Arrival {
 
     fileprivate func settles(_ source: LoadedCalendars.Source) -> Bool {
         switch self {
+        case .accounts(let ids):
+            !ids.contains { $0 == source.account }
+        case .unavailable:
+            false
         case .calendars(let listed, let account):
             source.account == account && !listed.contains { $0.id == source.calendar }
         case .events(_, let calendar, let account), .changes(_, _, let calendar, let account):

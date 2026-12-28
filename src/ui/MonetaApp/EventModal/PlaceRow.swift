@@ -12,6 +12,7 @@ struct PlaceRow: View {
     var focus: FocusState<EventEditor.Field?>.Binding
     let toggle: (EventEditor.Panel) -> Void
     let edit: (() -> Void) -> Void
+    @State private var frame = CGRect.zero
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -35,17 +36,22 @@ struct PlaceRow: View {
     private var field: some View {
         Line(symbol: "mappin.and.ellipse") {
             HStack(alignment: .top, spacing: 12) {
-                Button { toggle(.place) } label: { address.contentShape(.rect) }
-                    .buttonStyle(PressStyle())
+                address
+                    .contentShape(.rect)
                     .multilineTextAlignment(.leading)
-                    .contextMenu {
-                        if !form.location.isEmpty {
-                            Button("Copy address", systemImage: "doc.on.doc") { UIPasteboard.general.string = form.location }
-                        }
-                    }
+                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame = $0 }
+                    .onTapGesture { toggle(.place) }
+                    .onLongPressGesture { if !form.location.isEmpty { popups.open([[copy]], from: frame) } }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(named: "Copy address", copy.run)
                 meet
             }
         }
+    }
+
+    private var copy: PopupChoice {
+        PopupChoice(title: "Copy address", symbol: "doc.on.doc") { UIPasteboard.general.string = form.location }
     }
 
     private var address: some View {
@@ -60,14 +66,14 @@ struct PlaceRow: View {
                     .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
                 if let detail = place.detail {
                     Text(detail)
-                        .font(.allo(13, weight: 400))
+                        .font(.text(13, weight: 400))
                         .foregroundStyle(Color.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             if form.meet, meetLink == nil {
                 Text("Meet link added on save")
-                    .font(.allo(13, weight: 600))
+                    .font(.text(13, weight: 600))
                     .foregroundStyle(Color.soft)
                     .lineLimit(1)
                     .transition(.opacity)
@@ -79,9 +85,9 @@ struct PlaceRow: View {
         Line(symbol: form.location.isEmpty ? "video" : "mappin.and.ellipse") {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    if !form.location.isEmpty { CopyText(text: form.location, font: .allo(15, weight: 600), accent: accent) }
-                    if form.meet { CopyText(text: meetLink ?? "Google Meet", font: .allo(14, weight: 400), accent: accent) }
-                    if form.location.isEmpty, !form.meet, let call { CopyText(text: call.absoluteString, font: .allo(14, weight: 400), accent: accent) }
+                    if !form.location.isEmpty { CopyText(text: form.location, font: .text(15, weight: 600), accent: accent) }
+                    if form.meet { CopyText(text: meetLink ?? "Google Meet", font: .text(14, weight: 400), accent: accent) }
+                    if form.location.isEmpty, !form.meet, let call { CopyText(text: call.absoluteString, font: .text(14, weight: 400), accent: accent) }
                 }
                 .padding(.top, 3)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -92,7 +98,7 @@ struct PlaceRow: View {
                     Link(destination: maps) {
                         Image(systemName: "arrow.turn.up.right").pill(accent)
                     }
-                    .frame(height: 24)
+                    .padding(.vertical, -5)
                     .accessibilityLabel("Open in Maps")
                 }
             }
@@ -106,14 +112,14 @@ struct PlaceRow: View {
     private var meet: some View {
         Button { withAnimation(.snappy(duration: 0.22)) { form.meet.toggle() } } label: {
             HStack(spacing: 6) {
-                Image(systemName: form.meet ? "video.fill" : "video").font(.system(size: 12, weight: .bold))
+                Image(systemName: form.meet ? "video.fill" : "video").font(.symbol(12, weight: .bold))
                 Text("Meet")
-                if form.meet { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }
+                if form.meet { Image(systemName: "xmark").font(.symbol(10, weight: .bold)) }
             }
             .pill(form.meet ? accent : Color.muted, fill: form.meet ? nil : Color.chipFill)
         }
         .buttonStyle(PressStyle())
-        .frame(height: 24)
+        .padding(.vertical, -5)
         .accessibilityLabel(form.meet ? "Remove Google Meet" : "Add Google Meet")
     }
 }

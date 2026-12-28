@@ -25,9 +25,7 @@ struct CalendarScreen: View {
     @AppStorage("calendarMode") private var mode = CalendarMode.month
     @State private var selected = Calendar.current.startOfDay(for: .now)
     @State private var shown = Date.now
-    @State private var signOutFailed = false
-    @State private var losingChanges = false
-    @State private var signingOut = false
+    @State private var settings = false
     @State private var searching = false
     @State private var managingCalendars = false
     @State private var reviewingWeek = false
@@ -41,7 +39,8 @@ struct CalendarScreen: View {
         screen
             .overlay { cards }
             .animation(.easeOut(duration: 0.18), value: searching)
-            .modifier(Haptics())
+            .animation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.35), value: settings)
+            .modifier(Haptics(settings: settings))
             .modifier(AlertedEvents())
             .scopeQuestion()
             .guestQuestion()
@@ -49,18 +48,23 @@ struct CalendarScreen: View {
             .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
             .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.deleted)
             .background(Color.canvas)
-            .environment(\.colorScheme, .light)
             .hotReload()
     }
 
-    private var screen: some View {
+    private var loaded: some View {
         layout
             .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, panes.isSplit ? 11 : TabBar.height + TabBar.grabber) }
             .overlay { CarriedTodo() }
             .offers(Seam.design, when: panes.isSplit)
+            .offers(ProfileButton.place, when: !panes.isSplit && panes.tab == .calendar)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
+            .task(id: phase) { if phase == .active { await accountStore.load() } }
             .onChange(of: phase) { if phase == .background { eventStore.finishInBackground() } }
+    }
+
+    private var screen: some View {
+        loaded
             .task {
                 for await _ in NotificationCenter.default.notifications(named: .NSSystemTimeZoneDidChange) {
                     let day = Calendar.current.dateComponents(in: eventStore.drawn.zone, from: selected)
@@ -68,15 +72,15 @@ struct CalendarScreen: View {
                     selected = Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day))!
                 }
             }
+            .onOpenURL(perform: follow)
             .ignoresSafeArea(.keyboard)
             .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { (panes.adding, panes.naming) = (false, false) } }
             .onChange(of: eventStore.sketch?.start) { old, start in
                 guard old != nil, eventStore.opened?.new == true, let start, !Calendar.current.isDate(start, inSameDayAs: selected) else { return }
                 show(start)
             }
-            .onChange(of: mode) { old, _ in
-                if !old.pages, let day = browsed { selected = day }
-            }
+            .onChange(of: mode) { old, _ in if !old.pages, let day = browsed { selected = day } }
+            .onChange(of: eventStore.weekStart) { if !mode.pages, let day = browsed { selected = day } }
     }
 
     private var layout: some View {
@@ -117,6 +121,10 @@ struct CalendarScreen: View {
         }
         if let opened = eventStore.opened { EventEditor(opened: opened).id(opened.id) }
         if let opened = todoStore.opened { TodoEditor(todo: opened).id(opened.id) }
+        if settings {
+            SettingsScreen { settings = false }
+                .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+        }
     }
 
     private var calendar: some View {
@@ -131,6 +139,7 @@ struct CalendarScreen: View {
                 }
             }
             .id(eventStore.drawn.zone)
+            .id(mode == .day ? nil : eventStore.weekStart)
             .animation(.easeOut(duration: 0.2), value: mode)
             .keyframeAnimator(initialValue: 1.0, trigger: jumps) { $0.opacity($1) } keyframes: { _ in
                 MoveKeyframe(0)
@@ -160,6 +169,18 @@ struct CalendarScreen: View {
             } else {
                 panes.lower()
             }
+        }
+    }
+
+    private func follow(_ link: URL) {
+        guard let link = WidgetLink(link) else { return }
+        popups.dismiss()
+        (settings, searching, managingCalendars, reviewingWeek, jumping) = (false, false, false, false, false)
+        switch link {
+        case .day(let day):
+            panes.go(to: .calendar)
+            open(day)
+        case .todos: panes.go(to: .todos)
         }
     }
 
@@ -216,31 +237,12 @@ struct CalendarScreen: View {
             .padding(.vertical, 1)
             .sheet(isPresented: $managingCalendars) { CalendarsSheet() }
             .sheet(isPresented: $reviewingWeek) { YourWeek(day: mode.pages ? selected : shown) }
-            .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
-            .alert("Sign out of Moneta?", isPresented: $signingOut) {
-                Button("Sign out", role: .destructive) {
-                    Task {
-                        await eventStore.finishSending()
-                        if eventStore.hasUnsent { losingChanges = true } else { await signOut() }
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
-            }
-            .alert("Some changes haven't been sent", isPresented: $losingChanges) {
-                Button("Sign out anyway", role: .destructive) { Task { await signOut() } }
-                Button("Stay", role: .cancel) {}
-            } message: {
-                Text("Google can't be reached. Signing out now loses them.")
-            }
-    }
-
-    private func signOut() async {
-        signOutFailed = (try? await moneta.backend.signOut()) == nil
     }
 
     private var bar: some View {
         let title = mode.pages ? selected : shown
         return HStack(spacing: 8) {
+            if ProfileButton.place.pick == 1 { ProfileButton { settings = true } }
             Button { jumping = true } label: {
                 ViewThatFits(in: .horizontal) {
                     monthTitle(title, .wide)
@@ -276,25 +278,14 @@ struct CalendarScreen: View {
             .accessibilityLabel("Search")
             Button("Today") { show(.now) }
             .font(.allo(14, weight: 600))
-            .foregroundStyle(Color.violet)
+            .foregroundStyle(Color.violetInk)
             .padding(.horizontal, 12)
             .frame(height: 30)
             .background(Color.violet.opacity(0.1), in: .capsule)
             .padding(.vertical, 7)
             .contentShape(.capsule)
             .buttonStyle(PressStyle())
-            Menu {
-                Picker("View", selection: $mode) {
-                    ForEach(CalendarMode.allCases, id: \.self) { Text($0.rawValue) }
-                }
-                if !eventStore.loaded.calendars.isEmpty {
-                    Button("Calendars", systemImage: "calendar") { managingCalendars = true }
-                }
-                Button("Your week", systemImage: "chart.bar") { reviewingWeek = true }
-                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                    signingOut = true
-                }
-            } label: {
+            PopupMenu(groups: { views }) {
                 HStack(spacing: 4) {
                     Text(mode.rawValue)
                     Image(systemName: "chevron.down")
@@ -308,7 +299,15 @@ struct CalendarScreen: View {
                 .padding(.vertical, 7)
                 .contentShape(.capsule)
             }
+            if ProfileButton.place.pick == 0 { ProfileButton { settings = true } }
         }
+    }
+
+    private var views: [[PopupChoice]] {
+        let modes = CalendarMode.allCases.map { mode in PopupChoice(title: mode.rawValue, on: mode == self.mode) { self.mode = mode } }
+        let calendars = PopupChoice(title: "Calendars", symbol: "calendar") { managingCalendars = true }
+        let week = PopupChoice(title: "Your week", symbol: "chart.bar") { reviewingWeek = true }
+        return [modes, eventStore.loaded.calendars.isEmpty ? [week] : [calendars, week]]
     }
 
     private func monthTitle(_ date: Date, _ month: Date.FormatStyle.Symbol.Month) -> some View {
@@ -335,15 +334,18 @@ private struct Away: ViewModifier {
 }
 
 private struct Haptics: ViewModifier {
+    let settings: Bool
+
     private var event: String? {
         guard let opened = eventStore.opened, !opened.new else { return nil }
         return opened.id
     }
 
+    private var card: String? { event ?? todoStore.opened?.id ?? (settings ? "settings" : nil) }
+
     func body(content: Content) -> some View {
         content
-            .sensoryFeedback(.impact(weight: .light), trigger: event, condition: appears)
-            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id, condition: appears)
+            .sensoryFeedback(.impact(weight: .light), trigger: card, condition: appears)
             .sensoryFeedback(.error, trigger: eventStore.failure, condition: replaces)
     }
 

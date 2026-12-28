@@ -15,8 +15,8 @@ struct BlankTodo: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Image(systemName: "plus")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(panes.adding ? Color.violet : .hint)
+                    .font(.symbol(15, weight: .semibold))
+                    .foregroundStyle(panes.adding ? Color.violetInk : .hint)
                     .frame(width: TodoList.box, height: TodoList.box)
                     .accessibilityHidden(true)
                 HStack(spacing: 10) {
@@ -27,7 +27,7 @@ struct BlankTodo: View {
                     .focused($typing)
                     .allowsHitTesting(typing)
                     if let date = read?.guessedDate {
-                        Text(date).font(.allo(13, weight: 500)).foregroundStyle(Color.muted).lineLimit(1).fixedSize().transition(.opacity).accessibilityHidden(true)
+                        Text(date).font(.text(13, weight: 500)).foregroundStyle(Color.muted).lineLimit(1).fixedSize().transition(.opacity).accessibilityHidden(true)
                     }
                 }
                 .padding(.vertical, 12)
@@ -84,7 +84,7 @@ private struct TodoField: View {
     var body: some View {
         TextField(prompt, text: $title, axis: .vertical)
             .lineLimit(1...5)
-            .font(.allo(16, weight: 500))
+            .font(.text(16, weight: 500))
             .foregroundStyle(Color.cardInk)
             .submitLabel(.done)
             .onChange(of: title) { old, typed in

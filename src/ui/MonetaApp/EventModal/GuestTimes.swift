@@ -45,7 +45,7 @@ import SwiftUI
         guard let search, isPartial(search) else { return }
         do {
             try await Task.sleep(for: Self.settling)
-            let answer = try await Self.availability(of: search.guests, in: search.range)
+            let answer = try await Self.availability(of: search.guests, in: search.range, on: event.account)
             guard !Task.isCancelled else { return }
             let attending = Set((event.attendees ?? []).filter { $0.responseStatus != .declined }.map { $0.email.lowercased() })
             found = saved.map { answer.freeing($0, for: attending) } ?? answer
@@ -81,10 +81,10 @@ import SwiftUI
         eventStore.drawn.occurrences.busy(in: range, except: event.id, skipping: Set(search.guests))
     }
 
-    private static func availability(of guests: [String], in range: DateInterval) async throws -> GuestAvailability {
+    private static func availability(of guests: [String], in range: DateInterval, on account: String?) async throws -> GuestAvailability {
         #if DEBUG
         if EventStore.fixture != nil { return CardFixture.availability(of: guests, in: range) }
         #endif
-        return try await moneta.findTime.availability(of: guests, in: range)
+        return try await moneta.findTime.on(account).availability(of: guests, in: range)
     }
 }

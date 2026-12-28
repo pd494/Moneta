@@ -31,19 +31,18 @@ struct YourWeek: View {
             .scrollPosition(id: $shown)
             .scrollIndicators(.hidden)
         }
-        .background(.white)
+        .background(Color.canvas)
         .sensoryFeedback(.selection, trigger: week)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .environment(\.colorScheme, .light)
         .hotReload()
     }
 
     private var header: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Your week").font(.allo(13, weight: 600)).foregroundStyle(Color.muted)
-                Text(range).font(.allo(21, weight: 600)).foregroundStyle(Color.cardInk).lineLimit(1).minimumScaleFactor(0.7)
+                Text("Your week").font(.text(13, weight: 600)).foregroundStyle(Color.muted)
+                Text(range).font(.text(21, weight: 600)).foregroundStyle(Color.cardInk).lineLimit(1).minimumScaleFactor(0.7)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
@@ -67,7 +66,7 @@ struct YourWeek: View {
     private func arrow(_ symbol: String, _ label: String, by weeks: Int) -> some View {
         Button { withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) { shown = week + weeks } } label: {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .bold))
+                .font(.symbol(15, weight: .bold))
                 .foregroundStyle(Color.chipInk)
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
@@ -91,7 +90,7 @@ private struct WeekSummary: View {
         ScrollView {
             if insights.calendars.isEmpty {
                 Text("A quiet week. Nothing planned.")
-                    .font(.allo(17, weight: 600))
+                    .font(.text(17, weight: 600))
                     .foregroundStyle(Color.muted)
                     .frame(maxWidth: .infinity, minHeight: 200)
             } else {
@@ -115,12 +114,12 @@ private struct WeekSummary: View {
     private func headline(_ insights: WeekInsights) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(insights.meetingHours > 0 ? hourText(insights.meetingHours) : "No meetings")
-                .font(.allo(44, weight: 700))
+                .font(.text(44, weight: 700))
                 .foregroundStyle(Color.cardInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             if insights.meetingHours > 0 {
-                Text("in meetings").font(.allo(17, weight: 600)).foregroundStyle(Color.cardInk)
+                Text("in meetings").font(.text(17, weight: 600)).foregroundStyle(Color.cardInk)
             }
             if insights.meetingHours + insights.previousMeetingHours > 0 {
                 Text(comparison(insights)).font(.row).foregroundStyle(Color.muted)
@@ -157,9 +156,9 @@ private struct WeekSummary: View {
     private func figure(_ name: String, _ hours: Double) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(hours > 0 ? hourText(hours) : "None")
-                .font(.allo(17, weight: 600))
+                .font(.text(17, weight: 600))
                 .foregroundStyle(hours > 0 ? Color.cardInk : Color.hint)
-            Text(name).font(.allo(13, weight: 400)).foregroundStyle(Color.muted)
+            Text(name).font(.text(13, weight: 400)).foregroundStyle(Color.muted)
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
@@ -193,7 +192,7 @@ private struct HoursRow<Leading: View>: View {
         HStack(spacing: 12) {
             leading
             Text(name).font(.row).foregroundStyle(Color.cardInk).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-            Text(hourText(hours)).font(.allo(15, weight: 600, digits: true)).foregroundStyle(Color.cardInk).fixedSize()
+            Text(hourText(hours)).font(.text(15, weight: 600, digits: true)).foregroundStyle(Color.cardInk).fixedSize()
         }
         .accessibilityElement(children: .combine)
         .hotReload()
@@ -277,7 +276,7 @@ private struct MeetingDays: View {
                     }
                 Text(day.formatted(.dateTime.weekday(.narrow)))
                     .font(.allo(12, weight: today ? 700 : 600))
-                    .foregroundStyle(today ? Color.violet : Color.muted)
+                    .foregroundStyle(today ? Color.violetInk : Color.muted)
             }
             .frame(maxWidth: .infinity, minHeight: Self.tallest + 40, alignment: .bottom)
             .contentShape(.rect)

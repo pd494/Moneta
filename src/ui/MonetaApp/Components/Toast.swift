@@ -15,20 +15,20 @@ struct Toast<Trigger: Hashable>: View {
                 Button { withAnimation(.spring(duration: 0.3), undo) } label: {
                     Text("Undo")
                         .padding(.horizontal, 12)
-                        .frame(height: 28)
-                        .background(.white.opacity(0.16), in: .capsule)
-                        .frame(height: 44)
+                        .frame(minHeight: 28)
+                        .background(Color.canvas.opacity(0.16), in: .capsule)
+                        .frame(minHeight: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(PressStyle())
                 .accessibilityLabel("Undo delete")
             }
         }
-        .font(.allo(14, weight: 600))
-        .foregroundStyle(.white)
+        .font(.text(14, weight: 600))
+        .foregroundStyle(Color.canvas)
         .padding(.leading, 16)
         .padding(.trailing, undo == nil ? 16 : 6)
-        .frame(height: 40)
+        .frame(minHeight: 40)
         .background(Color.cardInk, in: .capsule)
         .contentShape(.capsule)
         .onTapGesture(perform: dismiss)

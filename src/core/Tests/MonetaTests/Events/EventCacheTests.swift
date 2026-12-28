@@ -75,7 +75,7 @@ struct EventCacheTests {
         let shared = try await cache.keep([calendar("work", color: "#222222")], account: "two")[0]
         try await save([titled("a", "One")], replacing: true)
         try await save([titled("a", "Two")], in: shared, replacing: true)
-        #expect(try await cache.read().events.compactMap(\.color).sorted() == ["#111111", "#222222"])
+        #expect(try await cache.read().events.map(\.account) == ["one"])
         _ = try await cache.keep([], account: "one")
         #expect(try await cache.read().events.map(\.account) == ["two"])
         try await cache.forget(account: "two")

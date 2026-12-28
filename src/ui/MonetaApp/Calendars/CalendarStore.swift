@@ -17,14 +17,16 @@ import os
 
     private var mine: CalendarListEntry? { eventStore.loaded.calendars.first { $0.primary == true } }
 
-    var me: String? { mine?.id }
+    func me(on calendar: CalendarListEntry) -> String? {
+        eventStore.loaded.calendars.first { $0.primary == true && $0.account == calendar.account }?.id
+    }
 
     func edit(_ calendar: CalendarListEntry, _ edit: CalendarEdit) {
         let id = calendar.id
         edits[id, default: Pending(calendar) { $0.applying($1) }].add(edit)
         eventStore.update()
         write(id, failure: "Couldn't save the change.") {
-            try await moneta.calendars.edit(id, edit)
+            try await moneta.calendars.on(calendar.account).edit(id, edit)
         } done: { [self] saved in
             edits[id]?.finishFirst(kept: saved)
             eventStore.update()
@@ -36,7 +38,7 @@ import os
         let calendar = CalendarListEntry(id: UUID().uuidString, name: name, color: color, role: .owner)
         add(
             calendar,
-            call: { try await moneta.calendars.create(name: name, color: color, timeZone: zone) },
+            call: { [account = mine?.account] in try await moneta.calendars.on(account).create(name: name, color: color, timeZone: zone) },
             failed: { _ in "Couldn't create the calendar." })
     }
 
@@ -48,7 +50,7 @@ import os
         guard !arriving.contains(where: { $0.id == id }) else { return }
         add(
             CalendarListEntry(id: id, name: name, color: CalendarColor.usual.hex, role: .reader),
-            call: { try await moneta.calendars.subscribe(id) },
+            call: { [account = mine?.account] in try await moneta.calendars.on(account).subscribe(id) },
             failed: { Events.gone($0) ? "Couldn't find a calendar at that address." : "Couldn't add the calendar." },
             added: added)
     }
@@ -83,15 +85,15 @@ import os
     }
 
     func remove(_ calendar: CalendarListEntry) {
-        guard let removal = calendar.removal(for: me) else { return }
+        guard let removal = calendar.removal(for: me(on: calendar)) else { return }
         let id = calendar.id
         removed.insert(id)
         eventStore.update()
         write(id, failure: removal == .delete ? "Couldn't delete the calendar." : "Couldn't unsubscribe.") {
             do {
                 switch removal {
-                case .delete: try await moneta.calendars.delete(id)
-                case .unsubscribe: try await moneta.calendars.unsubscribe(id)
+                case .delete: try await moneta.calendars.on(calendar.account).delete(id)
+                case .unsubscribe: try await moneta.calendars.on(calendar.account).unsubscribe(id)
                 }
             } catch where Events.gone(error) {}
         } done: { [self] gone in
@@ -106,7 +108,7 @@ import os
     }
 
     func people(on calendar: CalendarListEntry) -> [AclRule]? {
-        let hidden = [me?.lowercased(), calendar.id.lowercased()]
+        let hidden = [me(on: calendar)?.lowercased(), calendar.id.lowercased()]
         return sharing[calendar.id]?.shown.filter { $0.scope.value == nil || !hidden.contains($0.scope.value?.lowercased()) }
     }
 
@@ -114,13 +116,14 @@ import os
         let id = calendar.id
         sharing[id]?.add(rule)
         write(id, failure: "Couldn't change who can see this calendar.") {
-            try await moneta.calendars.share(id, rule)
+            try await moneta.calendars.on(calendar.account).share(id, rule)
         } done: { [self] saved in
             sharing[id]?.finishFirst(kept: saved)
         }
     }
 
-    func loadSharing(of id: String) async {
+    func loadSharing(of calendar: CalendarListEntry) async {
+        let id = calendar.id
         let started = session
         unreachable.remove(id)
         do {
@@ -129,7 +132,7 @@ import os
             repeat {
                 write = writes[id]
                 await write?.value
-                rules = try await Self.rules(of: id)
+                rules = try await Self.rules(of: calendar)
             } while writes[id] != write
             guard session == started else { return }
             if EventStore.fixture != nil, sharing[id] != nil { return }
@@ -141,11 +144,11 @@ import os
         }
     }
 
-    private static func rules(of id: String) async throws -> [AclRule] {
+    private static func rules(of calendar: CalendarListEntry) async throws -> [AclRule] {
         #if DEBUG
         if EventStore.fixture != nil { return CardFixture.sharing }
         #endif
-        return try await moneta.calendars.sharing(id)
+        return try await moneta.calendars.on(calendar.account).sharing(calendar.id)
     }
 
     func follow(_ arrival: Events.Arrival) {

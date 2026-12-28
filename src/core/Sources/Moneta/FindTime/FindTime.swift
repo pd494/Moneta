@@ -80,6 +80,8 @@ public struct FindTime: Sendable {
 
     let google: Google
 
+    public func on(_ account: String?) -> FindTime { FindTime(google: google.on(account)) }
+
     public func availability(of guests: [String], in range: DateInterval) async throws -> GuestAvailability {
         var replies: [FreeBusy] = []
         for first in stride(from: 0, to: guests.count, by: Self.mostCalendars) {

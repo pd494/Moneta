@@ -2,15 +2,23 @@ import CryptoKit
 import Foundation
 import Security
 
-package enum AccountKind: String, Codable {
+public enum AccountKind: String, Codable, Sendable {
     case google, microsoft, github, linear
 }
 
-package struct Account: Codable {
-    package let id: String
-    package let kind: AccountKind
-    package let email: String
-    package let status: String
+public struct Account: Codable, Equatable, Identifiable, Sendable {
+    public enum Status: String, Codable, Sendable {
+        case active, needsReauth
+
+        public init(from decoder: any Decoder) throws {
+            self = Status(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .active
+        }
+    }
+
+    public let id: String
+    public let kind: AccountKind
+    public let email: String
+    public let status: Status
 }
 
 private struct Me: Decodable {
@@ -38,6 +46,7 @@ private let requestBufferSize = 16384
 private let listenBacklog: Int32 = 4
 
 public actor Backend {
+    static let missingAccount = "missingAccount"
     static let signedOut = HTTPError(401, "signed out: sign in again")
 
     let url: URL
@@ -45,6 +54,8 @@ public actor Backend {
     private(set) var session: String?
     private var unreadableSession: (any Error)?
     private var linked: [Account]?
+    private var asked = 0
+    private var answered = 0
     private var tokens: [String: (value: String, expires: Date)] = [:]
     private var signedInWatcher: AsyncStream<Bool>.Continuation?
     public nonisolated let launchedSignedIn: Bool
@@ -77,10 +88,15 @@ public actor Backend {
         _ = try await request("POST", "v1/devices", body: body, as: JSON?.self)
     }
 
-    package func accounts() async throws -> [Account] {
+    public func accounts() async throws -> [Account] {
         let sent = try bearer()
+        asked += 1
+        let turn = asked
         let accounts = try await request("GET", "v1/me", as: Me.self).accounts
-        if session == sent { linked = accounts }
+        guard session == sent else { return accounts }
+        guard turn > answered else { return linked ?? accounts }
+        answered = turn
+        linked = accounts
         return accounts
     }
 
@@ -105,16 +121,35 @@ public actor Backend {
     }
 
     package func link(_ kind: AccountKind, open: @escaping @Sendable (URL) -> Void) async throws -> Account {
-        let reply = try await loopback(open: open) { returnURL, browse in
-            let ticket = try await request("POST", "v1/oauth/\(kind.rawValue)/link-ticket", body: ["return": .string(returnURL)], as: Ticket.self)
-            return Self.queryItems(of: try await browse(ticket.url))
-        }
-        guard let id = reply["account"], let code = reply["code"] else { throw HTTPError(400, "link failed: \(reply["error"] ?? "no account returned")") }
+        try await loopback(open: open) { returnURL, browse in try await link(kind, returnURL: returnURL, browse: browse) }
+    }
+
+    public nonisolated func link(_ kind: AccountKind, email: String? = nil, returnURL: String, browse: (URL) async throws -> URL) async throws -> Account {
+        var body: [String: JSON] = ["return": .string(returnURL)]
+        if let email { body["email"] = .string(email) }
+        let ticket = try await request("POST", "v1/oauth/\(kind.rawValue)/link-ticket", body: .object(body), as: Ticket.self)
+        let (id, code) = try Self.linked(from: try await browse(ticket.url))
         _ = try await request("POST", "v1/accounts/\(segment(id))/confirm", body: ["code": .string(code)], as: JSON?.self)
         guard let account = try await accounts().first(where: { $0.id == id }) else {
             throw HTTPError(404, "linked account \(id) is not in the account list")
         }
         return account
+    }
+
+    static func linked(from callback: URL) throws -> (account: String, code: String) {
+        let reply = queryItems(of: callback)
+        if reply["error"] == "access_denied" { throw CancellationError() }
+        guard let id = reply["account"], let code = reply["code"] else {
+            throw HTTPError(400, "link failed: \(reply["error"] ?? "no account returned")", reason: reply["error"])
+        }
+        return (id, code)
+    }
+
+    public func unlink(_ id: String) async throws {
+        _ = try await request("DELETE", "v1/accounts/\(segment(id))", as: JSON?.self)
+        tokens[id] = nil
+        answered = asked
+        linked?.removeAll { $0.id == id }
     }
 
     public func signOut(everywhere: Bool = false) async throws {
@@ -123,6 +158,11 @@ public actor Backend {
             _ = try await send("DELETE", url.appending(path: everywhere ? "v1/sessions" : "v1/session"), bearer: sent, as: JSON?.self)
         } catch let error as HTTPError where error.status == 401 {}
         try endSession(sent)
+    }
+
+    public func deleteAccount() async throws {
+        _ = try await request("DELETE", "v1/me", as: JSON?.self)
+        try store(nil)
     }
 
     nonisolated func request<T: Decodable>(
@@ -137,27 +177,41 @@ public actor Backend {
         }
     }
 
-    func account(for kind: AccountKind) async throws -> Account {
-        if let account = linked?.first(where: { $0.kind == kind }) { return account }
-        guard let account = try await accounts().first(where: { $0.kind == kind }) else { throw HTTPError(404, "no \(kind.rawValue) account is linked") }
-        return account
+    func googleAccounts() async throws -> [Account] {
+        let known = if let linked { linked } else { try await accounts() }
+        let google = known.filter { $0.kind == .google }
+        if google.isEmpty { throw Self.missing(.google) }
+        return google
     }
 
-    func accessToken(for kind: AccountKind, replacing rejected: String? = nil) async throws -> String {
-        if let account = linked?.first(where: { $0.kind == kind }), let cached = tokens[account.id], cached.value != rejected, cached.expires > .now.addingTimeInterval(60) {
+    private static func missing(_ kind: AccountKind) -> HTTPError {
+        HTTPError(404, "no \(kind.rawValue) account is linked", reason: missingAccount)
+    }
+
+    func accessToken(for kind: AccountKind, account id: String? = nil, replacing rejected: String? = nil) async throws -> String {
+        func pick(from accounts: [Account]) -> Account? {
+            if let id { return accounts.first { $0.id == id } }
+            let matching = accounts.filter { $0.kind == kind }
+            return matching.first { $0.status == .active } ?? matching.first
+        }
+        if let account = linked.flatMap(pick), let cached = tokens[account.id], cached.value != rejected, cached.expires > .now.addingTimeInterval(60) {
             return cached.value
         }
-        guard let account = try await accounts().first(where: { $0.kind == kind }) else { throw HTTPError(404, "no \(kind.rawValue) account is linked") }
+        let known = try await accounts()
+        guard let account = pick(from: known) else { throw Self.missing(kind) }
+        let onlyGoogle = kind == .google && known.count { $0.kind == .google } == 1
         let sent = try bearer()
         let minted: Minted
         do {
             minted = try await request("POST", "v1/accounts/\(account.id)/token", body: rejected.map { ["rejected": .string($0)] }, as: Minted.self)
-        } catch let error as HTTPError where error.status == 409 && kind == .google {
+        } catch let error as HTTPError where error.status == 409 && onlyGoogle {
             _ = try? await send("DELETE", url.appending(path: "v1/session"), bearer: sent, as: JSON?.self)
             try endSession(sent)
             throw Self.signedOut
         }
-        if session == sent { tokens[account.id] = (minted.accessToken, Date(timeIntervalSince1970: minted.expiresAt / 1000)) }
+        if session == sent, linked?.contains(where: { $0.id == account.id }) == true {
+            tokens[account.id] = (minted.accessToken, Date(timeIntervalSince1970: minted.expiresAt / 1000))
+        }
         return minted.accessToken
     }
 

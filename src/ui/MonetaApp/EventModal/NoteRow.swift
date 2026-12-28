@@ -36,11 +36,11 @@ struct NoteRow: View {
 
     private var preview: some View {
         HStack(alignment: .bottom, spacing: 12) {
-            CopyText(text: notes, font: .allo(15, weight: 400), accent: accent, lines: whole ? 0 : lines, shortLinks: true)
+            CopyText(text: notes, font: .text(15, weight: 400), accent: accent, lines: whole ? 0 : lines, shortLinks: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if long {
                 Button(whole ? "Less" : "More") { withAnimation(.snappy(duration: 0.22)) { whole.toggle() } }
-                    .font(.allo(14, weight: 600))
+                    .font(.text(14, weight: 600))
                     .foregroundStyle(Color.muted)
                     .buttonStyle(PressStyle())
             }

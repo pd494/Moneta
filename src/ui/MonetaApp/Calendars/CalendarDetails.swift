@@ -4,7 +4,6 @@ import SwiftUI
 struct CalendarDetails: View {
     private let opened: CalendarListEntry
     @State private var name: String
-    @State private var confirming = false
     @FocusState private var naming: Bool
     @Environment(\.dismiss) private var dismiss
 
@@ -17,7 +16,7 @@ struct CalendarDetails: View {
     private var calendar: CalendarListEntry { current ?? opened }
 
     var body: some View {
-        let removal = calendar.removal(for: calendarStore.me)
+        let removal = calendar.removal(for: calendarStore.me(on: calendar))
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 CalendarNameField(name: $name, tone: Tone(hex: calendar.backgroundColor), focused: $naming) { naming = false } trailing: {}
@@ -38,7 +37,7 @@ struct CalendarDetails: View {
                 if let removal {
                     HoldToDelete(
                         wide: .constant(true), verb: removal == .delete ? "delete" : "unsubscribe",
-                        name: removal == .delete ? "calendar" : "from calendar", delete: remove) { confirming = true }
+                        name: removal == .delete ? "calendar" : "from calendar", delete: remove) { ask(removal) }
                         .padding(.top, 28)
                     if removal == .delete { Caption("This deletes its events for everyone.") }
                 }
@@ -49,13 +48,10 @@ struct CalendarDetails: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .calendarPage("Calendar")
-        .task { if calendar.owned { await calendarStore.loadSharing(of: opened.id) } }
+        .task { if calendar.owned { await calendarStore.loadSharing(of: opened) } }
         .onChange(of: naming) { _, typing in if !typing { rename() } }
         .onChange(of: EventStore.label(calendar)) { _, label in if !naming { name = label } }
         .onDisappear(perform: rename)
-        .confirmationDialog(removal == .delete ? "Delete this calendar?" : "Unsubscribe from this calendar?", isPresented: $confirming, titleVisibility: .visible) {
-            Button(removal == .delete ? "Delete" : "Unsubscribe", role: .destructive, action: remove)
-        }
         .hotReload()
     }
 
@@ -91,6 +87,14 @@ struct CalendarDetails: View {
         if name != label { calendarStore.edit(current, CalendarEdit(name: name)) }
     }
 
+    private func ask(_ removal: CalendarRemoval) {
+        let deletes = removal == .delete
+        popups.ask(PopupQuestion(
+            title: deletes ? "Delete this calendar?" : "Unsubscribe from this calendar?",
+            message: deletes ? "This deletes its events for everyone." : nil,
+            choices: [PopupChoice(title: deletes ? "Delete" : "Unsubscribe", destructive: true, run: remove)]))
+    }
+
     private func remove() {
         calendarStore.remove(calendar)
         dismiss()
@@ -105,7 +109,7 @@ private struct PageLine: View {
         Line(symbol: symbol) {
             HStack(spacing: 8) {
                 RowText(text)
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.soft)
+                Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
             }
         }
         .contentShape(.rect)
@@ -123,8 +127,8 @@ struct CalendarNameField<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 14) {
             ColorDot(tone: tone, size: 12, checked: false).frame(width: 22)
-            TextField("", text: $name, prompt: Text("Calendar name").font(.allo(22, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
-                .font(.allo(22, weight: 600))
+            TextField("", text: $name, prompt: Text("Calendar name").font(.text(22, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
+                .font(.text(22, weight: 600))
                 .foregroundStyle(Color.cardInk)
                 .tint(tone.faint)
                 .focused(focused)
@@ -179,7 +183,7 @@ private struct CalendarAlerts: View {
         ScrollView {
             VStack(spacing: 0) {
                 Caption("Used when an event has no alerts of its own.")
-                ReminderChoices(picked: minutes, full: full, accent: .violet) { toggle($0, on: minutes.contains($0)) }
+                ReminderChoices(picked: minutes, full: full, accent: .violetInk) { toggle($0, on: minutes.contains($0)) }
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 24)

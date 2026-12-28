@@ -19,9 +19,8 @@ struct JumpToDate: View {
             .padding(12)
             .onChange(of: day) { jump(day) }
             .environment(\.calendar, calendar)
-            .environment(\.colorScheme, .light)
             .presentationCompactAdaptation(.popover)
-            .presentationBackground(.white)
+            .presentationBackground(Color.card)
             .hotReload()
     }
 }

@@ -22,7 +22,7 @@ struct DueRow: View {
                         }
                         if let block {
                             Text("On your calendar \(Due.name(block)), \(EventForm.clock(block))")
-                                .font(.allo(13, weight: 600))
+                                .font(.text(13, weight: 600))
                                 .foregroundStyle(Color.soft)
                                 .lineLimit(1)
                         }
@@ -43,7 +43,7 @@ struct DueRow: View {
             HStack(spacing: 8) {
                 quick("Today", 0)
                 quick("Tomorrow", 1)
-                if daysToMonday > 1 { quick("Next week", daysToMonday) }
+                if daysToNextWeek > 1 { quick("Next week", daysToNextWeek) }
                 Spacer(minLength: 0)
                 if due != nil {
                     Button { due = nil } label: { Image(systemName: "xmark").pill(Color.muted, fill: Color.chipFill) }
@@ -77,7 +77,7 @@ struct DueRow: View {
             .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private var daysToMonday: Int { (9 - Calendar.current.component(.weekday, from: .now) - 1) % 7 + 1 }
+    private var daysToNextWeek: Int { (eventStore.weekStart.rawValue - Calendar.current.component(.weekday, from: .now) + 6) % 7 + 1 }
 
     private var date: Binding<Date> {
         Binding { due?.start ?? .now } set: { due = Due($0, timed: due?.timed == true) }
@@ -107,7 +107,7 @@ struct CategoryRow: View {
                         if let category {
                             CategoryIcon(category: category, size: 16)
                         } else {
-                            Image(systemName: "tag").font(.system(size: 16, weight: .bold)).foregroundStyle(open ? accent : .soft)
+                            Image(systemName: "tag").font(.symbol(16, weight: .bold)).foregroundStyle(open ? accent : .soft)
                         }
                     }
                     .frame(width: 22, height: 24)
@@ -178,7 +178,7 @@ struct StepRows: View {
             Checkbox(done: done) { if let saved { todoStore.toggle(saved) } }
                 .scaleEffect(18 / Grid.mark)
                 .frame(width: 22, height: 18)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 * textSize.scale }
                 .opacity(saved == nil ? 0.4 : 1)
                 .accessibilityElement()
                 .accessibilityLabel(step.wrappedValue.title)
@@ -189,7 +189,7 @@ struct StepRows: View {
                 field(step.title, prompt: "Subtask", id: id) { focus.wrappedValue = .step(TodoEditor.newStep) }
                 Button { remove(id) } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.symbol(11, weight: .bold))
                         .foregroundStyle(Color.hint)
                         .frame(width: 36, height: Self.row)
                         .contentShape(.rect)
@@ -212,7 +212,7 @@ struct StepRows: View {
     private var blank: some View {
         HStack(spacing: 14) {
             Image(systemName: steps.isEmpty ? "checklist" : "plus")
-                .font(.system(size: steps.isEmpty ? 16 : 13, weight: .bold))
+                .font(.symbol(steps.isEmpty ? 16 : 13, weight: .bold))
                 .foregroundStyle(Color.soft)
                 .frame(width: 22)
                 .accessibilityHidden(true)
@@ -258,8 +258,10 @@ struct TodoActions: View {
     var body: some View {
         HStack(spacing: 10) {
             ViewThatFits(in: .horizontal) {
-                chips(repeatText: form.repeats.short)
-                chips(repeatText: nil)
+                chips(repeats: true, priority: true)
+                chips(priority: true)
+                chips()
+                chips(length: false)
             }
             .opacity(deleting ? 0 : 1)
             .allowsHitTesting(!deleting)
@@ -274,11 +276,11 @@ struct TodoActions: View {
         .hotReload()
     }
 
-    private func chips(repeatText: String?) -> some View {
+    private func chips(repeats: Bool = false, length: Bool = true, priority: Bool = false) -> some View {
         HStack(spacing: 10) {
-            chip("arrow.trianglehead.2.clockwise", "Repeat", text: repeatText, tone: form.repeats == .never ? nil : tone, value: form.repeats.short ?? "Never") { toggle(.repeats) }
-            chip("timer", "Length", text: form.minutes.map(Todo.length), tone: form.minutes == nil ? nil : tone, value: form.minutes.map(Todo.length) ?? "Not set") { toggle(.length) }
-            chip(form.priority == nil ? "flag" : "flag.fill", "Priority", text: form.priority?.name, tone: form.priority == nil ? nil : tone, value: form.priority?.name ?? "None") {
+            chip("arrow.trianglehead.2.clockwise", "Repeat", text: repeats ? form.repeats.short : nil, tone: form.repeats == .never ? nil : tone, value: form.repeats.short ?? "Never") { toggle(.repeats) }
+            chip("timer", "Length", text: length ? form.minutes.map(Todo.length) : nil, tone: form.minutes == nil ? nil : tone, value: form.minutes.map(Todo.length) ?? "Not set") { toggle(.length) }
+            chip(form.priority == nil ? "flag" : "flag.fill", "Priority", text: priority ? form.priority?.name : nil, tone: form.priority == nil ? nil : tone, value: form.priority?.name ?? "None") {
                 edit { form.priority = next(after: form.priority) }
             }
         }
@@ -295,7 +297,7 @@ struct TodoActions: View {
                 Image(systemName: symbol)
                 if let text { Text(text) }
             }
-            .pill(tone.map { $0.faint.mix(with: .black, by: 0.35) } ?? Color.hint, fill: tone?.fill ?? Color.chipFill)
+            .pill(tone?.label ?? Color.hint, fill: tone?.fill ?? Color.chipFill)
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(name)

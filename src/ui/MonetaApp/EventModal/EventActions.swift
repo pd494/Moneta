@@ -29,7 +29,10 @@ struct EventActions: View {
             }
             Spacer(minLength: 0)
             busy
-            privacy
+            ViewThatFits(in: .horizontal) {
+                privacy(named: true)
+                privacy(named: false)
+            }
         }
         .allowsHitTesting(owned)
         .opacity(deleting ? 0 : 1)
@@ -51,10 +54,10 @@ struct EventActions: View {
         HStack(spacing: 10) {
             let alerts = form.reminders.count
             chip(.alerts, alerts == 0 ? "bell" : "bell.fill", "Alerts", on: alerts > 0, badged: true, value: alerts == 0 ? "None" : form.alertText) {
-                Text("\(alerts)").font(.allo(10, weight: 700, digits: true))
+                Text("\(alerts)").font(.text(10, weight: 700, digits: true))
             }
             chip(.repeats, "arrow.trianglehead.2.clockwise", "Repeat", text: repeatText, on: form.repeats != .never, badged: repeatText == nil, value: form.repeats.short ?? "Never") {
-                Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy))
+                Image(systemName: "checkmark").font(.symbol(8, weight: .heavy))
             }
         }
     }
@@ -65,14 +68,14 @@ struct EventActions: View {
                 Image(systemName: symbol)
                 if let text { Text(text) }
             }
-            .pill(on ? tone.faint.mix(with: .black, by: 0.35) : Color.hint, fill: on ? tone.fill : Color.chipFill)
+            .pill(on ? tone.label : Color.hint, fill: on ? tone.fill : Color.chipFill)
             .overlay(alignment: .topTrailing) {
                 if on, badged {
                     badge()
                         .foregroundStyle(tone.ink)
                         .frame(width: 16, height: 16)
                         .background(tone.block, in: .circle)
-                        .overlay { Circle().stroke(.white, lineWidth: 1.5) }
+                        .overlay { Circle().stroke(Color.card, lineWidth: 1.5) }
                         .offset(x: 3, y: -3)
                         .transition(.scale.combined(with: .opacity))
                 }
@@ -95,7 +98,7 @@ struct EventActions: View {
 
     static func hides(_ visibility: Event.Visibility) -> Bool { visibility == .private || visibility == .confidential }
 
-    private var privacy: some View {
+    private func privacy(named: Bool) -> some View {
         let hidden = Self.hides(form.visibility)
         let other: Event.Visibility = hidden ? .public : .private
         return Button {
@@ -103,11 +106,11 @@ struct EventActions: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: hidden ? "lock.fill" : "lock.open.fill")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.symbol(12, weight: .bold))
                     .contentTransition(.symbolEffect(.replace))
-                Text(hidden ? "Private" : "Public").contentTransition(.opacity)
+                if named { Text(hidden ? "Private" : "Public").contentTransition(.opacity) }
             }
-            .pill(hidden ? Color.violet : Color.open, fill: Color.chipFill)
+            .pill(hidden ? Color.violetInk : Color.open, fill: Color.chipFill)
         }
         .buttonStyle(PressStyle())
         .sensoryFeedback(.selection, trigger: hidden)

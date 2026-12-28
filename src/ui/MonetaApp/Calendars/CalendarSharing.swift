@@ -44,7 +44,7 @@ struct CalendarSharing: View {
                     Caption("No email is sent, so tell them yourself.")
                     ForEach(people, content: row)
                 } else if calendarStore.unreachable.contains(calendar.id) {
-                    Button { Task { await calendarStore.loadSharing(of: calendar.id) } } label: {
+                    Button { Task { await calendarStore.loadSharing(of: calendar) } } label: {
                         Line(symbol: "arrow.clockwise") { RowText("Couldn't load this. Try again") }.contentShape(.rect)
                     }
                     .buttonStyle(PressStyle())
@@ -75,11 +75,11 @@ struct CalendarSharing: View {
     private var typed: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
 
     @ViewBuilder private func matches(_ people: [AclRule]) -> some View {
-        let taken = Set((people.map(\.scope.value) + [calendarStore.me]).map { $0?.lowercased() ?? "" })
+        let taken = Set((people.map(\.scope.value) + [calendarStore.me(on: calendar)]).map { $0?.lowercased() ?? "" })
         let known = GuestSearch.matches(typed, without: taken, limit: Self.limit)
         if EventForm.Guest.isEmail(typed), !taken.contains(typed), !known.contains(where: { $0.email == typed }) {
             OptionRow(title: "Add \(typed)") {
-                Image(systemName: "plus.circle.fill").font(.system(size: 20)).foregroundStyle(Color.soft)
+                Image(systemName: "plus.circle.fill").font(.symbol(20, weight: .regular)).foregroundStyle(Color.soft)
             } action: { add(typed) }
         }
         ForEach(known, id: \.email) { guest in
@@ -91,14 +91,14 @@ struct CalendarSharing: View {
         let open = rule.scope.type == .default || rule.scope.type == .domain
         return HStack(spacing: 10) {
             if open {
-                Image(systemName: "globe").font(.system(size: 16, weight: .bold)).foregroundStyle(Color.soft).frame(width: 28, height: 28)
+                Image(systemName: "globe").font(.symbol(16, weight: .bold)).foregroundStyle(Color.soft).frame(width: 28, height: 28)
             } else {
                 Face(guest: rule.guest, size: 28)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(rule.name).font(.rowValue).foregroundStyle(Color.cardInk)
                 if let email = rule.scope.value, !open, rule.name != email {
-                    Text(email).font(.allo(13, weight: 400)).foregroundStyle(Color.muted)
+                    Text(email).font(.text(13, weight: 400)).foregroundStyle(Color.muted)
                 }
             }
             .lineLimit(1)
@@ -118,7 +118,7 @@ struct CalendarSharing: View {
     }
 
     private func submit() {
-        if EventForm.Guest.isEmail(typed), typed != calendarStore.me?.lowercased() { add(typed) }
+        if EventForm.Guest.isEmail(typed), typed != calendarStore.me(on: calendar)?.lowercased() { add(typed) }
         Task { typing = true }
     }
 
@@ -135,20 +135,19 @@ private struct RoleMenu: View {
     let pick: (Role) -> Void
 
     var body: some View {
-        Menu {
-            Picker("Access", selection: Binding { role } set: { if $0 != role { pick($0) } }) {
-                ForEach(choices, id: \.self) { Text($0.title) }
-            }
-            if let remove {
-                Button("Remove", systemImage: "trash", role: .destructive, action: remove)
-            }
-        } label: {
+        PopupMenu(groups: { groups }) {
             HStack(spacing: 4) {
                 Text(role.title)
-                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+                Image(systemName: "chevron.down").font(.symbol(10, weight: .bold))
             }
             .pill(Color.chipInk, fill: Color.chipFill)
         }
         .hotReload()
+    }
+
+    private var groups: [[PopupChoice]] {
+        let roles = choices.map { choice in PopupChoice(title: choice.title, on: choice == role) { if choice != role { pick(choice) } } }
+        guard let remove else { return [roles] }
+        return [roles, [PopupChoice(title: "Remove", symbol: "trash", destructive: true, run: remove)]]
     }
 }

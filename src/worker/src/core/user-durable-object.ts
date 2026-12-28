@@ -18,6 +18,7 @@ import type { Env } from "./worker";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SESSION_IDLE_MS = 90 * DAY_MS;
 const POLICY_VIOLATION = 1008;
+const PROVIDER_PATIENCE_MS = 5000;
 
 export class UserDO extends DurableObject<Env> {
   declare readonly env: Env;
@@ -41,6 +42,8 @@ export class UserDO extends DurableObject<Env> {
     },
     pushDevice: (payload) => this.push.deliver(payload),
   });
+
+  private deletion: Promise<void> | undefined;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -81,7 +84,8 @@ export class UserDO extends DurableObject<Env> {
     return { session: `mt_${formatTicket(this.userKey(), secret)}` };
   }
 
-  async holdGrant(grant: Grant): Promise<{ id: AccountId; code: string }> {
+  async holdGrant(grant: Grant): Promise<{ id: AccountId; code: string } | null> {
+    if (!this.registered()) return null;
     const secret = randomSecret();
     const id = await this.vault.hold(grant, await sha256(secret));
     return { id, code: formatTicket(this.userKey(), secret) };
@@ -130,6 +134,34 @@ export class UserDO extends DurableObject<Env> {
     }
   }
 
+  async stopWatching(accountId: AccountId): Promise<boolean> {
+    return (await this.channels.stopAll(accountId)) && (await this.subscriptions.stopAll(accountId));
+  }
+
+  deleteUser(): Promise<void> {
+    this.deletion ??= this.eraseUser().catch((error: unknown) => {
+      this.deletion = undefined;
+      throw error;
+    });
+    return this.deletion;
+  }
+
+  private async eraseUser(): Promise<void> {
+    await this.bestEffort(Promise.all(this.vault.list().map(({ id }) => this.stopWatching(id))));
+    await this.bestEffort(this.vault.revokeAll());
+    this.endSessions();
+    await this.storage.deleteAll();
+  }
+
+  abandonWork(): void {
+    if (!this.registered()) this.ctx.abort("the user was deleted", { retryAlarm: false });
+  }
+
+  private async bestEffort(work: Promise<unknown>): Promise<void> {
+    const failed = (error: unknown) => logError("leaving the providers failed", {}, error);
+    await Promise.race([work.catch(failed), scheduler.wait(PROVIDER_PATIENCE_MS)]);
+  }
+
   private registered(): boolean {
     return this.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user'").toArray().length > 0;
   }
@@ -139,6 +171,7 @@ export class UserDO extends DurableObject<Env> {
       for (const statement of SCHEMA) this.storage.sql.exec(statement);
       this.db.insert(user).values({ id: SINGLE_USER_ID, userKey, identity, createdAt: Date.now() }).onConflictDoNothing().run();
     });
+    this.deletion = undefined;
     await this.jobs.schedule("dailyCleanup", "", Date.now() + DAY_MS, {});
   }
 

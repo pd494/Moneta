@@ -55,6 +55,7 @@ func aZoneIsNamedByItsCity(identifier: String, city: String, country: String?) t
 private func standup(_ zone: TimeZone = newYork, calendars: inout LoadedCalendars) throws -> [Event] {
     var event = try decode(Event.self, #"{"id":"s","start":\#(timed("2027-03-08 09:00", zone)),"end":\#(timed("2027-03-08 09:30", zone)),"recurrence":["RRULE:FREQ=WEEKLY;BYDAY=MO"]}"#)
     event.calendar = "work"
+    calendars.add(.calendars([try decode(CalendarListEntry.self, #"{"id":"work","summary":"Work"}"#)]))
     calendars.add(.events([event], calendar: "work"))
     let occurrences = Occurrences([event], zone: newYork)
     return occurrences.occurrences(in: DateInterval(start: at("2027-03-01", newYork), end: at("2027-04-30", newYork))).map(occurrences.event)

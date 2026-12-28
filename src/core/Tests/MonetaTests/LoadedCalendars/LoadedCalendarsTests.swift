@@ -85,6 +85,61 @@ func anAllDayEventStaysOnItsDateInEveryZone(_ identifier: String) throws {
     #expect(calendar.dateComponents([.day], from: start, to: newYear.end.instant(in: zone)).day == 1)
 }
 
+private func twoAccounts(one: [String], two: [String], role: String = "owner") throws -> LoadedCalendars {
+    let mine = try decode(CalendarListEntry.self, #"{"id":"mine","summary":"Mine","accessRole":"owner"}"#)
+    let job = try decode(CalendarListEntry.self, #"{"id":"job","summary":"Job","accessRole":"\#(role)"}"#)
+    var loaded = LoadedCalendars()
+    loaded.add(.accounts(["one", "two"]))
+    for (calendar, account, items) in [(job, "two", two), (mine, "one", one)] {
+        loaded.add(.calendars([calendar], account: account))
+        loaded.add(.events(try items.map { try item($0, in: calendar.owned(by: account)) }, calendar: calendar.id, account: account))
+    }
+    return loaded
+}
+
+private func copy(_ id: String, _ extra: String = "") -> String {
+    #"{"id":"\#(id)","iCalUID":"shared","start":\#(timed("2027-01-04 09:00")),"end":\#(timed("2027-01-04 09:30"))\#(extra)}"#
+}
+
+private let guest = #","attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"}]"#
+
+@Test func anEventOnTwoAccountsShowsOnceOnTheOneYouCanChange() throws {
+    let loaded = try twoAccounts(one: [copy("invite", guest)], two: [copy("own")])
+    #expect(loaded.calendars.map(\.id) == ["mine", "job"])
+    #expect(loaded.events(shownIn: ["mine", "job"]).map(\.id) == ["own"])
+    #expect(loaded.events(shownIn: ["mine"]).map(\.id) == ["invite"])
+    #expect(try twoAccounts(one: [copy("invite", guest)], two: [copy("own")], role: "reader").events(shownIn: ["mine", "job"]).map(\.id) == ["invite"])
+}
+
+@Test func aDeclinedCopyGivesWayToTheOneYouAccepted() throws {
+    let declined = guest.replacing("accepted", with: "declined")
+    #expect(try twoAccounts(one: [copy("no", declined)], two: [copy("yes", guest)]).events(shownIn: ["mine", "job"]).map(\.id) == ["yes"])
+}
+
+@Test func aSeriesOnOneAccountReplacesItsSingleOccurrencesOnTheOther() throws {
+    let slot = #","recurringEventId":"s","originalStartTime":\#(timed("2027-01-04 09:00"))"#
+    let loaded = try twoAccounts(one: [copy("s_1", slot)], two: [copy("s", #","recurrence":["RRULE:FREQ=DAILY"]"#), copy("s_2", slot)])
+    #expect(Set(loaded.events(shownIn: ["mine", "job"]).map(\.id)) == ["s", "s_2"])
+}
+
+@Test func aCalendarOnTwoAccountsShowsTheOneWithMoreAccess() throws {
+    let reader = try decode(CalendarListEntry.self, #"{"id":"team","summary":"Team","accessRole":"reader"}"#)
+    let writer = try decode(CalendarListEntry.self, #"{"id":"team","summary":"Team","accessRole":"writer"}"#)
+    var loaded = LoadedCalendars()
+    for (calendar, account) in [(reader, "one"), (writer, "two")] {
+        loaded.add(.calendars([calendar], account: account))
+        loaded.add(.events([try named(account, in: calendar)], calendar: "team", account: account))
+    }
+    #expect(loaded.calendars.map(\.account) == ["two"])
+    #expect(loaded.events.map(\.id) == ["two"])
+    loaded.add(.unavailable(account: "two"))
+    #expect(loaded.events.map(\.id) == ["one"])
+    loaded.add(.calendars([writer], account: "two"))
+    #expect(loaded.events.map(\.id) == ["two"])
+    loaded.add(.accounts(["one"]))
+    #expect(loaded.events.map(\.id) == ["one"])
+}
+
 @Test func aNewCalendarColorReachesItsEventsButNotTheirOwnColors() throws {
     var loaded = LoadedCalendars()
     loaded.add(.calendars([work, home]))

@@ -49,8 +49,8 @@ struct Agenda: View {
 
     private func more(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
-            .font(.allo(13, weight: 600))
-            .foregroundStyle(Color.violet)
+            .font(.text(13, weight: 600))
+            .foregroundStyle(Color.violetInk)
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(.rect)
             .buttonStyle(PressStyle())
@@ -109,7 +109,7 @@ private struct AgendaDay: View {
         VStack(alignment: .leading, spacing: 0) {
             if opensMonth {
                 Text(day.formatted(.dateTime.month(.wide).year()))
-                    .font(.allo(17, weight: 700))
+                    .font(.text(17, weight: 700))
                     .foregroundStyle(Color.cardInk)
                     .padding(.top, 20)
                     .padding(.bottom, 6)
@@ -152,10 +152,10 @@ private struct AgendaDay: View {
 
     private func heading(_ today: Bool) -> some View {
         HStack(spacing: 6) {
-            Text(today ? "Today" : day.formatted(.dateTime.weekday(.wide))).foregroundStyle(today ? Color.violet : Color.cardInk)
+            Text(today ? "Today" : day.formatted(.dateTime.weekday(.wide))).foregroundStyle(today ? Color.violetInk : Color.cardInk)
             Text(day.formatted(.dateTime.month(.abbreviated).day())).foregroundStyle(Color.muted)
         }
-        .font(.allo(15, weight: 700))
+        .font(.text(15, weight: 700))
         .padding(.top, 12)
         .padding(.bottom, 4)
         .accessibilityElement(children: .combine)
@@ -178,15 +178,15 @@ private struct AgendaRow: View {
                     Text(EventForm.clock(event.end)).foregroundStyle(Color.muted)
                 }
             }
-            .font(.allo(12.5, weight: 600, digits: true))
+            .font(.text(12.5, weight: 600, digits: true))
             .lineLimit(1)
-            .frame(width: Self.clock, alignment: .trailing)
+            .frame(width: Self.clock * textSize.scale, alignment: .trailing)
             Capsule()
                 .fill(event.answer == .needsAction ? .clear : event.tone.faint)
                 .strokeBorder(event.tone.faint, lineWidth: 1)
                 .frame(width: 4)
             VStack(alignment: .leading, spacing: 2) {
-                Text(event.label).font(.allo(15, weight: 600)).foregroundStyle(Color.cardInk).strikethrough(event.declined).lineLimit(2)
+                Text(event.label).font(.text(15, weight: 600)).foregroundStyle(Color.cardInk).strikethrough(event.declined).lineLimit(2)
                 AgendaDetail(event: event, time: event.inAllDayRow && !event.allDay ? event.when : nil).foregroundStyle(Color.muted)
             }
             .multilineTextAlignment(.leading)
@@ -208,7 +208,7 @@ private struct AgendaDetail: View {
     var body: some View {
         let parts = [time, eventStore.event(event)?.placeName].compactMap(\.self)
         Group {
-            if !parts.isEmpty { Text(parts.joined(separator: " \u{00B7} ")).font(.allo(12.5, weight: 500, digits: true)).lineLimit(1) }
+            if !parts.isEmpty { Text(parts.joined(separator: " \u{00B7} ")).font(.text(12.5, weight: 500, digits: true)).lineLimit(1) }
         }
         .hotReload()
     }

@@ -1,7 +1,11 @@
 import Foundation
 
-public enum Role: String, Codable, Sendable {
+public enum Role: String, Codable, Sendable, CaseIterable, Comparable {
     case none, freeBusyReader, reader, writer, owner
+
+    public static func < (one: Role, other: Role) -> Bool {
+        allCases.firstIndex(of: one)! < allCases.firstIndex(of: other)!
+    }
 }
 
 public struct Reminder: Codable, Hashable, Sendable {

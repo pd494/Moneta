@@ -33,8 +33,6 @@ struct EventEditor: View {
     @State private var guestQuery = ""
     @State private var placeQuery = ""
     @State private var titleHint = "New event"
-    @State private var confirmingDelete = false
-    @State private var confirmingCreate = false
     @State private var shown = false
     @State private var finished = false
     @State private var drag = CGSize.zero
@@ -113,13 +111,6 @@ struct EventEditor: View {
     var body: some View {
         watched
             .sensoryFeedback(.selection, trigger: open)
-            .confirmationDialog("Create this event?", isPresented: $confirmingCreate, titleVisibility: .visible) {
-                Button("Create") { finish() }
-                Button("Discard", role: .destructive) { close(save: false) }
-            }
-            .confirmationDialog("Delete event?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                Button("Delete Event", role: .destructive, action: delete)
-            }
             .hotReload()
     }
 
@@ -147,6 +138,7 @@ struct EventEditor: View {
         .task(id: guestSearch) { await guestTimes.load(guestSearch) }
         .onChange(of: reopened) { _, again in if again { reopen() } }
         .onChange(of: eventAlerts.tapped) { _, tapped in if tapped != nil { leave() } }
+        .onOpenURL { if WidgetLink($0) != nil { leave() } }
         .onChange(of: form.title) { _, title in if typed.offer?.hasDetails != true { eventStore.sketch?.title = title } }
         .onChange(of: firstDay) { old, new in form.follow(from: old, to: new, initial: initial) }
         .onChange(of: times.wrappedValue.allDay) { _, allDay in if opened.new { form.follow(allDay: allDay) } }
@@ -183,7 +175,7 @@ struct EventEditor: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
-        .background(.white, in: shape)
+        .background(Color.card, in: shape)
         .clipShape(shape)
         .shadow(color: .black.opacity(0.18), radius: 22, y: 14)
         .frame(height: height)
@@ -232,8 +224,10 @@ struct EventEditor: View {
                     }
                 }
                 if owned || !invited {
-                    EventActions(form: $form, owned: owned, new: opened.new, usual: initial.visibility, tone: tone, toggle: toggle, edit: edit, delete: delete) { confirmingDelete = true }
-                        .padding(.horizontal, 12)
+                    EventActions(form: $form, owned: owned, new: opened.new, usual: initial.visibility, tone: tone, toggle: toggle, edit: edit, delete: delete) {
+                        popups.ask(PopupQuestion(title: "Delete this event?", choices: [PopupChoice(title: "Delete", destructive: true, run: delete)]))
+                    }
+                    .padding(.horizontal, 12)
                 }
             }
             .padding(.bottom, footer)
@@ -270,7 +264,7 @@ struct EventEditor: View {
             Circle().fill(accent).frame(width: 12, height: 12).frame(width: 22)
             Group {
                 if editable {
-                    TextField("", text: $form.title, prompt: Text(titleHint).font(.allo(Self.titleSize, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
+                    TextField("", text: $form.title, prompt: Text(titleHint).font(.text(Self.titleSize, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
                         .fixedSize(horizontal: false, vertical: true)
                         .focused($focus, equals: .title)
                         .lineLimit(1...(keyboard > 0 ? 4 : 8))
@@ -279,10 +273,10 @@ struct EventEditor: View {
                         .tints(opened.new ? typed.offer?.understood(from: times.wrappedValue.start) : nil, in: $form.title, color: accent.opacity(0.16), plain: $typed.plain)
                         .onReturn(in: $form.title) { _ in if !useSentence() { focus = nil } }
                 } else {
-                    CopyText(text: form.title.isEmpty ? "(No title)" : form.title, font: .allo(Self.titleSize, weight: 600), accent: accent, struck: opened.event.declined)
+                    CopyText(text: form.title.isEmpty ? "(No title)" : form.title, font: .text(Self.titleSize, weight: 600), accent: accent, struck: opened.event.declined)
                 }
             }
-            .font(.allo(Self.titleSize, weight: 600))
+            .font(.text(Self.titleSize, weight: 600))
             .foregroundStyle(Color.cardInk)
             .tint(accent)
             .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
@@ -425,7 +419,12 @@ struct EventEditor: View {
             return close(save: true)
         }
         let form = finishedForm
-        if !form.guests.isEmpty { return confirmingCreate = true }
+        guard form.guests.isEmpty else {
+            return popups.ask(PopupQuestion(title: "Create this event?", choices: [
+                PopupChoice(title: "Create") { close(save: true) },
+                PopupChoice(title: "Discard", destructive: true) { close(save: false) },
+            ], cancel: "Keep editing"))
+        }
         close(save: !form.title.trimmingCharacters(in: .whitespaces).isEmpty)
     }
 

@@ -11,8 +11,8 @@ struct MonthView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(Array("MTWTFSS".enumerated()), id: \.offset) { letter in
-                    Text(String(letter.element))
+                ForEach(eventStore.weekStart.week, id: \.self) { day in
+                    Text(day.letter)
                         .foregroundStyle(Color.muted)
                         .frame(maxWidth: .infinity)
                 }
@@ -145,7 +145,6 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         showsVerticalScrollIndicator = false
         decelerationRate = .fast
         contentInsetAdjustmentBehavior = .never
-        overrideUserInterfaceStyle = .light
         addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched)))
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
@@ -288,7 +287,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         })
         list.sizingOptions = .preferredContentSize
         list.modalPresentationStyle = .popover
-        list.overrideUserInterfaceStyle = .light
+        list.overrideUserInterfaceStyle = traitCollection.userInterfaceStyle
         list.popoverPresentationController?.sourceView = more
         list.popoverPresentationController?.sourceRect = more.bounds
         list.popoverPresentationController?.delegate = self

@@ -9,7 +9,6 @@ struct CalendarsSheet: View {
             .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
-            .environment(\.colorScheme, .light)
             .hotReload()
     }
 
@@ -57,7 +56,7 @@ struct SectionTitle: View {
 
     var body: some View {
         Text(text)
-            .font(.allo(13, weight: 600))
+            .font(.text(13, weight: 600))
             .foregroundStyle(Color.muted)
             .accessibilityAddTraits(.isHeader)
             .hotReload()
@@ -75,7 +74,7 @@ private struct CalendarLine: View {
                 .accessibilityAddTraits(shown ? .isSelected : [])
             NavigationLink { CalendarDetails(calendar) } label: {
                 Image(systemName: "info.circle")
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.symbol(18, weight: .medium))
                     .foregroundStyle(Color.soft)
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)
@@ -138,7 +137,7 @@ struct Caption: View {
 
     var body: some View {
         Text(text)
-            .font(.allo(13, weight: 400))
+            .font(.text(13, weight: 400))
             .foregroundStyle(Color.muted)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -152,12 +151,15 @@ extension View {
     func calendarPage(_ title: String) -> some View {
         scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
-            .background(.white)
+            .background(Color.canvas)
+            .background { SwipeBack() }
+            .toolbarBackground(Color.canvas, for: .navigationBar)
+            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text(title).font(.allo(17, weight: 600)).foregroundStyle(Color.cardInk)
+                    Text(title).font(.text(17, weight: 600)).foregroundStyle(Color.cardInk).lineLimit(1).truncationMode(.middle)
                 }
             }
     }

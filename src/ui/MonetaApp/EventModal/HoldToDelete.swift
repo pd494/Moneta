@@ -12,8 +12,8 @@ struct HoldToDelete: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "trash").font(.system(size: 14, weight: .bold))
-            if wide { Text("Hold to \(verb)").font(.allo(14, weight: 600)).fixedSize().transition(.opacity) }
+            Image(systemName: "trash").font(.symbol(14, weight: .bold))
+            if wide { Text("Hold to \(verb)").font(.text(14, weight: 600)).fixedSize().transition(.opacity) }
         }
         .foregroundStyle(Color.nowLine)
         .frame(maxWidth: wide ? .infinity : 36, minHeight: 34, maxHeight: 34)

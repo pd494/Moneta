@@ -15,7 +15,6 @@ struct TodoEditor: View {
     @State private var customRepeat = false
     @State private var nextStep = TodoForm.Step(title: "")
     @State private var titleHint = "To-do"
-    @State private var confirmingDelete = false
     @State private var closing = false
     @State private var pageBelow = false
     @State private var pageHeight: CGFloat = 0
@@ -62,15 +61,15 @@ struct TodoEditor: View {
         } rows: {
             rows
         } actions: {
-            TodoActions(form: $form, tone: tone, toggle: toggle, edit: edit, delete: delete) { confirmingDelete = true }
+            TodoActions(form: $form, tone: tone, toggle: toggle, edit: edit, delete: delete) {
+                popups.ask(PopupQuestion(title: "Delete this to-do?", choices: [PopupChoice(title: "Delete", destructive: true, run: delete)]))
+            }
         } page: { footer in
             SlidingPage(title: pageTitle, footer: footer, moreBelow: $pageBelow, height: $pageHeight, back: back) { choices }
         }
         .onChange(of: form.repeats) { form.startRepeating() }
+        .onOpenURL { if WidgetLink($0) != nil { close(save: true) } }
         .sensoryFeedback(.selection, trigger: open)
-        .confirmationDialog("Delete to-do?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete To-do", role: .destructive, action: delete)
-        }
         .hotReload()
     }
 
@@ -88,25 +87,25 @@ struct TodoEditor: View {
             Checkbox(done: done) { todoStore.toggle(current) }
                 .scaleEffect(22 / Grid.mark)
                 .frame(width: 22, height: 22)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + Self.titleSize * 0.35 }
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + Self.titleSize * 0.35 * textSize.scale }
                 .accessibilityElement()
                 .accessibilityLabel(done ? "Mark as not done" : "Mark as done")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { todoStore.toggle(current) }
             Group {
                 if editing {
-                    TextField("", text: $form.title, prompt: Text(titleHint).font(.allo(Self.titleSize, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
+                    TextField("", text: $form.title, prompt: Text(titleHint).font(.text(Self.titleSize, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
                         .lineLimit(1...(focus == nil ? 8 : 4))
                         .fixedSize(horizontal: false, vertical: true)
                         .focused($focus, equals: .title)
                         .submitLabel(.done)
                         .onReturn(in: $form.title) { _ in focus = nil }
                 } else {
-                    CopyText(text: form.title, font: .allo(Self.titleSize, weight: 600), accent: accent, struck: done)
-                        .alignmentGuide(.firstTextBaseline) { _ in UIFont.allo(Self.titleSize, weight: 600).ascender }
+                    CopyText(text: form.title, font: .text(Self.titleSize, weight: 600), accent: accent, struck: done)
+                        .alignmentGuide(.firstTextBaseline) { _ in UIFont.text(Self.titleSize, weight: 600).ascender }
                 }
             }
-            .font(.allo(Self.titleSize, weight: 600))
+            .font(.text(Self.titleSize, weight: 600))
             .foregroundStyle(Color.cardInk)
             .tint(accent)
             .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
