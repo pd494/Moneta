@@ -12,16 +12,14 @@ on:
 permissions:
   contents: read
 
-env:
-  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-
 jobs:
   e2e:
     runs-on: xcode-27
     concurrency:
       group: staging
-      cancel-in-progress: false
+      queue: max
     env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: 75646cd038d25b1b0e4b4545e4c09ef1
       MONETA_BACKEND: https://moneta-staging.prasanthdendukuri.workers.dev
@@ -43,12 +41,13 @@ jobs:
         env:
           MONETA_SESSION: ${{ secrets.MONETA_SESSION }}
       - run: swift test --no-parallel --filter MonetaEndToEndTests
+        timeout-minutes: 120
         working-directory: src/core
         env:
           MONETA_SESSION_FILE: ${{ runner.temp }}/moneta-session
 
-  # GitHub cancels a job that waits too long for a Mac. That is not a result,
-  # so a new run on the newest commit takes its place.
+  # GitHub cancels a job that waits too long for a Mac. It ran no steps, so it is
+  # not a result, and a new run takes its place.
   again:
     needs: e2e
     if: ${{ !cancelled() && needs.e2e.result == 'cancelled' }}
@@ -56,7 +55,11 @@ jobs:
     permissions:
       actions: write
     steps:
-      - run: gh workflow run e2e.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f replaces="$GITHUB_RUN_ID"
+      - run: |
+          steps=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.name == "e2e") | .steps | length')
+          if [[ $steps == 0 ]]; then
+            gh workflow run e2e.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f replaces="$GITHUB_RUN_ID"
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
 
