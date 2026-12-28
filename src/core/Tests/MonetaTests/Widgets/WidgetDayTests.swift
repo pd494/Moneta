@@ -56,6 +56,13 @@ private func day(_ date: Date, _ events: [WidgetSnapshot.Event] = [], todos: [Wi
     #expect(day(at(29, 1), party).headline == nil)
 }
 
+@Test func anEventJustAfterMidnightGetsItsHeadStart() {
+    let flight = [event("dinner", at(28, 23), at(29)), event("flight", at(29, 0, 5), at(29, 3))]
+    #expect(day(at(28, 23, 50), flight).headline?.id == "dinner")
+    #expect(day(at(28, 23, 55), flight).headline?.id == "flight")
+    #expect(day(at(28, 23, 55), flight.suffix(1)).headline?.id == "flight")
+}
+
 @Test func theAgendaKeepsRoomForTimedEvents() {
     let days = ["a", "b", "c"].map { event($0, at(28), at(29), allDay: true) }
     let timed = (9...12).map { event("\($0)", at(28, $0), at(28, $0 + 1)) }

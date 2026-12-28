@@ -3,6 +3,7 @@ import Foundation
 public struct WidgetDay: Sendable {
     public let date: Date
     public let knowsEvents: Bool
+    public let knowsTodos: Bool
     public let allDay: [WidgetSnapshot.Event]
     public let timed: [WidgetSnapshot.Event]
     public let headline: WidgetSnapshot.Event?
@@ -27,9 +28,10 @@ extension WidgetSnapshot {
 
     public func day(at date: Date, in calendar: Calendar) -> WidgetDay {
         let today = calendar.dateInterval(of: .day, for: date)!
-        let events = events.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
-        let allDay = events.filter { $0.allDay && $0.start < today.end && $0.end > today.start }
-        let timed = events.filter { !$0.allDay && $0.start < today.end && $0.end > date }
+        let ordered = events.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+        let allDay = ordered.filter { $0.allDay && $0.start < today.end && $0.end > today.start }
+        let horizon = max(today.end, date + Self.headStart + 1)
+        let timed = ordered.filter { !$0.allDay && $0.start < horizon && $0.end > date }
         let running = timed.last { $0.start <= date }
         let coming = timed.first { $0.start > date }
         let soon = coming.map { $0.start.timeIntervalSince(date) <= Self.headStart } ?? false
@@ -42,11 +44,12 @@ extension WidgetSnapshot {
         return WidgetDay(
             date: date,
             knowsEvents: date < eventsEnd,
+            knowsTodos: knowsTodos,
             allDay: allDay,
             timed: timed,
             headline: headline ?? allDay.first,
             then: timed.first { $0.start > date && $0 != headline },
-            tomorrow: events.first { !$0.allDay && calendar.isDate($0.start, inSameDayAs: today.end) },
+            tomorrow: ordered.first { !$0.allDay && calendar.isDate($0.start, inSameDayAs: today.end) },
             todos: open.filter { $0.time != nil }.sorted { $0.time! < $1.time! } + open.filter { $0.time == nil },
             finishedTodos: open.isEmpty && lastDone.map { $0 >= today.start } == true)
     }

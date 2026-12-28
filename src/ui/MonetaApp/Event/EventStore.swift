@@ -8,6 +8,7 @@ import os
     private static let shownKey = "shownCalendars"
     private static let homeKey = "defaultCalendar"
     private static let weekStartKey = "weekStart"
+    private static let undoTime = Duration.seconds(6)
     private static let log = Logger(subsystem: "app.moneta.ios", category: "events")
 
     struct Drawn: Sendable {
@@ -22,6 +23,7 @@ import os
         var event: Event
         let times: Sketch
         var new = false
+        var copied: Event?
         var reveals = false
 
         var id: String { event.id }
@@ -37,7 +39,7 @@ import os
     }
 
     enum Action {
-        case edit(EventEdit), delete, respond(Event.Response)
+        case edit(EventEdit), delete, respond(Event.Response, comment: String?)
     }
 
     struct Question {
@@ -48,6 +50,14 @@ import os
         let scopes: [Scope]
     }
 
+    struct GuestQuestion {
+        let event: Event
+        let action: Action
+        let scope: Scope
+        let news: GuestNews
+        let done: (Int?) -> Void
+    }
+
     private(set) var loaded = LoadedCalendars()
     @ObservationIgnored private var synced = LoadedCalendars()
     private(set) var shown = UserDefaults.standard.dictionary(forKey: shownKey) as? [String: Bool] ?? [:]
@@ -56,7 +66,9 @@ import os
     private(set) var drawn = Drawn() { didSet { weeks = [:] } }
     var opened: Opened?
     var asking: Question?
+    var askingGuests: GuestQuestion?
     var failure: String?
+    var deleted: Int?
     var lifted: CalendarEvent?
     var sketch: Sketch?
     var sketchFrame: CGRect?
@@ -65,8 +77,18 @@ import os
     private var loading: Task<Void, Never>?
     @ObservationIgnored private var filling: Task<Void, Never>?
     @ObservationIgnored private var refill = false
-    private let writes = CalendarWrites()
+    @ObservationIgnored private lazy var writes = CalendarWrites(Self.fixture == nil ? database : LocalDatabase()) { write in
+        if Self.fixture == nil { try await moneta.events.on(write.account).send(write) }
+    } done: { [unowned self] write, error in
+        if let error {
+            Self.log.error("Saving a change failed: \(error.localizedDescription)")
+            failure = write.call.failure
+            redrawLoaded()
+        }
+        refresh()
+    }
     private let cache = EventCache(database)
+    @ObservationIgnored private var background = UIBackgroundTaskIdentifier.invalid
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var drawing: Task<Void, Never>?
     @ObservationIgnored private var weeks: [Int: (dates: [Date], timed: [[CalendarEvent]], bars: [AllDayRow.Bar])] = [:]
@@ -91,8 +113,7 @@ import os
 
     func events(on day: Date) -> [CalendarEvent] {
         let drawn = drawn
-        var calendar = Calendar.current
-        calendar.timeZone = drawn.zone
+        let calendar = Calendar.current(in: drawn.zone)
         return drawn.occurrences.occurrences(in: calendar.dateInterval(of: .day, for: day)!).map { occurrence in
             var row = drawn.rows[occurrence.item]
             row.occurrence = occurrence
@@ -118,7 +139,10 @@ import os
     }
 
     func open(_ row: CalendarEvent) {
-        guard let event = event(row) else { return }
+        if let event = event(row) { open(event, as: row) }
+    }
+
+    func open(_ event: Event, as row: CalendarEvent) {
         let times = Sketch(start: row.start, end: row.end, allDay: row.allDay, tone: row.tone, title: row.title)
         sketch = times
         opened = Opened(event: event, times: times)
@@ -135,7 +159,7 @@ import os
     }
 
     static func label(_ calendar: CalendarListEntry) -> String {
-        calendar.primary == true && accountStore.google.count < 2 ? "Personal" : calendar.name
+        calendar.primary == true && calendar.name.contains("@") && accountStore.google.count < 2 ? "Personal" : calendar.name
     }
 
     func calendar(of event: Event) -> CalendarListEntry? {
@@ -148,7 +172,9 @@ import os
     }
 
     var home: CalendarListEntry? {
-        writable.first { $0.id == chosenHome && isShown($0) } ?? writable.first { $0.primary == true && isShown($0) } ?? writable.first(where: isShown) ?? writable.first
+        let shown = writable.filter(isShown)
+        let choices = shown.isEmpty ? writable : shown
+        return choices.first { $0.id == chosenHome } ?? choices.first { $0.primary == true } ?? choices.first
     }
 
     func calendars(of account: Account) -> [CalendarListEntry] {
@@ -179,8 +205,20 @@ import os
         return true
     }
 
-    func draft() -> Bool {
-        guard let sketch, let calendar = home else { return false }
+    func duplicate(_ event: Event, at times: Sketch) {
+        let own = calendar(of: event).flatMap { $0.writable ? $0 : nil } ?? home
+        sketch = times
+        sketch?.tone = Tone(hex: EventForm.hex(event.colorId) ?? own?.backgroundColor)
+        guard draft(in: own) else {
+            (sketch, opened, failure) = (nil, nil, "There's no calendar to add events to.")
+            return
+        }
+        opened?.copied = event
+        opened?.reveals = true
+    }
+
+    func draft(in calendar: CalendarListEntry? = nil) -> Bool {
+        guard let sketch, let calendar = calendar ?? home else { return false }
         var edit = EventEdit()
         edit.id = Self.newID
         edit.title = ""
@@ -237,17 +275,13 @@ import os
     }
 
     private func create(_ edit: EventEdit, in calendar: String) {
-        let events = moneta.events.on(loaded.calendars.first { $0.id == calendar }?.account)
-        let landing = commit(failure: "Couldn't create the event.") { try $0.creating(edit, in: calendar, zone: $1) } call: { [edit] in
-            _ = try await events.create(in: calendar, edit)
-        }
-        land(landing)
+        land(commit(.create(edit, calendar: calendar)) { try $0.creating(edit, in: calendar, zone: $1) })
     }
 
-    func move(_ row: CalendarEvent, to start: Date, _ end: Date, done: @escaping (Int?) -> Void) {
+    func move(_ row: CalendarEvent, to start: Date, _ end: Date, allDay: Bool? = nil, done: @escaping (Int?) -> Void) {
         guard let event = event(row) else { return done(nil) }
         var edit = EventEdit()
-        edit.setTimes(start: start, end: end, allDay: row.allDay, from: (row.start, row.end, row.allDay), zone: drawn.zone)
+        edit.setTimes(start: start, end: end, allDay: allDay ?? row.allDay, from: (row.start, row.end, row.allDay), zone: drawn.zone)
         change(event, edit, done: done)
     }
 
@@ -265,15 +299,15 @@ import os
         calendar(of: event)?.accessRole == .owner && event.invited
     }
 
-    func respond(to event: Event, _ response: Event.Response) {
-        if event.recurringEventId == nil, event.myAnswer == response { return }
+    func respond(to event: Event, _ response: Event.Response, comment: String? = nil, done: @escaping (Int?) -> Void = { _ in }) {
+        if event.recurringEventId == nil, event.myAnswer == response, comment == nil { return }
         let scopes = loaded.scopes(for: event, edit: nil, zone: drawn.zone).filter { $0 != .following }
-        perform(.respond(response), on: event, scopes: scopes) { _ in }
+        perform(.respond(response, comment: comment), on: event, scopes: scopes, done: done)
     }
 
     private func perform(_ action: Action, on event: Event, scopes: [Scope], done: @escaping (Int?) -> Void) {
         if event.recurringEventId == nil {
-            done(save(event, action, scope: .this))
+            confirm(action, on: event, scope: .this, done: done)
         } else {
             asking = Question(event: event, action: action, done: done, scopes: scopes)
         }
@@ -282,33 +316,78 @@ import os
     func answer(_ scope: Scope?) {
         guard let question = asking else { return }
         asking = nil
-        question.done(scope.flatMap { save(question.event, question.action, scope: $0) })
+        guard let scope else { return question.done(nil) }
+        confirm(question.action, on: question.event, scope: scope, done: question.done)
     }
 
-    private func save(_ event: Event, _ action: Action, scope: Scope) -> Int? {
+    private func confirm(_ action: Action, on event: Event, scope: Scope, done: @escaping (Int?) -> Void) {
+        if let news = guestNews(of: action, on: event, scope: scope) {
+            askingGuests = GuestQuestion(event: event, action: action, scope: scope, news: news, done: done)
+        } else {
+            done(save(event, action, scope: scope))
+        }
+    }
+
+    private func guestNews(of action: Action, on event: Event, scope: Scope) -> GuestNews? {
+        switch action {
+        case .edit(let edit): loaded.guestNews(of: event, scope: scope, edit: edit, zone: drawn.zone)
+        case .delete: loaded.guestNews(of: event, scope: scope, edit: nil, zone: drawn.zone)
+        case .respond: nil
+        }
+    }
+
+    func answerGuests(_ notify: Notify?) {
+        guard let question = askingGuests else { return }
+        askingGuests = nil
+        question.done(notify.flatMap { save(question.event, question.action, scope: question.scope, notify: $0) })
+    }
+
+    private func save(_ event: Event, _ action: Action, scope: Scope, notify: Notify = .none) -> Int? {
         guard let calendar = event.calendar else { return nil }
-        let events = moneta.events.on(event.account)
         switch action {
         case .edit(var edit):
             if scope == .following { edit.id = Self.newID }
-            return commit(failure: "Couldn't save the change.") { try $0.editing(event, scope: scope, edit, zone: $1) } call: { [edit] in
-                _ = try await events.edit(event.id, in: calendar, scope: scope, edit)
-            }
+            if notify != .none { edit.notify = notify }
+            return commit(.edit(event.id, calendar: calendar, scope: scope, edit)) { try $0.editing(event, scope: scope, edit, zone: $1) }
         case .delete:
-            return commit(failure: "Couldn't delete the event.") { try $0.deleting(event, scope: scope, zone: $1) } call: {
-                do {
-                    try await events.delete(event.id, in: calendar, scope: scope)
-                } catch where Events.gone(error) {}
-            }
-        case .respond(let response):
-            return commit(failure: "Couldn't send your answer.") { loaded, _ in try loaded.answering(event, scope: scope, response) } call: {
-                try await events.respond(to: event.id, in: calendar, scope: scope, response, notify: .all)
+            writes.releaseHeld()
+            return commit(.delete(event.id, calendar: calendar, scope: scope, notify: notify), heldFor: Self.undoTime) { try $0.deleting(event, scope: scope, zone: $1) }
+        case .respond(let response, let comment):
+            return commit(.respond(event.id, calendar: calendar, scope: scope, response, comment: comment)) { loaded, _ in
+                try loaded.answering(event, scope: scope, response, comment: comment)
             }
         }
     }
 
+    func undoDelete() {
+        guard let id = deleted else { return }
+        deleted = nil
+        if writes.withdraw(id) { redrawLoaded() }
+    }
+
+    func sendHeldWrites() async {
+        deleted = nil
+        await writes.flush()
+    }
+
+    func finishInBackground() {
+        endBackground()
+        background = UIApplication.shared.beginBackgroundTask { self.endBackground() }
+        Task {
+            await sendHeldWrites()
+            endBackground()
+        }
+    }
+
+    private func endBackground() {
+        guard background != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(background)
+        background = .invalid
+    }
+
     private func redrawLoaded() {
         var latest = synced
+        calendarStore.keepChanges(in: &latest)
         for change in writes.changes { latest.apply(change) }
         loaded = latest
         if let event = opened?.event { opened?.event = loaded.latest(event) }
@@ -316,30 +395,26 @@ import os
         draw()
     }
 
+    func update(refreshing: Bool = false, _ change: (inout LoadedCalendars) -> Void = { _ in }) {
+        change(&synced)
+        redrawLoaded()
+        if refreshing || filling != nil { refresh() }
+    }
+
     private func commit(
-        failure message: String,
-        _ planned: (LoadedCalendars, TimeZone) throws -> LoadedCalendars.Change,
-        call: @escaping @Sendable () async throws -> Void
+        _ call: EventWrite.Call, heldFor delay: Duration? = nil, _ planned: (LoadedCalendars, TimeZone) throws -> LoadedCalendars.Change
     ) -> Int? {
         let change: LoadedCalendars.Change
         do {
             change = try planned(loaded, drawn.zone)
         } catch {
             Self.log.error("Planning a change failed: \(error.localizedDescription)")
-            failure = message
+            failure = call.failure
             draw()
             return nil
         }
-        writes.enqueue(change, at: version + 1) {
-            if Self.fixture == nil { try await call() }
-        } complete: { [self] error in
-            if let error {
-                Self.log.error("Saving a change failed: \(error.localizedDescription)")
-                failure = message
-                redrawLoaded()
-            }
-            refresh()
-        }
+        let id = writes.add(EventWrite(call, change: change), heldFor: delay)
+        if delay != nil { deleted = id }
         redrawLoaded()
         return version
     }
@@ -359,7 +434,7 @@ import os
             if synced.calendars.isEmpty { await readCache() }
             guard !Task.isCancelled else { return }
             do {
-                try await updates.watch(moneta.events) { self.refresh() }
+                try await updates.watch(moneta.events, todos: { Task { await todoStore.load() } }) { self.refresh() }
             } catch where Task.isCancelled {
             } catch {
                 Self.log.error("Calendar updates stopped: \(error.localizedDescription)")
@@ -403,6 +478,7 @@ import os
     }
 
     private func refresh() {
+        writes.resume()
         refill = true
         guard filling == nil, Self.fixture == nil else { return }
         let started = session
@@ -414,7 +490,9 @@ import os
                     for try await arrival in moneta.events.everyCalendar(cachedIn: cache) {
                         guard session == started else { return }
                         let changed = synced.add(arrival)
+                        if changed, case .unavailable = arrival { Task { await accountStore.load() } }
                         let confirmed = writes.confirm(sent, by: arrival)
+                        calendarStore.follow(arrival)
                         if changed || confirmed { redrawLoaded() }
                     }
                 } catch {
@@ -450,6 +528,8 @@ import os
         drawn = Drawn()
         opened = nil
         asking = nil
+        askingGuests = nil
+        deleted = nil
         lifted = nil
         sketch = nil
         clearCache()
@@ -485,4 +565,15 @@ import os
     }
 
     private static var newID: String { UUID().uuidString.lowercased().replacing("-", with: "") }
+}
+
+extension EventWrite.Call {
+    fileprivate var failure: String {
+        switch self {
+        case .create: "Couldn't create the event."
+        case .edit: "Couldn't save the change."
+        case .delete: "Couldn't delete the event."
+        case .respond: "Couldn't send your answer."
+        }
+    }
 }

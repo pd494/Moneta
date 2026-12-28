@@ -47,8 +47,8 @@ extension WidgetSnapshot.Event {
     var hours: String {
         if allDay { return "All day" }
         if Calendar.current.isDate(start, inSameDayAs: end), start < end { return (start..<end).formatted(date: .omitted, time: .shortened) }
-        let from = start.formatted(date: .omitted, time: .shortened)
-        return start < end ? "\(from) – \(end.formatted(date: .omitted, time: .shortened))" : from
+        let style = end.timeIntervalSince(start) < 86400 ? Date.FormatStyle.dateTime.hour().minute() : .dateTime.weekday().hour().minute()
+        return start < end ? "\(start.formatted(style)) – \(end.formatted(style))" : start.formatted(style)
     }
 
     var spoken: String { [title, hours, calendar].compactMap(\.self).joined(separator: ", ") }

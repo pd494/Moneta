@@ -406,8 +406,9 @@ func aRuleMatchesTheDatesGoogleShows(rule: String, start: String, on: [String], 
 @Test func boundsAndLocalClockArePartOfMembership() {
     let p = place("2067-03-11 02:30")
     let third = at("2067-03-14 02:30", losAngeles)
-    #expect(onRule("RRULE:FREQ=DAILY;COUNT=3", third, from: p))
-    #expect(!onRule("RRULE:FREQ=DAILY;COUNT=2", third, from: p))
+    #expect(onRule("RRULE:FREQ=DAILY;COUNT=4", third, from: p))
+    #expect(!onRule("RRULE:FREQ=DAILY;COUNT=3", third, from: p))
+    #expect(onRule("RRULE:FREQ=DAILY;COUNT=3", at("2067-03-13 03:30", losAngeles), from: p))
     #expect(!onRule("RRULE:FREQ=DAILY;UNTIL=20670313T103000Z", third, from: p))
     #expect(throws: HTTPError.self) {
         try edited(["RRULE:FREQ=DAILY"], from: p) {
@@ -416,6 +417,21 @@ func aRuleMatchesTheDatesGoogleShows(rule: String, start: String, on: [String], 
     }
     #expect(RepeatRules.shifted(p.start, from: at("2067-03-13 03:30", losAngeles), in: losAngeles,
                     to: at("2067-03-13 04:30", losAngeles), in: losAngeles) == at("2067-03-11 04:30", losAngeles))
+}
+
+@Test func anExcludedDayWithoutTheUsualTimeMovesWithTheSeries() throws {
+    let excluded = "EXDATE:20670313T103000Z"
+    #expect(try edited(["RRULE:FREQ=DAILY", excluded], from: place("2067-03-11 02:30"), to: place("2067-03-11 09:00")).lines == ["RRULE:FREQ=DAILY", "EXDATE:20670313T160000Z"])
+}
+
+@Test func followingFromADayWithoutTheUsualTimeKeepsTheTimeOnLaterDays() throws {
+    let rules = RepeatRules(lines: ["RRULE:FREQ=DAILY;COUNT=6"], placement: place("2067-03-11 02:30"))
+    let split = try rules.split(at: at("2067-03-13 03:30", losAngeles), cancelled: [], moving: false)
+    #expect(split.earlier == ["RRULE:FREQ=DAILY;COUNT=2"])
+    let tail = RepeatRules(lines: split.following, placement: Placement(start: split.start, zone: losAngeles, allDay: false))
+    let excluded = Set(RepeatRules.dateLines("EXDATE", in: tail.lines, zone: losAngeles))
+    let days = tail.occurrences(through: at("2067-04-01", losAngeles)).subtracting(excluded).sorted()
+    #expect(days == ["2067-03-13 03:30", "2067-03-14 02:30", "2067-03-15 02:30", "2067-03-16 02:30"].map { at($0, losAngeles) })
 }
 
 @Test func rdateOnlyMovesAndPreservesExclusions() throws {

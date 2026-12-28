@@ -11,8 +11,10 @@ import os
     private static let pause = Duration.seconds(2)
 
     private var saved = WidgetSnapshot.saved()
+    private var following = false
 
     func follow() async {
+        following = true
         for await next in Observations({ @MainActor in self.latest() }) {
             save(next)
             do { try await Task.sleep(for: Self.pause) } catch { return }
@@ -22,13 +24,15 @@ import os
     func save() { save(latest()) }
 
     func clear() {
+        following = false
+        guard saved != nil else { return }
         saved = nil
         WidgetSnapshot.clear()
         WidgetCenter.shared.reloadAllTimelines()
     }
 
     private func save(_ next: WidgetSnapshot?) {
-        guard let next, next != saved else { return }
+        guard following, let next, next != saved else { return }
         do {
             try next.save()
             saved = next
@@ -43,7 +47,7 @@ import os
         let hasEvents = drawn.version > 0 || !drawn.rows.isEmpty
         let hasTodos = todoStore.status == .loaded
         guard hasEvents || hasTodos else { return nil }
-        var next = saved ?? WidgetSnapshot()
+        var next = saved ?? WidgetSnapshot(knowsTodos: false)
         if hasEvents {
             let calendar = Calendar.current
             let today = calendar.startOfDay(for: .now)
@@ -55,7 +59,10 @@ import os
         if hasTodos {
             let times = hasEvents ? drawn.blocks : Dictionary(next.todos.compactMap { todo in todo.time.map { (todo.id, $0) } }) { $1 }
             let done = todoStore.todos.filter(todoStore.isDone)
-            next.todos = todoStore.todos.filter { !todoStore.isDone($0) }.map { todo($0, at: times[$0.id]) }
+            let ids = Set(todoStore.todos.map(\.id))
+            let open = todoStore.todos.filter { !todoStore.isDone($0) && $0.parentId.map(ids.contains) != true }
+            next.todos = open.map { todo($0, at: times[$0.id]) }
+            next.knowsTodos = true
             next.lastDone = done.map { Calendar.current.startOfDay(for: $0.completedAt ?? .now) }.max()
         }
         return next
@@ -64,7 +71,7 @@ import os
     private func event(_ row: CalendarEvent) -> WidgetSnapshot.Event? {
         guard let event = eventStore.event(row) else { return nil }
         return WidgetSnapshot.Event(
-            id: "\(row.calendar)/\(row.id)/\(Int(row.start.timeIntervalSince1970))", title: row.label, start: row.start, end: row.end, allDay: row.inAllDayRow,
+            id: "\(row.calendar)/\(row.id)/\(Int(row.start.timeIntervalSince1970))", title: row.label, start: row.start, end: row.end, allDay: row.allDay,
             color: event.color ?? EventForm.hex(event.colorId), calendar: eventStore.calendar(of: event).map(EventStore.label), todo: event.todo)
     }
 

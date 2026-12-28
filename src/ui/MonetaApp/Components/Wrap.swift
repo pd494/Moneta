@@ -5,7 +5,7 @@ struct Wrap: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
-        let frames = frames(of: subviews, in: width)
+        let frames = self.frames(of: subviews, in: width)
         return CGSize(width: width.isFinite ? width : frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
     }
 

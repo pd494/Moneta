@@ -4,6 +4,7 @@ import Moneta
 
 func fixtureCalendars(_ data: String) -> LoadedCalendars {
     if ["card", "accounts"].contains(data) { return loadedCalendars(CardFixture.calendars, CardFixture.events) }
+    if data == "week" { return loadedCalendars(CardFixture.calendars, CardFixture.week) }
     let sunday = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 4))!
     let (timed, allDay): ([Int: [(String, Double, Double, String)]], [[String: Any]]) = switch data {
     case "empty": ([:], [])

@@ -1,3 +1,4 @@
+import Moneta
 import SwiftUI
 import Synchronization
 
@@ -5,7 +6,7 @@ struct EventPill: View {
     let title: String
     let tone: Tone
     var detail = ""
-    var declined = false
+    var answer = Event.Response.accepted
     var chip = false
     let size: CGSize
 
@@ -41,10 +42,10 @@ struct EventPill: View {
         .padding(.leading, narrow ? Self.narrowEdge : Grid.edge)
         .padding(.trailing, narrow ? Self.narrowTrail : Grid.trail)
         .frame(width: size.width, height: height, alignment: .leading)
-        .strikethrough(declined)
-        .background(tone.block, in: .rect(cornerRadius: Self.radius(height), style: .continuous))
+        .strikethrough(answer == .declined)
+        .background { tone.surface(RoundedRectangle(cornerRadius: Self.radius(height), style: .continuous), answer) }
         .clipped()
-        .opacity(declined ? 0.5 : 1)
+        .opacity(answer == .declined ? 0.5 : 1)
         .hotReload()
     }
 
@@ -154,6 +155,38 @@ struct Tone: Hashable {
     func hash(into hasher: inout Hasher) { hasher.combine(hex) }
 
     static let barWidth: CGFloat = 2.25
+    static let outline: CGFloat = 1.25
+    private static let stripe: CGFloat = 8
+    @MainActor private static var striped: [ColorScheme: [Tone: UIImage]] = [:]
+
+    @MainActor func stripes(_ scheme: ColorScheme) -> UIImage {
+        if let made = Self.striped[scheme]?[self] { return made }
+        let side = Self.stripe
+        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
+        let (back, line) = (UIColor(fill).resolvedColor(with: traits), UIColor(block).resolvedColor(with: traits))
+        let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+            back.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            line.setStroke()
+            for shift in [-side, 0, side] {
+                let path = UIBezierPath()
+                path.move(to: CGPoint(x: shift - side, y: 2 * side))
+                path.addLine(to: CGPoint(x: shift + 2 * side, y: -side))
+                path.lineWidth = side / 2.8
+                path.stroke()
+            }
+        }
+        Self.striped[scheme, default: [:]][self] = image
+        return image
+    }
+
+    @MainActor @ViewBuilder func surface(_ shape: RoundedRectangle, _ answer: Event.Response) -> some View {
+        switch answer {
+        case .needsAction: shape.fill(Color.canvas).overlay { shape.strokeBorder(faint, lineWidth: Self.outline) }
+        case .tentative: Stripes(tone: self, shape: shape)
+        case .accepted, .declined: shape.fill(block)
+        }
+    }
 
     var faint: Color { paint.faint }
     var fill: Color { paint.fill }
@@ -202,6 +235,16 @@ private final class Paint: Sendable {
         block = mixed(.white, 0.64, dark: .darkCanvas, 0.6)
         ink = mixed(.black, 0.55, dark: .white, 0.62)
         label = mixed(.black, 0.35, dark: .white, 0.4)
+    }
+}
+
+private struct Stripes: View {
+    let tone: Tone
+    let shape: RoundedRectangle
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        shape.fill(ImagePaint(image: Image(uiImage: tone.stripes(scheme)))).hotReload()
     }
 }
 

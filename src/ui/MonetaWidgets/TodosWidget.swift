@@ -34,7 +34,7 @@ struct TodosView: View {
     private var circular: some View {
         ZStack {
             AccessoryWidgetBackground()
-            if let count = entry.day?.todos.count, count > 0 {
+            if let count = entry.listed?.todos.count, count > 0 {
                 VStack(spacing: -2) {
                     Text(count, format: .number).font(.allo(22, weight: 700, digits: true)).widgetAccentable()
                     Text(count == 1 ? "to-do" : "to-dos").font(.allo(10, weight: 600))
@@ -43,15 +43,15 @@ struct TodosView: View {
                 .minimumScaleFactor(0.7)
                 .padding(6)
             } else {
-                Image(systemName: entry.day == nil ? "checklist" : "checkmark").font(.system(size: 20, weight: .semibold)).widgetAccentable()
+                Image(systemName: entry.listed == nil ? "checklist" : "checkmark").font(.system(size: 20, weight: .semibold)).widgetAccentable()
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(entry.day.map { $0.todos.isEmpty ? empty($0) : "\($0.todos.count) open to-dos" } ?? "Open Moneta to see your to-dos")
+        .accessibilityLabel(entry.listed.map { $0.todos.isEmpty ? empty($0) : "\($0.todos.count) open to-dos" } ?? "Open Moneta to see your to-dos")
     }
 
     @ViewBuilder private var rectangular: some View {
-        if let day = entry.day {
+        if let day = entry.listed {
             VStack(alignment: .leading, spacing: 1) {
                 if day.todos.isEmpty {
                     Text(empty(day)).font(.allo(15, weight: 700)).minimumScaleFactor(0.8).widgetAccentable()
@@ -73,7 +73,7 @@ struct TodosView: View {
     }
 
     @ViewBuilder private var list: some View {
-        if let day = entry.day {
+        if let day = entry.listed {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text("To-dos")

@@ -43,6 +43,12 @@ struct Placement {
         return Calendar.gregorian(zone).date(from: utc.dateComponents([.year, .month, .day, .hour, .minute, .second], from: wall))!
     }
 
+    func nominalWall(_ date: Date) -> Date {
+        let clock = wall(start).timeIntervalSince(utc.startOfDay(for: wall(start)))
+        let nominal = utc.startOfDay(for: wall(date)) + clock
+        return instant(nominal) == date ? nominal : wall(date)
+    }
+
     func compact(_ date: Date) -> String {
         if allDay { return date.formatted(Date.ISO8601FormatStyle(timeZone: zone).year().month().day().dateSeparator(.omitted)) }
         return date.formatted(.iso8601.dateSeparator(.omitted).timeSeparator(.omitted))
@@ -80,6 +86,15 @@ struct RepeatRules {
         var rule = parts(of: line)
         guard ["DAILY", "WEEKLY", "MONTHLY", "YEARLY"].contains(entries("FREQ", in: rule).first ?? "") else {
             throw HTTPError(400, "invalid recurrence frequency")
+        }
+
+        switch edit.ends {
+        case .after(let count): edit.count = count
+        case .on(let day):
+            let calendar = Calendar.gregorian(new.zone)
+            edit.until = calendar.adding(days: 1, to: calendar.startOfDay(for: max(calendar.date(from: day)!, new.start)))
+        case .never: rule = parts(of: RepeatEnd.removed(from: line))
+        case nil: break
         }
 
         let oldWall = old.wall(old.start)
@@ -142,7 +157,7 @@ struct RepeatRules {
             }
             if !edit.repeats, start != old.start || old.zone != new.zone, let limit = ruleEnd(source, in: old.zone),
                 let last = slots(of: line, through: limit).last {
-                let final = new.instant(moved(old.wall(last)))
+                let final = new.instant(moved(old.nominalWall(last)))
                 let revised = RepeatRules(lines: [], placement: new)
                 let current = "RRULE:" + rule.joined(separator: ";")
                 if final > until || !revised.slots(of: current, from: final + 1, through: until).isEmpty {
@@ -155,7 +170,7 @@ struct RepeatRules {
         let excluded = Self.dateLines("EXDATE", in: lines, zone: old.zone) + edit.excluding
         let movedExclusions = excluded.map { date in
             if included.contains(date), old.allDay == new.allDay { return date }
-            return new.instant(moved(old.wall(date)))
+            return new.instant(moved(old.nominalWall(date)))
         }
         return ("RRULE:" + rule.joined(separator: ";"), start, movedExclusions)
     }
@@ -197,7 +212,6 @@ struct RepeatRules {
             for day in periodDays(parts, period: period, anchor: anchor) where day >= anchor {
                 for time in times where day + time >= wall {
                     let slot = day + time == wall ? placement.start : placement.instant(day + time)
-                    guard placement.wall(slot) == day + time else { continue }
                     if slot > end || taken == count { return slots }
                     guard slot != previous else { continue }
                     previous = slot
@@ -244,10 +258,7 @@ struct RepeatRules {
     static func shifted(_ base: Date, from old: Date, in oldZone: TimeZone, to new: Date, in newZone: TimeZone) -> Date {
         let from = Placement(start: base, zone: oldZone, allDay: false)
         let target = Placement(start: new, zone: newZone, allDay: false)
-        let start = from.wall(base)
-        let nominal = utc.startOfDay(for: from.wall(old)) + start.timeIntervalSince(utc.startOfDay(for: start))
-        let slot = from.instant(nominal) == old ? nominal : from.wall(old)
-        return target.instant(target.wall(new) - slot.timeIntervalSince(start))
+        return target.instant(target.wall(new) - from.nominalWall(old).timeIntervalSince(from.wall(base)))
     }
 
     static func dateLines(_ prefix: String, in lines: [String], zone: TimeZone) -> [Date] {

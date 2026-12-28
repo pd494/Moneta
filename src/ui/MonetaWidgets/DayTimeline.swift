@@ -12,11 +12,10 @@ struct DayEntry: TimelineEntry {
     }
 
     var planned: WidgetDay? { day?.knowsEvents == true ? day : nil }
+    var listed: WidgetDay? { day?.knowsTodos == true ? day : nil }
 }
 
 struct DayTimeline: TimelineProvider {
-    private static let retry: TimeInterval = 3600
-
     func placeholder(in context: Context) -> DayEntry { .sample }
 
     func getSnapshot(in context: Context, completion: @escaping (DayEntry) -> Void) {
@@ -27,7 +26,7 @@ struct DayTimeline: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<DayEntry>) -> Void) {
         let now = Date.now
         guard let snapshot = WidgetSnapshot.saved() else {
-            return completion(Timeline(entries: [DayEntry(date: now, snapshot: nil)], policy: .after(now + Self.retry)))
+            return completion(Timeline(entries: [DayEntry(date: now, snapshot: nil)], policy: .never))
         }
         let entries = snapshot.changes(from: now, in: .current).map { DayEntry(date: $0, snapshot: snapshot) }
         completion(Timeline(entries: entries, policy: .after(Calendar.current.dateInterval(of: .day, for: now)!.end)))

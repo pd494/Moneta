@@ -40,7 +40,7 @@ struct SettingChoices: View {
 
     @ViewBuilder private func account(_ account: Account) -> some View {
         if accountStore.google.first(where: { $0.id == account.id })?.status == .needsReauth {
-            Button { Task { await accountStore.link(.google, with: browser) } } label: {
+            Button { Task { await accountStore.link(.google, email: account.email, with: browser) } } label: {
                 Text(accountStore.linking == .google ? "Signing in…" : "Sign in again").pill(.white, fill: .violet)
             }
             .buttonStyle(PressStyle())
@@ -52,7 +52,7 @@ struct SettingChoices: View {
             choice(calendar, on: eventStore.isShown(calendar)) { eventStore.toggle(calendar) }
         }
         if accountStore.removable(account) {
-            HoldToDelete(wide: .constant(true), name: "account", verb: "remove", delete: { remove(account) }, ask: { askingRemoval = true })
+            HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: { askingRemoval = true })
                 .padding(.top, 20)
                 .confirmationDialog("Remove this account?", isPresented: $askingRemoval, titleVisibility: .visible) {
                     Button("Remove account", role: .destructive) { remove(account) }
