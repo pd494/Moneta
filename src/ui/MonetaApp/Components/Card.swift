@@ -116,7 +116,9 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 8)
                 .accessibilityHidden(true)
-            header.padding(.top, 8)
+            header
+                .padding(.top, 8)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 10)
