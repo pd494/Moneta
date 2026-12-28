@@ -38,7 +38,7 @@ public struct Event: Codable, Sendable, Identifiable {
             if case .day = self { true } else { false }
         }
 
-        package var zone: TimeZone? {
+        public var zone: TimeZone? {
             if case .moment(_, let identifier?) = self { TimeZone(identifier: identifier) } else { nil }
         }
 
@@ -86,10 +86,10 @@ public struct Event: Codable, Sendable, Identifiable {
         public var responseStatus: Response?
         public var optional: Bool?
         public var organizer: Bool?
-        package var comment: String?
+        public internal(set) var comment: String?
         package var additionalGuests: Int?
         package var resource: Bool?
-        package var me: Bool?
+        public var me: Bool?
 
         func has(_ address: String) -> Bool { email.caseInsensitiveCompare(address) == .orderedSame }
     }
@@ -136,7 +136,7 @@ public struct Event: Codable, Sendable, Identifiable {
     public internal(set) var recurringEventId: String?
     public internal(set) var originalStartTime: Time?
     package let iCalUID: String?
-    package let htmlLink: String?
+    public let htmlLink: String?
     public let organizer: Attendee?
     public internal(set) var attendees: [Attendee]?
     package let guestsCanModify: Bool?
@@ -181,13 +181,55 @@ public struct Event: Codable, Sendable, Identifiable {
         hangoutLink ?? conferenceData?.entryPoints?.first { $0.entryPointType == "video" }?.uri
     }
 
+    public var placeName: String? {
+        let name = location?.split(whereSeparator: { $0 == "," || $0.isNewline }).first?.trimmingCharacters(in: .whitespaces) ?? ""
+        return name.isEmpty || name.contains("://") ? nil : name
+    }
+
+    public var callLink: URL? {
+        if let videoLink { return URL(string: videoLink).flatMap { $0.scheme == "https" ? $0 : nil } }
+        return [location ?? "", notes].lazy.compactMap(Self.callLink).first
+    }
+
+    private static func callLink(in text: String) -> URL? {
+        text.matches(of: /https:\/\/[^\s<>"')\]]+/).lazy.compactMap { URL(string: String($0.output).trimmingCharacters(in: .punctuationCharacters.subtracting(["/"]))) }.first { url in
+            guard let host = url.host()?.lowercased(), url.path().count > 1 else { return false }
+            return callHosts.contains { host == $0 || host.hasSuffix("." + $0) }
+        }
+    }
+
+    private static let callHosts = ["zoom.us", "zoomgov.com", "meet.google.com", "teams.microsoft.com", "teams.live.com", "webex.com", "facetime.apple.com",
+                                    "whereby.com", "gotomeeting.com", "chime.aws", "meet.jit.si", "around.co"]
+
     public var canChange: Bool {
         attendees?.isEmpty != false || organizer?.me == true || guestsCanModify == true
+    }
+
+    public var notes: String {
+        guard let description else { return "" }
+        var text = description
+        if text.contains("<") {
+            text = text
+                .replacing(/<a\s[^>]*?href\s*=\s*["']([^"']*)["'][^>]*>(.*?)<\/a>/.ignoresCase().dotMatchesNewlines()) { link in
+                    let address = String(link.1), name = link.2.replacing(/<[^>]*>/, with: "")
+                    let same = name.isEmpty || address.replacing(/^(mailto:|https?:\/\/)|\/$/, with: "") == name.replacing(/^https?:\/\/|\/$/, with: "")
+                    return same ? String(name.isEmpty ? address[...] : name[...]) : "\(name) (\(address))"
+                }
+                .replacing(/<br\s*\/?>|<\/(p|li|div|h[1-6])>/.ignoresCase(), with: "\n")
+                .replacing(/<\/?(p|li|div|h[1-6]|a|b|i|u|s|em|strong|strike|span|font|ul|ol|table|tbody|tr|td|th|hr|pre|code|blockquote|sub|sup|small|img|html-blob)(\s[^>]*)?\/?>/.ignoresCase(), with: "")
+        }
+        if text.contains("&") {
+            text = text.replacing("&nbsp;", with: " ").replacing("&lt;", with: "<").replacing("&gt;", with: ">")
+                .replacing("&quot;", with: "\"").replacing("&#39;", with: "'").replacing("&amp;", with: "&")
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     public var myAnswer: Response? {
         attendees?.first { $0.me == true }.map { $0.responseStatus ?? .needsAction }
     }
+
+    public var myNote: String { attendees?.first { $0.me == true }?.comment ?? "" }
 
     public var invited: Bool { myAnswer != nil && organizer?.me != true }
 
@@ -200,9 +242,11 @@ public struct Event: Codable, Sendable, Identifiable {
         return event
     }
 
-    func answered(_ response: Response) -> Event {
+    func answered(_ response: Response, comment: String?) -> Event {
         var event = self
-        if let mine = attendees?.firstIndex(where: { $0.me == true }) { event.attendees?[mine].responseStatus = response }
+        guard let mine = attendees?.firstIndex(where: { $0.me == true }) else { return event }
+        event.attendees?[mine].responseStatus = response
+        if let comment { event.attendees?[mine].comment = comment }
         return event
     }
 

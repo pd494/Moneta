@@ -17,7 +17,7 @@ public struct Events: Sendable {
 
     public func on(_ account: String?) -> Events {
         let google = google.on(account)
-        return Events(google: google, calendars: Calendars(google: google))
+        return Events(google: google, calendars: calendars.on(account))
     }
 
     var repeating: RepeatingEvents { RepeatingEvents(events: self) }
@@ -68,6 +68,10 @@ public struct Events: Sendable {
                 }
                 if failures.count == accounts.count { throw failures[0] }
                 continuation.finish()
+            } catch let error as HTTPError where error.reason == Backend.missingAccount {
+                try? await cache.keep(accounts: [])
+                continuation.yield(.accounts([]))
+                continuation.finish(throwing: error)
             } catch {
                 continuation.finish(throwing: error)
             }
@@ -173,7 +177,15 @@ public struct Events: Sendable {
     }
 
     public func edit(_ id: String, in calendar: String, scope: Scope = .this, _ edit: EventEdit) async throws -> Event {
-        let instance = try await live(id, in: calendar)
+        let instance: Event
+        do {
+            instance = try await live(id, in: calendar)
+        } catch where Self.gone(error) {
+            guard let moved = edit.calendar, moved != calendar else { throw error }
+            var edit = edit
+            edit.calendar = nil
+            return try await self.edit(id, in: moved, scope: scope, edit)
+        }
         guard let seriesID = instance.recurringEventId else {
             if scope == .this { return try await patch(instance, in: calendar, edit) }
             return try await repeating.applyToSeries(edit, dragged: instance, onto: instance, in: calendar)
@@ -271,7 +283,7 @@ public struct Events: Sendable {
         return imported
     }
 
-    private func live(_ id: String, in calendar: String) async throws -> Event {
+    func live(_ id: String, in calendar: String) async throws -> Event {
         let event = try await event(id, in: calendar)
         if event.status == "cancelled" { throw HTTPError(410, "the event was deleted", reason: "deleted") }
         if event.recurringEventId != nil && event.originalStartTime == nil { throw HTTPError(410, "missing original occurrence") }

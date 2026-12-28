@@ -405,10 +405,10 @@ func aRuleMatchesTheDatesGoogleShows(rule: String, start: String, on: [String], 
 
 @Test func boundsAndLocalClockArePartOfMembership() {
     let p = place("2067-03-11 02:30")
-    let third = at("2067-03-14 02:30", losAngeles)
-    #expect(onRule("RRULE:FREQ=DAILY;COUNT=3", third, from: p))
-    #expect(!onRule("RRULE:FREQ=DAILY;COUNT=2", third, from: p))
-    #expect(!onRule("RRULE:FREQ=DAILY;UNTIL=20670313T103000Z", third, from: p))
+    let fourth = at("2067-03-14 02:30", losAngeles)
+    #expect(onRule("RRULE:FREQ=DAILY;COUNT=4", fourth, from: p))
+    #expect(!onRule("RRULE:FREQ=DAILY;COUNT=3", fourth, from: p))
+    #expect(!onRule("RRULE:FREQ=DAILY;UNTIL=20670313T103000Z", fourth, from: p))
     #expect(throws: HTTPError.self) {
         try edited(["RRULE:FREQ=DAILY"], from: p) {
             $0.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20670312T103000Z"]
@@ -457,6 +457,28 @@ func aRuleMatchesTheDatesGoogleShows(rule: String, start: String, on: [String], 
     let split = try RepeatRules(lines: rules, placement: place("2031-01-06 09:00")).split(at: at("2031-01-15 09:00", losAngeles), cancelled: [], moving: false)
     #expect(split.earlier == ["RRULE:FREQ=WEEKLY;COUNT=2;BYDAY=MO", "RRULE:FREQ=WEEKLY;COUNT=1;BYDAY=WE"])
     #expect(split.following == ["RRULE:FREQ=WEEKLY;COUNT=2;BYDAY=MO", "RRULE:FREQ=WEEKLY;COUNT=4;BYDAY=WE"])
+}
+
+@Test func splittingOnTheDayTheClockSkipsKeepsTheWallClockAndCount() throws {
+    let gap = at("2031-03-09 03:30", losAngeles)
+    let split = try RepeatRules(lines: ["RRULE:FREQ=DAILY;COUNT=6"], placement: place("2031-03-07 02:30")).split(at: gap, cancelled: [], moving: false)
+    #expect(split.earlier == ["RRULE:FREQ=DAILY;COUNT=2"])
+    let tail = RepeatRules(lines: split.following, placement: Placement(start: split.start, zone: losAngeles, allDay: false))
+    let excluded = RepeatRules.dateLines("EXDATE", in: split.following, zone: losAngeles)
+    #expect(tail.occurrences(through: at("2031-04-01", losAngeles)).subtracting(excluded).sorted() == [
+        gap, at("2031-03-10 02:30", losAngeles), at("2031-03-11 02:30", losAngeles), at("2031-03-12 02:30", losAngeles),
+    ])
+}
+
+@Test func movingTheTimeMovesADeletedDayWhoseTimeTheClockSkips() throws {
+    let result = try edited(["RRULE:FREQ=DAILY;COUNT=6", "EXDATE:20310309T103000Z"], from: place("2031-03-07 02:30"), to: place("2031-03-07 09:00"))
+    #expect(result.lines == ["RRULE:FREQ=DAILY;COUNT=6", "EXDATE:20310309T160000Z"])
+}
+
+@Test func timesThatMeetOnTheDayTheClockSkipsCountOnce() {
+    let line = "RRULE:FREQ=DAILY;BYHOUR=2,3;BYMINUTE=0,30;COUNT=7"
+    let slots = RepeatRules(lines: [line], placement: place("2031-03-08 02:00")).slots(of: line, through: at("2031-04-01", losAngeles))
+    #expect(slots == ["2031-03-08 02:00", "2031-03-08 02:30", "2031-03-08 03:00", "2031-03-08 03:30", "2031-03-09 03:00", "2031-03-09 03:30", "2031-03-10 02:00"].map { at($0, losAngeles) })
 }
 
 @Test func eachOrdinalMovesIndependently() throws {

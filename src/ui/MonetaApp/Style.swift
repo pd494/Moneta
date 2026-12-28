@@ -40,6 +40,7 @@ extension Color {
     }
 
     static let violet = Color(light: 0x6F63D9, dark: 0x7D72E8)
+    static let violetInk = Color(light: 0x6F63D9, dark: 0x9D93F5)
     static let paleViolet = Color(light: 0xDCD7FB, dark: 0x37325F)
     static let paleGray = Color(light: 0xE3E3E3, dark: 0x3A3A3E)
     static let free = Color(light: 0x1E8E4E, dark: 0x45C07A)

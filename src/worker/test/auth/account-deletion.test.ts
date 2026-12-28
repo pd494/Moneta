@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { authorizationState, codeExchange, finishAuthorization, grantFor, linkAccount, linkStart, signIn } from "../support/accounts";
+import { authorizationState, codeExchange, finishAuthorization, grantFor, holdAccount, linkAccount, linkStart, signIn } from "../support/accounts";
 import { accessReply, channelOpened, channelsOpened, channelWatch, CREATE_SUBSCRIPTION, noContent, openChannel, openSubscription, STOP_CHANNEL, subscription, subscriptionId, watch } from "../support/calendars";
 import { GITHUB_GRANT, GOOGLE_REVOKE, LINEAR_REVOKE, TOKEN_ENDPOINT } from "../support/endpoints";
 import { authed, me, mint, postPatches, send, todo, userKeyOf } from "../support/http";
@@ -77,6 +77,22 @@ describe("DELETE /v1/me", () => {
     expect(await Promise.all(sockets.map((socket) => socket.closed))).toEqual([POLICY_VIOLATION, POLICY_VIOLATION]);
     expect((await deleteUser(session)).status).toBe(401);
     expect((await authed(other, "/v1/me")).status).toBe(401);
+  });
+
+  it("answers two deletions at once", async () => {
+    const { session, userKey } = await watchedUser();
+    const statuses = (await Promise.all([deleteUser(session), deleteUser(session)])).map((response) => response.status);
+    expect(statuses).toContain(204);
+    expect(statuses.every((status) => status === 204 || status === 401)).toBe(true);
+    expect(await storedIn(userKey)).toEqual(NOTHING_STORED);
+  });
+
+  it("revokes an account that was never confirmed", async () => {
+    const { subject, session, calls } = await watchedUser();
+    await holdAccount(session, "google", { refreshToken: "unconfirmed" });
+    const revokes = providers();
+    await deleteUser(session);
+    expect([...callsTo(calls, GOOGLE_REVOKE), ...callsTo(revokes, GOOGLE_REVOKE)].map((call) => formOf(call).get("token")).sort()).toEqual([`refresh-${subject}`, "unconfirmed"].sort());
   });
 
   it("refuses a request without a session", async () => {

@@ -139,3 +139,15 @@ private let guest = #","attendees":[{"email":"me@example.com","self":true,"respo
     loaded.add(.accounts(["one"]))
     #expect(loaded.events.map(\.id) == ["one"])
 }
+
+@Test func aNewCalendarColorReachesItsEventsButNotTheirOwnColors() throws {
+    var loaded = LoadedCalendars()
+    loaded.add(.calendars([work, home]))
+    let own = try item(#"{"id":"own","colorId":"11","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}}"#)
+    loaded.add(.events([try named("plain"), own], calendar: "work"))
+    loaded.add(.events([try named("other", in: home)], calendar: "home"))
+    loaded.replace(work.applying(CalendarEdit(color: "#16a765")))
+    let colors = Dictionary(uniqueKeysWithValues: loaded.events.map { ($0.id, $0.color) })
+    #expect(colors == ["plain": "#16a765", "own": "#dc2127", "other": "#f691b2"])
+    #expect(loaded.calendars.map(\.backgroundColor) == ["#16a765", "#f691b2"])
+}

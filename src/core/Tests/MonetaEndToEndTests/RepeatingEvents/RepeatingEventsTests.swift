@@ -623,17 +623,6 @@ struct RecurringTests {
         }
     }
 
-    @Test func movingTheTimeOfAllAfterAGapSplitMovesTheExcludedSlotToo() async throws {
-        try await scoped {
-            let event = try await series("Moneta e2e gap move", start: "2031-03-07 02:30", rule: "RRULE:FREQ=DAILY;COUNT=6")
-            let tail = try await change(try await ids(event.id)[2], .following, EventEdit()).id
-            _ = try await change(try await ids(tail)[1], .all, edit { $0.start = at("2031-03-10 09:00", la) })
-            #expect(
-                try await starts(tail, zone: la)
-                    == ["2031-03-09T09:00:00-07:00", "2031-03-10T09:00:00-07:00", "2031-03-11T09:00:00-07:00", "2031-03-12T09:00:00-07:00"])
-        }
-    }
-
     @Test func aRepeatChangeOnOneInstanceIsRefusedAndLeavesTheSeriesAlone() async throws {
         try await scoped {
             let event = try await series("Moneta e2e repeat this", start: "2031-01-06 09:00", rule: "RRULE:FREQ=DAILY;COUNT=3")

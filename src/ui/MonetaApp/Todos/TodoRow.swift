@@ -31,6 +31,11 @@ struct TodoRow: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { open(todo) }
         .accessibilityAction(named: done ? "Mark as not done" : "Mark as done") { todoStore.toggle(todo) }
+        .accessibilityActions {
+            ForEach(todoStore.lists.filter { $0.list != todo.listId }) { list in
+                Button("Move to \(list.name)") { todoStore.move(todo, to: list.id) }
+            }
+        }
         .hotReload()
     }
 }
@@ -117,11 +122,11 @@ private struct TodoCheck: View {
     let size: CGFloat
 
     var body: some View {
-        Checkbox(done: todoStore.isDone(todo), ring: todo.priority?.tone.faint ?? Color.muted.opacity(0.6)) { todoStore.toggle(todo) }
+        Checkbox(done: todoStore.isDone(todo), ring: todo.priority?.tone.faint) { todoStore.toggle(todo) }
             .scaleEffect(size / Grid.mark)
             .frame(width: size, height: size)
             .padding(.leading, TodoList.side)
-            .padding(.trailing, 12)
+            .padding(.trailing, TodoList.box + 12 - size)
             .frame(maxHeight: .infinity)
             .contentShape(.rect)
             .highPriorityGesture(TapGesture().onEnded { todoStore.toggle(todo) })
@@ -148,7 +153,7 @@ private struct TodoTime: View {
         Group {
             if let block = eventStore.drawn.blocks[todo.id] {
                 Text(short(block, timed: true) ?? "")
-                    .foregroundStyle(ink ?? .violet)
+                    .foregroundStyle(ink ?? .violetInk)
                     .accessibilityLabel("On your calendar \(Due.name(block)), \(EventForm.clock(block))")
             } else if let due = todo.due, let text = short(due.start, timed: due.timed) {
                 Text(text).foregroundStyle(ink ?? (todoStore.section(of: todo) == .overdue ? .nowLine : .muted))
@@ -177,8 +182,11 @@ private struct TodoFacts: View {
             HStack(spacing: 8) {
                 if let minutes = todo.estimateMinutes { Text(Todo.length(minutes)) }
                 if !steps.isEmpty { Text("\(done)/\(steps.count)").accessibilityLabel("\(done) of \(steps.count) subtasks done") }
-                if todo.repeat != nil {
-                    Image(systemName: "arrow.trianglehead.2.clockwise").font(.symbol(11, weight: .semibold)).accessibilityLabel("Repeats")
+                if let cadence = todo.cadence.short {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.trianglehead.2.clockwise").font(.symbol(10, weight: .semibold)).accessibilityLabel("Repeats")
+                        Text(cadence)
+                    }
                 }
             }
             .font(.text(13, weight: 500))

@@ -78,7 +78,7 @@ struct DesignSwitch: View {
         Button { withAnimation(.snappy(duration: 0.25)) { design.step(by: change) } } label: {
             Image(systemName: symbol)
                 .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Color.violet)
+                .foregroundStyle(Color.violetInk)
                 .frame(width: 26, height: 40)
                 .contentShape(.rect)
         }

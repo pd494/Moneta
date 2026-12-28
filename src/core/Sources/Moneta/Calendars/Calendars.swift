@@ -1,7 +1,9 @@
 import Foundation
 
-package struct Calendars: Sendable {
+public struct Calendars: Sendable {
     let google: Google
+
+    public func on(_ account: String?) -> Calendars { Calendars(google: google.on(account)) }
 
     package func list() async throws -> [CalendarListEntry] {
         try await google.list("users/me/calendarList", query: ["showHidden": "true", "maxResults": "250"], as: CalendarListEntry.self)
@@ -16,6 +18,17 @@ package struct Calendars: Sendable {
         if let description { body["description"] = .string(description) }
         if let timeZone { body["timeZone"] = .string(timeZone) }
         return try await calendar(google.request("POST", "calendars", body: .object(body), as: CalendarListEntry.self).id)
+    }
+
+    public func create(name: String, color: String, timeZone: TimeZone) async throws -> CalendarListEntry {
+        let created = try await create(name: name, description: nil, timeZone: timeZone.identifier)
+        return (try? await edit(created.id, CalendarEdit(color: color))) ?? created
+    }
+
+    @discardableResult public func edit(_ id: String, _ edit: CalendarEdit) async throws -> CalendarListEntry {
+        let color = CalendarColor.named(edit.color)
+        return try await self.edit(
+            id, name: edit.name, colorID: color?.id, backgroundColor: color == nil ? edit.color : nil, reminders: edit.reminders)
     }
 
     package func edit(
@@ -46,7 +59,7 @@ package struct Calendars: Sendable {
         return try await google.request("PATCH", "users/me/calendarList/\(segment(id))", query: query, body: .object(listFields), as: CalendarListEntry.self)
     }
 
-    package func delete(_ id: String) async throws {
+    public func delete(_ id: String) async throws {
         try await google.request("DELETE", "calendars/\(segment(id))")
     }
 
@@ -54,16 +67,21 @@ package struct Calendars: Sendable {
         try await google.request("POST", "calendars/primary/clear")
     }
 
-    package func subscribe(_ id: String) async throws -> CalendarListEntry {
+    public func subscribe(_ id: String) async throws -> CalendarListEntry {
         try await google.request("POST", "users/me/calendarList", body: ["id": .string(id)], as: CalendarListEntry.self)
     }
 
-    package func unsubscribe(_ id: String) async throws {
+    public func unsubscribe(_ id: String) async throws {
         try await google.request("DELETE", "users/me/calendarList/\(segment(id))")
     }
 
-    package func sharing(_ id: String) async throws -> [AclRule] {
+    public func sharing(_ id: String) async throws -> [AclRule] {
         try await google.list("calendars/\(segment(id))/acl", as: AclRule.self)
+    }
+
+    public func share(_ id: String, _ rule: AclRule) async throws {
+        if rule.role == .none { return try await unshare(id, from: rule.scope) }
+        _ = try await share(id, with: rule.scope, as: rule.role)
     }
 
     package func share(_ id: String, with scope: AclRule.Scope, as role: Role) async throws -> AclRule {

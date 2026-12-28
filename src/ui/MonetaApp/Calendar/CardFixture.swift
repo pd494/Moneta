@@ -54,6 +54,10 @@ enum CardFixture {
                 "calendar": "shared", "location": "王秀英の会議室", "recurrence": ["RRULE:FREQ=WEEKLY;INTERVAL=12;BYDAY=MO,TU,WE,TH,FR,SA"],
                 "attendees": Array(crowd.prefix(3)), "visibility": "private",
             ]),
+            event("ending", "Physio", day: 25, hours: 1, ["recurrence": ["RRULE:FREQ=WEEKLY;UNTIL=20270320T045959Z;BYDAY=FR"]]),
+            event("monthly", "Book club", day: 25, ["recurrence": ["RRULE:FREQ=MONTHLY;COUNT=10;BYDAY=-1FR"]]),
+            event("tokyo", "Call with the Tokyo office", day: 24, hours: 1, from: "Asia/Tokyo", ["recurrence": ["RRULE:FREQ=WEEKLY"]]),
+            event("flight", "Flight to Buenos Aires", day: 26, hours: 10, from: "America/New_York", to: "America/Argentina/Buenos_Aires", [:]),
             event("address", "bartholomew.fitzgerald@northwind-industries-holdings.example.com", day: 33, hours: 26, [
                 "location": "bartholomew.fitzgerald.meeting.room@northwind-industries-holdings.example.com", "description": "first.last+billing-notifications@example.com",
             ]),
@@ -70,13 +74,51 @@ enum CardFixture {
         ]
     }
 
+    static var week: [[String: Any]] {
+        let weekly = ["RRULE:FREQ=WEEKLY"], fortnightly = ["RRULE:FREQ=WEEKLY;INTERVAL=2"]
+        return [
+            event("w-standup", "Standup", day: 1, hours: 0.5, ["attendees": Array(crowd.prefix(5)), "recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"]]),
+            event("w-jo", "Jo 1:1", day: 1, hour: 11, hours: 1, ["attendees": [me, person("jo@example.com", "Jo", "accepted")], "recurrence": weekly]),
+            event("w-review", "Design review", day: 2, hour: 13, hours: 1.5, ["attendees": crowd, "recurrence": weekly, "color": "#E07A2F", "colorId": "6"]),
+            event("w-client", "Northwind quarterly review", day: 3, hour: 10, hours: 3, ["attendees": Array(crowd.prefix(6)), "recurrence": fortnightly, "color": "#D50000", "colorId": "11"]),
+            event("w-focus", "Focus", day: 4, hour: 13, hours: 3, ["eventType": "focusTime", "recurrence": weekly, "color": "#5496EE", "colorId": "9"]),
+            event("w-gym", "Gym", day: 3, hour: 18, hours: 1, ["calendar": "j", "recurrence": weekly]),
+            event("w-piano", "Piano", day: 5, hour: 10, hours: 0.75, ["calendar": "j", "recurrence": weekly, "color": "#42B780", "colorId": "10"]),
+            event("w-dinner", "Dinner", day: 5, hour: 19, hours: 2, ["calendar": "j", "recurrence": weekly, "color": "#D9468A", "colorId": "4"]),
+        ]
+    }
+
+    static var sharing: [AclRule] {
+        [
+            AclRule(email: "me@example.com", role: .owner),
+            AclRule(email: "bartholomew.fitzgerald@northwind-industries-holdings.example.com", role: .writer),
+            AclRule(email: "aleksandra@example.com", role: .reader),
+            AclRule(email: "jo@example.com", role: .freeBusyReader),
+        ]
+    }
+
+    static func availability(of guests: [String], in range: DateInterval) -> GuestAvailability {
+        let unseen: Set = ["j@example.com", "priya@example.com"]
+        let meetings = ["sam@example.com": [(9, 10), (14, 15)], "jo@example.com": [(9, 10), (13, 14)]]
+        let calendar = Calendar.current
+        let days = (0..<calendar.dateComponents([.day], from: range.start, to: range.end).day!).map { calendar.date(byAdding: .day, value: $0, to: range.start)! }
+        let busy = Dictionary(uniqueKeysWithValues: guests.filter { !unseen.contains($0) }.map { guest in
+            (guest, days.flatMap { day in
+                (meetings[guest] ?? [(12, 13)]).map { from, to in
+                    DateInterval(start: calendar.date(bySettingHour: from, minute: 0, second: 0, of: day)!, end: calendar.date(bySettingHour: to, minute: 0, second: 0, of: day)!)
+                }
+            })
+        })
+        return GuestAvailability(of: guests, in: range, busy: busy)
+    }
+
     private static var me: [String: Any] { ["email": "me@example.com", "self": true, "organizer": true, "responseStatus": "accepted"] }
 
     private static var invited: [[String: Any]] {
         [
             person("jo@example.com", "Jo", "accepted"),
             ["email": "me@example.com", "self": true, "responseStatus": "needsAction"],
-            person("priya@example.com", "Priya", "tentative"),
+            person("priya@example.com", "Priya", "tentative").merging(["comment": "I might be ten minutes late, please start without me and I'll catch up."]) { $1 },
         ]
     }
 
@@ -103,12 +145,12 @@ enum CardFixture {
         return person
     }
 
-    private static func event(_ id: String, _ title: String, day: Int, hours: Double = 2, _ details: [String: Any]) -> [String: Any] {
-        let start = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: day, hour: 9))!
+    private static func event(_ id: String, _ title: String, day: Int, hour: Int = 9, hours: Double = 2, from zone: String = TimeZone.current.identifier, to endZone: String? = nil, _ details: [String: Any]) -> [String: Any] {
+        let start = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour))!
         let event: [String: Any] = [
             "id": id, "summary": title, "calendar": "fixture", "organizer": me,
-            "start": ["dateTime": start.timeIntervalSinceReferenceDate, "timeZone": TimeZone.current.identifier],
-            "end": ["dateTime": (start + hours * 3600).timeIntervalSinceReferenceDate, "timeZone": TimeZone.current.identifier],
+            "start": ["dateTime": start.timeIntervalSinceReferenceDate, "timeZone": zone],
+            "end": ["dateTime": (start + hours * 3600).timeIntervalSinceReferenceDate, "timeZone": endZone ?? zone],
         ]
         return event.merging(details) { $1 }
     }

@@ -53,7 +53,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     private var room: CGFloat { space.height > 0 ? space.height - lift - Self.side : .infinity }
     private var footer: CGFloat { keyboard > 0 ? 10 : 22 }
     private var content: CGFloat { headerHeight + rowsHeight + actionsHeight }
-    private var height: CGFloat { min(paged && pageHeight > 0 ? SlidingPage<EmptyView>.header + pageHeight + footer : content, room) }
+    private var height: CGFloat { min(paged && pageHeight > 0 ? SlidingPage<EmptyView, EmptyView>.header + pageHeight + footer : content, room) }
 
     private var sheet: some View {
         ZStack(alignment: .top) {
@@ -120,9 +120,10 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 10)
+        .background { Color.clear.contentShape(.rect).onTapGesture(perform: dropKeyboard) }
         .contentShape(.rect)
-        .onTapGesture(perform: dropKeyboard)
         .gesture(pull)
+        .accessibilityElement(children: .contain)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
     }
 

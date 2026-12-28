@@ -116,8 +116,10 @@ public actor Backend {
         try await loopback(open: open) { returnURL, browse in try await link(kind, returnURL: returnURL, browse: browse) }
     }
 
-    public nonisolated func link(_ kind: AccountKind, returnURL: String, browse: (URL) async throws -> URL) async throws -> Account {
-        let ticket = try await request("POST", "v1/oauth/\(kind.rawValue)/link-ticket", body: ["return": .string(returnURL)], as: Ticket.self)
+    public nonisolated func link(_ kind: AccountKind, email: String? = nil, returnURL: String, browse: (URL) async throws -> URL) async throws -> Account {
+        var body: [String: JSON] = ["return": .string(returnURL)]
+        if let email { body["email"] = .string(email) }
+        let ticket = try await request("POST", "v1/oauth/\(kind.rawValue)/link-ticket", body: .object(body), as: Ticket.self)
         let (id, code) = try Self.linked(from: try await browse(ticket.url))
         _ = try await request("POST", "v1/accounts/\(segment(id))/confirm", body: ["code": .string(code)], as: JSON?.self)
         guard let account = try await accounts().first(where: { $0.id == id }) else {
@@ -143,19 +145,16 @@ public actor Backend {
     }
 
     public func signOut(everywhere: Bool = false) async throws {
-        try await endSession(deleting: everywhere ? "v1/sessions" : "v1/session")
+        let sent = try bearer()
+        do {
+            _ = try await send("DELETE", url.appending(path: everywhere ? "v1/sessions" : "v1/session"), bearer: sent, as: JSON?.self)
+        } catch let error as HTTPError where error.status == 401 {}
+        try endSession(sent)
     }
 
     public func deleteAccount() async throws {
-        try await endSession(deleting: "v1/me")
-    }
-
-    private func endSession(deleting path: String) async throws {
-        let sent = try bearer()
-        do {
-            _ = try await send("DELETE", url.appending(path: path), bearer: sent, as: JSON?.self)
-        } catch let error as HTTPError where error.status == 401 {}
-        try endSession(sent)
+        _ = try await request("DELETE", "v1/me", as: JSON?.self)
+        try store(nil)
     }
 
     nonisolated func request<T: Decodable>(

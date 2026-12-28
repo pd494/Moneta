@@ -23,7 +23,7 @@ struct CarriedTodo: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .sensoryFeedback(.impact(weight: .medium), trigger: todoStore.dropped?.id) { _, id in id != nil }
-        .task(id: todoStore.dropped?.landed) { await finish() }
+        .task(id: todoStore.dropped.map { "\($0.id) \($0.landed)" }) { await finish() }
         .hotReload()
     }
 
@@ -41,7 +41,7 @@ struct CarriedTodo: View {
         guard let dropped = todoStore.dropped else { return }
         try? await Task.sleep(for: dropped.landed ? Self.settle : Self.patience)
         guard !Task.isCancelled, todoStore.dropped?.id == dropped.id else { return }
-        if case .slot(let event) = dropped.place, eventStore.lifted == event { eventStore.lifted = nil }
+        if case .slot(let event) = dropped.place, eventStore.lifted?.id == event.id { eventStore.lifted = nil }
         withAnimation(dropped.covers ? nil : .easeOut(duration: 0.15)) { todoStore.dropped = nil }
     }
 }
@@ -51,6 +51,7 @@ struct CarriedTodo: View {
     let finger: CGPoint
     let event: CalendarEvent
     let detail: String
+    let category: Category?
     let target: CGRect
     let clip: CGRect?
     let monthly: Bool
@@ -65,6 +66,7 @@ struct CarriedTodo: View {
         id = carried.id
         self.finger = finger
         event = CalendarEvent(id: carried.todo.id, title: carried.todo.title, start: start, end: eventStore.sketch?.end ?? start, tone: eventStore.homeTone)
+        category = todoStore.category(of: carried.todo)
         detail = carried.start?.formatted(.dateTime.hour().minute()) ?? ""
         target = carried.slot
         clip = carried.clip
@@ -78,6 +80,7 @@ struct CarriedTodo: View {
 
     init(_ dropped: TodoStore.Dropped) {
         id = dropped.id
+        category = todoStore.category(of: dropped.todo)
         finger = dropped.finger
         monthly = dropped.monthly
         compact = dropped.compact
@@ -166,13 +169,18 @@ private struct TodoBlock: View, Animatable {
             .onAppear { shown = true }
     }
 
+    private var base: Color {
+        guard TodoLook.current == .blocks else { return .card }
+        return moving.category?.tone.block ?? Color(light: 0xEEEEEF, dark: 0x2C2C2E)
+    }
+
     private func block(_ size: CGSize) -> some View {
         ZStack(alignment: .topLeading) {
             TodoChip(title: moving.event.label).opacity(max(0, 1 - 2 * tint))
             if tint > 0 { face.opacity(tint) }
         }
         .frame(width: max(0, size.width), height: max(0, size.height), alignment: .topLeading)
-        .background(Color.card.mix(with: moving.event.tone.block, by: tint), in: shape)
+        .background(base.mix(with: moving.event.tone.block, by: tint), in: shape)
         .clipShape(shape)
         .opacity(moving.past ? 1 - 0.3 * tint : 1)
         .background(Color.canvas.opacity(tint), in: shape)

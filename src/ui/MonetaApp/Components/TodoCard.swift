@@ -15,9 +15,9 @@ enum Source {
 
     var color: Color {
         switch self {
-        case .issue: Color(0x1A7F37)
-        case .pullRequest: Color(0x8250DF)
-        case .linear: Color(0x5E6AD2)
+        case .issue: Color(light: 0x1A7F37, dark: 0x3FB950)
+        case .pullRequest: Color(light: 0x8250DF, dark: 0xA371F7)
+        case .linear: Color(light: 0x5E6AD2, dark: 0x8C95F0)
         }
     }
 

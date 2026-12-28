@@ -56,7 +56,7 @@ struct IssueCards: View {
                     Button { leave(issue, by: -1) } label: { Text("Later").pill(aim < 0 ? .white : .chipInk, fill: aim < 0 ? .muted : .chipFill) }
                 }
                 Spacer(minLength: 0)
-                Button { leave(issue, by: 1) } label: { Text("Add to-do").pill(aim > 0 ? .white : .violet, fill: aim > 0 ? .violet : .violet.opacity(0.1)) }
+                Button { leave(issue, by: 1) } label: { Text("Add to-do").pill(aim > 0 ? .white : .violetInk, fill: aim > 0 ? .violet : .violet.opacity(0.1)) }
             }
             .buttonStyle(PressStyle())
         }

@@ -67,6 +67,7 @@ struct TodoEditor: View {
             SlidingPage(title: pageTitle, footer: footer, moreBelow: $pageBelow, height: $pageHeight, back: back) { choices }
         }
         .onChange(of: form.repeats) { form.startRepeating() }
+        .onOpenURL { if WidgetLink($0) != nil { close(save: true) } }
         .sensoryFeedback(.selection, trigger: open)
         .confirmationDialog("Delete to-do?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete To-do", role: .destructive, action: delete)
@@ -86,7 +87,7 @@ struct TodoEditor: View {
 
     private var title: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Checkbox(done: done, ring: form.priority?.tone.faint ?? Color.muted.opacity(0.6)) { todoStore.toggle(current) }
+            Checkbox(done: done, ring: form.priority?.tone.faint) { todoStore.toggle(current) }
                 .scaleEffect(22 / Grid.mark)
                 .frame(width: 22, height: 22)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + Self.titleSize * 0.35 * textSize.scale }

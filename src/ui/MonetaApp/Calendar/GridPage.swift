@@ -49,15 +49,16 @@ struct GridPage: View {
             let all = Self.slots(on: day, width: proxy.size.width, scaled: scaled).filter { $0.event != eventStore.lifted }
             ForEach(all.filter { !$0.folded }, id: \.event) { slot in
                 let height = max((slot.bottom - slot.top) * scaled - 2 * Self.gap, Self.shortest)
-                EventPill(title: slot.event.label, tone: slot.event.tone, detail: slot.event.duration, declined: slot.event.declined,
+                EventPill(title: slot.event.label, tone: slot.event.tone, detail: slot.event.duration, answer: slot.event.answer,
                           size: CGSize(width: max(0, proxy.size.width * slot.width - 2), height: height))
-                    .opacity(slot.event.end < .now ? 0.7 : 1)
+                    .fadesWhenOver(slot.event)
                     .background {
                         let ring: CGFloat = slot.stacked ? 1 : 0
                         RoundedRectangle(cornerRadius: EventPill.radius(height) + ring, style: .continuous).fill(Color.canvas).padding(-ring)
                     }
                     .offset(x: proxy.size.width * slot.left, y: slot.top * scaled + Self.gap)
                     .onTapGesture { eventStore.open(slot.event) }
+                    .speaks(slot.event)
             }
             ForEach(folds(all), id: \.row) { fold in
                 foldLabel(fold, width: proxy.size.width)
@@ -183,6 +184,18 @@ struct GridPage: View {
         }
         return placed
     }
+}
+
+private struct FadesWhenOver: ViewModifier {
+    let end: Date
+
+    func body(content: Content) -> some View {
+        TimelineView(.explicit([end])) { _ in content.opacity(end <= .now ? CalendarEvent.over : 1) }
+    }
+}
+
+extension View {
+    func fadesWhenOver(_ event: CalendarEvent) -> some View { modifier(FadesWhenOver(end: event.end)) }
 }
 
 struct Slot {

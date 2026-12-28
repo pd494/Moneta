@@ -11,8 +11,8 @@ struct MonthView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(week(of: selected), id: \.self) { day in
-                    Text(day.formatted(.dateTime.weekday(.narrow)))
+                ForEach(eventStore.weekStart.week, id: \.self) { day in
+                    Text(day.letter)
                         .foregroundStyle(Color.muted)
                         .frame(maxWidth: .infinity)
                 }
@@ -20,6 +20,7 @@ struct MonthView: View {
             .font(.allo(11, weight: 600))
             .padding(.bottom, 6)
             .overlay(alignment: .bottom) { Color.gridLine.frame(height: 1) }
+            .accessibilityHidden(true)
             MonthGrid(selected: selected, shown: $shown, editing: eventStore.opened != nil, finger: todoStore.finger, dropped: todoStore.dropped?.id, open: open)
                 .ignoresSafeArea(edges: .bottom)
         }
@@ -52,7 +53,7 @@ struct DayEvents: View {
     let open: (CalendarEvent) -> Void
 
     var body: some View {
-        let events = eventStore.events(on: day).sorted { ($0.inAllDayRow ? 0 : 1, $0.start, $0.title, $0.id) < ($1.inAllDayRow ? 0 : 1, $1.start, $1.title, $1.id) }
+        let events = eventStore.events(on: day).inDayOrder
         let height = min(CGFloat(events.count) * (Self.row + 4) - 4, Self.tallest)
         VStack(alignment: .leading, spacing: 10) {
             Text(day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
@@ -62,7 +63,7 @@ struct DayEvents: View {
                 VStack(spacing: 4) {
                     ForEach(events, id: \.self) { event in
                         Button { open(event) } label: {
-                            EventPill(title: event.label, tone: event.tone, declined: event.declined, chip: true,
+                            EventPill(title: event.label, tone: event.tone, answer: event.answer, chip: true,
                                       size: CGSize(width: Self.width, height: Self.row))
                         }
                         .buttonStyle(PressStyle())
@@ -133,6 +134,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     private var covered: MonthPill?
     private let spotlight = UIView()
     private var autoscroll: CADisplayLink?
+    private var minutes: Task<Void, Never>?
     private let ticks = UISelectionFeedbackGenerator()
     private let thump = UIImpactFeedbackGenerator(style: .medium)
     private let soft = UIImpactFeedbackGenerator(style: .soft)
@@ -178,6 +180,23 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         guard let seen, placed else { return }
         if now.0 != seen.selected { reveal(now.0) }
         if now.1 != seen.shown { reveal(now.1) }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        minutes?.cancel()
+        minutes = window == nil ? nil : Task { [weak self] in
+            var today = calendar.startOfDay(for: .now)
+            while true {
+                try? await Task.sleep(for: .seconds(60 - Date.now.timeIntervalSince1970.truncatingRemainder(dividingBy: 60)))
+                guard !Task.isCancelled, let self else { return }
+                for row in rows.values { row.dim() }
+                guard !calendar.isDateInToday(today) else { continue }
+                today = calendar.startOfDay(for: .now)
+                for row in rows.values { row.restyle() }
+                setNeedsLayout()
+            }
+        }
     }
 
     override func layoutSubviews() {
@@ -366,21 +385,19 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
                                                  width: column - 2 * WeekRow.inset, height: WeekRow.bar), to: nil)
         todoStore.carried?.clip = convert(bounds, to: nil)
         edgeScroll(near: finger)
-        let start = calendar.date(bySettingHour: Self.hour, minute: 0, second: 0, of: days(of: week, step: 7)[index])!
+        let time = eventStore.time(of: todo)
+        let start = calendar.date(bySettingHour: time?.hour ?? Self.hour, minute: time?.minute ?? 0, second: 0, of: days(of: week, step: 7)[index])!
         guard start != todoStore.carried?.start else { return }
         let tone = eventStore.homeTone
         todoStore.carried?.monthly = true
-        todoStore.carried?.start = start
-        eventStore.sketch = EventStore.Sketch(start: start, end: start + eventStore.length(of: todo), allDay: false, tone: tone, title: todo.title)
+        todoStore.hover(from: start, to: start + eventStore.length(of: todo))
         light(cell.insetBy(dx: 1, dy: 1), tone: tone)
     }
 
     private func leave() {
         if carry == nil, making == nil { stopScrolling() }
         UIView.animate(withDuration: 0.15) { self.spotlight.alpha = 0 }
-        guard todoStore.carried?.start != nil else { return }
-        todoStore.carried?.start = nil
-        eventStore.sketch = nil
+        todoStore.unhover()
     }
 
     private func light(_ cell: CGRect, tone: Tone) {
