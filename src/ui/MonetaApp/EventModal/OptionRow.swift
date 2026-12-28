@@ -98,7 +98,7 @@ struct Hairline: View {
     var inset: CGFloat = 0
 
     var body: some View {
-        Rectangle().fill(Color.gridLine).frame(height: 1).padding(.leading, inset)
+        Rectangle().fill(Color.hairline).frame(height: 1).padding(.leading, inset)
     }
 }
 
