@@ -85,9 +85,12 @@ struct TodoList: View {
         }
         .scrollTargetLayout()
         .coordinateSpace(.named(TodoStore.Layout.space))
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { todoStore.layout.content = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { old, content in
+            if pace != 0 { todoStore.sliding?.start += content.minY - old.minY }
+            todoStore.layout.content = content
+        }
         .gesture(LongPress(enabled: eventStore.opened == nil && todoStore.opened == nil, inWindow: true) { carry($0, to: $1) })
-        .padding(.top, max(todoStore.sliding?.lead ?? 0, 0))
+        .padding(.top, lead)
         .padding(.bottom, covered)
     }
 
@@ -261,6 +264,8 @@ struct TodoList: View {
         return point.y > max(viewport.maxY - TabBar.clearance, origin + Self.nudge) ? 1 : 0
     }
 
+    private var lead: CGFloat { max(todoStore.sliding?.lead ?? 0, 0) }
+
     private var covered: CGFloat {
         panes.adding ? max(todoStore.layout.viewport.maxY - keyboard, TabBar.clearance) : TabBar.clearance
     }
@@ -282,12 +287,9 @@ struct TodoList: View {
     private func scrollAlong() async {
         while pace != 0, !Task.isCancelled {
             let layout = todoStore.layout
-            let offset = layout.viewport.minY - layout.content.minY, end = max(layout.content.height + TabBar.clearance - layout.viewport.height, 0)
+            let offset = layout.viewport.minY - layout.content.minY + lead, end = max(lead + layout.content.height + TabBar.clearance - layout.viewport.height, 0)
             let next = min(max(offset + pace * Self.scrollStep, 0), end)
-            if next != offset {
-                position.scrollTo(y: next)
-                todoStore.sliding?.start -= next - offset
-            }
+            if next != offset { position.scrollTo(y: next) }
             try? await Task.sleep(for: .milliseconds(16))
             if let held = todoStore.sliding { todoStore.slide(to: held.finger, animation: quick) } else { aim() }
         }
