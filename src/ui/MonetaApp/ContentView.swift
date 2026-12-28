@@ -25,7 +25,12 @@ struct ContentView: View {
             for await value in await moneta.backend.signedInChanges() {
                 signedIn = value
                 Task { await moneta.backend.finishSignOuts() }
-                if value { eventStore.readUnsent() } else { forgetEverything() }
+                guard value else {
+                    forgetEverything()
+                    continue
+                }
+                eventStore.readUnsent()
+                UIApplication.shared.registerForRemoteNotifications()
             }
         }
         .hotReload()
