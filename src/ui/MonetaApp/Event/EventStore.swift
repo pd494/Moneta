@@ -186,6 +186,8 @@ import os
         rows(in: Calendar.current(in: drawn.zone).dateInterval(of: .day, for: day)!)
     }
 
+    func listed(on day: Date) -> [CalendarEvent] { (events(on: day) + healthStore.listed(on: day)).inDayOrder }
+
     func rows(in interval: DateInterval) -> [CalendarEvent] {
         let drawn = drawn
         let calendar = Calendar.current(in: drawn.zone)
@@ -203,7 +205,7 @@ import os
         _ = drawn
         if let cached = weeks[week] { return cached }
         let dates = columns(of: week, step: 7)
-        let events = dates.map(self.events)
+        let events = dates.map { (self.events(on: $0) + healthStore.workouts(on: $0)).sorted { $0.start < $1.start } }
         let built = (dates, events.map { $0.filter { !$0.inAllDayRow } }, AllDayRow.bars(events.flatMap(\.self), across: dates))
         weeks[week] = built
         return built
@@ -214,6 +216,7 @@ import os
     }
 
     func open(_ row: CalendarEvent) {
+        if row.fromHealth { return healthStore.open(row) }
         if let event = event(row) { open(event, as: row) }
     }
 
@@ -286,7 +289,7 @@ import os
         if let day = settings[Self.weekStartKey].flatMap(Int.init).flatMap(WeekStart.init), day != weekStart { weekStart = day }
     }
 
-    func preferencesChanged() {
+    func redrawAll() {
         weeks = [:]
         draw()
     }
@@ -539,6 +542,7 @@ import os
     func look(at interval: DateInterval) {
         if interval != visible, loading != nil, filling == nil, updates.needsRefresh() { refresh() }
         visible = interval
+        healthStore.look(at: interval)
         drawn.occurrences.warm(around: interval)
     }
 
@@ -634,6 +638,7 @@ import os
 
     func zoneChanged() {
         NSTimeZone.resetSystemTimeZone()
+        healthStore.arrange()
         draw()
     }
 

@@ -43,7 +43,7 @@ import SwiftUI
                 NotificationCenter.default.post(name: .NSSystemTimeZoneDidChange, object: nil)
             }
             if saved.snoozeMinutes != oldValue.snoozeMinutes { eventAlerts.listen() }
-            eventStore.preferencesChanged()
+            eventStore.redrawAll()
             if !following { send(changedFrom: oldValue) }
         }
     }

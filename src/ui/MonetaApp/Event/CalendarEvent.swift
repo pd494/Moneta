@@ -13,6 +13,8 @@ struct CalendarEvent: Hashable, Identifiable {
     var answer = Event.Response.accepted
     var calendar = ""
     var occurrence: Occurrences.Occurrence?
+    var detail: String?
+    var fromHealth = false
 
     var declined: Bool { answer == .declined }
 
@@ -20,8 +22,9 @@ struct CalendarEvent: Hashable, Identifiable {
 
     var inAllDayRow: Bool { allDay || end >= Calendar.current.date(byAdding: .day, value: 1, to: start)! }
 
-    var duration: String {
-        let minutes = Int(end.timeIntervalSince(start) / 60)
+    var duration: String { Self.duration(minutes: Int(end.timeIntervalSince(start) / 60)) }
+
+    static func duration(minutes: Int) -> String {
         if minutes < 60 { return "\(minutes)m" }
         return minutes % 60 == 0 ? "\(minutes / 60)h" : "\(minutes / 60)h \(minutes % 60)m"
     }
