@@ -1,3 +1,4 @@
+import Moneta
 import SwiftUI
 
 struct RepeatPicker: View {
@@ -5,6 +6,7 @@ struct RepeatPicker: View {
     @Binding var customizing: Bool
     let start: Date
     var zone = TimeZone.current
+    var weekdaysOfMonth = false
     let accent: Color
     let picked: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -41,7 +43,11 @@ struct RepeatPicker: View {
     }
 
     private var options: [EventForm.Repeat] {
-        [.never] + EventForm.presets.map(EventForm.Repeat.preset) + (repeats == .custom ? [.custom] : [])
+        let presets = EventForm.presets.filter { preset in
+            preset.suits(start, in: zone) && (weekdaysOfMonth || !RepeatPreset.weekdaysOfMonth.contains(preset))
+        }
+        let options = [.never] + presets.map(EventForm.Repeat.preset)
+        return options + (repeats.every != nil || options.contains(repeats) ? [] : [repeats])
     }
 
     private func editor(_ every: EventForm.Every) -> some View {
@@ -85,7 +91,22 @@ struct RepeatPicker: View {
                 }
                 .sensoryFeedback(.selection, trigger: every.days)
             }
+            if every.unit == .month, weekdaysOfMonth { monthDays(binding) }
         }
+    }
+
+    private func monthDays(_ every: Binding<EventForm.Every>) -> some View {
+        let picked = every.wrappedValue.weekdayOfMonth
+        let usual = [nil] + WeekdayOfMonth.choices(for: start, in: zone).map(Optional.some)
+        let choices = usual.contains(picked) ? usual : usual + [picked]
+        return VStack(spacing: 0) {
+            ForEach(choices, id: \.self) { choice in
+                Choice(title: choice.map { "On the \($0.name)" } ?? "On day \(Calendar.current(in: zone).component(.day, from: start))",
+                       last: choice == choices.last, on: choice == picked, accent: accent) { every.wrappedValue.weekdayOfMonth = choice }
+            }
+        }
+        .padding(.horizontal, -6)
+        .sensoryFeedback(.selection, trigger: picked)
     }
 }
 

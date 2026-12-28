@@ -43,7 +43,7 @@ struct ChoicesPage: View {
 
     private var repeats: some View {
         VStack(spacing: 0) {
-            RepeatPicker(repeats: $form.repeats, customizing: $customRepeat, start: start, zone: zone, accent: accent, picked: picked)
+            RepeatPicker(repeats: $form.repeats, customizing: $customRepeat, start: start, zone: zone, weekdaysOfMonth: true, accent: accent, picked: picked)
             if form.repeats != .never {
                 Hairline(inset: 6)
                 RepeatEnds(ends: $form.ends, open: $choosingEnd, start: start, zone: zone, accent: accent, keepTyping: keepTyping)

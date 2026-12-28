@@ -36,6 +36,7 @@ enum CardFixture {
                 "attendees": Array(crowd.prefix(3)), "visibility": "private",
             ]),
             event("ending", "Physio", day: 25, hours: 1, ["recurrence": ["RRULE:FREQ=WEEKLY;UNTIL=20270320T045959Z;BYDAY=FR"]]),
+            event("monthly", "Book club", day: 25, ["recurrence": ["RRULE:FREQ=MONTHLY;COUNT=10;BYDAY=-1FR"]]),
             event("address", "bartholomew.fitzgerald@northwind-industries-holdings.example.com", day: 33, hours: 26, [
                 "location": "bartholomew.fitzgerald.meeting.room@northwind-industries-holdings.example.com", "description": "first.last+billing-notifications@example.com",
             ]),
