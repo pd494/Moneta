@@ -161,7 +161,8 @@ import Testing
         }
         #expect(RecordServer.bodies["todo/" + milk.id]?["completedAt"] != nil)
         let cache = try #require(todos.cache)
-        var (id, write) = try #require(try await cache.unsent().first)
+        let (id, unsent) = try #require(try await cache.unsent().first)
+        var write = unsent
         write.failingSince = .now - 7200
         try await cache.update(id, to: write)
         try await todos.backend.store("mt_user")

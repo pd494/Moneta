@@ -101,7 +101,9 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
 
     public func finishSending(within limit: Duration) async {
         let deadline = ContinuousClock.now + limit
-        while entries.contains(where: { $0.value.call != nil }), .now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
+        while entries.contains(where: { $0.value.call != nil }), .now < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     public func cancelAll() {
