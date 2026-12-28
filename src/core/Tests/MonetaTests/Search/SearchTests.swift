@@ -125,7 +125,7 @@ private func ids(_ days: [SearchResults.Day]) -> [[String]] { days.map { $0.hits
     let found = try results("dentist", events, meanings: Meanings { $0 != "dentsit" } near: { _ in [] })
     #expect(ids(found.exact.upcoming) == [["right"], ["wrong"], ["other"]])
     let german = try results("essen", [day("meal", "Essen", "2027-01-05"), day("fair", "Messen", "2027-01-06")], meanings: Meanings { _ in false } near: { _ in [] })
-    #expect(try ids(german.exact.upcoming) == [["meal"], ["fair"]])
+    #expect(ids(german.exact.upcoming) == [["meal"], ["fair"]])
 }
 
 @Test func anotherWordForTheSameThingIsListedAsSimilar() throws {
