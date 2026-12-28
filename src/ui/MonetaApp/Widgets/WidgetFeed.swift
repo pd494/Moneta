@@ -48,6 +48,7 @@ import os
         let hasTodos = todoStore.status == .loaded
         guard hasEvents || hasTodos else { return nil }
         var next = saved ?? WidgetSnapshot(knowsTodos: false)
+        next.zone = preferences.saved.zone
         if hasEvents {
             let calendar = Calendar.current
             let today = calendar.startOfDay(for: .now)
