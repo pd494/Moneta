@@ -139,20 +139,10 @@ struct TodoEditor: View {
 
     @ViewBuilder private var choices: some View {
         if open == .length {
-            VStack(spacing: 0) {
-                Choice(title: "Not set", on: form.minutes == nil, accent: accent) { pick(nil) }
-                ForEach(Set(TodoForm.lengths + [form.minutes].compactMap(\.self)).sorted(), id: \.self) { minutes in
-                    Choice(title: Todo.length(minutes), on: form.minutes == minutes, accent: accent) { pick(minutes) }
-                }
-            }
+            LengthSetter(minutes: $form.minutes, title: form.title, tone: tone)
         } else {
             RepeatPicker(repeats: $form.repeats, customizing: $customRepeat, start: form.due?.start ?? .now, accent: accent) { toggle(.repeats) }
         }
-    }
-
-    private func pick(_ minutes: Int?) {
-        form.minutes = minutes
-        toggle(.length)
     }
 
     private func edit(_ change: () -> Void) {
