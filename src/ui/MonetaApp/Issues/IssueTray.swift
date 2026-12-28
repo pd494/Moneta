@@ -10,7 +10,7 @@ struct IssueTray: View {
         VStack(spacing: 6) {
             IssueHeader(count: issues.count)
             ScrollView(.horizontal) {
-                HStack(spacing: 8) { ForEach(issues, content: chip) }.padding(.horizontal, TodoList.side)
+                LazyHStack(spacing: 8) { ForEach(issues, content: chip) }.frame(height: 44).padding(.horizontal, TodoList.side)
             }
             .scrollIndicators(.hidden)
             .ownsSwipes()
