@@ -109,7 +109,7 @@ struct SettingsBoard: View {
 
     private var week: some View {
         HStack(spacing: 0) {
-            ForEach(eventStore.weekStart.week, id: \.self) { day in
+            ForEach(WeekStart.allCases, id: \.self) { day in
                 let on = day == eventStore.weekStart
                 Button {
                     withAnimation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.2)) { eventStore.setWeekStart(day) }

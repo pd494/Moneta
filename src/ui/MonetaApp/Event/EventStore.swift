@@ -148,7 +148,9 @@ import os
     }
 
     var home: CalendarListEntry? {
-        writable.first { $0.id == chosenHome && isShown($0) } ?? writable.first { $0.primary == true && isShown($0) } ?? writable.first(where: isShown) ?? writable.first
+        let shown = writable.filter(isShown)
+        let choices = shown.isEmpty ? writable : shown
+        return choices.first { $0.id == chosenHome } ?? choices.first { $0.primary == true } ?? choices.first
     }
 
     func calendars(of account: Account) -> [CalendarListEntry] {
