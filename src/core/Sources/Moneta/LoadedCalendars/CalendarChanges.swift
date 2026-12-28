@@ -114,8 +114,11 @@ public struct CalendarChange: Codable, Sendable {
         return true
     }
 
-    public func finishSending() async {
-        await sending?.value
+    public func finishSending(within limit: Duration = .seconds(20)) async {
+        let deadline = ContinuousClock.now + limit
+        while sending != nil, .now < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     public func forget(_ calendar: String) {

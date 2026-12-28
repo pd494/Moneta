@@ -518,7 +518,9 @@ import os
     func finishSending(within limit: Duration = .seconds(5)) async {
         deleted = nil
         writes.releaseHeld()
-        await writes.finishSending(within: limit)
+        async let events: Void = writes.finishSending(within: limit)
+        async let calendars: Void = calendarStore.changes.finishSending(within: limit)
+        _ = await (events, calendars)
     }
 
     func readUnsent() {
