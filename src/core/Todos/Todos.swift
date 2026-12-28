@@ -14,6 +14,7 @@ public struct Todos: Sendable {
     let issues: Issues
     let timeBlocking: TimeBlocking
     let cache: TodoCache?
+    let lock: TodoLock
 
     package func lists() async throws -> [TodoList] {
         var lists = try await records("list", as: TodoList.self)

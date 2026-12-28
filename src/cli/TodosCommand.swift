@@ -5,8 +5,18 @@ import Moneta
 struct Todos: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Manage todos.",
-        subcommands: [List.self, Show.self, Add.self, Edit.self, Done.self, Undone.self, Schedule.self, Unschedule.self, Duplicate.self, Reorder.self, Delete.self]
+        subcommands: [List.self, Show.self, Add.self, Edit.self, Done.self, Undone.self, Schedule.self, Unschedule.self, Duplicate.self, Reorder.self, Delete.self, Unlock.self]
     )
+
+    struct Unlock: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Read encrypted todos on this computer with the recovery code from the app's Settings.")
+
+        func run() async throws {
+            print("Recovery code: ", terminator: "")
+            guard let code = readLine() else { throw ValidationError("Type the recovery code.") }
+            try await moneta.todos.unlock(with: code)
+        }
+    }
 
     struct List: AsyncParsableCommand {
         @OptionGroup var out: Output

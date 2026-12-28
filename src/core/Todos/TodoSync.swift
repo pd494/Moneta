@@ -4,6 +4,7 @@ import os
 private let log = Logger(subsystem: "app.moneta", category: "todos")
 
 private let patchesPerRequest = 200
+private let conversionsPerRequest = 20
 private let longestOutage: TimeInterval = 3600
 
 struct TodoChanges: Decodable {
@@ -26,8 +27,22 @@ extension Todos {
         get async throws { try await cache?.unsent().isEmpty == false }
     }
 
+    public static func isMissingKey(_ error: any Error) -> Bool { (error as? HTTPError)?.reason == TodoLock.missingKey.reason }
+
+    public var recoveryCode: String? {
+        get async throws { try await lock.key()?.code }
+    }
+
+    public func unlock(with code: String) async throws { try await lock.unlock(with: code) }
+
+    public func startOver() async throws {
+        try await lock.startOver()
+        try await cache?.startOver()
+    }
+
     public func sync() async throws -> Synced {
         guard let cache else { return Synced() }
+        _ = try await lock.key()
         var synced = Synced()
         while let (id, write) = try await cache.unsent().first(where: { !$0.write.patches.isEmpty }) {
             do {
@@ -38,6 +53,14 @@ extension Todos {
             }
         }
         synced.changed = try await pull(into: cache) || !synced.refused.isEmpty
+        if await lock.hasReadable {
+            do {
+                try await lockOlder()
+            } catch {
+                log.error("Locking older to-dos failed: \(error.localizedDescription)")
+                if let status = (error as? HTTPError)?.status, 400..<500 ~= status { await lock.madeUnreadable() }
+            }
+        }
         for (id, write) in try await cache.unsent() where write.patches.isEmpty {
             do {
                 synced.refused += try await performEffects(of: write, id, in: cache)
@@ -103,14 +126,51 @@ extension Todos {
         }
     }
 
+    private func lockOlder() async throws {
+        guard let key = try await lock.key() else { return }
+        var since = 0
+        var more = true
+        while more {
+            let page = try await stored(since: since, key: key)
+            try await post(page.records.compactMap { try TodoLock.conversion(of: $0, with: key) }, key: key, perRequest: conversionsPerRequest)
+            since = page.seq
+            more = page.more
+        }
+        await lock.madeUnreadable()
+    }
+
     func changes(since: Int) async throws -> TodoChanges {
-        try await backend.request("GET", "v1/records", query: ["since": String(since)], as: TodoChanges.self)
+        let key = try await lock.key()
+        let page = try await stored(since: since, key: key)
+        guard let key else { return page }
+        return TodoChanges(seq: page.seq, records: page.records.compactMap { TodoLock.unlocked($0, with: key) }, more: page.more)
     }
 
     func send(_ patches: [JSON]) async throws {
-        for start in stride(from: 0, to: patches.count, by: patchesPerRequest) {
-            let batch = Array(patches[start..<min(start + patchesPerRequest, patches.count)])
-            _ = try await backend.request("POST", "v1/records/patches", body: ["patches": .array(batch)], as: JSON.self)
+        let key = try await lock.key()
+        try await post(try key.map { key in try patches.map { try TodoLock.locked($0, with: key) } } ?? patches, key: key, perRequest: patchesPerRequest)
+    }
+
+    private func stored(since: Int, key: TodoKey?) async throws -> TodoChanges {
+        var query = ["since": String(since)]
+        if let key { query["key"] = key.id }
+        return try await forgettingRefusedKey { try await backend.request("GET", "v1/records", query: query, as: TodoChanges.self) }
+    }
+
+    private func post(_ patches: [JSON], key: TodoKey?, perRequest: Int) async throws {
+        for start in stride(from: 0, to: patches.count, by: perRequest) {
+            var body: [String: JSON] = ["patches": .array(Array(patches[start..<min(start + perRequest, patches.count)]))]
+            if let key { body["key"] = .string(key.id) }
+            _ = try await forgettingRefusedKey { try await backend.request("POST", "v1/records/patches", body: .object(body), as: JSON.self) }
+        }
+    }
+
+    private func forgettingRefusedKey<Reply>(_ request: () async throws -> Reply) async throws -> Reply {
+        do {
+            return try await request()
+        } catch let error as HTTPError where error.reason == TodoLock.refusal {
+            await lock.forget()
+            throw error
         }
     }
 

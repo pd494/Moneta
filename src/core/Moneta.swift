@@ -15,7 +15,8 @@ public struct Moneta: Sendable {
     package let capture: SentenceCapture
 
     public init(
-        backend url: URL, sessionFile: String? = ProcessInfo.processInfo.environment["MONETA_SESSION_FILE"], database: LocalDatabase? = nil
+        backend url: URL, sessionFile: String? = ProcessInfo.processInfo.environment["MONETA_SESSION_FILE"], database: LocalDatabase? = nil,
+        locksTodos: Bool = false
     ) {
         backend = Backend(url: url, sessionFile: sessionFile, database: database)
         let service = AccountCalendars(backend: backend)
@@ -28,7 +29,7 @@ public struct Moneta: Sendable {
         insights = TimeInsights(calendars: calendars, events: events)
         issues = Issues(backend: backend)
         timeBlocking = TimeBlocking(events: events)
-        todos = Todos(backend: backend, issues: issues, timeBlocking: timeBlocking, cache: database.map(TodoCache.init))
+        todos = Todos(backend: backend, issues: issues, timeBlocking: timeBlocking, cache: database.map(TodoCache.init), lock: TodoLock(backend: backend, makesKey: locksTodos))
         capture = SentenceCapture(todos: todos, contacts: contacts)
     }
 }

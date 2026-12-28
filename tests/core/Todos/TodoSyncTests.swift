@@ -11,8 +11,8 @@ import Testing
         RecordServer.reset()
     }
 
-    func phone(_ database: LocalDatabase? = nil) async throws -> Todos {
-        let moneta = Moneta(backend: URL(string: "https://\(RecordServer.host)")!, sessionFile: file, database: database ?? self.database)
+    func phone(_ database: LocalDatabase? = nil, file other: String? = nil, locks: Bool = false) async throws -> Todos {
+        let moneta = Moneta(backend: URL(string: "https://\(RecordServer.host)")!, sessionFile: other ?? file, database: database ?? self.database, locksTodos: locks)
         try await moneta.backend.store("mt_user")
         return moneta.todos
     }
@@ -265,7 +265,7 @@ import Testing
     }
 }
 
-private final class RecordServer: URLProtocol {
+final class RecordServer: URLProtocol {
     static let host = "records.moneta.example.com"
     nonisolated(unsafe) static var bodies: [String: [String: JSON]] = [:]
     nonisolated(unsafe) static var seqs: [String: Int] = [:]
@@ -273,9 +273,11 @@ private final class RecordServer: URLProtocol {
     nonisolated(unsafe) static var requests: [String] = []
     nonisolated(unsafe) static var down = false
     nonisolated(unsafe) static var calendarStatus = 404
+    nonisolated(unsafe) static var key: String?
+    static let wrongKey = (409, #"{"reason":"locked"}"#)
 
     static func reset() {
-        (bodies, seqs, patchIDs, requests, down, calendarStatus) = ([:], [:], [], [], false, 404)
+        (bodies, seqs, patchIDs, requests, down, calendarStatus, key) = ([:], [:], [], [], false, 404, nil)
     }
 
     static func put(_ key: String, _ body: [String: JSON]?) {
@@ -284,9 +286,12 @@ private final class RecordServer: URLProtocol {
     }
 
     static func answer(_ request: URLRequest) throws -> (Int, String) {
-        guard request.url!.path().hasPrefix("/v1/records") else { return (calendarStatus, "") }
+        let path = request.url!.path()
+        guard path.hasPrefix("/v1/records") || path.hasPrefix("/v1/todo-key") else { return (calendarStatus, "") }
         if down { return (503, "") }
+        if path.hasPrefix("/v1/todo-key") { return try answerKey(request) }
         guard request.httpMethod == "POST" else {
+            guard URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "key" })?.value == key else { return wrongKey }
             let since = Int(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "since" }?.value ?? "") ?? 0
             requests.append("GET \(since)")
             let changed = seqs.filter { $0.value > since && (since > 0 || bodies[$0.key] != nil) }.sorted { $0.value < $1.value }
@@ -298,15 +303,28 @@ private final class RecordServer: URLProtocol {
         }
         let sent = try JSONDecoder().decode(JSON.self, from: sentData(of: request))
         guard case .array(let patches)? = sent["patches"] else { return (400, "") }
+        guard sent["key"]?.string == key else { return wrongKey }
         if patches.contains(where: { $0["set"]?["title"] == .string("refuse me") }) { return (400, #"{"error":"no"}"#) }
         for patch in patches {
             patchIDs.append(patch["patchId"]!.string!)
             let key = patch["kind"]!.string! + "/" + patch["id"]!.string!
             if seqs[key] != nil, bodies[key] == nil { continue }
-            guard case .object(let fields)? = patch["set"] else { put(key, nil); continue }
+            guard case .object(var fields)? = patch["set"] else { put(key, nil); continue }
+            if patch["convert"] != nil { fields = fields.filter { bodies[key]?[$0.key].map { $0["locked"] == nil } == true } }
             put(key, (bodies[key] ?? [:]).merging(fields) { $1 })
         }
         return (200, "{}")
+    }
+
+    private static func answerKey(_ request: URLRequest) throws -> (Int, String) {
+        if request.httpMethod == "DELETE" {
+            for name in bodies.keys where !name.hasPrefix("setting/") { put(name, nil) }
+            key = nil
+            return (204, "")
+        }
+        if request.httpMethod == "POST", key == nil { key = try JSONDecoder().decode(JSON.self, from: sentData(of: request))["id"]?.string }
+        let readable = bodies.values.count { $0["title"]?.string != nil || $0["name"]?.string != nil }
+        return (200, try text(["id": key.map(JSON.string) ?? .null, "readable": .number(Double(readable))] as JSON))
     }
 
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host() == host }

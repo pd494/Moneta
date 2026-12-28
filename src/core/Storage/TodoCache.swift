@@ -132,7 +132,22 @@ struct TodoCache {
     }
 
     func clear() throws {
-        try queue.write { try $0.execute(sql: "DELETE FROM todoRecord; DELETE FROM todoCursor") }
+        try queue.write(Self.forgetRecords)
+    }
+
+    func startOver() async throws {
+        try await queue.write { db in
+            for (id, var write) in try Self.unsent(db) {
+                write.patches.removeAll { $0["kind"]?.string != "setting" }
+                write.effects = []
+                try Self.replace(id, with: write, db)
+            }
+            try Self.forgetRecords(db)
+        }
+    }
+
+    private static func forgetRecords(_ db: Database) throws {
+        try db.execute(sql: "DELETE FROM todoRecord; DELETE FROM todoCursor")
     }
 
     private static func replace(_ id: Int, with write: TodoWrite, _ db: Database) throws {

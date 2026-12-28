@@ -112,7 +112,7 @@ public actor Backend {
     public var signedOut: Bool { session == nil && unreadableSession == nil }
 
     public func registerDevice(_ token: Data, sandbox: Bool, bundleID: String) async throws {
-        let token = token.map { String(format: "%02x", $0) }.joined()
+        let token = token.hex
         let body: JSON = ["token": .string(token), "environment": .string(sandbox ? "sandbox" : "production"), "bundleId": .string(bundleID)]
         _ = try await request("POST", "v1/devices", body: body, as: JSON?.self)
     }
@@ -241,6 +241,10 @@ public actor Backend {
         try ended.read()?.split(separator: "\n").map(String.init) ?? []
     }
 
+    func person() throws -> String { Self.person(of: try bearer()) }
+
+    func syncedStore(named name: String) -> SessionStore { SessionStore(file: stored.file, name: name, synced: true) }
+
     private static func person(of token: String) -> String { String(token.prefix { $0 != "." }) }
 
     public func deleteAccount() async throws {
@@ -250,9 +254,10 @@ public actor Backend {
     }
 
     nonisolated func request<T: Decodable>(
-        _ method: String, _ path: String, query: [String: String] = [:], body: JSON? = nil, as type: T.Type
+        _ method: String, _ path: String, query: [String: String] = [:], body: JSON? = nil, for person: String? = nil, as type: T.Type
     ) async throws -> T {
         let session = try await bearer()
+        if let person, person != Self.person(of: session) { throw CancellationError() }
         do {
             return try await send(method, url.appending(path: path), query: query, bearer: session, body: body, as: type)
         } catch let error as HTTPError where error.status == 401 {
@@ -425,4 +430,8 @@ public actor Backend {
         if items.isEmpty { return nil }
         return target?.url
     }
+}
+
+extension Data {
+    var hex: String { map { String(format: "%02x", $0) }.joined() }
 }

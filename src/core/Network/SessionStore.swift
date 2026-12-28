@@ -4,10 +4,16 @@ import Security
 struct SessionStore {
     let file: String?
     let name: String
+    private let synced: Bool
 
-    init(file: String?, name: String) {
+    init(file: String?, name: String, synced: Bool = false) {
         self.file = file.map { name == "session" ? $0 : "\($0).\(name)" }
         self.name = name
+        #if os(iOS)
+        self.synced = synced
+        #else
+        self.synced = false
+        #endif
     }
 
     func read() throws -> String? {
@@ -32,7 +38,9 @@ struct SessionStore {
     }
 
     private var keychainItem: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "moneta", kSecAttrAccount as String: name]
+        var item: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "moneta", kSecAttrAccount as String: name]
+        if synced { item[kSecAttrSynchronizable as String] = true }
+        return item
     }
 
     private func readKeychain() throws -> String? {
@@ -62,7 +70,8 @@ struct SessionStore {
             guard deleted == errSecSuccess || deleted == errSecItemNotFound else { throw HTTPError(500, "keychain error \(deleted)") }
             return
         }
-        let fields: [String: Any] = [kSecValueData as String: Data(token.utf8), kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        let access = synced ? kSecAttrAccessibleAfterFirstUnlock : kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let fields: [String: Any] = [kSecValueData as String: Data(token.utf8), kSecAttrAccessible as String: access]
         var status = SecItemUpdate(keychainItem as CFDictionary, fields as CFDictionary)
         if status == errSecItemNotFound { status = SecItemAdd(keychainItem.merging(fields) { $1 } as CFDictionary, nil) }
         guard status == errSecSuccess else { throw HTTPError(500, "keychain error \(status)") }
