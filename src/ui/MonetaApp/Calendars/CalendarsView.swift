@@ -78,7 +78,7 @@ struct CalendarLine: View {
             .accessibilityLabel("Details of \(EventStore.label(calendar))")
             Toggle(EventStore.label(calendar), isOn: Binding { eventStore.isShown(calendar) } set: { _ in eventStore.toggle(calendar) })
                 .labelsHidden()
-                .tint(.violet)
+                .settingSwitch()
         }
         .settingRow()
         .sensoryFeedback(.selection, trigger: eventStore.isShown(calendar))
