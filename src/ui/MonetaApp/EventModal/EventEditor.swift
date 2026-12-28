@@ -13,7 +13,7 @@ struct EventEditor: View {
     static let rise = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.18)
     private static let typing = Animation.spring(duration: 0.344, bounce: 0)
     private static let settle = Animation.spring(duration: 0.35)
-    private static let panelSettle = Duration.milliseconds(350)
+    static let panelSettle = Duration.milliseconds(350)
     private static let side: CGFloat = 8
     private static let titleSize: CGFloat = 22
     private static let shortest: CGFloat = 420
@@ -88,14 +88,18 @@ struct EventEditor: View {
         }
     }
 
+    private var firstDay: DateComponents {
+        let times = times.wrappedValue
+        return Calendar.current(in: form.zone(of: times)).dateComponents([.year, .month, .day, .weekday], from: times.start)
+    }
+
     private var entry: CalendarListEntry? { eventStore.loaded.calendars.first { $0.id == form.calendar } }
     private var toneHex: String? { EventForm.hex(form.color) ?? entry?.backgroundColor }
     private var tone: Tone { Tone(hex: toneHex) }
     private var accent: Color { tone.faint }
 
     private var repeatDetail: String? {
-        if case .every(let every) = form.repeats, !owned || every.hidesDays { return every.text }
-        return owned || form.repeats == .never ? nil : form.repeats.text(start: times.wrappedValue.start)
+        form.repeatDetail(times.wrappedValue, owned: owned)
     }
 
     var body: some View {
@@ -124,6 +128,7 @@ struct EventEditor: View {
         }
         .onChange(of: reopened) { _, again in if again { reopen() } }
         .onChange(of: form.title) { _, title in eventStore.sketch?.title = title }
+        .onChange(of: firstDay) { old, new in form.follow(from: old, to: new, initial: initial) }
         .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }
         .sensoryFeedback(.selection, trigger: open)
         .confirmationDialog("Delete event?", isPresented: $confirmingDelete, titleVisibility: .visible) {
@@ -141,8 +146,9 @@ struct EventEditor: View {
     private var page: Panel? { open == .alerts || open == .repeats ? open : nil }
 
     private var height: CGFloat {
-        let fitsChoices = page == .repeats && customRepeat && choicesHeight > 0
-        return min(fitsChoices ? SlidingPage<EmptyView>.header + choicesHeight + footer : content, room)
+        guard page == .repeats, choicesHeight > 0 else { return min(content, room) }
+        let choices = SlidingPage<EmptyView>.header + choicesHeight + footer
+        return min(customRepeat ? choices : max(choices, content), room)
     }
 
     private var card: some View {
@@ -152,7 +158,7 @@ struct EventEditor: View {
                 .accessibilityHidden(page != nil)
             if let page {
                 ChoicesPage(form: $form, customRepeat: $customRepeat, moreBelow: $choicesBelow, height: $choicesHeight, panel: page,
-                            start: times.wrappedValue.start, footer: footer, accent: accent, back: { back(from: page) }, picked: { toggle(.repeats) })
+                            start: times.wrappedValue.start, zone: form.zone(of: times.wrappedValue), footer: footer, accent: accent, keepTyping: keepTyping, back: { back(from: page) }, picked: { toggle(.repeats) })
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                     .zIndex(1)
             }
@@ -345,6 +351,7 @@ struct EventEditor: View {
         }
         if next == .place { placeQuery = form.location }
         if next == .repeats { customRepeat = form.repeats.every != nil }
+        choicesHeight = 0
         withAnimation(.snappy(duration: 0.3)) { open = next }
     }
 

@@ -27,7 +27,7 @@ struct TimeRow: View {
                     Text([detail, repeats].compactMap { $0 }.joined(separator: " \u{00B7} "))
                         .font(.allo(13, weight: 600))
                         .foregroundStyle(Color.soft)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             if let panel { wheel(panel) }

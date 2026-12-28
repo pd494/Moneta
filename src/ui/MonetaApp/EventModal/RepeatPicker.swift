@@ -4,6 +4,7 @@ struct RepeatPicker: View {
     @Binding var repeats: EventForm.Repeat
     @Binding var customizing: Bool
     let start: Date
+    var zone = TimeZone.current
     let accent: Color
     let picked: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -23,13 +24,13 @@ struct RepeatPicker: View {
     private var choices: some View {
         VStack(spacing: 0) {
             ForEach(options, id: \.self) { option in
-                Choice(title: option.text(start: start), on: repeats == option, accent: accent) {
+                Choice(title: option.text(start: start, in: zone), on: repeats == option, accent: accent) {
                     repeats = option
                     picked()
                 }
             }
             Choice(title: "Custom\u{2026}", last: true, on: repeats.every != nil, accent: accent) {
-                if repeats.every == nil { repeats = .every(EventForm.Every(days: [Calendar.current.component(.weekday, from: start) - 1])) }
+                if repeats.every == nil { repeats = .every(EventForm.Every(days: [Calendar.current(in: zone).component(.weekday, from: start) - 1])) }
                 withAnimation(.snappy(duration: 0.22)) { customizing = true }
             }
         }
@@ -44,19 +45,13 @@ struct RepeatPicker: View {
     }
 
     private func editor(_ every: EventForm.Every) -> some View {
-        let binding = Binding { every } set: { new in repeats = .every(new) }
+        let binding = Binding { every } set: { repeats = .every($0) }
         let units = EventForm.Every.Unit.allCases
         let count = Binding { every.count } set: { binding.wrappedValue.count = min(max($0, 1), 99) }
         return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
                 Text("Every").foregroundStyle(Color.cardInk).fixedSize()
-                TextField("", value: count, format: .number)
-                    .keyboardType(.numberPad)
-                    .multilineTextAlignment(.center)
-                    .font(.allo(15, weight: 600, digits: true))
-                    .frame(minWidth: 24, maxWidth: 44, minHeight: 34, maxHeight: 34)
-                    .background(Color.chipFill, in: .capsule)
-                    .accessibilityLabel("Interval")
+                CountField(name: "Interval", count: count)
                 Button { binding.wrappedValue.unit = units[(units.firstIndex(of: every.unit)! + 1) % units.count] } label: {
                     HStack(spacing: 6) {
                         Text(every.name(every.unit)).fixedSize()
@@ -91,5 +86,21 @@ struct RepeatPicker: View {
                 .sensoryFeedback(.selection, trigger: every.days)
             }
         }
+    }
+}
+
+struct CountField: View {
+    let name: String
+    @Binding var count: Int
+
+    var body: some View {
+        TextField("", value: $count, format: .number)
+            .keyboardType(.numberPad)
+            .multilineTextAlignment(.center)
+            .font(.allo(15, weight: 600, digits: true))
+            .frame(minWidth: 24, maxWidth: 44, minHeight: 34, maxHeight: 34)
+            .background(Color.chipFill, in: .capsule)
+            .accessibilityLabel(name)
+            .hotReload()
     }
 }

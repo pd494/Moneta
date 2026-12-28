@@ -21,6 +21,7 @@ public struct EventEdit: Codable, Sendable {
     public var endZone: TimeZone?
     public var calendar: String?
     public var recurrence: [String]?
+    public var ends: RepeatEnd?
     package var every: Int?
     package var days: [String]?
     package var until: Date?
@@ -72,7 +73,7 @@ public struct EventEdit: Codable, Sendable {
         if !addresses.isEmpty { notify = .all }
     }
 
-    public var repeats: Bool { recurrence != nil || every != nil || days != nil || until != nil || count != nil }
+    public var repeats: Bool { recurrence != nil || ends != nil || every != nil || days != nil || until != nil || count != nil }
 
     func changesDay(of event: Event, in zone: TimeZone) -> Bool {
         guard let start else { return false }

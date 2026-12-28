@@ -1,19 +1,33 @@
 import SwiftUI
 
 struct ChoicesPage: View {
+    private static let bottom = "bottom"
+
     @Binding var form: EventForm
     @Binding var customRepeat: Bool
     @Binding var moreBelow: Bool
     @Binding var height: CGFloat
     let panel: EventEditor.Panel
     let start: Date
+    let zone: TimeZone
     let footer: CGFloat
     let accent: Color
+    let keepTyping: () -> Void
     let back: () -> Void
     let picked: () -> Void
+    @State private var choosingEnd = false
 
     var body: some View {
-        SlidingPage(title: title, footer: footer, moreBelow: $moreBelow, height: $height, back: back) { choices }.hotReload()
+        ScrollViewReader { proxy in
+            SlidingPage(title: title, footer: footer, moreBelow: $moreBelow, height: $height, back: back) { choices.id(Self.bottom) }
+                .onChange(of: endRows) {
+                    Task {
+                        try? await Task.sleep(for: EventEditor.panelSettle)
+                        if choosingEnd { withAnimation(.snappy(duration: 0.22)) { proxy.scrollTo(Self.bottom, anchor: .bottom) } }
+                    }
+                }
+        }
+        .hotReload()
     }
 
     private var title: String {
@@ -23,10 +37,23 @@ struct ChoicesPage: View {
 
     private var choices: some View {
         Group {
-            if panel == .alerts { alerts } else {
-                RepeatPicker(repeats: $form.repeats, customizing: $customRepeat, start: start, accent: accent, picked: picked)
+            if panel == .alerts { alerts } else { repeats }
+        }
+    }
+
+    private var repeats: some View {
+        VStack(spacing: 0) {
+            RepeatPicker(repeats: $form.repeats, customizing: $customRepeat, start: start, zone: zone, accent: accent, picked: picked)
+            if form.repeats != .never {
+                Hairline(inset: 6)
+                RepeatEnds(ends: $form.ends, open: $choosingEnd, start: start, zone: zone, accent: accent, keepTyping: keepTyping)
             }
         }
+    }
+
+    private var endRows: Int {
+        guard choosingEnd else { return 0 }
+        return switch form.ends { case .never: 1; case .after: 2; case .on: 3 }
     }
 
     private var alerts: some View {

@@ -5,15 +5,16 @@ struct EventForm: Equatable {
     enum Repeat: Hashable {
         case never, preset(RepeatPreset), every(Every), custom
 
-        func text(start: Date) -> String {
-            switch self {
+        func text(start: Date, in zone: TimeZone = .current) -> String {
+            let style = Date.FormatStyle(timeZone: zone)
+            return switch self {
             case .never: "Does not repeat"
             case .every(let every): every.text
             case .preset(.daily): "Every day"
             case .preset(.weekdays): "Every weekday"
-            case .preset(.weekly): "Every \(start.formatted(.dateTime.weekday(.wide)))"
-            case .preset(.monthly): "Monthly on day \(Calendar.current.component(.day, from: start))"
-            case .preset(.yearly): "Every \(start.formatted(.dateTime.month(.abbreviated).day()))"
+            case .preset(.weekly): "Every \(start.formatted(style.weekday(.wide)))"
+            case .preset(.monthly): "Monthly on day \(Calendar.current(in: zone).component(.day, from: start))"
+            case .preset(.yearly): "Every \(start.formatted(style.month(.abbreviated).day()))"
             case .custom, .preset: "Custom"
             }
         }
@@ -39,10 +40,10 @@ struct EventForm: Equatable {
             if case .preset = self { true } else { false }
         }
 
-        func rule(start: Date) -> String? {
+        func rule(start: Date, in zone: TimeZone = .current) -> String? {
             switch self {
             case .never, .custom: nil
-            case .preset(let preset): preset.rule(starting: start, in: .current)
+            case .preset(let preset): preset.rule(starting: start, in: zone)
             case .every(let every): every.rule
             }
         }
@@ -69,6 +70,7 @@ struct EventForm: Equatable {
                 let pair = part.split(separator: "=", maxSplits: 1).map(String.init)
                 if pair.count == 2 { fields[pair[0]] = pair[1] }
             }
+            if fields["WKST"] == "MO" || fields["INTERVAL", default: "1"] == "1" { fields["WKST"] = nil }
             guard let unit = fields["FREQ"].flatMap(Unit.init), Set(fields.keys).isSubset(of: ["FREQ", "INTERVAL", "BYDAY"]) else { return nil }
             let days = fields["BYDAY"].map { $0.split(separator: ",").map { Self.codes.firstIndex(of: String($0)) } }
             if let days, unit != .week || days.contains(nil) { return nil }
@@ -139,6 +141,8 @@ struct EventForm: Equatable {
 
     var title: String
     var repeats: Repeat
+    var ends: RepeatEnd
+    let zone: TimeZone
     var calendar: String
     var location: String
     var notes: String
@@ -152,7 +156,9 @@ struct EventForm: Equatable {
 
     init(_ event: Event, rules: [String], start: Date, defaults: [Reminder]) {
         title = event.summary ?? ""
-        repeats = Self.repeating(Self.repeatLines(rules), start: start)
+        zone = event.start.zone ?? .current
+        ends = RepeatEnd(rules: rules, in: zone)
+        repeats = Self.repeating(Self.repeatLines(rules).map(RepeatEnd.removed), start: start, in: zone)
         calendar = event.calendar ?? ""
         location = event.location ?? ""
         notes = event.description.map(Self.plain) ?? ""
@@ -165,6 +171,8 @@ struct EventForm: Equatable {
         color = event.colorId
     }
 
+    func zone(of times: EventStore.Sketch) -> TimeZone { times.allDay ? .current : zone }
+
     func edit(from initial: EventForm, rules: [String], times: EventStore.Sketch, initialTimes: EventStore.Sketch, new: Bool) -> EventEdit {
         var edit = EventEdit()
         if new || title != initial.title { edit.title = title.trimmingCharacters(in: .whitespaces) }
@@ -174,12 +182,13 @@ struct EventForm: Equatable {
             start: times.start, end: times.end, allDay: times.allDay,
             from: new ? nil : (initialTimes.start, initialTimes.end, initialTimes.allDay), zone: .current)
         if new { edit.startZone = .current }
-        let current = Self.repeatLines(rules)
+        let current = Self.repeatLines(rules).map(RepeatEnd.removed)
         let lines = switch repeats {
         case .custom: current
-        default: repeats.rule(start: times.start).map { [$0] } ?? []
+        default: repeats.rule(start: times.start, in: zone(of: times)).map { [$0] } ?? []
         }
         if repeats != initial.repeats && lines != current { edit.recurrence = lines }
+        if repeats != .never, edit.recurrence != nil || ends != initial.ends { edit.ends = ends }
         if new || calendar != initial.calendar { edit.calendar = calendar }
         let before = Set(initial.guests.map(\.email)), after = Set(guests.map(\.email))
         edit.invite(guests.map(\.email).filter { !before.contains($0) })
@@ -197,13 +206,36 @@ struct EventForm: Equatable {
         return edit
     }
 
+    func repeatDetail(_ times: EventStore.Sketch, owned: Bool) -> String? {
+        guard let short = repeats.short else { return nil }
+        let full = !owned || repeats.every?.hidesDays == true
+        let text = full ? repeats.text(start: times.start, in: zone(of: times)) : short
+        switch ends {
+        case .never: return full ? text : nil
+        case .on: return "\(text) until \(ends.name)"
+        case .after: return "\(text), \(ends.name)"
+        }
+    }
+
+    mutating func follow(from old: DateComponents, to new: DateComponents, initial: EventForm) {
+        if repeats != initial.repeats, case .every(var every) = repeats, every.unit == .week, every.days == [old.weekday! - 1] {
+            every.days = [new.weekday! - 1]
+            repeats = .every(every)
+        }
+        if ends != initial.ends, let last = ends.lastDay(in: .current), let first = Calendar.current.date(from: new), last < first {
+            ends = .day(of: first, in: .current)
+        }
+    }
+
     private static func repeatLines(_ rules: [String]) -> [String] { rules.filter { $0.hasPrefix("RRULE:") } }
 
-    static func repeating(_ lines: [String], start: Date) -> Repeat {
+    static func repeating(_ lines: [String], start: Date, in zone: TimeZone = .current) -> Repeat {
         if lines.isEmpty { return .never }
-        if let preset = presets.first(where: { [$0.rule(starting: start, in: .current)] == lines }) { return .preset(preset) }
-        if lines.count == 1, let every = Every(rule: lines[0]) { return .every(every) }
-        return .custom
+        guard lines.count == 1 else { return .custom }
+        let every = Every(rule: lines[0])
+        let rule = every?.rule ?? lines[0]
+        if let preset = presets.first(where: { $0.rule(starting: start, in: zone) == rule }) { return .preset(preset) }
+        return every.map(Repeat.every) ?? .custom
     }
 
     static func color(_ id: String?) -> (id: String, name: String, hex: UInt32)? { colors.first { $0.id == id } }
@@ -257,5 +289,19 @@ struct EventForm: Equatable {
             .replacing("&nbsp;", with: " ").replacing("&lt;", with: "<").replacing("&gt;", with: ">")
             .replacing("&quot;", with: "\"").replacing("&#39;", with: "'").replacing("&amp;", with: "&")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+extension RepeatEnd {
+    var name: String {
+        switch self {
+        case .never: "Never"
+        case .on:
+            lastDay(in: .current).map { day in
+                let style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+                return day.formatted(Calendar.current.isDate(day, equalTo: .now, toGranularity: .year) ? style : style.year())
+            } ?? ""
+        case .after(let count): count == 1 ? "1 time" : "\(count) times"
+        }
     }
 }

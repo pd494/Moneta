@@ -38,7 +38,7 @@ public struct Event: Codable, Sendable, Identifiable {
             if case .day = self { true } else { false }
         }
 
-        package var zone: TimeZone? {
+        public var zone: TimeZone? {
             if case .moment(_, let identifier?) = self { TimeZone(identifier: identifier) } else { nil }
         }
 

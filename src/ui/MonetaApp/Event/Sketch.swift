@@ -18,3 +18,11 @@ extension EventStore.Sketch {
         end = calendar.date(byAdding: .day, value: max(days, 0) + 1, to: start)!
     }
 }
+
+extension Calendar {
+    static func current(in zone: TimeZone) -> Calendar {
+        var calendar = Calendar.current
+        calendar.timeZone = zone
+        return calendar
+    }
+}

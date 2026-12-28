@@ -57,6 +57,11 @@ struct SeriesSplit {
         let placement = Placement(start: series.start.instant(in: zone), zone: zone, allDay: series.start.isDay)
         let rules = try RepeatRules(lines: series.recurrence ?? [], placement: placement).split(at: slot, cancelled: cancelled, moving: changes.start != nil)
         changes.count = changes.count.map { $0 + rules.skippedCount }
+        if changes.ends == RepeatEnd(rules: series.recurrence ?? [], in: zone) {
+            changes.ends = RepeatEnd(rules: rules.following, in: zone)
+        } else if case .after(let count) = changes.ends {
+            changes.ends = .after(count + rules.skippedCount)
+        }
         self.series = series
         earlierRules = rules.earlier
         raw = rawMaster.merging(seeded) { _, override in override }
