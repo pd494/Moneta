@@ -5,6 +5,7 @@ import { logError } from "../core/log";
 import { AccountId, type Grant, type Refusal, type Token } from "../core/protocol";
 import { accounts, pendingAccounts } from "../core/schema";
 import type { UserDO } from "../core/user-durable-object";
+import { AppleId } from "./apple-id";
 import { CODE_LIFETIME_MS } from "./account-link-tickets";
 import { OAuth } from "./oauth";
 
@@ -13,7 +14,7 @@ const MS_PER_SECOND = 1000;
 const ACCOUNT_ID_BYTES = 16;
 const REAUTH_ERRORS: readonly string[] = ["invalid_grant", "bad_refresh_token"];
 
-type MintRefusal = Exclude<Refusal, "notCalendar">;
+type MintRefusal = Exclude<Refusal, "notCalendar" | "signsIn">;
 type Account = typeof accounts.$inferSelect;
 type SealedRefresh = Pick<Account, "id" | "refreshCiphertext" | "refreshIv">;
 type SealedGrant = Pick<Account, "id" | "kind" | "email" | "refreshCiphertext" | "refreshIv">;
@@ -52,6 +53,10 @@ export class Vault {
     return this.user.db.select(SUMMARY).from(accounts).orderBy(accounts.createdAt, accounts.id).all();
   }
 
+  find(id: AccountId) {
+    return this.user.db.select(SUMMARY).from(accounts).where(eq(accounts.id, id)).get();
+  }
+
   remove(id: AccountId): void {
     this.user.db.delete(accounts).where(eq(accounts.id, id)).run();
     this.minted.delete(id);
@@ -74,8 +79,9 @@ export class Vault {
   }
 
   private async revoke(account: SealedRefresh & Pick<Account, "kind">): Promise<void> {
-    const oauth = new OAuth(this.user.env, account.kind);
     const refreshToken = await this.openRefresh(account);
+    if (account.kind === "apple") return new AppleId(this.user.env).revoke(refreshToken);
+    const oauth = new OAuth(this.user.env, account.kind);
     if (account.kind !== "github") return oauth.revoke(refreshToken);
     const cached = this.minted.get(account.id);
     if (cached !== undefined) return oauth.revoke(cached.accessToken);
@@ -105,6 +111,7 @@ export class Vault {
   }
 
   private async refresh(account: Account): Promise<Token | MintRefusal | null> {
+    if (account.kind === "apple") return "notFound";
     const refreshToken = await this.openRefresh(account);
     const reply = await new OAuth(this.user.env, account.kind).requestToken({ grant_type: "refresh_token", refresh_token: refreshToken }).catch(() => null);
     if (reply === null) return "providerUnavailable";

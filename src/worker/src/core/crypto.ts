@@ -13,8 +13,16 @@ export function decodeBase64Url(text: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (char) => char.charCodeAt(0));
 }
 
-export function encodeJson(value: unknown): string {
+function encodeJson(value: unknown): string {
   return encodeBase64Url(encoder.encode(JSON.stringify(value)));
+}
+
+export async function signedJwt({ keyId, privateKey, claims }: { keyId: string; privateKey: string; claims: Record<string, unknown> }): Promise<string> {
+  const unsigned = `${encodeJson({ alg: "ES256", kid: keyId })}.${encodeJson(claims)}`;
+  const der = decodeBase64Url(privateKey.replace(/-----[A-Z ]+-----|\s/g, ""));
+  const key = await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, encoder.encode(unsigned));
+  return `${unsigned}.${encodeBase64Url(signature)}`;
 }
 
 export function randomSecret(): string {
