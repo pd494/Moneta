@@ -36,13 +36,17 @@ struct PopupLayer: View {
     @ViewBuilder private func menu(_ groups: [[PopupChoice]], from anchor: CGRect) -> some View {
         let screen = UIScreen.main.bounds.size
         let trailing = anchor.midX > screen.width / 2
-        let above = anchor.midY > (screen.height - popups.keyboard) * 0.55
+        let room = popups.room
+        let above = anchor.midY > room.lowerBound + (room.upperBound - room.lowerBound) * 0.55
         let corner = CGPoint(x: trailing ? anchor.maxX : anchor.minX, y: above ? anchor.minY - Self.gap : anchor.maxY + Self.gap)
         backdrop(Color.clear)
         MenuCard(groups: groups)
             .padding(trailing ? .trailing : .leading, max(Self.side, trailing ? screen.width - corner.x : corner.x))
-            .padding(above ? .bottom : .top, above ? screen.height - corner.y : corner.y)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Alignment(horizontal: trailing ? .trailing : .leading, vertical: above ? .bottom : .top))
+            .alignmentGuide(.top) { card in
+                let top = above ? corner.y - card.height : corner.y
+                return -max(room.lowerBound, min(top, room.upperBound - Self.side - card.height))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: trailing ? .topTrailing : .topLeading)
             .transition(motion(.scale(scale: 0.9, anchor: UnitPoint(x: corner.x / screen.width, y: corner.y / screen.height))))
     }
 

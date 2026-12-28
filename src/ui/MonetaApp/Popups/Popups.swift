@@ -31,6 +31,11 @@ struct PopupQuestion {
     private(set) var keyboard: CGFloat = 0
     @ObservationIgnored private var window: UIWindow?
 
+    var room: ClosedRange<CGFloat> {
+        let edges = window?.safeAreaInsets ?? .zero
+        return edges.top...UIScreen.main.bounds.height - max(keyboard, edges.bottom)
+    }
+
     func ask(_ question: PopupQuestion) { show(.question(question)) }
 
     func open(_ groups: [[PopupChoice]], from anchor: CGRect) { show(.menu(groups, from: anchor)) }
