@@ -34,21 +34,20 @@ struct TodoList: View {
                 .frame(height: Self.adding.pick == 0 || panes.adding ? nil : 0, alignment: .top)
                 .clipped()
                 .accessibilityHidden(Self.adding.pick == 1 && !panes.adding)
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(entries) { entry in
-                        Group {
-                            if let todo = entry.todo { TodoRow(todo: todo, open: open) } else { TodoHeader(section: entry.section) }
-                        }
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.layout.rows[entry.id] = $0 }
-                    }
-                    FinishedTodos(todos: todoStore.past, open: open)
-                }
-                .coordinateSpace(.named(TodoStore.Layout.space))
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { todoStore.layout.content = $0 }
-                .gesture(LongPress(enabled: eventStore.opened == nil && todoStore.opened == nil, inWindow: true) { carry($0, to: $1) })
-                .padding(.bottom, TabBar.clearance)
-            }
+            list(entries)
+        }
+        .animation(.easeOut(duration: 0.2), value: panes.adding)
+        .offers(Self.adding, when: panes.shows(.todos))
+        .offers(TodoLook.design, when: panes.shows(.todos))
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
+        .modifier(CarryHaptics())
+        .onChange(of: todoStore.category.id) { position = ScrollPosition(edge: .top) }
+        .task(id: pace) { await scrollAlong() }
+        .hotReload()
+    }
+
+    private func list(_ entries: [TodoStore.Entry]) -> some View {
+        ScrollView { rows(entries) }
             .scrollPosition($position)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { todoStore.layout.viewport = $0 }
             .scrollDisabled(todoStore.carried != nil)
@@ -60,16 +59,23 @@ struct TodoList: View {
                 }
             }
             .gesture(Swipe(begins: { !panes.isSplit && panes.tab == .todos && todoStore.carried == nil }) { swipe($0, moved: $1, speed: $2) })
+    }
+
+    private func rows(_ entries: [TodoStore.Entry]) -> some View {
+        let look = TodoLook.current, lead = todoStore.lead(of: entries)
+        return LazyVStack(spacing: 0) {
+            ForEach(entries) { entry in
+                Group {
+                    if let todo = entry.todo { TodoRow(todo: todo, look: look, leads: todo.id == lead, open: open) } else { TodoHeader(section: entry.section) }
+                }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.measured(entry.id, $0) }
+            }
+            FinishedTodos(todos: todoStore.past, open: open)
         }
-        .animation(.easeOut(duration: 0.2), value: panes.adding)
-        .offers(Self.adding, when: panes.shows(.todos))
-        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
-        .sensoryFeedback(.impact(weight: .medium), trigger: todoStore.carried != nil) { _, carrying in carrying }
-        .sensoryFeedback(.selection, trigger: todoStore.carried?.start)
-        .sensoryFeedback(.selection, trigger: todoStore.carried?.spot) { _, _ in todoStore.carried != nil }
-        .onChange(of: todoStore.category.id) { position = ScrollPosition(edge: .top) }
-        .task(id: pace) { await scrollAlong() }
-        .hotReload()
+        .coordinateSpace(.named(TodoStore.Layout.space))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { todoStore.layout.content = $0 }
+        .gesture(LongPress(enabled: eventStore.opened == nil && todoStore.opened == nil, inWindow: true) { carry($0, to: $1) })
+        .padding(.bottom, TabBar.clearance)
     }
 
     @ViewBuilder private var empty: some View {
@@ -226,6 +232,15 @@ struct TodoList: View {
             if let spot = carried.spot { todoStore.place(todo, at: spot) }
         }
         if !reduceMotion { todoStore.dropped = TodoStore.Dropped(id: carried.id, todo: todo, finger: finger, place: place, frame: frame, landed: true) }
+    }
+}
+
+private struct CarryHaptics: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .sensoryFeedback(.impact(weight: .medium), trigger: todoStore.carried != nil) { _, carrying in carrying }
+            .sensoryFeedback(.selection, trigger: todoStore.carried?.start)
+            .sensoryFeedback(.selection, trigger: todoStore.carried?.spot) { _, _ in todoStore.carried != nil }
     }
 }
 

@@ -25,7 +25,7 @@ struct BlankTodo: View {
                     }
                     .focused($typing)
                     .allowsHitTesting(typing)
-                    if let read, !plain { understood(read).transition(.opacity) }
+                    if let read, !plain, !read.said.isEmpty { understood(read).transition(.opacity) }
                 }
                 .padding(.vertical, 12)
             }
@@ -36,7 +36,7 @@ struct BlankTodo: View {
         .animation(.easeOut(duration: 0.15), value: read?.said)
         .animation(.easeOut(duration: 0.15), value: plain)
         .task(id: title) {
-            guard !title.isEmpty else { return read = nil }
+            guard !title.isEmpty else { return (read, plain) = (nil, false) }
             let found = await todoStore.read(title)
             if !Task.isCancelled { read = found }
         }
@@ -57,7 +57,7 @@ struct BlankTodo: View {
     private func understood(_ todo: Todo) -> some View {
         HStack(alignment: .top, spacing: 4) {
             Text(todo.said)
-                .font(.allo(13, weight: 600))
+                .font(.text(13, weight: 600))
                 .foregroundStyle(Color.violet)
                 .padding(.top, 4)
             Button { plain = true } label: {

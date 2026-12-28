@@ -29,7 +29,8 @@ struct TodoEditor: View {
     }
 
     private var changed: Bool { finishedForm != initial }
-    private var done: Bool { todoStore.isDone(todo) }
+    private var current: Todo { todoStore.todos.first { $0.id == todo.id } ?? todo }
+    private var done: Bool { todoStore.isDone(current) }
     private var category: Category? { todoStore.lists.first { $0.list == form.list } }
     private var tone: Tone { category?.tone ?? Category.all.tone }
     private var accent: Color { tone.faint }
@@ -59,12 +60,7 @@ struct TodoEditor: View {
         } header: {
             title
         } rows: {
-            DueRow(due: $form.due, block: eventStore.drawn.blocks[todo.id], open: open == .due, editable: editing, accent: accent, toggle: { toggle(.due) })
-            if !todoStore.lists.isEmpty {
-                CategoryRow(list: $form.list, category: category, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })
-            }
-            StepRows(steps: $form.steps, next: $nextStep, editable: editing, accent: accent, focus: $focus, edit: edit)
-            NoteRow(notes: $form.notes, owned: true, editable: editing, accent: accent, focus: $focus, edit: edit)
+            rows
         } actions: {
             TodoActions(form: $form, tone: tone, toggle: toggle, edit: edit, delete: delete) { confirmingDelete = true }
         } page: { footer in
@@ -78,16 +74,25 @@ struct TodoEditor: View {
         .hotReload()
     }
 
+    @ViewBuilder private var rows: some View {
+        DueRow(due: $form.due, block: eventStore.drawn.blocks[todo.id], open: open == .due, editable: editing, accent: accent, toggle: { toggle(.due) })
+        if !todoStore.lists.isEmpty {
+            CategoryRow(list: $form.list, category: category, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })
+        }
+        StepRows(steps: $form.steps, next: $nextStep, editable: editing, accent: accent, focus: $focus, edit: edit)
+        NoteRow(notes: $form.notes, owned: true, editable: editing, accent: accent, focus: $focus, edit: edit)
+    }
+
     private var title: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Checkbox(done: done, ring: form.priority?.tone.faint ?? Color.muted.opacity(0.6)) { todoStore.toggle(todo) }
+            Checkbox(done: done, ring: form.priority?.tone.faint ?? Color.muted.opacity(0.6)) { todoStore.toggle(current) }
                 .scaleEffect(22 / Grid.mark)
                 .frame(width: 22, height: 22)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + Self.titleSize * 0.35 * textSize.scale }
                 .accessibilityElement()
                 .accessibilityLabel(done ? "Mark as not done" : "Mark as done")
                 .accessibilityAddTraits(.isButton)
-                .accessibilityAction { todoStore.toggle(todo) }
+                .accessibilityAction { todoStore.toggle(current) }
             Group {
                 if editing {
                     TextField("", text: $form.title, prompt: Text(titleHint).font(.text(Self.titleSize, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
