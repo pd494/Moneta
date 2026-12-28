@@ -77,6 +77,7 @@ struct TimeGrid: View {
     @State private var offset: CGFloat = 0
     @State private var viewport = CGSize.zero
     @State private var onScreen = CGRect.zero
+    @State private var barFrame = CGRect.zero
     @State private var allDayOpen = false
     @State private var drag: GridDrag?
     @State private var paging: (direction: Int, task: Task<Void, Never>)?
@@ -172,6 +173,7 @@ struct TimeGrid: View {
                     sketchBar(width: width, height: lane, dates: dates)
                 }
                 .contentShape(.rect)
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { barFrame = $0 }
                 .gesture(LongPress(enabled: eventStore.opened == nil) { state, point in
                     held(state) { allDayHold(at: point, bars: bars, width: width, lane: lane, collapsed: collapsed, dates: dates) }
                         moved: { trackBar(point, width: width, start: start) }
@@ -385,6 +387,7 @@ struct TimeGrid: View {
                 .shadow(color: .black.opacity(Self.liftedShadow.opacity), radius: Self.liftedShadow.radius, y: Self.liftedShadow.y)
                 .offset(x: width * CGFloat(first) + 2, y: CGFloat(drag.lane) * (height + 2))
                 .animation(Self.snap, value: drag.days)
+                .animation(Self.snap, value: drag.start)
                 .allowsHitTesting(false)
         }
     }
@@ -485,6 +488,7 @@ struct TimeGrid: View {
             let (day, hour, _) = spot(start)
             picked.rule = EventDrag(start: picked.start, end: picked.end, handle: handle, at: EventDrag.time(on: day, hour: hour, calendar: .current))
             picked.selected = false
+            picked.picked = true
             picked.lifted = true
             drag = picked
         }
@@ -492,9 +496,20 @@ struct TimeGrid: View {
     }
 
     private func trackGrid(_ point: CGPoint) {
-        guard var moving = drag, !moving.bar, moving.landing == nil else { return }
+        guard var moving = drag, moving.landing == nil else { return }
         moving.point = point
         let (day, hour, _) = spot(point)
+        if let row = moving.row, moving.rule.handle == .move {
+            guard row.allDay || moving.picked || point.y >= offset else { return raise(moving, to: day) }
+            if row.allDay {
+                (moving.start, moving.end) = EventDrag.held(at: EventDrag.time(on: day, hour: min(hour, 23.99), calendar: .current), calendar: .current)
+                edge(point.x < gutter ? -1 : point.x > viewport.width - Self.edgeZone ? 1 : 0, when: true)
+                switchRow(&moving, bar: false)
+                return climb(point)
+            }
+            switchRow(&moving, bar: false)
+        }
+        guard !moving.bar else { return }
         if moving.row == nil {
             let anchor = Calendar.current.startOfDay(for: moving.rule.start)
             let time = EventDrag.time(on: anchor, hour: hour, calendar: .current)
@@ -510,6 +525,20 @@ struct TimeGrid: View {
         }
         drag = moving
         climb(point)
+    }
+
+    private func raise(_ moving: GridDrag, to day: Date) {
+        var moving = moving
+        (moving.start, moving.end) = (day, shift(day, 1))
+        edge(0, when: true)
+        climb(nil)
+        switchRow(&moving, bar: true)
+    }
+
+    private func switchRow(_ moving: inout GridDrag, bar: Bool) {
+        if moving.bar != bar { turns += 1 }
+        moving.bar = bar
+        drag = moving
     }
 
     private func pull(_ point: CGPoint) -> CGFloat {
@@ -556,7 +585,10 @@ struct TimeGrid: View {
     }
 
     private func trackBar(_ point: CGPoint, width: CGFloat, start: CGFloat) {
-        guard var moving = drag, moving.bar, moving.row != nil, moving.landing == nil else { return }
+        guard var moving = drag, let row = moving.row, moving.landing == nil else { return }
+        let below = barFrame.minY + point.y - onScreen.minY
+        if row.allDay, below > 0 { return trackGrid(CGPoint(x: barFrame.minX + point.x - onScreen.minX, y: below + offset)) }
+        climb(nil)
         moving.point = point
         let day = min(max(Int((point.x / width).rounded(.down)), 0), step - 1)
         let calendar = Calendar.current
@@ -566,7 +598,7 @@ struct TimeGrid: View {
         moving.days = min(max(day - moving.grab + moving.turned, min(-lead, moving.turned)), max(step - length - lead, moving.turned))
         edge(point.x < 0 ? -1 : point.x > width * CGFloat(step) - Self.edgeZone ? 1 : 0, when: true)
         (moving.start, moving.end) = (shift(moving.rule.start, moving.days), shift(moving.rule.end, moving.days))
-        drag = moving
+        switchRow(&moving, bar: true)
     }
 
     private func shift(_ date: Date, _ days: Int) -> Date {
@@ -625,7 +657,7 @@ struct TimeGrid: View {
         dropped.lifted = false
         dropped.landing = .max
         drag = dropped
-        eventStore.move(row, to: dropped.start, dropped.end) { stamp in
+        eventStore.move(row, to: dropped.start, dropped.end, allDay: dropped.bar == row.inAllDayRow ? nil : dropped.bar) { stamp in
             guard let stamp else { return springBack() }
             drag?.landing = stamp
             landed(eventStore.drawn.version)
@@ -646,8 +678,9 @@ struct TimeGrid: View {
     }
 
     private func springBack() {
-        guard let rule = drag?.rule else { return }
+        guard let rule = drag?.rule, let row = drag?.row else { return }
         withAnimation(Self.snap) {
+            drag?.bar = row.inAllDayRow
             drag?.start = rule.start
             drag?.end = rule.end
             drag?.days = 0
@@ -696,6 +729,7 @@ private struct GridDrag {
     var swept = false
     var lifted = true
     var selected = false
+    var picked = false
     var landing: Int?
 
     @MainActor var tone: Tone { row?.tone ?? eventStore.homeTone }

@@ -257,10 +257,10 @@ import os
         land(commit(.create(edit, calendar: calendar)) { try $0.creating(edit, in: calendar, zone: $1) })
     }
 
-    func move(_ row: CalendarEvent, to start: Date, _ end: Date, done: @escaping (Int?) -> Void) {
+    func move(_ row: CalendarEvent, to start: Date, _ end: Date, allDay: Bool? = nil, done: @escaping (Int?) -> Void) {
         guard let event = event(row) else { return done(nil) }
         var edit = EventEdit()
-        edit.setTimes(start: start, end: end, allDay: row.allDay, from: (row.start, row.end, row.allDay), zone: drawn.zone)
+        edit.setTimes(start: start, end: end, allDay: allDay ?? row.allDay, from: (row.start, row.end, row.allDay), zone: drawn.zone)
         change(event, edit, done: done)
     }
 
