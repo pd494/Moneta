@@ -216,7 +216,7 @@ struct StepRows: View {
     }
 
     private var blank: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
+        HStack(spacing: 14) {
             Image(systemName: steps.isEmpty ? "checklist" : "plus")
                 .font(.system(size: steps.isEmpty ? 16 : 13, weight: .bold))
                 .foregroundStyle(Color.soft)

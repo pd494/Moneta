@@ -39,8 +39,7 @@ extension TodoStore {
     }
 
     func lead(of entries: [Entry]) -> String? {
-        let open = entries.filter { $0.todo.map { !isDone($0) } == true }
-        return (open.first { $0.section == .today } ?? open.first { $0.section == .undated } ?? open.first)?.id
+        entries.first { $0.todo.map { !isDone($0) } == true }?.id
     }
 
     func measured(_ id: String, _ frame: CGRect) {

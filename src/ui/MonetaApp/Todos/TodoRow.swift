@@ -126,7 +126,7 @@ private struct TodoCheck: View {
             .scaleEffect(size / Grid.mark)
             .frame(width: size, height: size)
             .padding(.leading, TodoList.side)
-            .padding(.trailing, 12)
+            .padding(.trailing, TodoList.box + 12 - size)
             .frame(maxHeight: .infinity)
             .contentShape(.rect)
             .highPriorityGesture(TapGesture().onEnded { todoStore.toggle(todo) })
@@ -182,8 +182,11 @@ private struct TodoFacts: View {
             HStack(spacing: 8) {
                 if let minutes = todo.estimateMinutes { Text(Todo.length(minutes)) }
                 if !steps.isEmpty { Text("\(done)/\(steps.count)").accessibilityLabel("\(done) of \(steps.count) subtasks done") }
-                if todo.repeat != nil {
-                    Image(systemName: "arrow.trianglehead.2.clockwise").font(.system(size: 11, weight: .semibold)).accessibilityLabel("Repeats")
+                if let cadence = todo.cadence.short {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.trianglehead.2.clockwise").font(.system(size: 10, weight: .semibold)).accessibilityLabel("Repeats")
+                        Text(cadence)
+                    }
                 }
             }
             .font(.allo(13, weight: 500))
