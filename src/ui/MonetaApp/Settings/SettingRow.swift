@@ -64,7 +64,7 @@ struct SettingSymbol: View {
     let name: String
 
     var body: some View {
-        Image(systemName: name).font(.symbol(16, weight: .bold)).foregroundStyle(Color.soft).hotReload()
+        Image(systemName: name).font(.symbol(16, weight: .bold)).foregroundStyle(Color.soft).contentTransition(.symbolEffect(.replace)).hotReload()
     }
 }
 
