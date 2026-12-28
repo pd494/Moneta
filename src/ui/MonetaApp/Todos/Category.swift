@@ -152,7 +152,7 @@ struct CategoryTabs: View {
                 Image(systemName: "plus").font(.system(size: 11, weight: .bold))
                 Text("Category")
             }
-            .font(.allo(14, weight: 600))
+            .font(.text(14, weight: 600))
             .foregroundStyle(Color.hint)
             .padding(.horizontal, 12)
             .frame(height: 44)
@@ -203,7 +203,7 @@ struct CategoryTabs: View {
                 Text(count, format: .number).foregroundStyle(lit ? category.tone.ink.opacity(0.6) : Color.hint)
             }
         }
-        .font(.allo(14, weight: 600))
+        .font(.text(14, weight: 600))
         .lineLimit(1)
         .padding(.horizontal, 12)
         .frame(height: Self.height)
@@ -345,7 +345,7 @@ private struct NewCategory: View {
                     .presentationCompactAdaptation(.popover)
             }
             TextField("Name", text: $name, prompt: Text("Name").foregroundStyle(category.tone.ink.opacity(0.45)))
-                .font(.allo(14, weight: 600))
+                .font(.text(14, weight: 600))
                 .foregroundStyle(category.tone.ink)
                 .focused($focused)
                 .submitLabel(.done)
@@ -385,7 +385,7 @@ private struct EditCategory: View {
     var body: some View {
         VStack(spacing: 8) {
             TextField("Name", text: $name)
-                .font(.allo(16, weight: 600))
+                .font(.text(16, weight: 600))
                 .foregroundStyle(Color.cardInk)
                 .submitLabel(.done)
                 .onSubmit(rename)
@@ -396,7 +396,7 @@ private struct EditCategory: View {
             Button(action: remove) {
                 HStack(spacing: 6) {
                     Image(systemName: "trash").font(.system(size: 13, weight: .bold))
-                    Text("Remove category").font(.allo(14, weight: 600))
+                    Text("Remove category").font(.text(14, weight: 600))
                 }
                 .foregroundStyle(Color.nowLine)
                 .frame(maxWidth: .infinity)

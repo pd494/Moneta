@@ -83,24 +83,24 @@ struct TodoEditor: View {
             Checkbox(done: done, ring: form.priority?.tone.faint ?? Color.muted.opacity(0.6)) { todoStore.toggle(todo) }
                 .scaleEffect(22 / Grid.mark)
                 .frame(width: 22, height: 22)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + Self.titleSize * 0.35 }
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + Self.titleSize * 0.35 * textSize.scale }
                 .accessibilityElement()
                 .accessibilityLabel(done ? "Mark as not done" : "Mark as done")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { todoStore.toggle(todo) }
             Group {
                 if editing {
-                    TextField("", text: $form.title, prompt: Text(titleHint).font(.allo(Self.titleSize, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
+                    TextField("", text: $form.title, prompt: Text(titleHint).font(.text(Self.titleSize, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
                         .fixedSize(horizontal: false, vertical: true)
                         .focused($focus, equals: .title)
                         .submitLabel(.done)
                         .onReturn(in: $form.title) { _ in focus = nil }
                 } else {
-                    CopyText(text: form.title, font: .allo(Self.titleSize, weight: 600), accent: accent, struck: done)
-                        .alignmentGuide(.firstTextBaseline) { _ in UIFont.allo(Self.titleSize, weight: 600).ascender }
+                    CopyText(text: form.title, font: .text(Self.titleSize, weight: 600), accent: accent, struck: done)
+                        .alignmentGuide(.firstTextBaseline) { _ in UIFont.text(Self.titleSize, weight: 600).ascender }
                 }
             }
-            .font(.allo(Self.titleSize, weight: 600))
+            .font(.text(Self.titleSize, weight: 600))
             .foregroundStyle(Color.cardInk)
             .tint(accent)
             .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)

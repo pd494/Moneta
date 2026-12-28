@@ -65,7 +65,7 @@ struct SettingChoices: View {
         ForEach(accounts) { account in
             if accounts.count > 1 {
                 Text(account.email)
-                    .font(.allo(13, weight: 600))
+                    .font(.text(13, weight: 600))
                     .foregroundStyle(Color.muted)
                     .lineLimit(1)
                     .truncationMode(.middle)

@@ -15,7 +15,7 @@ struct SlidingPage<Content: View>: View {
             Button(action: back) {
                 HStack(spacing: 14) {
                     Image(systemName: "chevron.left").font(.system(size: 16, weight: .bold)).foregroundStyle(Color.muted).frame(width: 22)
-                    Text(title).font(.allo(21, weight: 600)).foregroundStyle(Color.cardInk)
+                    Text(title).font(.text(21, weight: 600)).foregroundStyle(Color.cardInk)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(.rect)

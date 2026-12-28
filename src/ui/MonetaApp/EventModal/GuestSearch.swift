@@ -151,7 +151,7 @@ struct GuestSearch: View {
                 HStack(spacing: -8) { ForEach(guests.prefix(Self.faces), id: \.email, content: slot) }
                 if guests.count > Self.faces {
                     Text("+\(guests.count - Self.faces)")
-                        .font(.allo(13, weight: 600, digits: true))
+                        .font(.text(13, weight: 600, digits: true))
                         .foregroundStyle(Color.muted)
                 }
             }
@@ -210,7 +210,7 @@ struct GuestSearch: View {
                         .matchedGeometryEffect(id: "name \(guest.email)", in: circles, properties: .position, anchor: .leading)
                     if let reply {
                         Text(words(reply))
-                            .font(.allo(13, weight: 400))
+                            .font(.text(13, weight: 400))
                             .foregroundStyle(Color.muted)
                     }
                 }

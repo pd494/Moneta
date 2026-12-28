@@ -1,9 +1,6 @@
 import SwiftUI
 
 @MainActor extension Font {
-    static let row = allo(15, weight: 400)
-    static let rowValue = allo(15, weight: 600)
-
     static func allo(_ size: CGFloat, weight: CGFloat, digits: Bool = false) -> Font {
         Font(UIFont.allo(size, weight: weight, digits: digits) as CTFont)
     }

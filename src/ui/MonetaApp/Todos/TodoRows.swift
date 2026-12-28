@@ -22,7 +22,7 @@ struct DueRow: View {
                         }
                         if let block {
                             Text("On your calendar \(Due.name(block)), \(EventForm.clock(block))")
-                                .font(.allo(13, weight: 600))
+                                .font(.text(13, weight: 600))
                                 .foregroundStyle(Color.soft)
                                 .lineLimit(1)
                         }

@@ -82,11 +82,11 @@ struct SettingsBoard: View {
             withAnimation(.snappy(duration: 0.22)) { eventStore.toggle(calendar) }
         } label: {
             Text(EventStore.label(calendar))
-                .font(.allo(14, weight: 600))
+                .font(.text(14, weight: 600))
                 .lineLimit(1)
                 .foregroundStyle(on ? tone.onFaint : Color.muted)
                 .padding(.horizontal, 14)
-                .frame(height: 36)
+                .frame(minHeight: 36)
                 .background(on ? tone.faint : Color.chipFill, in: .capsule)
                 .contentShape(.capsule)
         }
@@ -126,7 +126,7 @@ struct SettingsBoard: View {
                 let on = option == picked
                 Button { pick(option) } label: {
                     Text(text(option))
-                        .font(.allo(14, weight: 600))
+                        .font(.text(14, weight: 600))
                         .foregroundStyle(on ? .white : Color.muted)
                         .padding(.horizontal, 10)
                         .frame(minWidth: 34, minHeight: 34)

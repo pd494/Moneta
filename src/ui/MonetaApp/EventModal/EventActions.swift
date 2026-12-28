@@ -50,7 +50,7 @@ struct EventActions: View {
         HStack(spacing: 10) {
             let alerts = form.reminders.count
             chip(.alerts, alerts == 0 ? "bell" : "bell.fill", "Alerts", on: alerts > 0, badged: true, value: alerts == 0 ? "None" : form.alertText) {
-                Text("\(alerts)").font(.allo(10, weight: 700, digits: true))
+                Text("\(alerts)").font(.text(10, weight: 700, digits: true))
             }
             chip(.repeats, "arrow.trianglehead.2.clockwise", "Repeat", text: repeatText, on: form.repeats != .never, badged: repeatText == nil, value: form.repeats.short ?? "Never") {
                 Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy))
