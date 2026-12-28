@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { runInDurableObject } from "cloudflare:test";
 import helloFixture from "../fixtures/socket/hello.json";
 import recordsFixture from "../fixtures/socket/records.json";
 import { signIn } from "../support/accounts";
 import { bearer, postPatches, send, todo } from "../support/http";
-import { connect } from "../support/socket";
+import { connect, connectGreeted } from "../support/socket";
+import { userObject } from "../support/storage";
 
 const POLICY_VIOLATION = 1008;
 const SECRET_LENGTH = 43;
@@ -50,6 +52,19 @@ describe("live records", () => {
     expect(await first.next()).toMatchObject({ type: "records", seq: 2, records: [{ id: "t-2", seq: 2 }] });
     first.close();
     second.close();
+  });
+});
+
+describe("a closing socket", () => {
+  it("does not break a change for the other sockets", async () => {
+    const session = await signIn();
+    const sockets = [await connectGreeted(session), await connectGreeted(session)];
+    await runInDurableObject(userObject(session), (user, state) => {
+      state.getWebSockets()[0]?.close(POLICY_VIOLATION, "session ended");
+      user.broadcast({ type: "records", seq: 1, records: [] }, null);
+    });
+    expect(await Promise.race(sockets.map((socket) => socket.next()))).toEqual({ type: "records", seq: 1, records: [] });
+    for (const socket of sockets) socket.close();
   });
 });
 

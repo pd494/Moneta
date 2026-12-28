@@ -78,19 +78,10 @@ struct AgendaEndToEndTests {
             defer { watching.cancel() }
 
             try await waitFor(seen) { await $0.refreshes > 0 }
-            let announced = try await moneta.events.create(in: me, edit {
-                $0.title = "Moneta e2e announce"
-                $0.start = at("2035-11-05 09:00", "America/Los_Angeles")
-            })
-            do {
-                let quiet = try await google.create(made, "Moneta e2e watch", start: at("2035-11-06 09:00", "America/Los_Angeles"))
-                try await waitFor(seen) { await $0.pushedCalendars.contains(me) }
-                try await waitFor(seen) { await $0.resyncedIDs.contains(quiet.id) }
-            } catch {
-                try? await moneta.events.delete(announced.id, in: me)
-                throw error
-            }
-            try await moneta.events.delete(announced.id, in: me)
+            _ = try await google.create(made, "Moneta e2e announce", start: at("2035-11-05 09:00", "America/Los_Angeles"), in: me)
+            let quiet = try await google.create(made, "Moneta e2e watch", start: at("2035-11-06 09:00", "America/Los_Angeles"))
+            try await waitFor(seen) { await $0.pushedCalendars.contains(me) }
+            try await waitFor(seen) { await $0.resyncedIDs.contains(quiet.id) }
         }
     }
 
