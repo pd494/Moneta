@@ -78,7 +78,10 @@ struct CalendarScreen: View {
         .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
         .alert("Sign out of Moneta?", isPresented: $signingOut) {
             Button("Sign out", role: .destructive) {
-                Task { signOutFailed = (try? await moneta.backend.signOut()) == nil }
+                Task {
+                        await eventStore.finishSending()
+                        signOutFailed = (try? await moneta.backend.signOut()) == nil
+                    }
             }
             Button("Cancel", role: .cancel) {}
         }
