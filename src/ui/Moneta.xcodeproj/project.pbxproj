@@ -52,6 +52,8 @@
 				Fonts/AlloVariable.ttf,
 				HotReload.swift,
 				Live/EventActivity.swift,
+				Live/FinishTodo.swift,
+				Live/HideLive.swift,
 				Live/LiveMarks.swift,
 			);
 			target = A20000000000000000000005 /* MonetaWidgets */;
