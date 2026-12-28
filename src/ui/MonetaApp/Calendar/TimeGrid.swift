@@ -184,7 +184,7 @@ struct TimeGrid: View {
         }
         .padding(.top, 2)
         .padding(.bottom, 4)
-        .overlay(alignment: .bottom) { Hairline() }
+        .overlay(alignment: .bottom) { Hairline(color: .gridLine) }
         .background {
             if !single {
                 HStack(spacing: 0) {
@@ -201,7 +201,7 @@ struct TimeGrid: View {
         ScrollView {
             ZStack(alignment: .topLeading) {
                 ForEach(1...24, id: \.self) { index in
-                    Hairline(inset: gutter)
+                    Hairline(inset: gutter, color: .gridLine)
                         .offset(y: CGFloat(index) * scaled - Self.line / 2)
                 }
                 ForEach(1..<24, id: \.self) { index in
