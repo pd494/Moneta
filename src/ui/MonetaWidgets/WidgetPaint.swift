@@ -34,12 +34,11 @@ struct WidgetPaint {
     }
 }
 
-extension Color {
-    static let accent = Color(light: 0x6F63D9, dark: 0x9D93F5)
-}
-
 extension Date {
-    var clock: String { formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()) }
+    var clock: String {
+        let minutes = Locale.autoupdatingCurrent.fullDayClock || Calendar.current.component(.minute, from: self) != 0
+        return formatted(minutes ? .dateTime.hour().minute() : .dateTime.hour())
+    }
 }
 
 extension WidgetSnapshot.Event {

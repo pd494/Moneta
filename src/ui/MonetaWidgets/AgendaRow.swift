@@ -57,7 +57,7 @@ struct TodoRow: View {
             if let time = todo.time {
                 Text(time.clock)
                     .font(.allo(11, weight: 600))
-                    .foregroundStyle(Color.accent)
+                    .foregroundStyle(Color.violetInk)
                     .widgetAccentable()
                     .fixedSize()
             }

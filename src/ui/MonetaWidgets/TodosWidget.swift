@@ -79,7 +79,7 @@ struct TodosView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text("To-dos")
                     if !day.todos.isEmpty {
-                        Text(day.todos.count, format: .number).foregroundStyle(Color.accent).widgetAccentable()
+                        Text(day.todos.count, format: .number).foregroundStyle(Color.violetInk).widgetAccentable()
                     }
                 }
                 .font(.allo(15, weight: 700))

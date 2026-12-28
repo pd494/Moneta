@@ -39,7 +39,7 @@ struct TodayView: View {
     private func header(_ day: WidgetDay) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text(day.date.formatted(.dateTime.weekday(.wide)))
-            Text(day.date.formatted(.dateTime.day())).foregroundStyle(Color.accent).widgetAccentable()
+            Text(day.date.formatted(.dateTime.day())).foregroundStyle(Color.violetInk).widgetAccentable()
             Spacer(minLength: 8)
             if day.timed.isEmpty, !day.unplannedTodos.isEmpty {
                 Text("No more events").font(.allo(12, weight: 500)).foregroundStyle(.secondary)
