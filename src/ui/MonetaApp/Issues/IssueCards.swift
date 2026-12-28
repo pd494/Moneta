@@ -30,7 +30,7 @@ struct IssueCards: View {
             .padding(.horizontal, TodoList.side)
             .padding(.bottom, CGFloat(min(issues.count, Self.shown) - 1) * Self.step + 10)
             .ownsSwipes()
-            .gesture(Swipe(begins: { _ in todoStore.carried == nil }) { pull($0, moved: $1, speed: $2) })
+            .gesture(Pan(axis: .horizontal, begins: { _ in todoStore.carried == nil }) { pull($0, moved: $1, speed: $2) })
         }
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
         .onChange(of: issues.first?.id) { pulled = nil }

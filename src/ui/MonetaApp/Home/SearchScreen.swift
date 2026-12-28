@@ -77,23 +77,14 @@ struct SearchScreen: View {
                     .foregroundStyle(Color.soft)
                     .accessibilityHidden(true)
                 TextField("", text: $text, prompt: Text("Search events and to-dos").foregroundStyle(Color.muted))
-                    .font(.row)
-                    .foregroundStyle(Color.cardInk)
-                    .tint(.violet)
+                    .typed(in: .row, tint: .violet)
                     .focused($typing)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
                     .onSubmit(remember)
                     .accessibilityLabel("Search events and to-dos")
                 if !text.isEmpty {
-                    Button { text = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.symbol(16, weight: .bold))
-                            .foregroundStyle(Color.soft)
-                            .frame(width: 32, height: 40)
-                            .contentShape(.rect)
-                    }
-                    .accessibilityLabel("Clear search")
+                    ClearButton(height: 40) { text = "" }
                 }
             }
             .padding(.leading, 12)

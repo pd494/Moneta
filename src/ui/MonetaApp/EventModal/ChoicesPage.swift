@@ -63,13 +63,7 @@ struct ChoicesPage: View {
                         if !text.trimmingCharacters(in: .whitespaces).isEmpty, let first = zones?.places(matching: text).first { pick(first.zone) }
                     }
                 if !zoneQuery.isEmpty {
-                    Button { zoneQuery = "" } label: {
-                        Image(systemName: "xmark.circle.fill").font(.symbol(16, weight: .bold)).foregroundStyle(Color.soft)
-                            .frame(width: 32, height: 32)
-                            .contentShape(.rect)
-                    }
-                    .frame(width: 24, height: 24)
-                    .accessibilityLabel("Clear search")
+                    ClearButton { zoneQuery = "" }.frame(width: 24, height: 24)
                 }
             }
         }

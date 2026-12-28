@@ -9,18 +9,8 @@ struct PlaceSearch<Trailing: View>: View {
     let accent: Color
     var focus: FocusState<EventEditor.Field?>.Binding
     let close: () -> Void
-    let trailing: Trailing
+    @ViewBuilder let trailing: Trailing
     @State private var finder = PlaceFinder()
-
-    init(location: Binding<String>, query: Binding<String>, accent: Color, focus: FocusState<EventEditor.Field?>.Binding,
-         close: @escaping () -> Void, @ViewBuilder trailing: () -> Trailing) {
-        _location = location
-        _query = query
-        self.accent = accent
-        self.focus = focus
-        self.close = close
-        self.trailing = trailing()
-    }
 
     var body: some View {
         let typed = query.trimmingCharacters(in: .whitespaces)
@@ -35,13 +25,8 @@ struct PlaceSearch<Trailing: View>: View {
                             if clean.isEmpty { query = ""; close() } else { pick(clean) }
                         }
                     if !query.isEmpty || !location.isEmpty {
-                        Button { if query.isEmpty { location = "" } else { query = "" } } label: {
-                            Image(systemName: "xmark.circle.fill").font(.symbol(16, weight: .bold)).foregroundStyle(Color.soft)
-                                .frame(width: 32, height: 32)
-                                .contentShape(.rect)
-                        }
-                        .frame(width: 24, height: 24)
-                        .accessibilityLabel(query.isEmpty ? "Remove place" : "Clear search")
+                        ClearButton(label: query.isEmpty ? "Remove place" : "Clear search") { if query.isEmpty { location = "" } else { query = "" } }
+                            .frame(width: 24, height: 24)
                     }
                     trailing
                 }

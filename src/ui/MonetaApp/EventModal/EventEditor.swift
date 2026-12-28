@@ -274,9 +274,7 @@ struct EventEditor: View {
                     CopyText(text: form.title.isEmpty ? "(No title)" : form.title, font: .text(Self.titleSize, weight: 600), accent: tone.ink, struck: opened.event.declined)
                 }
             }
-            .font(.text(Self.titleSize, weight: 600))
-            .foregroundStyle(Color.cardInk)
-            .tint(accent)
+            .typed(in: .text(Self.titleSize, weight: 600), tint: accent)
             .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
             if editable {
                 save

@@ -219,16 +219,9 @@ struct StepRows: View {
                 .accessibilityAction { if let saved { todoStore.toggle(saved) } }
             if editable {
                 field(step.title, prompt: "Subtask", id: id) { focus.wrappedValue = .step(TodoEditor.newStep) }
-                Button { remove(id) } label: {
-                    Image(systemName: "xmark")
-                        .font(.symbol(11, weight: .bold))
-                        .foregroundStyle(Color.soft)
-                        .frame(width: 36, height: Self.row)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(PressStyle())
-                .padding(.trailing, -10)
-                .accessibilityLabel("Remove \(step.wrappedValue.title)")
+                IconButton(symbol: "xmark", label: "Remove \(step.wrappedValue.title)", width: 36, height: Self.row) { remove(id) }
+                    .buttonStyle(PressStyle())
+                    .padding(.trailing, -10)
             } else {
                 Text(step.wrappedValue.title)
                     .font(.row)
@@ -258,9 +251,7 @@ struct StepRows: View {
         TextField("", text: text, prompt: Text(prompt).foregroundStyle(Color.muted), axis: .vertical)
             .focused(focus, equals: .step(id))
             .fixedSize(horizontal: false, vertical: true)
-            .font(.row)
-            .foregroundStyle(Color.cardInk)
-            .tint(accent)
+            .typed(in: .row, tint: accent)
             .submitLabel(.next)
             .onReturn(in: text) { _ in submit() }
             .frame(maxWidth: .infinity, alignment: .leading)

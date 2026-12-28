@@ -77,17 +77,11 @@ struct CalendarSharing: View {
 
     private var typed: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
 
-    @ViewBuilder private func matches(_ people: [AclRule]) -> some View {
+    private func matches(_ people: [AclRule]) -> some View {
         let taken = Set((people.map(\.scope.value) + [calendarStore.me(on: calendar)]).map { $0?.lowercased() ?? "" })
         let known = GuestSearch.matches(typed, without: taken, limit: Self.limit)
-        if EventForm.Guest.isEmail(typed), !taken.contains(typed), !known.contains(where: { $0.email == typed }) {
-            OptionRow(title: "Add \(typed)") {
-                Image(systemName: "plus.circle.fill").font(.symbol(20, weight: .regular)).foregroundStyle(Color.soft)
-            } action: { add(typed) }
-        }
-        ForEach(known, id: \.email) { guest in
-            OptionRow(title: guest.name, detail: guest.name == guest.email ? nil : guest.email) { Face(guest: guest, size: 24) } action: { add(guest.email) }
-        }
+        let new = EventForm.Guest.isEmail(typed) && !taken.contains(typed) && !known.contains { $0.email == typed }
+        return GuestMatches(typed: new ? typed : nil, known: known) { add($0.email) }
     }
 
     private func row(_ rule: AclRule) -> some View {
