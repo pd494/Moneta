@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SettingIcon {
-    case accounts, connections, appearance, calendars, events, alerts, time, leave
+    case accounts, connections, appearance, calendars, events, alerts, island, time, leave
 
     static let size: CGFloat = 32
 
@@ -13,6 +13,7 @@ enum SettingIcon {
         case .calendars: Color(0xE0453A)
         case .events: Color(0x2F80E4)
         case .alerts: Color(0xDFA312)
+        case .island: Color(0x1C9FB4)
         case .time: Color(0x25A06B)
         case .leave: Color.soft
         }
@@ -72,6 +73,9 @@ struct SettingIconView: View {
                 path.move(to: CGPoint(x: 12.9, y: 22.4))
                 path.addQuadCurve(to: CGPoint(x: 17.1, y: 22.4), control: CGPoint(x: 15, y: 24.6))
             }
+        case .island:
+            Self.block(6.5, 10.5, 17, 9, corner: 4.5)
+            Path(ellipseIn: CGRect(x: 17.2, y: 13, width: 4, height: 4)).foregroundStyle(.white)
         case .time:
             stroke { $0.addLines([CGPoint(x: 15, y: 8.6), CGPoint(x: 15, y: 15), CGPoint(x: 19.4, y: 17.8)]) }
         case .leave:
