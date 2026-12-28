@@ -4,6 +4,7 @@ import Foundation
     preferences.clear()
     eventStore.clear()
     eventAlerts.clear()
+    liveEvents.clear()
     calendarStore.clear()
     todoStore.clear()
     contactBook.clear()

@@ -169,3 +169,16 @@ private let guest = #","attendees":[{"email":"me@example.com","self":true,"respo
     #expect(shown { $0.unanswered = false } == ["no", "mail", "own"])
     #expect(shown { $0.fromGmail = false } == ["no", "open", "own"])
 }
+
+@Test func anEventIsAwaitedUntilItsCalendarArrives() throws {
+    let spot = EventSpot(event: "standup", calendar: work.id, account: "one", start: .now)
+    var loaded = LoadedCalendars()
+    #expect(!loaded.awaits(spot))
+    loaded.add(.accounts(["one"]))
+    #expect(loaded.awaits(spot))
+    loaded.add(.calendars([work], account: "one"))
+    #expect(loaded.awaits(spot))
+    loaded.add(.events([], calendar: work.id, account: "one"))
+    #expect(!loaded.awaits(spot))
+    #expect(!loaded.awaits(EventSpot(event: "standup", calendar: "gone", account: "one", start: .now)))
+}

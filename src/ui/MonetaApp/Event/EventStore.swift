@@ -682,6 +682,11 @@ import os
         clearCache()
     }
 
+    func finishDrawing() async -> Bool {
+        await drawing?.value
+        return drawn.version == version
+    }
+
     private func draw() {
         redraw = true
         guard drawing == nil else { return }

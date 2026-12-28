@@ -63,11 +63,13 @@ extension Todo {
     var opened: Todo?
     var todos: [Todo] = [] {
         didSet {
+            revision += 1
             guard let carried, !todos.contains(where: { $0.id == carried.todo.id }) else { return }
             self.carried = nil
             eventStore.sketch = nil
         }
     }
+    private(set) var revision = 0
     var carried: Carried? { didSet { if carried == nil { finger = nil } } }
     var finger: CGPoint?
     var dropped: Dropped?
@@ -282,6 +284,7 @@ extension Todo {
     }
 
     func add(_ todo: Todo) {
+        if let issue = todo.issue, todos.contains(where: { $0.issue?.id == issue.id }) { return }
         if category.list == nil, category.provider == nil || category.provider != todo.provider { selected = Category.all.id }
         withAnimation(.settle) {
             folded.remove(category(of: todo).id)

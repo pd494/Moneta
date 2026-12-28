@@ -254,15 +254,23 @@ public struct LoadedCalendars: Sendable {
         return event
     }
 
-    public func event(_ alert: EventAlert, zone: TimeZone) -> Event? {
-        guard let item = items[alert.source]?.first(where: { $0.id == alert.event }), item.status != "cancelled" else { return nil }
+    public func event(_ alert: EventAlert, zone: TimeZone) -> Event? { event(alert.spot, zone: zone) }
+
+    public func event(_ spot: EventSpot, zone: TimeZone) -> Event? {
+        guard let item = items[spot.source]?.first(where: { $0.id == spot.event }), item.status != "cancelled" else { return nil }
         guard item.recurrence?.isEmpty == false else { return item }
         let exceptions = exceptions(of: item.id, near: item)
-        if let changed = exceptions.first(where: { $0.originalStartTime?.instant(in: zone) == alert.start }) {
+        if let changed = exceptions.first(where: { $0.originalStartTime?.instant(in: zone) == spot.start }) {
             return changed.status == "cancelled" ? nil : changed
         }
         let occurrences = Occurrences([item] + exceptions, zone: zone)
-        return occurrences.occurrences(in: DateInterval(start: alert.start, duration: 1)).first { $0.start == alert.start }.map(occurrences.event)
+        return occurrences.occurrences(in: DateInterval(start: spot.start, duration: 1)).first { $0.start == spot.start }.map(occurrences.event)
+    }
+
+    public func awaits(_ spot: EventSpot) -> Bool {
+        guard items[spot.source] == nil, accounts.contains(spot.account) else { return false }
+        let known = listed.filter { $0.account == spot.account }
+        return known.isEmpty || known.contains { $0.id == spot.calendar }
     }
 
     private func stored(_ id: String, near event: Event) -> Event? {

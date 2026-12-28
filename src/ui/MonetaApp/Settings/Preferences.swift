@@ -26,6 +26,7 @@ import SwiftUI
         var alertsAnsweredOnly = false
         var snoozeMinutes = 5
         var allDayAlerts: [String: [Int]] = [:]
+        var live = LiveChoices()
     }
 
     private static let key = "preferences"

@@ -7,5 +7,6 @@ struct MonetaWidgets: WidgetBundle {
         NextEventWidget()
         TodayWidget()
         TodosWidget()
+        LiveEventWidget()
     }
 }
