@@ -129,6 +129,12 @@ public actor Backend {
         }
     }
 
+    func account(for kind: AccountKind) async throws -> Account {
+        if let account = linked?.first(where: { $0.kind == kind }) { return account }
+        guard let account = try await accounts().first(where: { $0.kind == kind }) else { throw HTTPError(404, "no \(kind.rawValue) account is linked") }
+        return account
+    }
+
     func accessToken(for kind: AccountKind, replacing rejected: String? = nil) async throws -> String {
         if let account = linked?.first(where: { $0.kind == kind }), let cached = tokens[account.id], cached.value != rejected, cached.expires > .now.addingTimeInterval(60) {
             return cached.value

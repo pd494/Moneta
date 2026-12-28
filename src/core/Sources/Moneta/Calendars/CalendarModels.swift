@@ -18,7 +18,7 @@ public struct Reminder: Codable, Hashable, Sendable {
     }
 }
 
-package struct CalendarNotification: Codable {
+package struct CalendarNotification: Codable, Equatable {
     package enum Kind: String, Codable {
         case eventCreation, eventChange, eventCancellation, eventResponse, agenda
     }
@@ -27,8 +27,8 @@ package struct CalendarNotification: Codable {
     package let method: String
 }
 
-public struct CalendarListEntry: Codable, Sendable {
-    package struct NotificationSettings: Codable {
+public struct CalendarListEntry: Codable, Equatable, Sendable {
+    package struct NotificationSettings: Codable, Equatable {
         package let notifications: [CalendarNotification]
     }
 
@@ -46,10 +46,17 @@ public struct CalendarListEntry: Codable, Sendable {
     public let selected: Bool?
     public let primary: Bool?
     package let hidden: Bool?
+    public internal(set) var account: String?
 
     public var name: String { summaryOverride ?? summary }
 
     public var writable: Bool { accessRole == .owner || accessRole == .writer }
+
+    func owned(by account: String?) -> CalendarListEntry {
+        var entry = self
+        entry.account = account
+        return entry
+    }
 }
 
 package struct Palette: Codable {

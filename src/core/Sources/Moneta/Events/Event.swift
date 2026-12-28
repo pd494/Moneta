@@ -155,17 +155,34 @@ public struct Event: Codable, Sendable, Identifiable {
     package let workingLocationProperties: JSON?
     package let extendedProperties: [String: [String: String]]?
     public var calendar: String?
+    public internal(set) var account: String?
     public internal(set) var color: String?
 
     init(_ raw: [String: JSON]) throws {
+        try self.init(stored: Self.stored(raw))
+    }
+
+    init(stored data: Data) throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        self = try decoder.decode(Event.self, from: data)
+    }
+
+    static func stored(_ raw: [String: JSON]) throws -> Data {
         var item = raw
         if item["status"]?.string == "cancelled", let slot = item["originalStartTime"] {
             item["start"] = item["start"] ?? slot
             item["end"] = item["end"] ?? slot
         }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        self = try decoder.decode(Event.self, from: JSONEncoder().encode(item))
+        return try JSONEncoder().encode(item)
+    }
+
+    var stored: Data {
+        get throws {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            return try encoder.encode(self)
+        }
     }
 
     public var videoLink: String? {
@@ -183,6 +200,13 @@ public struct Event: Codable, Sendable, Identifiable {
     public var invited: Bool { myAnswer != nil && organizer?.me != true }
 
     public var declined: Bool { myAnswer == .declined }
+
+    func colored(byCalendar color: String?) -> Event {
+        guard colorId == nil else { return self }
+        var event = self
+        event.color = color
+        return event
+    }
 
     func answered(_ response: Response) -> Event {
         var event = self

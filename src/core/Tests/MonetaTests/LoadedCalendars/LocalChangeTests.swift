@@ -22,6 +22,15 @@ private func loaded(_ events: Event...) -> LoadedCalendars {
     return loaded
 }
 
+private func saved(_ loaded: LoadedCalendars) async throws -> LoadedCalendars {
+    let cache = EventCache(LocalDatabase())
+    var events = loaded.events
+    for index in events.indices { events[index].account = "a1" }
+    _ = try await cache.keep([work, home], account: "a1")
+    try await cache.apply(LoadedCalendars.Change(removed: [], added: events))
+    return try await cache.read()
+}
+
 private func single() throws -> Event {
     try stored(#"{"id":"one","summary":"Lunch","start":\#(timed("2027-01-04 12:00")),"end":\#(timed("2027-01-04 13:00"))}"#)
 }
@@ -198,7 +207,7 @@ private func withExceptions() throws -> LoadedCalendars {
 }
 
 @Test(arguments: ["WEEKLY;BYDAY=MO", "MONTHLY;BYMONTHDAY=4"], ["COUNT=3", "UNTIL=20270307T045959Z"])
-func segmentScopesAndMoves(pattern: String, bound: String) throws {
+func segmentScopesAndMoves(pattern: String, bound: String) async throws {
     let weekly = pattern.hasPrefix("WEEKLY")
     var series = try daily()
     let limit = weekly ? bound.replacing("20270307", with: "20270121") : bound
@@ -223,7 +232,7 @@ func segmentScopesAndMoves(pattern: String, bound: String) throws {
     let head = try occurrence(calendars, on: "2027-" + days[0])
     let shift = edit { $0.start = ny("2027-" + moved[0] + " 09:00") }
     calendars.apply(try calendars.editing(head, scope: .all, shift, zone: newYork))
-    calendars = try JSONDecoder().decode(LoadedCalendars.self, from: JSONEncoder().encode(calendars))
+    calendars = try await saved(calendars)
     #expect(visible() == times(moved))
     let shifted = weekly ? "WEEKLY;BYDAY=TU" : "MONTHLY;BYMONTHDAY=5"
     #expect(calendars.events.first?.recurrence == ["RRULE:FREQ=\(shifted);\(limit)"])
@@ -232,7 +241,7 @@ func segmentScopesAndMoves(pattern: String, bound: String) throws {
     let beyond = weekly ? "01-21" : "03-07"
     let tail = edit { $0.id = "final"; $0.start = ny("2027-" + beyond + " 09:00") }
     calendars.apply(try calendars.editing(final, scope: .following, tail, zone: newYork))
-    calendars = try JSONDecoder().decode(LoadedCalendars.self, from: JSONEncoder().encode(calendars))
+    calendars = try await saved(calendars)
     #expect(visible() == times([days[0], days[1], beyond]))
     let end = bound == "COUNT=3" ? "COUNT=1" : (weekly ? "UNTIL=20270121T140000Z" : "UNTIL=20270307T140000Z")
     let frequency = weekly ? "WEEKLY" : "MONTHLY"
@@ -253,7 +262,7 @@ func segmentScopesAndMoves(pattern: String, bound: String) throws {
     var split = move
     split.id = "tail"
     calendars.apply(try calendars.editing(middle, scope: .following, split, zone: newYork))
-    calendars = try JSONDecoder().decode(LoadedCalendars.self, from: JSONEncoder().encode(calendars))
+    calendars = try await saved(calendars)
     #expect(visible() == times([days[0], moved[1], moved[2]]))
     let first = try occurrence(calendars, on: "2027-" + moved[1])
     let back = edit { $0.start = ny("2027-" + days[1] + " 09:00") }
@@ -501,7 +510,7 @@ func aTimeOnlyEditPreservesTheFirstInTheSeriesZone(rule: String) throws {
     ])
 }
 
-@Test func aRenameSplitCopiesTheMovedExceptionToTheNewSegment() throws {
+@Test func aRenameSplitCopiesTheMovedExceptionToTheNewSegment() async throws {
     var series = try daily()
     series.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=4"]
     var calendars = loaded(series)
@@ -511,7 +520,7 @@ func aTimeOnlyEditPreservesTheFirstInTheSeriesZone(rule: String) throws {
     let second = try occurrence(calendars, on: "2027-01-11")
     let rename = edit { $0.id = "tail"; $0.title = "Planning" }
     calendars.apply(try calendars.editing(second, scope: .following, rename, zone: newYork))
-    calendars = try JSONDecoder().decode(LoadedCalendars.self, from: JSONEncoder().encode(calendars))
+    calendars = try await saved(calendars)
     #expect(starts(calendars, "2027-01-11", "2027-02-01") == [
         "Planning 01-11T09:00:00", "Planning 01-20T13:00:00", "Planning 01-25T09:00:00",
     ])
@@ -560,7 +569,7 @@ func clockEditsKeepTheSeriesMonthDays(scope: Scope, display: TimeZone) throws {
     }
 }
 
-@Test func splitDetailsSurviveTheOptimisticCacheRoundTrip() throws {
+@Test func splitDetailsSurviveTheOptimisticCacheRoundTrip() async throws {
     var calendars = loaded(try daily())
     let second = try occurrence(calendars, on: "2027-01-05")
     let details = edit {
@@ -572,7 +581,7 @@ func clockEditsKeepTheSeriesMonthDays(scope: Scope, display: TimeZone) throws {
         $0.guests = ["guest@example.invalid"]
     }
     calendars.apply(try calendars.editing(second, scope: .following, details, zone: newYork))
-    calendars = try JSONDecoder().decode(LoadedCalendars.self, from: JSONEncoder().encode(calendars))
+    calendars = try await saved(calendars)
     let next = try occurrence(calendars, on: "2027-01-06")
     #expect(next.colorId == "7")
     #expect(next.visibility == .private)

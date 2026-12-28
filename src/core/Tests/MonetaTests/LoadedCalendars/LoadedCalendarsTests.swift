@@ -5,10 +5,13 @@ import Testing
 
 private let work = try! decode(CalendarListEntry.self, ##"{"id":"work","summary":"Work","backgroundColor":"#9fe1e7","selected":true}"##)
 private let home = try! decode(CalendarListEntry.self, ##"{"id":"home","summary":"Home","backgroundColor":"#f691b2"}"##)
-private let palette = ["11": try! decode(Palette.Swatch.self, ##"{"background":"#dc2127","foreground":"#1d1d1d"}"##)]
+
+private func read(_ json: String, in calendar: CalendarListEntry) throws -> Event? {
+    EventCache.event(from: try Event.stored(decode([String: JSON].self, json)), in: calendar, colors: ["11": "#dc2127"])
+}
 
 private func item(_ json: String, in calendar: CalendarListEntry = work) throws -> Event {
-    try #require(Events.parsed(try decode([String: JSON].self, json), in: calendar, colors: palette))
+    try #require(try read(json, in: calendar))
 }
 
 private func named(_ id: String, in calendar: CalendarListEntry = work) throws -> Event {
@@ -28,19 +31,37 @@ private func named(_ id: String, in calendar: CalendarListEntry = work) throws -
 }
 
 @Test func anEventThatFailsToDecodeIsSkipped() throws {
-    #expect(Events.parsed(try decode([String: JSON].self, #"{"id":"broken","start":{"date":"soon"}}"#), in: work, colors: palette) == nil)
+    #expect(try read(#"{"id":"broken","start":{"date":"soon"}}"#, in: work) == nil)
 }
 
-@Test func loadedCalendarsSurviveACacheRoundTrip() throws {
+@Test func aCalendarListOfOneAccountLeavesTheOtherAccountAlone() throws {
+    var loaded = LoadedCalendars()
+    loaded.add(.calendars([work, home], account: "one"))
+    loaded.add(.events([try named("mine")], calendar: "work", account: "one"))
+    loaded.add(.calendars([work], account: "two"))
+    loaded.add(.events([try named("shared")], calendar: "work", account: "two"))
+    loaded.add(.calendars([], account: "one"))
+    #expect(loaded.events.map(\.id) == ["shared"])
+}
+
+@Test func changesReplaceOnlyTheEventsTheyName() throws {
     var loaded = LoadedCalendars()
     loaded.add(.calendars([work]))
-    loaded.add(.events([try item(#"{"id":"a","colorId":"11","start":\#(timed("2027-01-04 09:00")),"end":\#(timed("2027-01-04 10:00"))}"#)], calendar: "work"))
-    let restored = try JSONDecoder().decode(LoadedCalendars.self, from: JSONEncoder().encode(loaded))
-    let event = try #require(restored.events.first)
-    #expect(event.start.instant(in: .gmt) == at("2027-01-04 09:00", newYork))
-    #expect(event.calendar == "work")
-    #expect(event.color == "#dc2127")
-    #expect(restored.calendars.first?.selected == true)
+    let exception = try item(#"{"id":"s_1","status":"cancelled","recurringEventId":"s","originalStartTime":\#(timed("2027-01-11 09:00"))}"#)
+    loaded.add(.events([try named("a"), try named("b"), try named("s"), exception], calendar: "work"))
+    loaded.add(.changes([try named("a"), try named("c")], deleted: ["s"], calendar: "work", account: nil))
+    #expect(loaded.events.map(\.id).sorted() == ["a", "b", "c"])
+}
+
+@Test func theSameCalendarListChangesNothingAndANewColorRepaintsItsEvents() throws {
+    var loaded = LoadedCalendars()
+    loaded.add(.calendars([work]))
+    loaded.add(.events([try named("a"), try item(#"{"id":"own","colorId":"11","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}}"#)], calendar: "work"))
+    let repeated = loaded.add(.calendars([work]))
+    #expect(!repeated)
+    let repainted = loaded.add(.calendars([try decode(CalendarListEntry.self, ##"{"id":"work","summary":"Work","backgroundColor":"#000000"}"##)]))
+    #expect(repainted)
+    #expect(loaded.events.compactMap(\.color) == ["#000000", "#dc2127"])
 }
 
 @Test func anEventTakesItsOwnColorOrElseItsCalendarColor() throws {

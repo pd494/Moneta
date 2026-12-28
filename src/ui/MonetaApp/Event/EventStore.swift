@@ -5,7 +5,6 @@ import os
 @MainActor let eventStore = EventStore()
 
 @MainActor @Observable final class EventStore {
-    private nonisolated static let file = URL.cachesDirectory.appending(path: "events.json")
     private static let shownKey = "shownCalendars"
     private static let log = Logger(subsystem: "app.moneta.ios", category: "events")
 
@@ -62,6 +61,7 @@ import os
     @ObservationIgnored private var filling: Task<Void, Never>?
     @ObservationIgnored private var refill = false
     private let writes = CalendarWrites()
+    private let cache = EventCache(database)
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var drawing: Task<Void, Never>?
     @ObservationIgnored private var weeks: [Int: (dates: [Date], timed: [[CalendarEvent]], bars: [AllDayRow.Bar])] = [:]
@@ -319,19 +319,18 @@ import os
                 Self.log.error("Saving a change failed: \(error.localizedDescription)")
                 failure = message
                 for reversal in undo { apply(reversal) }
+            } else {
+                await keep(change)
             }
             if series || writes.changes.contains(where: change.overlaps) || filling != nil { refresh() }
-            await persist()
         }
         return drawnAt
     }
 
-    private func persist() async {
-        let started = session
+    private func keep(_ change: LoadedCalendars.Change) async {
+        guard Self.fixture == nil else { return }
         do {
-            let data = try await Self.encode(loaded)
-            guard session == started else { return }
-            try data.write(to: Self.file, options: .atomic)
+            try await cache.apply(change)
         } catch {
             Self.log.error("Saving events failed: \(error.localizedDescription)")
         }
@@ -349,7 +348,7 @@ import os
                 loaded = fixture
                 return draw()
             }
-            if loaded.calendars.isEmpty, let cached = try? await Self.read() {
+            if loaded.calendars.isEmpty, let cached = try? await cache.read() {
                 guard !Task.isCancelled else { return }
                 loaded = cached
                 draw()
@@ -373,13 +372,12 @@ import os
             while refill, session == started {
                 refill = false
                 do {
-                    for try await arrival in moneta.events.everyCalendar() {
+                    for try await arrival in moneta.events.everyCalendar(cachedIn: cache) {
                         guard session == started else { return }
-                        loaded.add(arrival)
+                        guard loaded.add(arrival) else { continue }
                         for change in writes.changes { loaded.apply(change) }
                         redrawLoaded()
                     }
-                    await persist()
                 } catch {
                     Self.log.error("Loading events failed: \(error.localizedDescription)")
                 }
@@ -412,7 +410,11 @@ import os
         asking = nil
         lifted = nil
         sketch = nil
-        try? FileManager.default.removeItem(at: Self.file)
+        do {
+            try cache.clear()
+        } catch {
+            Self.log.error("Clearing the saved events failed: \(error.localizedDescription)")
+        }
     }
 
     private func draw() {
@@ -445,12 +447,4 @@ import os
     }
 
     private static var newID: String { UUID().uuidString.lowercased().replacing("-", with: "") }
-
-    @concurrent private static func read() async throws -> LoadedCalendars {
-        try JSONDecoder().decode(LoadedCalendars.self, from: Data(contentsOf: file))
-    }
-
-    @concurrent private static func encode(_ loaded: LoadedCalendars) async throws -> Data {
-        try JSONEncoder().encode(loaded)
-    }
 }
