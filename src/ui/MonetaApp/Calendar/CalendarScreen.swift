@@ -59,7 +59,7 @@ struct CalendarScreen: View {
             .offers(ProfileButton.place, when: !panes.isSplit && panes.tab == .calendar)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
-            .task(id: phase) { if phase == .active { await accountStore.load() } }
+            .task(id: phase) { if phase == .active { await accountStore.load(); await issueStore.load() } }
             .onChange(of: phase) { if phase == .background { eventStore.finishInBackground() } }
     }
 

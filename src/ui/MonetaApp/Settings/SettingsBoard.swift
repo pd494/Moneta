@@ -25,6 +25,7 @@ struct SettingsBoard: View {
                 }
             }
             addAccount
+            Connections(show: show).padding(.horizontal, -6)
             if let home = eventStore.home {
                 section("New events go to", value: EventStore.label(home)) {
                     Wrap(spacing: 2) { ForEach(eventStore.writable, id: \.id) { swatch($0, on: $0.id == home.id) } }.padding(.leading, -5)

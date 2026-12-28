@@ -41,6 +41,8 @@ extension AccountKind {
 
     func removable(_ account: Account) -> Bool { account.id != google.first?.id }
 
+    func account(_ kind: AccountKind) -> Account? { accounts.first { $0.kind == kind } }
+
     func load() async {
         guard EventStore.fixture == nil else { return }
         let started = session
@@ -70,6 +72,8 @@ extension AccountKind {
             if kind == .google {
                 contactBook.load(linked)
                 eventStore.accountsChanged()
+            } else {
+                Task { await issueStore.load(kind) }
             }
         } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {
         } catch {

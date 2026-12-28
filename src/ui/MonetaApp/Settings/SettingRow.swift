@@ -6,6 +6,7 @@ struct SettingRow<Leading: View>: View {
     var urgent = false
     var value: String?
     var dot: Color?
+    var invite: String?
     let open: () -> Void
     @ViewBuilder let leading: Leading
 
@@ -16,6 +17,7 @@ struct SettingRow<Leading: View>: View {
                 row(detail: detail ?? value, value: nil)
             }
             .lineLimit(1)
+            .truncationMode(.middle)
             .padding(.horizontal, 6)
             .contentShape(.rect)
         }
@@ -42,7 +44,11 @@ struct SettingRow<Leading: View>: View {
                     mark
                     Text(value).font(.row).foregroundStyle(Color.muted)
                 }
-                Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
+                if let invite {
+                    Text(invite).pill(.violetInk, fill: .violet.opacity(0.1))
+                } else {
+                    Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
+                }
             }
         }
         .padding(.vertical, detail == nil ? 0 : 7)
