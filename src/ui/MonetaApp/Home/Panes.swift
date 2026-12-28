@@ -71,7 +71,7 @@ enum Seam: Int {
     @MainActor static let design = Design("Divider", count: 3)
     @MainActor static var current: Seam { Seam(rawValue: design.pick) ?? .band }
 
-    var gap: CGFloat { self == .sheet ? 0 : 32 }
+    var gap: CGFloat { self == .sheet ? 0 : 16 }
     var tuck: CGFloat { self == .sheet ? 28 : 0 }
 }
 

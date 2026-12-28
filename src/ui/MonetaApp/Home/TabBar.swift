@@ -77,10 +77,8 @@ struct TabBar: View {
     private var plus: some View {
         Button(action: newEvent) {
             Image(systemName: "plus")
-                .font(.system(size: 13, weight: .bold))
+                .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(.white)
-                .frame(width: 24, height: 24)
-                .background(.white.opacity(0.22), in: .circle)
                 .frame(width: 56, height: 44)
                 .contentShape(.rect)
         }
