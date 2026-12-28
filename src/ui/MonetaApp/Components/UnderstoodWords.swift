@@ -106,7 +106,6 @@ private final class WordTintView: UIView, UIGestureRecognizerDelegate {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         press.delegate = self
-        press.cancelsTouchesInView = false
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -193,7 +192,9 @@ private final class WordTintView: UIView, UIGestureRecognizerDelegate {
         tap(phrase)
     }
 
-    override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool { field.flatMap { phrase(at: recognizer.location(in: $0)) } != nil }
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { field.flatMap { phrase(at: touch.location(in: $0)) } != nil }
 
-    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        !(other is UILongPressGestureRecognizer || other is UIPanGestureRecognizer)
+    }
 }

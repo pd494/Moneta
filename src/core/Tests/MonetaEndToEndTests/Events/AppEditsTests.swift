@@ -29,7 +29,7 @@ struct AppEditsTests {
         edit.end = local(end)
         edit.startZone = la
         edit.recurrence = rule.map { [$0] }
-        let event = try await google.moneta.events.create(in: testCalendar, edit)
+        let event = try await google.createEvent(in: testCalendar, edit)
         await made.add(event.id)
         #expect(event.id == edit.id)
         return event
@@ -72,12 +72,12 @@ struct AppEditsTests {
             again.start = local("2031-02-04 09:00")
             again.end = local("2031-02-04 10:00")
             again.startZone = la
-            let repeated = try await google.moneta.events.create(in: testCalendar, again)
+            let repeated = try await google.createEvent(in: testCalendar, again)
             #expect(repeated.id == event.id)
             #expect(repeated.summary == "Moneta e2e app create twice")
 
             try await google.moneta.events.delete(event.id, in: testCalendar)
-            await rejects(409) { try await google.moneta.events.create(in: testCalendar, again) }
+            await rejects(409) { try await google.createEvent(in: testCalendar, again) }
         }
     }
 
@@ -89,7 +89,7 @@ struct AppEditsTests {
             edit.start = local("2031-02-04")
             edit.end = local("2031-02-05")
             edit.startZone = la
-            let event = try await google.moneta.events.create(in: testCalendar, edit)
+            let event = try await google.createEvent(in: testCalendar, edit)
             await made.add(event.id)
             let stored = try await google.event(event.id)
             #expect(value(stored, "start", "date") == "2031-02-04")
@@ -104,7 +104,7 @@ struct AppEditsTests {
             edit.title = "Moneta e2e app edited"
             edit.location = "Room 7"
             edit.description = "Bring the plan"
-            _ = try await google.moneta.events.edit(event.id, in: testCalendar, edit)
+            _ = try await google.editEvent(event.id, in: testCalendar, edit)
             let stored = try await google.event(event.id)
             #expect(value(stored, "summary") == "Moneta e2e app edited")
             #expect(value(stored, "location") == "Room 7")
@@ -120,7 +120,7 @@ struct AppEditsTests {
             edit.start = local("2031-02-07 13:30")
             edit.end = local("2031-02-07 14:30")
             let expected = try await calendars([event]).editing(event, scope: .this, edit, zone: la).added[0]
-            let saved = try await google.moneta.events.edit(event.id, in: testCalendar, edit)
+            let saved = try await google.editEvent(event.id, in: testCalendar, edit)
             let stored = try await google.event(event.id)
             #expect(value(stored, "start", "dateTime") == "2031-02-07T13:30:00-08:00")
             #expect(value(stored, "end", "dateTime") == "2031-02-07T14:30:00-08:00")
@@ -135,7 +135,7 @@ struct AppEditsTests {
             var edit = EventEdit()
             edit.start = local("2031-02-08 09:00")
             edit.end = local("2031-02-08 09:45")
-            _ = try await google.moneta.events.edit(event.id, in: testCalendar, edit)
+            _ = try await google.editEvent(event.id, in: testCalendar, edit)
             let stored = try await google.event(event.id)
             #expect(value(stored, "start", "dateTime") == "2031-02-08T09:00:00-08:00")
             #expect(value(stored, "end", "dateTime") == "2031-02-08T09:45:00-08:00")
@@ -157,7 +157,7 @@ struct AppEditsTests {
             var edit = EventEdit()
             edit.start = local("2031-03-04 11:00")
             edit.end = local("2031-03-04 11:30")
-            let saved = try await google.moneta.events.edit(second.id, in: testCalendar, scope: .this, edit)
+            let saved = try await google.editEvent(second.id, in: testCalendar, scope: .this, edit)
             #expect(saved.id == second.id)
             #expect(try await starts(series.id) == ["2031-03-03T09:00:00-08:00", "2031-03-04T11:00:00-08:00", "2031-03-05T09:00:00-08:00"])
         }
@@ -173,7 +173,7 @@ struct AppEditsTests {
             edit.start = local("2031-03-12 15:00")
             edit.end = local("2031-03-12 15:30")
             await made.add(edit.id!)
-            let tail = try await google.moneta.events.edit(third.id, in: testCalendar, scope: .following, edit)
+            let tail = try await google.editEvent(third.id, in: testCalendar, scope: .following, edit)
             #expect(tail.id == edit.id)
             #expect(try await starts(series.id) == ["2031-03-10T09:00:00-07:00", "2031-03-11T09:00:00-07:00"])
             #expect(try await starts(tail.id) == ["2031-03-12T15:00:00-07:00", "2031-03-13T15:00:00-07:00"])
@@ -189,7 +189,7 @@ struct AppEditsTests {
             edit.start = local("2031-03-18 10:00")
             edit.end = local("2031-03-18 10:45")
             let local = try await calendars([series]).editing(second, scope: .all, edit, zone: la).added[0]
-            let saved = try await google.moneta.events.edit(second.id, in: testCalendar, scope: .all, edit)
+            let saved = try await google.editEvent(second.id, in: testCalendar, scope: .all, edit)
             #expect(try await starts(series.id) == ["2031-03-17T10:00:00-07:00", "2031-03-18T10:00:00-07:00", "2031-03-19T10:00:00-07:00"])
             #expect(saved.start.instant(in: la) == local.start.instant(in: la))
             #expect(saved.end.instant(in: la) == local.end.instant(in: la))
