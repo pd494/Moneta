@@ -391,7 +391,7 @@ import os
 
     private func redrawLoaded() {
         var latest = synced
-        calendarStore.keepChanges(in: &latest)
+        calendarStore.changes.apply(to: &latest)
         for change in writes.changes { latest.apply(change) }
         loaded = latest
         if let event = opened?.event { opened?.event = loaded.latest(event) }
@@ -483,21 +483,22 @@ import os
 
     private func refresh() {
         writes.resume()
+        calendarStore.changes.resume()
         refill = true
         guard filling == nil, Self.fixture == nil else { return }
         let started = session
         filling = Task {
             while refill, session == started {
                 refill = false
-                let sent = writes.sent
+                let sent = writes.sent, sentCalendars = calendarStore.changes.sent
                 do {
                     for try await arrival in moneta.events.everyCalendar(cachedIn: cache) {
                         guard session == started else { return }
                         let changed = synced.add(arrival)
                         if changed, case .unavailable = arrival { Task { await accountStore.load() } }
                         let confirmed = writes.confirm(sent, by: arrival)
-                        calendarStore.follow(arrival)
-                        if changed || confirmed { redrawLoaded() }
+                        let settled = calendarStore.changes.confirm(sentCalendars, by: arrival)
+                        if changed || confirmed || settled { redrawLoaded() }
                     }
                 } catch {
                     Self.log.error("Loading events failed: \(error.localizedDescription)")
@@ -512,7 +513,7 @@ import os
         draw()
     }
 
-    var hasUnsent: Bool { writes.hasUnsent }
+    var hasUnsent: Bool { writes.hasUnsent || calendarStore.changes.hasUnsent }
 
     func finishSending(within limit: Duration = .seconds(5)) async {
         deleted = nil
@@ -522,6 +523,7 @@ import os
 
     func readUnsent() {
         writes.reload()
+        calendarStore.changes.reload()
         redrawLoaded()
     }
 
