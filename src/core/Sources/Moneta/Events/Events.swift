@@ -5,6 +5,7 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
 
 public struct Events: Sendable {
     public enum Arrival: Sendable {
+        case accounts([String])
         case calendars([CalendarListEntry], account: String? = nil)
         case events([Event], calendar: String, account: String? = nil)
         case changes([Event], deleted: Set<String>, calendar: String, account: String?)
@@ -12,6 +13,11 @@ public struct Events: Sendable {
 
     let google: Google
     let calendars: Calendars
+
+    public func on(_ account: String?) -> Events {
+        let google = google.on(account)
+        return Events(google: google, calendars: Calendars(google: google))
+    }
 
     var repeating: RepeatingEvents { RepeatingEvents(events: self) }
 
@@ -48,18 +54,18 @@ public struct Events: Sendable {
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: Arrival.self)
         let task = Task {
             do {
-                let account = try await google.backend.account(for: .google).id
-                async let recolored = loadPalette(into: cache)
-                let entries = try await cache.keep(calendars.list(), account: account)
-                continuation.yield(.calendars(entries, account: account))
-                let everything = await recolored
-                await withDiscardingTaskGroup { group in
-                    for entry in entries {
-                        group.addTask {
-                            if let arrival = await sync(entry, into: cache, everything: everything) { continuation.yield(arrival) }
-                        }
+                let accounts = try await google.backend.googleAccounts()
+                try await cache.keep(accounts: accounts.map(\.id))
+                continuation.yield(.accounts(accounts.map(\.id)))
+                let painter = on((accounts.first { $0.status == .active } ?? accounts[0]).id)
+                let recolored = Task { await painter.loadPalette(into: cache) }
+                let failures = await withTaskGroup { group in
+                    for account in accounts {
+                        group.addTask { await on(account.id).syncAccount(account.id, into: cache, recolored: recolored) { continuation.yield($0) } }
                     }
+                    return await group.reduce(into: []) { $0 += [$1].compactMap(\.self) }
                 }
+                if failures.count == accounts.count { throw failures[0] }
                 continuation.finish()
             } catch {
                 continuation.finish(throwing: error)
@@ -67,6 +73,27 @@ public struct Events: Sendable {
         }
         continuation.onTermination = { _ in task.cancel() }
         return stream
+    }
+
+    private func syncAccount(
+        _ account: String, into cache: EventCache, recolored: Task<Bool, Never>, arrived: @escaping @Sendable (Arrival) -> Void
+    ) async -> (any Error)? {
+        do {
+            let entries = try await cache.keep(calendars.list(), account: account)
+            arrived(.calendars(entries, account: account))
+            let everything = await recolored.value
+            await withDiscardingTaskGroup { group in
+                for entry in entries {
+                    group.addTask {
+                        if let arrival = await sync(entry, into: cache, everything: everything) { arrived(arrival) }
+                    }
+                }
+            }
+            return nil
+        } catch {
+            log.error("Loading calendars of account \(account) failed: \(error.localizedDescription)")
+            return error
+        }
     }
 
     private func loadPalette(into cache: EventCache) async -> Bool {

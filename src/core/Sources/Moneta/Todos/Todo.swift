@@ -114,7 +114,7 @@ public struct Repeat: Codable, Hashable, Sendable {
         self.rule = rule
     }
 
-    package init?(argument unit: String) {
+    public init?(argument unit: String) {
         var text = "every \(unit)"
         guard let found = Self.take(from: &text), text.isEmpty else { return nil }
         self = found
