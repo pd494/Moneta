@@ -25,13 +25,8 @@ struct Face: View {
     private var initials: some View {
         Text((contactBook.people.first { $0.email == email } ?? guest).initials)
             .font(.allo(size * 0.45, weight: 600))
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.chipInk)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(fill)
-    }
-
-    private var fill: Color {
-        let colors = EventForm.colors
-        return Color(colors[guest.email.unicodeScalars.reduce(0) { $0 + Int($1.value) } % colors.count].hex)
+            .background(Color.chipFill)
     }
 }
