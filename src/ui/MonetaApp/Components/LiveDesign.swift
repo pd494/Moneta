@@ -78,13 +78,16 @@ final class LiveDesign: Observable, Sendable {
         UserDefaults.standard.set(raw, forKey: Self.key)
     }
 
-    func clear() { follow([:]) }
+    func clear() {
+        follow([:])
+        isOn = true
+    }
 
     func color(_ name: String, light: () -> Color, dark: () -> Color) -> Color {
         registrar.access(self, keyPath: \.version)
         let (cached, entry, version) = state.withLock { ($0.colors[name], $0.off ? nil : $0.entries[name], $0.version) }
         if let cached { return cached }
-        var halves: (light: Color?, dark: Color?)
+        var halves: (light: Color?, dark: Color?) = (nil, nil)
         if case .color(let light, let dark)? = entry?.value { halves = (light, dark) }
         let made = Color(light: halves.light ?? light(), dark: halves.dark ?? dark())
         return state.withLock {
