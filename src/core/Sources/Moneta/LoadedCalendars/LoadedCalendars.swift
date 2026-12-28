@@ -80,8 +80,7 @@ public struct LoadedCalendars: Sendable {
         let entry = calendars.first { $0.id == calendar }
         event.calendar = calendar
         event.account = entry?.account
-        if event.colorId == nil { event.color = entry?.backgroundColor }
-        return Change(removed: [], added: [event])
+        return Change(removed: [], added: [event.colored(byCalendar: entry?.backgroundColor)])
     }
 
     public func scopes(for event: Event, edit: EventEdit?, zone: TimeZone) -> [Scope] {

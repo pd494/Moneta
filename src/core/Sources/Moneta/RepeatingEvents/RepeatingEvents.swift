@@ -196,7 +196,8 @@ struct RepeatingEvents {
             return series
         } catch {
             let failure = error
-            if let series = shortened {
+            let refused = (failure as? HTTPError).map { $0.status < 500 } == true
+            if let series = shortened, !refused {
                 do {
                     try await setRecurrence(series.recurrence ?? [], of: series, in: calendar, notify: edit.notify)
                 } catch {

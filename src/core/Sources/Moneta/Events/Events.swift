@@ -144,7 +144,11 @@ public struct Events: Sendable {
         do {
             instance = try await live(id, in: calendar)
         } catch where Self.gone(error) {
-            if scope == .following, let split = edit.id, let following = try? await live(split, in: edit.calendar ?? calendar) { return following }
+            if scope == .following, let split = edit.id {
+                do {
+                    return try await live(split, in: edit.calendar ?? calendar)
+                } catch where Self.gone(error) {}
+            }
             guard let moved = edit.calendar, moved != calendar else { throw error }
             var edit = edit
             edit.calendar = nil

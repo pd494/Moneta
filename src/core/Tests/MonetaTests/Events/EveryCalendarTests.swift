@@ -175,6 +175,35 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         #expect(FakeServers.calls.contains { $0.contains("work/events/tail") })
     }
 
+    @Test func aSplitThatCannotEndTheOldSeriesRemovesTheNewOne() async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        let series = #"{"id":"s","iCalUID":"u","start":\#(timed("2027-01-04 09:00")),"end":\#(timed("2027-01-04 09:30")),"recurrence":["RRULE:FREQ=DAILY"]}"#
+        let instance = #"{"id":"s_3","recurringEventId":"s","start":\#(timed("2027-01-06 09:00")),"end":\#(timed("2027-01-06 09:30")),"originalStartTime":\#(timed("2027-01-06 09:00"))}"#
+        FakeServers.sent = []
+        FakeServers.reply = { request in
+            let name = request.url!.lastPathComponent
+            guard request.url!.path().hasPrefix("/calendar/v3/calendars/work/events") else { return FakeServers.backendReply(request) }
+            if request.httpMethod != "GET" { FakeServers.sent.append(request.httpMethod! + " " + name) }
+            switch (request.httpMethod!, name) {
+            case ("PATCH", "s"): return (403, "")
+            case (_, "s"): return (200, series)
+            case (_, "s_3"): return (200, instance)
+            case ("POST", _): return (200, #"{"id":"tail","start":\#(timed("2027-01-06 09:00")),"end":\#(timed("2027-01-06 09:30")),"recurrence":["RRULE:FREQ=DAILY"]}"#)
+            case ("DELETE", _): return (200, "")
+            default: return (200, #"{"items":[]}"#)
+            }
+        }
+        var edit = EventEdit()
+        edit.id = "tail"
+        edit.title = "Planning"
+        await #expect(throws: HTTPError.self) { try await moneta.events.edit("s_3", in: "work", scope: .following, edit) }
+        #expect(FakeServers.sent == ["POST events", "PATCH s", "DELETE tail"])
+    }
+
     func splitCalls(cloneExists: Bool, seriesEnded: Bool) async throws -> [String] {
         URLProtocol.registerClass(FakeServers.self)
         defer {
