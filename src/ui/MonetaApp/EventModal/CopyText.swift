@@ -1,6 +1,11 @@
 import SwiftUI
 
 struct CopyText: UIViewRepresentable {
+    private static let detector: NSDataDetector? = {
+        let kinds: NSTextCheckingResult.CheckingType = [.link, .phoneNumber, .address]
+        return try? NSDataDetector(types: kinds.rawValue)
+    }()
+
     let text: String
     let font: UIFont
     let accent: Color
@@ -17,7 +22,6 @@ struct CopyText: UIViewRepresentable {
         view.backgroundColor = .clear
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
-        view.dataDetectorTypes = [.link, .phoneNumber, .address]
         view.accessibilityTraits = .staticText
         return view
     }
@@ -32,7 +36,7 @@ struct CopyText: UIViewRepresentable {
         var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: solid(.cardInk)]
         if struck { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         let styled = NSMutableAttributedString(string: text, attributes: attributes)
-        if shortLinks { shorten(styled) }
+        link(styled)
         if view.textContainer.maximumNumberOfLines != lines {
             view.textContainer.maximumNumberOfLines = lines
             view.textContainer.lineBreakMode = lines == 0 ? .byWordWrapping : .byTruncatingTail
@@ -44,12 +48,29 @@ struct CopyText: UIViewRepresentable {
         }
     }
 
-    private func shorten(_ styled: NSMutableAttributedString) {
-        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return }
-        for match in detector.matches(in: styled.string, range: NSRange(location: 0, length: styled.length)).reversed() {
-            guard let url = match.url, let host = url.host() else { continue }
+    private func link(_ styled: NSMutableAttributedString) {
+        let found = Self.detector?.matches(in: styled.string, range: NSRange(location: 0, length: styled.length)) ?? []
+        for match in found.reversed() {
+            guard let url = target(of: match, in: styled.string) else { continue }
             styled.addAttribute(.link, value: url, range: match.range)
-            styled.replaceCharacters(in: match.range, with: host)
+            if shortLinks, match.resultType == .link, let host = url.host() {
+                styled.replaceCharacters(in: match.range, with: host)
+            }
+        }
+    }
+
+    private func target(of match: NSTextCheckingResult, in text: String) -> URL? {
+        switch match.resultType {
+        case .link:
+            return match.url
+        case .phoneNumber:
+            guard let number = match.phoneNumber else { return nil }
+            return URL(string: "tel:" + number.filter { $0.isASCII && ($0.isNumber || "+*#,;".contains($0)) }.replacing("#", with: "%23"))
+        case .address:
+            let place = (text as NSString).substring(with: match.range)
+            return URL(string: "https://maps.apple.com/")?.appending(queryItems: [URLQueryItem(name: "q", value: place)])
+        default:
+            return nil
         }
     }
 
