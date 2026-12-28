@@ -5,7 +5,7 @@ import { newPkce } from "../support/crypto";
 import { ORIGIN } from "../support/endpoints";
 import { authed, locationOf, postPatches, send, todo } from "../support/http";
 
-const TOOLS = ["list_calendars", "list_events", "find_free_time", "create_event", "update_event", "delete_event", "list_todos", "add_todo", "update_todo", "complete_todo", "delete_todo", "schedule_todo"];
+const TOOLS = ["list_calendars", "list_events", "find_free_time", "create_event", "update_event", "delete_event", "list_todos", "add_todo", "update_todo", "complete_todo", "delete_todo", "schedule_todo", "list_categories", "create_category", "update_category", "delete_category", "reorder_todo", "duplicate_todo", "unschedule_todo"];
 
 async function consentFor(clientName = "test agent"): Promise<Consent> {
   const clientId = await registerClient(AGENT_REDIRECT, clientName);
@@ -29,7 +29,7 @@ describe("MCP authorization", () => {
     expect(unauthorized.headers.get("www-authenticate")).toContain("resource_metadata");
   });
 
-  it("gives a connected agent the twelve tools, each with a title and one hint", async () => {
+  it("gives a connected agent every tool, each with a title and one hint", async () => {
     const { tools } = await (await connectAgent()).tools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([...TOOLS].sort());
     for (const tool of tools) {
