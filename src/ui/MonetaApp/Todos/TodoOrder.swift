@@ -29,13 +29,15 @@ extension TodoStore {
     }
 
     var entries: [Entry] {
+        if sliding != nil { return slid.map { Entry(section: $0.id, category: $0) } }
         let moved = carried.flatMap { carried in carried.spot.map { arranged(carried.todo, at: $0) } }
         let sections = sections(of: moved ?? todos)
-        let headed = category.id == Category.all.id && (lists.count > 1 || sections.count > 1)
+        let headed = headed
         return sections.flatMap { section in
             let header = headed ? [Entry(section: section.id, category: section.category)] : []
             let undated = dated ? section.todos.firstIndex { rank($0) == .distantFuture } : nil
-            return header + section.todos.enumerated().map { index, todo in
+            let shown = headed && isFolded(section.category) ? section.todos.filter { $0.id == carried?.todo.id } : section.todos
+            return header + shown.enumerated().map { index, todo in
                 Entry(section: section.id, todo: todo, spaced: index > 0 && index == undated)
             }
         }
@@ -64,7 +66,8 @@ extension TodoStore {
             above = entry
         }
         guard let section = above?.section ?? others.first?.section, accepts(todo, in: section) else { return nil }
-        let rows = others.filter { $0.section == section }.compactMap(\.todo)
+        let hidden = headed && folded.contains(section) ? sections(of: todos).first { $0.id == section }?.todos.filter { $0.id != todo.id } : nil
+        let rows = hidden ?? others.filter { $0.section == section }.compactMap(\.todo)
         let row = above?.todo.flatMap { above in rows.firstIndex { $0.id == above.id } }.map { $0 + 1 } ?? 0
         let spot = spot(for: todo, in: section, among: rows, at: row)
         return spot == home(of: todo) ? nil : spot

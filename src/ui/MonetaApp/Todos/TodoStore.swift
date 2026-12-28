@@ -12,7 +12,9 @@ extension Todo {
     private static let log = Logger(subsystem: "app.moneta.ios", category: "todos")
     private static let looksKey = "categoryLooks"
     private static let byDateKey = "todosByDate"
+    private static let foldedKey = "foldedCategories"
     private static let rolling = Duration.milliseconds(700)
+    private static let leave = Duration.milliseconds(900)
 
     struct Carried {
         let id = UUID()
@@ -81,8 +83,13 @@ extension Todo {
     private var groupsByDate = UserDefaults.standard.object(forKey: TodoStore.byDateKey) as? Bool ?? true {
         didSet { UserDefaults.standard.set(groupsByDate, forKey: Self.byDateKey) }
     }
+    var folded = Set(UserDefaults.standard.stringArray(forKey: TodoStore.foldedKey) ?? [Category.completed.id]) {
+        didSet { UserDefaults.standard.set(Array(folded), forKey: Self.foldedKey) }
+    }
+    var sliding: Slide?
     private(set) var added: String?
     private(set) var finishes = 0
+    private(set) var leaving: Set<String> = []
     @ObservationIgnored var tabs: [String: CGRect] = [:]
     @ObservationIgnored var layout = Layout()
     private(set) var lists = [Category.inbox]
@@ -108,17 +115,17 @@ extension Todo {
 
     var categories: [Category] {
         let linked = accountStore.accounts.map(\.kind).filter(IssueStore.providers.contains).map(\.rawValue)
-        return [.all] + lists + Set(todos.compactMap(\.provider) + linked).sorted().map(Category.provider)
+        return [.all] + lists + Set(todos.compactMap(\.provider) + linked).sorted().map(Category.provider) + [.completed]
     }
 
     var category: Category { selected == Category.all.id ? .all : categories.first { $0.id == selected } ?? .all }
 
     func open(in category: Category) -> Int { todos.count { $0.parentId == nil && !isDone($0) && category.holds($0) } }
 
-    var movable: ArraySlice<Category> { lists.dropFirst() }
+    var inbox: Category { lists.first { $0.id == Todo.inbox } ?? .inbox }
 
     func category(of todo: Todo) -> Category {
-        lists.first { $0.holds(todo) } ?? todo.provider.map(Category.provider) ?? lists[0]
+        lists.first { $0.holds(todo) } ?? todo.provider.map(Category.provider) ?? inbox
     }
 
     func category(of todo: Todo, in list: String) -> Category {
@@ -133,9 +140,9 @@ extension Todo {
         }?.id
     }
 
-    var nextLook: Category.Look { Self.look(at: movable.count) }
+    var nextLook: Category.Look { Self.look(at: lists.count) }
 
-    func look(of category: Category) -> Category.Look { looks[category.id] ?? Self.look(for: category.id, at: movable.count) }
+    func look(of category: Category) -> Category.Look { looks[category.id] ?? Self.look(for: category.id, at: lists.count) }
 
     private static func look(at index: Int) -> Category.Look { Category.Look(tone: Category.tones[index % Category.tones.count].hex) }
 
@@ -207,7 +214,7 @@ extension Todo {
         guard session == started else { return }
         guard changes == before, saving == 0 else { return outdated = true }
         lists = loaded.lists.enumerated().map { index, list in
-            let look = list.look ?? looks[list.id] ?? Self.look(for: list.id, at: index - 1)
+            let look = list.look ?? looks[list.id] ?? Self.look(for: list.id, at: index)
             if looks[list.id] != look { looks[list.id] = look }
             return .list(id: list.id, name: list.name, look: look)
         }
@@ -275,8 +282,11 @@ extension Todo {
     }
 
     func add(_ todo: Todo) {
-        if let provider = category.provider, provider != todo.provider { selected = Category.all.id }
-        withAnimation(.spring(duration: 0.3)) { todos.insert(todo, at: 0) }
+        if category.list == nil, category.provider == nil || category.provider != todo.provider { selected = Category.all.id }
+        withAnimation(.spring(duration: 0.3)) {
+            folded.remove(category(of: todo).id)
+            todos.insert(todo, at: 0)
+        }
         if todo.parentId == nil { added = todo.id }
         save(failure: "Couldn't add the to-do.") {
             try await moneta.todos.add(todo)
@@ -289,10 +299,18 @@ extension Todo {
 
     func toggle(_ todo: Todo) {
         let done = !isDone(todo)
-        finished[todo.id] = done
-        if done { finishes += 1 }
         toggles[todo.id, default: 0] += 1
         let toggle = toggles[todo.id]
+        if done {
+            finished[todo.id] = true
+            finishes += 1
+            leave(todo.id, after: toggle)
+        } else {
+            withAnimation(.snappy(duration: 0.25)) {
+                finished[todo.id] = false
+                leaving.remove(todo.id)
+            }
+        }
         if done, let next = try? todo.repeat?.next(after: todo.due, in: .current) { roll(todo, to: next) }
         save(failure: "Couldn't save the to-do.") {
             if done {
@@ -307,6 +325,15 @@ extension Todo {
             guard toggles[todo.id] == toggle else { return }
             finished[todo.id] = nil
             if todo.repeat != nil, let index = todos.firstIndex(where: { $0.id == todo.id }) { todos[index].due = todo.due }
+        }
+    }
+
+    private func leave(_ id: String, after toggle: Int?) {
+        leaving.insert(id)
+        Task {
+            try? await Task.sleep(for: Self.leave)
+            guard toggles[id] == toggle else { return }
+            withAnimation(.snappy(duration: 0.3)) { _ = leaving.remove(id) }
         }
     }
 
@@ -379,26 +406,28 @@ extension Todo {
         lists[index] = .list(id: category.id, name: name, look: look(of: category))
     }
 
-    func reorder(_ category: Category, to index: Int) {
-        guard let old = lists.firstIndex(where: { $0.id == category.id }), movable.indices.contains(index), index != old else { return }
-        place(category.id, at: index)
-        let previous = index > 1 ? lists[index - 1].id : nil
+    func reorder(_ id: String, to index: Int) {
+        guard let old = lists.firstIndex(where: { $0.id == id }), lists.indices.contains(index), index != old else { return }
+        place(id, at: index)
+        let previous = index > 0 ? lists[index - 1].id : nil
         save(failure: "Couldn't move the category.") {
-            try await moneta.todos.reorderList(category.id, after: previous)
+            try await moneta.todos.reorderList(id, after: previous)
         } undo: { [self] in
-            place(category.id, at: old)
+            place(id, at: old)
         }
     }
 
-    private func place(_ id: String, at index: Int) {
-        guard let old = lists.firstIndex(where: { $0.id == id }) else { return }
+    func ordered(moving id: String, to index: Int) -> [Category] {
+        guard let old = lists.firstIndex(where: { $0.id == id }) else { return lists }
         var moved = lists
         moved.insert(moved.remove(at: old), at: min(index, lists.count - 1))
-        lists = moved
+        return moved
     }
 
+    private func place(_ id: String, at index: Int) { lists = ordered(moving: id, to: index) }
+
     func remove(_ category: Category) {
-        guard let position = movable.firstIndex(where: { $0.id == category.id }) else { return }
+        guard category.id != Todo.inbox, let position = lists.firstIndex(where: { $0.id == category.id }) else { return }
         let look = looks[category.id], held = Set(todos.filter(category.holds).map(\.id))
         looks[category.id] = nil
         withAnimation(.snappy(duration: 0.25)) {
@@ -439,6 +468,8 @@ extension Todo {
         selected = Category.all.id
         finished = [:]
         carried = nil
+        sliding = nil
+        leaving = []
         dropped = nil
         do {
             try moneta.todos.clear()
