@@ -42,6 +42,7 @@ export class UserDO extends DurableObject<Env> {
     dailyCleanup: async () => {
       const now = Date.now();
       this.records.forgetAppliedPatches(now);
+      this.records.sealReadable();
       this.vault.discardExpiredPending(now);
       this.endSessions(lt(sessions.lastUsedAt, now - SESSION_IDLE_MS));
       return now + DAY_MS;

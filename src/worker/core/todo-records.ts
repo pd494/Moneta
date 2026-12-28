@@ -1,5 +1,6 @@
-import { and, eq, gt, isNull, lt, max, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, like, lt, max } from "drizzle-orm";
 import { DEFAULT_LIST, type Patch, type RecordBody, type RecordKind, type SessionId, type StoredRecord } from "./protocol";
+import { RecordSeal } from "./record-seal";
 import { appliedPatches, records } from "./schema";
 import type { UserDO } from "./user-durable-object";
 
@@ -9,12 +10,14 @@ const APPLIED_PATCH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 type Changes = { seq: number; records: StoredRecord[]; more: boolean };
 
 export class Records {
+  private heldSeal: RecordSeal | undefined;
+
   constructor(private readonly user: UserDO) {}
 
   apply(patches: readonly Patch[], now: number, writerSession: SessionId | null): { patchId: string; seq: number }[] {
     const before = this.currentSeq();
     const acks = this.user.storage.transactionSync(() => patches.map((patch) => ({ patchId: patch.patchId, seq: this.applyOne(patch, now) })));
-    const changed = this.rowsAfter(before).all();
+    const changed = this.opened(this.rowsAfter(before).all());
     if (changed.length > 0) this.user.broadcast({ type: "records", seq: this.currentSeq(), records: changed }, writerSession);
     return acks;
   }
@@ -25,18 +28,37 @@ export class Records {
 
   since(since: number): Changes {
     const page = this.rowsAfter(since).limit(PAGE_SIZE + 1).all();
-    const changed = page.slice(0, PAGE_SIZE);
+    const changed = this.opened(page.slice(0, PAGE_SIZE));
     const last = changed.at(-1);
     if (page.length > PAGE_SIZE && last !== undefined) return { seq: last.seq, records: changed, more: true };
     return { seq: this.currentSeq(), records: changed, more: false };
   }
 
   live(kind: RecordKind) {
-    return this.user.db.select({ id: records.id, body: records.body }).from(records).where(and(eq(records.kind, kind), isNull(records.deletedAt))).all();
+    return this.opened(this.user.db.select().from(records).where(and(eq(records.kind, kind), isNull(records.deletedAt))).orderBy(records.seq).all());
   }
 
   forgetAppliedPatches(now: number): void {
     this.user.db.delete(appliedPatches).where(lt(appliedPatches.appliedAt, now - APPLIED_PATCH_RETENTION_MS)).run();
+  }
+
+  sealReadable(): void {
+    const { db } = this.user;
+    this.user.storage.transactionSync(() => {
+      for (const record of this.opened(db.select().from(records).where(like(records.body, "{%")).all())) this.rewrite(record, record.body, record.seq);
+    });
+  }
+
+  private get seal(): RecordSeal {
+    return (this.heldSeal ??= new RecordSeal({ vaultKey: this.user.env.VAULT_KEY, userKey: this.user.userKey() }));
+  }
+
+  private opened(rows: (typeof records.$inferSelect)[]) {
+    return rows.map((row) => ({ ...row, body: this.seal.open(row, row.body) }));
+  }
+
+  private rewrite(record: { kind: RecordKind; id: string }, body: RecordBody, seq: number): void {
+    this.user.db.update(records).set({ body: this.seal.seal(record, body), seq }).where(and(eq(records.kind, record.kind), eq(records.id, record.id))).run();
   }
 
   private rowsAfter(since: number) {
@@ -52,20 +74,19 @@ export class Records {
     if (existing !== undefined && existing.deletedAt !== null) return this.remember(patch.patchId, existing.seq, now);
     if (patch.kind === "list" && patch.delete) this.emptyIntoDefault(patch.id);
     const seq = this.currentSeq() + 1;
-    const body = patch.delete ? {} : { ...existing?.body, ...patch.set };
+    const body = patch.delete ? {} : { ...(existing && this.seal.open(patch, existing.body)), ...patch.set };
     if (patch.kind === "todo" && !patch.delete) Object.assign(body, { listId: this.liveList(body) });
-    const change = { body, seq, deletedAt: patch.delete ? now : null };
+    const change = { body: this.seal.seal(patch, body), seq, deletedAt: patch.delete ? now : null };
     db.insert(records).values({ kind: patch.kind, id: patch.id, ...change }).onConflictDoUpdate({ target: [records.kind, records.id], set: change }).run();
     return this.remember(patch.patchId, seq, now);
   }
 
   private emptyIntoDefault(list: string): void {
-    const { db } = this.user;
-    const held = and(eq(records.kind, "todo"), isNull(records.deletedAt), eq(sql`json_extract(${records.body}, '$.listId')`, list));
     let seq = this.currentSeq();
-    for (const { id, body } of db.select({ id: records.id, body: records.body }).from(records).where(held).orderBy(records.seq).all()) {
+    for (const todo of this.live("todo")) {
+      if (!("listId" in todo.body) || todo.body.listId !== list) continue;
       seq += 1;
-      db.update(records).set({ body: { ...body, listId: DEFAULT_LIST }, seq }).where(and(eq(records.kind, "todo"), eq(records.id, id))).run();
+      this.rewrite(todo, { ...todo.body, listId: DEFAULT_LIST }, seq);
     }
   }
 

@@ -25,7 +25,7 @@ export type AccountKind = (typeof ACCOUNT_KINDS)[number];
 export type Token = { accessToken: string; expiresAt: number };
 export type Grant = { kind: AccountKind; email: string; refreshToken: string };
 export type Refusal = "notFound" | "signsIn" | "notCalendar" | "needsReauth" | "providerUnavailable";
-export type StoredRecord = typeof records.$inferSelect;
+export type StoredRecord = Omit<typeof records.$inferSelect, "body"> & { body: RecordBody };
 export type SocketMessage =
   | { type: "hello"; seq: number }
   | { type: "records"; seq: number; records: StoredRecord[] }
