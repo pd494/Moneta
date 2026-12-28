@@ -11,6 +11,9 @@ struct MonetaApp: App {
     @UIApplicationDelegateAdaptor private var pushes: Pushes
 
     init() {
+        #if DEBUG
+        HotReload.listen()
+        #endif
         preferences.useZone()
         CTFontManagerRegisterFontsForURL(Bundle.main.url(forResource: "AlloVariable", withExtension: "ttf")! as CFURL, .process, nil)
         eventAlerts.listen()
