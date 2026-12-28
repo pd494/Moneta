@@ -143,7 +143,7 @@ struct SentenceRow: View {
 
     private func summary(_ offer: EventSentence) -> String {
         let start = offer.times?.start ?? times.start
-        let repeats = offer.rule.map { form.repeatText(EventForm.repeating([$0], start: start), start: start) }
+        let repeats = offer.rule.map { EventForm.repeating([$0], start: start).text(start: start) }
         return [offer.times.map(when), repeats, offer.place].compactMap(\.self).joined(separator: " \u{00B7} ")
     }
 

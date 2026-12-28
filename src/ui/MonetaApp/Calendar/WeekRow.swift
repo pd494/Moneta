@@ -48,9 +48,11 @@ final class WeekRow: UIView {
         get {
             var starts = bars.map(\.first)
             for (day, events) in timed.enumerated() { starts += events.map { _ in day } }
-            let shown = zip(pills, starts).filter { !$0.0.isHidden }
-            return marks.indices.flatMap { day -> [UIView] in
-                [marks[day]] + shown.filter { $0.1 == day }.map(\.0) + (mores[day].isHidden ? [] : [mores[day]])
+            return marks.indices.flatMap { day in
+                var found: [UIView] = [marks[day]]
+                for (pill, start) in zip(pills, starts) where start == day && !pill.isHidden { found.append(pill) }
+                if !mores[day].isHidden { found.append(mores[day]) }
+                return found
             }
         }
         set {}

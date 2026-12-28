@@ -12,6 +12,7 @@ import SwiftUI
     private static let settling = Duration.milliseconds(300)
 
     private let event: Event
+    private let own: Set<String>
     private let saved: DateInterval?
     private var found: GuestAvailability?
     private(set) var failed = false
@@ -20,6 +21,8 @@ import SwiftUI
 
     init(_ opened: EventStore.Opened) {
         event = opened.event
+        let mine = (opened.event.attendees ?? []).filter { $0.me == true }.map(\.email)
+        own = Set((mine + eventStore.loaded.calendars.filter { $0.primary == true }.map(\.id)).map { $0.lowercased() })
         saved = opened.new || opened.event.transparency == .free ? nil : DateInterval(start: opened.times.start, end: opened.times.end)
     }
 
@@ -30,8 +33,7 @@ import SwiftUI
     func retry() { attempt += 1 }
 
     func search(for guests: [EventForm.Guest], at start: Date) -> Search? {
-        let mine = Set((event.attendees ?? []).filter { $0.me == true }.map { $0.email.lowercased() } + eventStore.loaded.calendars.filter { $0.primary == true }.map { $0.id.lowercased() })
-        let others = guests.map(\.email).filter { !mine.contains($0) }
+        let others = guests.map(\.email).filter { !own.contains($0) }
         guard !others.isEmpty else { return nil }
         let calendar = Calendar.current
         let first = calendar.startOfDay(for: max(start, .now))

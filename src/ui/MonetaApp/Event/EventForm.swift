@@ -111,9 +111,11 @@ struct EventForm: Equatable {
         }
 
         var rule: String {
-            "RRULE:FREQ=\(unit.rawValue)" + (count > 1 ? ";INTERVAL=\(count)" : "")
-                + (unit == .week && !days.isEmpty ? ";BYDAY=" + days.sorted().map { Self.codes[$0] }.joined(separator: ",") : "")
-                + (unit == .month ? weekdayOfMonth.map { ";BYDAY=" + $0.rule } ?? "" : "")
+            var rule = "RRULE:FREQ=\(unit.rawValue)"
+            if count > 1 { rule += ";INTERVAL=\(count)" }
+            if unit == .week, !days.isEmpty { rule += ";BYDAY=" + days.sorted().map { Self.codes[$0] }.joined(separator: ",") }
+            if unit == .month, let weekdayOfMonth { rule += ";BYDAY=" + weekdayOfMonth.rule }
+            return rule
         }
 
         func name(_ unit: Unit) -> String {
@@ -295,8 +297,10 @@ struct EventForm: Equatable {
         }
     }
 
-    var alertText: String {
-        reminders.map(Self.reminderName).joined(separator: ", ") + (reminders.contains { $0 > 0 } ? " before" : "")
+    var alertText: String { Self.alertText(reminders) }
+
+    static func alertText(_ reminders: [Int]) -> String {
+        reminders.map(reminderName).joined(separator: ", ") + (reminders.contains { $0 > 0 } ? " before" : "")
     }
 
     static func reminderName(_ minutes: Int) -> String {

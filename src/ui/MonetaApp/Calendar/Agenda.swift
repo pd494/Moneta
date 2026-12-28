@@ -67,15 +67,18 @@ private struct AgendaWeek: View {
 
     var body: some View {
         let dates = days(of: page, step: 7)
-        let listed = dates.filter(Self.lists)
+        let planned = dates.map(eventStore.events)
+        let today = dates.contains(where: Calendar.current.isDateInToday)
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(dates, id: \.self) { day in
+            ForEach(dates.indices, id: \.self) { index in
+                let day = dates[index]
                 if isFirstOfMonth(day) { month(day) }
-                if listed.contains(day) { AgendaDay(day: day).id(day) }
+                if !planned[index].isEmpty || Calendar.current.isDateInToday(day) { AgendaDay(day: day, planned: planned[index]).id(day) }
             }
-            if listed.isEmpty { quiet(dates) }
+            if !today, planned.allSatisfy(\.isEmpty) { quiet(dates) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .hotReload()
     }
 
     private func month(_ day: Date) -> some View {
@@ -104,10 +107,11 @@ private struct AgendaDay: View {
     private static let mark: CGFloat = 32
 
     let day: Date
+    let planned: [CalendarEvent]
 
     var body: some View {
+        let events = planned.sorted { ($0.inAllDayRow ? 0 : 1, $0.start, $0.title, $0.id) < ($1.inAllDayRow ? 0 : 1, $1.start, $1.title, $1.id) }
         TimelineView(.everyMinute) { clock in
-            let events = eventStore.events(on: day).sorted { ($0.inAllDayRow ? 0 : 1, $0.start, $0.title, $0.id) < ($1.inAllDayRow ? 0 : 1, $1.start, $1.title, $1.id) }
             let today = Calendar.current.isDate(day, inSameDayAs: clock.date)
             let next = today ? events.first { !$0.inAllDayRow && $0.start > clock.date } : nil
             switch AgendaLook.current {
@@ -202,6 +206,7 @@ private struct AgendaTile: View {
         .background { event.tone.surface(RoundedRectangle(cornerRadius: 10, style: .continuous), event.answer) }
         .opacity(event.declined ? 0.5 : 1)
         .contentShape(.rect)
+        .hotReload()
     }
 }
 
@@ -239,6 +244,7 @@ private struct AgendaRow: View {
         .frame(minHeight: 44)
         .opacity(event.declined ? 0.5 : 1)
         .contentShape(.rect)
+        .hotReload()
     }
 }
 
@@ -250,7 +256,7 @@ private struct AgendaDetail: View {
         let place = eventStore.event(event)?.location.flatMap { $0.isEmpty || $0.hasPrefix("http") ? nil : EventForm.Place($0).name }
         let parts = [time, place].compactMap(\.self)
         if !parts.isEmpty {
-            Text(parts.joined(separator: " \u{00B7} ")).font(.allo(12.5, weight: 500, digits: true)).lineLimit(1)
+            Text(parts.joined(separator: " \u{00B7} ")).font(.allo(12.5, weight: 500, digits: true)).lineLimit(1).hotReload()
         }
     }
 }
@@ -263,5 +269,6 @@ private struct AgendaNow: View {
         }
         .frame(height: 10)
         .accessibilityHidden(true)
+        .hotReload()
     }
 }

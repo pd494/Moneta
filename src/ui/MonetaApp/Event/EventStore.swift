@@ -109,8 +109,7 @@ import os
 
     func events(on day: Date) -> [CalendarEvent] {
         let drawn = drawn
-        var calendar = Calendar.current
-        calendar.timeZone = drawn.zone
+        let calendar = Calendar.current(in: drawn.zone)
         return drawn.occurrences.occurrences(in: calendar.dateInterval(of: .day, for: day)!).map { occurrence in
             var row = drawn.rows[occurrence.item]
             row.occurrence = occurrence

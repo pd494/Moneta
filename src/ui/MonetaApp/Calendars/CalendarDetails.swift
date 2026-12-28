@@ -61,10 +61,7 @@ struct CalendarDetails: View {
 
     private var minutes: [Int] { EventForm.minutes(calendar.defaultReminders ?? []) }
 
-    private var alerts: String {
-        if minutes.isEmpty { return "No alerts" }
-        return minutes.map(EventForm.reminderName).joined(separator: ", ") + (minutes.last! > 0 ? " before" : "")
-    }
+    private var alerts: String { minutes.isEmpty ? "No alerts" : EventForm.alertText(minutes) }
 
     private var zone: String? {
         calendar.timeZone.map { TimeZone(identifier: $0)?.localizedName(for: .generic, locale: .current) ?? $0 }
@@ -183,12 +180,7 @@ private struct CalendarAlerts: View {
         ScrollView {
             VStack(spacing: 0) {
                 Caption("Used when an event has no alerts of its own.")
-                ForEach(Set(EventForm.quickReminders + minutes).sorted(), id: \.self) { minute in
-                    let on = minutes.contains(minute)
-                    Choice(title: EventForm.reminderText(minute), on: on, accent: Color.violet) { toggle(minute, on: on) }
-                        .disabled(full && !on)
-                        .opacity(full && !on ? 0.4 : 1)
-                }
+                ReminderChoices(picked: minutes, full: full, accent: .violet) { toggle($0, on: minutes.contains($0)) }
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 24)

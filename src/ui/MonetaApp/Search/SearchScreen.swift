@@ -165,13 +165,7 @@ struct SearchScreen: View {
 
     private func days(_ days: [SearchResults.Day], _ query: SearchQuery) -> some View {
         ForEach(days) { day in
-            Text(name(day.date))
-                .font(.allo(13, weight: 600))
-                .foregroundStyle(Color.muted)
-                .padding(.horizontal, 6)
-                .padding(.top, 16)
-                .padding(.bottom, 2)
-                .accessibilityAddTraits(.isHeader)
+            SectionTitle(name(day.date)).padding(.horizontal, 6).padding(.top, 16).padding(.bottom, 2)
             ForEach(day.hits) { hit in
                 let row = CalendarEvent(hit.event, in: eventStore.drawn.zone)
                 SearchRow(title: row.label, time: row.when, detail: hit.detail, struck: row.declined, query: query) {

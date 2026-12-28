@@ -215,7 +215,7 @@ struct GuestSearch: View {
                             .foregroundStyle(Color.muted)
                             .lineLimit(1)
                     }
-                    if let note = notes[guest.email] {
+                    if let note = attendees.first(where: { $0.email.lowercased() == guest.email })?.comment, !note.isEmpty {
                         Text(note)
                             .font(.allo(13, weight: 400))
                             .foregroundStyle(Color.cardInk)
@@ -264,11 +264,6 @@ struct GuestSearch: View {
         Dictionary(attendees.map { ($0.email.lowercased(), $0.responseStatus ?? .needsAction) }) { first, _ in first }
     }
 
-    private var notes: [String: String] {
-        let written = attendees.compactMap { guest in guest.comment.flatMap { $0.isEmpty ? nil : (guest.email.lowercased(), $0) } }
-        return Dictionary(written) { first, _ in first }
-    }
-
     private var people: [EventForm.Guest] {
         var seen = Set<String>()
         return (Self.known() + contactBook.people).filter { seen.insert($0.email).inserted }
@@ -280,10 +275,15 @@ struct GuestSearch: View {
         EventForm.Guest.isEmail(typed) && !people.contains { $0.email == typed } && !guests.contains { $0.email == typed } ? typed : nil
     }
 
-    private var matches: [EventForm.Guest] {
+    private var matches: [EventForm.Guest] { Self.matches(typed, without: Set(guests.map(\.email)), limit: Self.limit) }
+
+    static func matches(_ typed: String, without taken: Set<String>, limit: Int) -> [EventForm.Guest] {
         guard !typed.isEmpty else { return [] }
-        let taken = Set(guests.map(\.email))
-        return Array(people.filter { !taken.contains($0.email) && ($0.name.lowercased().contains(typed) || $0.email.contains(typed)) }.prefix(Self.limit))
+        var seen = taken
+        let found = (known() + contactBook.people).filter {
+            ($0.name.lowercased().contains(typed) || $0.email.contains(typed)) && seen.insert($0.email).inserted
+        }
+        return Array(found.prefix(limit))
     }
 
     private func submit() {

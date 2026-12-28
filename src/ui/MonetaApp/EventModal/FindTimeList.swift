@@ -77,11 +77,7 @@ struct FindTimeList: View {
 
     private func openings(_ day: GuestAvailability.Day) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title(day.start))
-                .font(.allo(13, weight: 600))
-                .foregroundStyle(Color.muted)
-                .padding(.horizontal, 6)
-                .accessibilityAddTraits(.isHeader)
+            SectionTitle(title(day.start)).padding(.horizontal, 6)
             ForEach(day.times, id: \.self) { time in
                 Choice(title: "\(EventForm.clock(time.start)) \u{2013} \(EventForm.clock(time.end))", last: time == day.times.last,
                        on: time.start == times.start && time.end == times.end, accent: accent) { pick(time) }

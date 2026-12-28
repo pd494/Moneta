@@ -146,16 +146,11 @@ private struct WeekSummary: View {
         let parts = named.map { slice in
             let calendar = eventStore.loaded.calendars.first { $0.id == slice.calendar }
             let color = slice.color ?? EventForm.hex(slice.colorId) ?? calendar?.backgroundColor
-            let name = slice.colorId.map { Self.colorNames[$0] ?? "Another color" } ?? calendar.map(EventStore.label) ?? "Calendar"
+            let name = slice.colorId.map { EventForm.color($0)?.name ?? "Another color" } ?? calendar.map(EventStore.label) ?? "Calendar"
             return WeekColors.Part(id: slice.id, name: name, color: Tone(hex: color).faint, hours: slice.hours)
         }
         return other > 0 ? parts + [WeekColors.Part(id: "other", name: "Other", color: .rowOff, hours: other)] : parts
     }
-
-    private static let colorNames = [
-        "1": "Lavender", "2": "Sage", "3": "Grape", "4": "Flamingo", "5": "Banana", "6": "Tangerine",
-        "7": "Peacock", "8": "Graphite", "9": "Blueberry", "10": "Basil", "11": "Tomato",
-    ]
 
     private func figures(_ insights: WeekInsights) -> some View {
         HStack(alignment: .top, spacing: 12) {
@@ -183,7 +178,7 @@ private struct WeekSummary: View {
             SectionTitle("People")
             ForEach(people, id: \.email) { person in
                 let guest = guest(person.email)
-                WeekRow(name: contactBook.name(of: guest), hours: person.hours) { Face(guest: guest, size: 28) }
+                HoursRow(name: contactBook.name(of: guest), hours: person.hours) { Face(guest: guest, size: 28) }
             }
         }
     }
@@ -196,7 +191,7 @@ private struct WeekSummary: View {
     }
 }
 
-private struct WeekRow<Leading: View>: View {
+private struct HoursRow<Leading: View>: View {
     let name: String
     let hours: Double
     @ViewBuilder let leading: Leading
@@ -241,7 +236,7 @@ private struct WeekColors: View {
             .clipShape(.rect(cornerRadius: 5, style: .continuous))
             .accessibilityHidden(true)
             ForEach(parts) { part in
-                WeekRow(name: part.name, hours: part.hours) { Circle().fill(part.color).frame(width: 10, height: 10) }
+                HoursRow(name: part.name, hours: part.hours) { Circle().fill(part.color).frame(width: 10, height: 10) }
             }
         }
         .hotReload()

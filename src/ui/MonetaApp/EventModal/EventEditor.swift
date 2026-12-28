@@ -107,11 +107,20 @@ struct EventEditor: View {
     private var tone: Tone { Tone(hex: toneHex) }
     private var accent: Color { tone.faint }
 
-    private var repeatDetail: String? {
-        form.repeatDetail(times.wrappedValue, owned: owned)
+    var body: some View {
+        watched
+            .sensoryFeedback(.selection, trigger: open)
+            .confirmationDialog("Create this event?", isPresented: $confirmingCreate, titleVisibility: .visible) {
+                Button("Create") { close(save: true) }
+                Button("Discard", role: .destructive) { close(save: false) }
+            }
+            .confirmationDialog("Delete event?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                Button("Delete Event", role: .destructive, action: delete)
+            }
+            .hotReload()
     }
 
-    var body: some View {
+    private var watched: some View {
         ZStack(alignment: .bottom) {
             Dim(shown: shown, hole: opened.new && !opened.reveals, tap: leave)
                 .ignoresSafeArea()
@@ -139,15 +148,6 @@ struct EventEditor: View {
         .onChange(of: firstDay) { old, new in form.follow(from: old, to: new, initial: initial) }
         .onChange(of: times.wrappedValue.allDay) { _, allDay in if opened.new { form.busy = !allDay } }
         .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }
-        .sensoryFeedback(.selection, trigger: open)
-        .confirmationDialog("Create this event?", isPresented: $confirmingCreate, titleVisibility: .visible) {
-            Button("Create") { close(save: true) }
-            Button("Discard", role: .destructive) { close(save: false) }
-        }
-        .confirmationDialog("Delete event?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete Event", role: .destructive, action: delete)
-        }
-        .hotReload()
     }
 
     private var entrance: CGFloat { shown || reduceMotion || drag.width < 0 ? 0 : max(height, Self.shortest) + lift + 20 }
@@ -288,14 +288,7 @@ struct EventEditor: View {
     }
 
     private var save: some View {
-        Button { close(save: true) } label: {
-            Text(opened.new ? "Create" : "Save")
-                .pill(changed ? tone.onFaint : Color.hint, fill: changed ? accent : .clear)
-                .overlay { Capsule().strokeBorder(Color.rowOff, lineWidth: changed ? 0 : 1.5) }
-        }
-        .buttonStyle(PressStyle())
-        .disabled(!changed)
-        .animation(.easeOut(duration: 0.18), value: changed)
+        ReadyButton(title: opened.new ? "Create" : "Save", ready: changed, tone: tone) { close(save: true) }
     }
 
     private var pencil: some View {
@@ -308,7 +301,7 @@ struct EventEditor: View {
     }
 
     @ViewBuilder private var rows: some View {
-        TimeRow(times: times, zones: (form.zone, form.endZone), open: open, editable: editable, accent: accent, repeats: repeatDetail, toggle: toggle)
+        TimeRow(times: times, zones: (form.zone, form.endZone), open: open, editable: editable, accent: accent, repeats: form.repeatDetail(times.wrappedValue, owned: owned), toggle: toggle)
         CalendarRow(form: $form, entry: entry, open: open, editable: editable, new: opened.new, accent: accent, toggle: toggle)
             .geometryGroup()
         guestRow.geometryGroup()

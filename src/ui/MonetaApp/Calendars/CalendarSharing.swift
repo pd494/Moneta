@@ -64,20 +64,7 @@ struct CalendarSharing: View {
 
     private var field: some View {
         HStack(spacing: 8) {
-            Line(symbol: "person.badge.plus", tint: typing ? Color.violet : .soft) {
-                TextField("", text: $query, prompt: Text("Add someone by email").font(.row).foregroundStyle(Color.hint), axis: .vertical)
-                    .font(.rowValue)
-                    .foregroundStyle(Color.cardInk)
-                    .tint(Color.violet)
-                    .lineLimit(1)
-                    .keyboardType(.emailAddress)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .focused($typing)
-                    .submitLabel(.done)
-                    .onReturn(in: $query) { _ in submit() }
-                    .accessibilityLabel("Add someone by email")
-            }
+            AddressField(symbol: "person.badge.plus", prompt: "Add someone by email", text: $query, typing: $typing, submit: submit).lineLimit(1)
             if !query.isEmpty {
                 RoleMenu(role: role, choices: Role.shared, pick: { role = $0 }).transition(.opacity)
             }
@@ -89,7 +76,7 @@ struct CalendarSharing: View {
 
     @ViewBuilder private func matches(_ people: [AclRule]) -> some View {
         let taken = Set((people.map(\.scope.value) + [calendarStore.me]).map { $0?.lowercased() ?? "" })
-        let known = found(without: taken)
+        let known = GuestSearch.matches(typed, without: taken, limit: Self.limit)
         if EventForm.Guest.isEmail(typed), !taken.contains(typed), !known.contains(where: { $0.email == typed }) {
             OptionRow(title: "Add \(typed)") {
                 Image(systemName: "plus.circle.fill").font(.system(size: 20)).foregroundStyle(Color.soft)
@@ -98,14 +85,6 @@ struct CalendarSharing: View {
         ForEach(known, id: \.email) { guest in
             OptionRow(title: guest.name, detail: guest.name == guest.email ? nil : guest.email) { Face(guest: guest, size: 24) } action: { add(guest.email) }
         }
-    }
-
-    private func found(without taken: Set<String>) -> [EventForm.Guest] {
-        var seen = taken
-        let matching = (GuestSearch.known() + contactBook.people).filter {
-            ($0.name.lowercased().contains(typed) || $0.email.contains(typed)) && seen.insert($0.email).inserted
-        }
-        return Array(matching.prefix(Self.limit))
     }
 
     private func row(_ rule: AclRule) -> some View {

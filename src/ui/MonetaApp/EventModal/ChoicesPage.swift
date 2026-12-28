@@ -82,14 +82,12 @@ struct ChoicesPage: View {
         picked()
     }
 
-    private var choices: some View {
-        Group {
-            switch panel {
-            case .alerts: alerts
-            case .findTime: findTime
-            case .zone: ZonePicker(query: zoneQuery, search: zones, picked: form.zone, own: ownZone, accent: accent, pick: pick)
-            default: repeats
-            }
+    @ViewBuilder private var choices: some View {
+        switch panel {
+        case .alerts: alerts
+        case .findTime: findTime
+        case .zone: ZonePicker(query: zoneQuery, search: zones, picked: form.zone, own: ownZone, accent: accent, pick: pick)
+        default: repeats
         }
     }
 
@@ -113,17 +111,30 @@ struct ChoicesPage: View {
         let full = form.reminders.count >= EventForm.mostReminders
         return VStack(spacing: 0) {
             if eventAlerts.denied { AlertsOffRow() }
-            ForEach(Set(EventForm.quickReminders + form.reminders).sorted(), id: \.self) { minutes in
-                let on = form.reminders.contains(minutes)
-                Choice(title: EventForm.reminderText(minutes), detail: time(minutes), on: on, accent: accent) { form.toggleReminder(minutes) }
-                    .disabled(full && !on)
-                    .opacity(full && !on ? 0.4 : 1)
-            }
+            ReminderChoices(picked: form.reminders, full: full, accent: accent, detail: time) { form.toggleReminder($0) }
         }
     }
 
     private func time(_ minutes: Int) -> String {
         let time = start - Double(minutes * 60)
         return (Calendar.current.isDate(time, inSameDayAs: start) ? "" : EventForm.day(time) + ", ") + EventForm.clock(time)
+    }
+}
+
+struct ReminderChoices: View {
+    let picked: [Int]
+    let full: Bool
+    let accent: Color
+    var detail: (Int) -> String? = { _ in nil }
+    let toggle: (Int) -> Void
+
+    var body: some View {
+        ForEach(Set(EventForm.quickReminders + picked).sorted(), id: \.self) { minutes in
+            let on = picked.contains(minutes)
+            Choice(title: EventForm.reminderText(minutes), detail: detail(minutes), on: on, accent: accent) { toggle(minutes) }
+                .disabled(full && !on)
+                .opacity(full && !on ? 0.4 : 1)
+        }
+        .hotReload()
     }
 }

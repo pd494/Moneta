@@ -134,8 +134,9 @@ struct TimeRow: View {
 
     private var yourTime: String {
         let start = EventForm.day(times.start), end = EventForm.day(times.end)
-        return (start == startDay ? "" : start + ", ") + EventForm.clock(times.start) + " \u{2013} "
-            + (end == start ? "" : end + ", ") + EventForm.clock(times.end) + " your time"
+        let from = (start == startDay ? "" : start + ", ") + EventForm.clock(times.start)
+        let to = (end == start ? "" : end + ", ") + EventForm.clock(times.end)
+        return "\(from) \u{2013} \(to) your time"
     }
 
     private var detail: String {
