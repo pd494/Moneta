@@ -278,7 +278,7 @@ struct TodoActions: View {
         HStack(spacing: 10) {
             chip("arrow.trianglehead.2.clockwise", "Repeat", text: repeatText, tone: form.repeats == .never ? nil : tone, value: form.repeats.short ?? "Never") { toggle(.repeats) }
             chip("timer", "Length", text: form.minutes.map(Todo.length), tone: form.minutes == nil ? nil : tone, value: form.minutes.map(Todo.length) ?? "Not set") { toggle(.length) }
-            chip(form.priority == nil ? "flag" : "flag.fill", "Priority", text: form.priority?.name, tone: form.priority?.tone, value: form.priority?.name ?? "None") {
+            chip(form.priority == nil ? "flag" : "flag.fill", "Priority", text: form.priority?.name, tone: form.priority == nil ? nil : tone, value: form.priority?.name ?? "None") {
                 edit { form.priority = next(after: form.priority) }
             }
         }

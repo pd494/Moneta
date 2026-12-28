@@ -2,30 +2,46 @@ import Moneta
 import SwiftUI
 
 extension TodoStore {
-    enum Section: String, CaseIterable {
-        case overdue = "Overdue", today = "Today", later = "Later", undated = "No date"
+    static let loose = "inbox"
+
+    struct Section: Identifiable {
+        let id: String
+        let category: Category?
+        let todos: [Todo]
     }
 
-    var sections: [(section: Section, todos: [Todo])] {
-        let groups = Dictionary(grouping: top.filter { !isPast($0) }, by: section)
-        return Section.allCases.compactMap { section in
-            guard let todos = groups[section] else { return nil }
-            guard section == .overdue || section == .later else { return (section, todos) }
-            return (section, todos.sorted { day($0)! < day($1)! })
+    var sections: [Section] { sections(of: todos) }
+
+    func sections(of todos: [Todo]) -> [Section] {
+        let groups = Dictionary(grouping: top(of: todos).filter { !isPast($0) }, by: section)
+        let order = category.id == Category.all.id ? categories.dropFirst().map(\.id) + [Self.loose] : [category.id]
+        return order.compactMap { id in
+            groups[id].map { todos in Section(id: id, category: categories.first { $0.id == id }, todos: dated ? todos.sorted { rank($0) < rank($1) } : todos) }
         }
     }
 
-    var past: [Todo] { top.filter(isPast).sorted { $0.completedAt! > $1.completedAt! } }
+    var past: [Todo] { top(of: todos).filter(isPast).sorted { $0.completedAt! > $1.completedAt! } }
 
     func steps(of todo: Todo) -> [Todo] { todos.reversed().filter { $0.parentId == todo.id } }
 
-    func section(of todo: Todo) -> Section {
-        guard let day = day(todo) else { return .undated }
-        if Calendar.current.isDateInToday(day) { return .today }
-        return day < .now ? .overdue : .later
+    var dated: Bool { byDate || category.id != Category.all.id }
+
+    func section(of todo: Todo) -> String {
+        category.id == Category.all.id ? category(of: todo)?.id ?? Self.loose : category.id
     }
 
-    private var top: [Todo] {
+    func rank(_ todo: Todo) -> Date {
+        guard dated, let day = day(todo) else { return .distantFuture }
+        return Calendar.current.startOfDay(for: day)
+    }
+
+    func isOverdue(_ todo: Todo) -> Bool {
+        let today = Calendar.current.startOfDay(for: .now)
+        guard !isDone(todo), let day = day(todo), day < today else { return false }
+        return eventStore.drawn.blocks[todo.id].map { $0 < today } ?? true
+    }
+
+    private func top(of todos: [Todo]) -> [Todo] {
         let ids = Set(todos.map(\.id)), category = category
         return todos.filter { category.holds($0) && $0.parentId.map(ids.contains) != true }
     }
