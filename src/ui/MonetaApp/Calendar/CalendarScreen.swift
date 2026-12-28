@@ -63,6 +63,17 @@ struct CalendarScreen: View {
                 selected = Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day))!
             }
         }
+        .onOpenURL { url in
+            switch WidgetLink(url) {
+            case .day(let day):
+                panes.go(to: .calendar)
+                open(day)
+            case .todos:
+                panes.go(to: .todos)
+            case nil:
+                break
+            }
+        }
         .ignoresSafeArea(.keyboard)
         .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { (panes.adding, panes.naming) = (false, false) } }
         .overlay {

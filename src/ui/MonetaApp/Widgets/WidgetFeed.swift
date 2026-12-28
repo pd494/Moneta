@@ -1,0 +1,76 @@
+import Moneta
+import SwiftUI
+import WidgetKit
+import os
+
+@MainActor let widgetFeed = WidgetFeed()
+
+@MainActor final class WidgetFeed {
+    private static let log = Logger(subsystem: "app.moneta.ios", category: "widgets")
+    private static let days = 8
+    private static let pause = Duration.seconds(2)
+
+    private var saved = WidgetSnapshot.saved()
+
+    func follow() async {
+        for await next in Observations({ @MainActor in self.latest() }) {
+            save(next)
+            do { try await Task.sleep(for: Self.pause) } catch { return }
+        }
+    }
+
+    func save() { save(latest()) }
+
+    func clear() {
+        saved = nil
+        WidgetSnapshot.clear()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    private func save(_ next: WidgetSnapshot?) {
+        guard let next, next != saved else { return }
+        do {
+            try next.save()
+            saved = next
+            WidgetCenter.shared.reloadAllTimelines()
+        } catch {
+            Self.log.error("Saving the widget snapshot failed: \(error.localizedDescription)")
+        }
+    }
+
+    private func latest() -> WidgetSnapshot? {
+        let drawn = eventStore.drawn
+        let hasEvents = drawn.version > 0 || !drawn.rows.isEmpty
+        let hasTodos = todoStore.status == .loaded
+        guard hasEvents || hasTodos else { return nil }
+        var next = saved ?? WidgetSnapshot()
+        if hasEvents {
+            let calendar = Calendar.current
+            let today = calendar.startOfDay(for: .now)
+            let days = (0..<Self.days).map { calendar.date(byAdding: .day, value: $0, to: today)! }
+            var seen: Set<String> = []
+            next.events = days.flatMap { eventStore.events(on: $0) }.filter { !$0.declined }.compactMap(event).filter { seen.insert($0.id).inserted }
+            next.eventsEnd = calendar.date(byAdding: .day, value: Self.days, to: today)!
+        }
+        if hasTodos {
+            let times = hasEvents ? drawn.blocks : Dictionary(next.todos.compactMap { todo in todo.time.map { (todo.id, $0) } }) { $1 }
+            let done = todoStore.todos.filter(todoStore.isDone)
+            next.todos = todoStore.todos.filter { !todoStore.isDone($0) }.map { todo($0, at: times[$0.id]) }
+            next.lastDone = done.map { Calendar.current.startOfDay(for: $0.completedAt ?? .now) }.max()
+        }
+        return next
+    }
+
+    private func event(_ row: CalendarEvent) -> WidgetSnapshot.Event? {
+        guard let event = eventStore.event(row) else { return nil }
+        return WidgetSnapshot.Event(
+            id: "\(row.calendar)/\(row.id)/\(Int(row.start.timeIntervalSince1970))", title: row.label, start: row.start, end: row.end, allDay: row.inAllDayRow,
+            color: event.color ?? EventForm.hex(event.colorId), calendar: eventStore.calendar(of: event).map(EventStore.label), todo: event.todo)
+    }
+
+    private func todo(_ todo: Todo, at time: Date?) -> WidgetSnapshot.Todo {
+        let category = todoStore.category(of: todo)
+        let emoji: String? = if case .emoji(let emoji)? = category?.icon { emoji } else { nil }
+        return WidgetSnapshot.Todo(id: todo.id, title: todo.title, category: category?.name, emoji: emoji, time: time, due: todo.dueDate(in: .current))
+    }
+}
