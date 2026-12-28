@@ -30,8 +30,8 @@ export class McpTools {
 
   private server(): McpServer {
     const server = new McpServer({ name: "moneta", version: "1" }, { instructions: INSTRUCTIONS });
-    const { calendars, calendar, contacts, todos, categories, settings } = this.user;
-    for (const tool of [calendars, calendar, contacts, todos, categories, settings].flatMap(({ tools }) => tools)) {
+    const { calendars, calendar, contacts, todos, categories, issues, settings } = this.user;
+    for (const tool of [calendars, calendar, contacts, todos, categories, issues, settings].flatMap(({ tools }) => tools)) {
       const config = { title: tool.title, description: tool.description, inputSchema: tool.input.strict(), annotations: tool.annotations };
       server.registerTool(tool.name, config, async (input) => ({ content: [{ type: "text", text: JSON.stringify(await tool.run(input)) }] }));
     }
