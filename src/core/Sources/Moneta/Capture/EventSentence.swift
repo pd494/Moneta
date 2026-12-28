@@ -19,21 +19,12 @@ public struct EventSentence: Equatable, Sendable {
     public let rule: String?
     public let place: String?
     public let people: [Contact]
+    public let phrases: [Range<String.Index>]
 
     public var hasDetails: Bool { times != nil || rule != nil || place != nil }
 
     public var used: EventSentence {
-        EventSentence(text: title, title: title, times: nil, rule: nil, place: nil, people: people)
-    }
-
-    private var usedWords: [Substring] {
-        title.split(separator: " ").difference(from: text.split(whereSeparator: \.isWhitespace)).removals.map {
-            if case .remove(_, let word, _) = $0 { word } else { "" }
-        }
-    }
-
-    public func offersSame(as other: EventSentence) -> Bool {
-        usedWords == other.usedWords && people == other.people
+        EventSentence(text: title, title: title, times: nil, rule: nil, place: nil, people: people, phrases: [])
     }
 }
 
@@ -68,14 +59,18 @@ public struct EventSentenceReader: Sendable {
         self.findNames = findNames
     }
 
-    public func read(_ text: String, card: EventSentence.Times, in zone: TimeZone, now: Date = .now) async -> EventSentence? {
-        var title = text
+    public func read(_ text: String, plain: [String] = [], card: EventSentence.Times, in zone: TimeZone, now: Date = .now) async -> EventSentence? {
+        var phrases = Phrases(in: text, plain: plain)
+        var title = phrases.readable
         let timing = await Timing(takenFrom: &title, in: zone, now: now, find: findDate)
-        if timing.isEmpty { title = text }
+        if timing.isEmpty { title = phrases.readable }
+        phrases.take(leaving: title)
         let place = takePlace(from: &title)
+        phrases.take(leaving: title)
+        title = phrases.restored(title)
         let sentence = EventSentence(
             text: text, title: title, times: timing.isEmpty ? nil : times(timing, card: card, in: zone, now: now),
-            rule: timing.repeating.map { "RRULE:" + $0.rule }, place: place, people: guests(in: title))
+            rule: timing.repeating.map { "RRULE:" + $0.rule }, place: place, people: guests(in: title), phrases: phrases.ranges)
         return sentence.hasDetails || !sentence.people.isEmpty ? sentence : nil
     }
 
@@ -111,7 +106,7 @@ public struct EventSentenceReader: Sendable {
     }
 
     private func takePlace(from title: inout String) -> String? {
-        for match in title.matches(of: /(?:^|\s)(?:at|@)\s+((?:the\s+)?(\S).*?)(?=,|\s(?:with|for|on|from)\s|$)/.ignoresCase()) {
+        for match in title.matches(of: /(?:^|\s)(?:at|@)\s+((?:the\s+)?(\S).*?)(?=,|\s(?:with|for|on|from)\s|\s[\u{E000}-\u{F8FF}]|$)/.ignoresCase()) {
             let known = places[SearchQuery.fold(String(match.1))]
             guard known != nil || match.2.first?.isUppercase == true, !title[..<match.range.lowerBound].contains(/\blook(ing)?$/.ignoresCase()) else { continue }
             let place = known ?? String(match.1)

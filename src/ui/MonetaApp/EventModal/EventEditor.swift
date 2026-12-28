@@ -83,6 +83,7 @@ struct EventEditor: View {
         }
         let place = placeQuery.trimmingCharacters(in: .whitespaces)
         if open == .place, placeQuery != form.location, !place.isEmpty { form.location = place }
+        if opened.new { form.title = typed.title(of: form.title) }
         return form
     }
 
@@ -111,7 +112,7 @@ struct EventEditor: View {
         watched
             .sensoryFeedback(.selection, trigger: open)
             .confirmationDialog("Create this event?", isPresented: $confirmingCreate, titleVisibility: .visible) {
-                Button("Create") { close(save: true) }
+                Button("Create") { finish() }
                 Button("Discard", role: .destructive) { close(save: false) }
             }
             .confirmationDialog("Delete event?", isPresented: $confirmingDelete, titleVisibility: .visible) {
@@ -144,7 +145,7 @@ struct EventEditor: View {
         .task(id: guestSearch) { await guestTimes.load(guestSearch) }
         .onChange(of: reopened) { _, again in if again { reopen() } }
         .onChange(of: eventAlerts.tapped) { _, tapped in if tapped != nil { leave() } }
-        .onChange(of: form.title) { _, title in eventStore.sketch?.title = title }
+        .onChange(of: form.title) { _, title in if typed.offer?.hasDetails != true { eventStore.sketch?.title = title } }
         .onChange(of: firstDay) { old, new in form.follow(from: old, to: new, initial: initial) }
         .onChange(of: times.wrappedValue.allDay) { _, allDay in if opened.new { form.follow(allDay: allDay) } }
         .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }
@@ -246,7 +247,7 @@ struct EventEditor: View {
                 .padding(.top, 8)
                 .accessibilityHidden(true)
             titleRow.padding(.top, 8).fixedSize(horizontal: false, vertical: true)
-            if opened.new { SentenceRow(typed: typed, form: $form, times: times, tone: tone) }
+            if opened.new { SentenceRow(typed: typed, form: $form, times: times) }
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 10)
@@ -269,6 +270,8 @@ struct EventEditor: View {
                         .focused($focus, equals: .title)
                         .lineLimit(1...(keyboard > 0 ? 4 : 8))
                         .submitLabel(.done)
+                        .accessibilityIdentifier("title")
+                        .tints(opened.new ? typed.offer?.understood(from: times.wrappedValue.start) : nil, in: $form.title, color: accent.opacity(0.16), plain: $typed.plain)
                         .onReturn(in: $form.title) { _ in if !useSentence() { focus = nil } }
                 } else {
                     CopyText(text: form.title.isEmpty ? "(No title)" : form.title, font: .text(Self.titleSize, weight: 600), accent: accent, struck: opened.event.declined)
@@ -290,7 +293,7 @@ struct EventEditor: View {
     }
 
     private var save: some View {
-        ReadyButton(title: opened.new ? "Create" : "Save", ready: changed, tone: tone) { close(save: true) }
+        ReadyButton(title: opened.new ? "Create" : "Save", ready: changed, tone: tone) { finish() }
     }
 
     private var pencil: some View {
@@ -371,7 +374,7 @@ struct EventEditor: View {
     }
 
     private func useSentence() -> Bool {
-        withAnimation(.snappy(duration: 0.22)) { typed.use(in: &form, &times.wrappedValue) }
+        withAnimation(.snappy(duration: 0.22)) { typed.use(in: &form) }
     }
 
     private func dropKeyboard() {
@@ -419,6 +422,15 @@ struct EventEditor: View {
         let form = finishedForm
         if !form.guests.isEmpty { return confirmingCreate = true }
         close(save: !form.title.trimmingCharacters(in: .whitespaces).isEmpty)
+    }
+
+    private func finish() {
+        guard opened.new else { return close(save: true) }
+        Task {
+            await typed.read(typed.ask(form.title, at: times.wrappedValue), waiting: false)
+            typed.fill(&form, &times.wrappedValue)
+            close(save: true)
+        }
     }
 
     private func close(save: Bool) {
