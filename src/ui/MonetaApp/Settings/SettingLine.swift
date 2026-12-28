@@ -1,21 +1,61 @@
 import SwiftUI
 
+struct SettingCard<Content: View>: View {
+    private let title: String?
+    private let footer: String?
+    private let content: Content
+
+    init(_ title: String? = nil, footer: String? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.footer = footer
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let title { SectionTitle(title).padding(.horizontal, 16) }
+            content.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).settingCard()
+            if let footer { Caption(footer) }
+        }
+        .hotReload()
+    }
+}
+
+struct SettingChoiceCard<Choices: View>: View {
+    private let title: String?
+    private let footer: String?
+    private let choices: Choices
+
+    init(_ title: String? = nil, footer: String? = nil, @ViewBuilder choices: () -> Choices) {
+        self.title = title
+        self.footer = footer
+        self.choices = choices()
+    }
+
+    var body: some View {
+        SettingCard(title, footer: footer) { VStack(alignment: .leading, spacing: 0) { choices }.padding(.horizontal, 10) }.hotReload()
+    }
+}
+
 struct SettingGroup<Rows: View>: View {
     private let title: String?
+    private let inset: CGFloat
     private let rows: Rows
 
-    init(_ title: String? = nil, @ViewBuilder rows: () -> Rows) {
+    init(_ title: String? = nil, inset: CGFloat = 16, @ViewBuilder rows: () -> Rows) {
         self.title = title
+        self.inset = inset
         self.rows = rows()
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let title { SectionTitle(title).padding(.horizontal, 6).padding(.bottom, 4) }
-            Group(subviews: rows) { rows in
-                ForEach(rows) { row in
-                    if row.id != rows.first?.id { Hairline().padding(.horizontal, 6) }
-                    row
+        SettingCard(title) {
+            VStack(alignment: .leading, spacing: 0) {
+                Group(subviews: rows) { rows in
+                    ForEach(rows) { row in
+                        if row.id != rows.first?.id { Hairline(inset: inset) }
+                        row
+                    }
                 }
             }
         }
@@ -26,10 +66,12 @@ struct SettingGroup<Rows: View>: View {
 struct SettingLine<Control: View>: View {
     let title: String
     var note: String?
+    var icon: SettingIcon?
     @ViewBuilder let control: Control
 
     var body: some View {
         HStack(spacing: 8) {
+            if let icon { SettingIconView(icon: icon).padding(.trailing, 6) }
             SettingWords(title: title, note: note).layoutPriority(1)
             Spacer(minLength: 8)
             control
@@ -45,7 +87,7 @@ struct SettingWords: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.text(15, weight: 500)).foregroundStyle(Color.cardInk)
+            Text(title).font(.text(16, weight: 600)).foregroundStyle(Color.cardInk)
             if let note { Text(note).font(.text(13, weight: 400)).foregroundStyle(Color.muted) }
         }
         .multilineTextAlignment(.leading)
@@ -92,12 +134,13 @@ struct SettingMenu<Option: Hashable>: View {
 
 struct SettingLinkLine: View {
     let title: String
+    var icon: SettingIcon?
     var value: String?
     var dot: Color?
     var urgent = false
 
     var body: some View {
-        SettingLine(title: title) {
+        SettingLine(title: title, icon: icon) {
             if let dot { Circle().fill(dot).frame(width: 9, height: 9) }
             if let value { Text(value).font(.row).foregroundStyle(urgent ? Color.nowLine : Color.muted).lineLimit(1).truncationMode(.middle).fixedSize(horizontal: urgent, vertical: false) }
             Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
@@ -109,28 +152,37 @@ struct SettingLinkLine: View {
 
 struct SettingLink: View {
     let title: String
+    var icon: SettingIcon?
     var value: String?
     var dot: Color?
     var urgent = false
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) { SettingLinkLine(title: title, value: value, dot: dot, urgent: urgent) }.buttonStyle(RowPress()).hotReload()
+        Button(action: open) { SettingLinkLine(title: title, icon: icon, value: value, dot: dot, urgent: urgent) }.buttonStyle(RowPress()).hotReload()
     }
 }
 
 struct SettingAction: View {
     let title: String
+    var icon: SettingIcon?
     var busy = false
     let run: () -> Void
 
     var body: some View {
-        Button(action: run) { SettingLine(title: title) {}.contentShape(.rect) }.buttonStyle(RowPress()).disabled(busy).hotReload()
+        Button(action: run) { SettingLine(title: title, icon: icon) {}.contentShape(.rect) }.buttonStyle(RowPress()).disabled(busy).hotReload()
     }
 }
 
 extension View {
     func settingSwitch() -> some View { tint(.violet).padding(.trailing, 2) }
 
-    func settingRow() -> some View { padding(.horizontal, 6).padding(.vertical, 8).frame(minHeight: 50) }
+    func settingRow() -> some View { padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 54) }
+
+    func settingCard(corner: CGFloat = 22) -> some View {
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        return background(Color.card, in: shape)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(Color.cardInk.opacity(0.05), lineWidth: 1).allowsHitTesting(false) }
+    }
 }

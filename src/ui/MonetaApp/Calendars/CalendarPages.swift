@@ -10,8 +10,7 @@ struct AllDayAlerts: View {
 
     var body: some View {
         SettingPage(title: "All-day alerts") {
-            VStack(spacing: 0) {
-                Caption("For events that last all day.")
+            SettingChoiceCard(footer: "For events that last all day.") {
                 ForEach(Self.usual, id: \.self) { minutes in
                     let on = chosen.contains(minutes)
                     Choice(title: Self.name(minutes), last: minutes == Self.usual.last, on: on, accent: .violetInk) {

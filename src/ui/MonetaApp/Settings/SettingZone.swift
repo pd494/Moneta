@@ -7,10 +7,11 @@ struct SettingZone: View {
 
     var body: some View {
         let saved = second ? preferences.saved.secondZone : preferences.saved.zone
-        VStack(alignment: .leading, spacing: 0) {
-            Choice(
-                title: second ? "None" : "Follow your iPhone", note: second ? nil : "Changes when you travel", last: true, on: saved == nil, accent: .violetInk) { choose(nil) }
-            Hairline().padding(6)
+        Group {
+            SettingChoiceCard {
+                Choice(
+                    title: second ? "None" : "Follow your iPhone", note: second ? nil : "Changes when you travel", last: true, on: saved == nil, accent: .violetInk) { choose(nil) }
+            }
             ZoneSearchList(picked: saved.flatMap(TimeZone.init(identifier:)) ?? .current) { choose($0.identifier) }
         }
         .hotReload()
@@ -29,19 +30,23 @@ struct ZoneSearchList: View {
     @State private var zones: ZoneSearch?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Line(symbol: "magnifyingglass") {
-                TextField("", text: $query, prompt: Text("Search city or country").font(.row).foregroundStyle(Color.hint))
-                    .font(.rowValue)
-                    .foregroundStyle(Color.cardInk)
-                    .tint(.violet)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .accessibilityLabel("Search city or country")
+        VStack(alignment: .leading, spacing: 26) {
+            SettingChoiceCard {
+                Line(symbol: "magnifyingglass") {
+                    TextField("", text: $query, prompt: Text("Search city or country").font(.row).foregroundStyle(Color.muted))
+                        .font(.rowValue)
+                        .foregroundStyle(Color.cardInk)
+                        .tint(.violet)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .accessibilityLabel("Search city or country")
+                }
             }
-            ZonePicker(query: query, search: zones, picked: picked, own: .current, accent: .violetInk) { zone in
-                ZonePicker.remember(zone)
-                pick(zone)
+            SettingChoiceCard {
+                ZonePicker(query: query, search: zones, picked: picked, own: .current, accent: .violetInk) { zone in
+                    ZonePicker.remember(zone)
+                    pick(zone)
+                }
             }
         }
         .task { zones = await ZoneSearch.load() }

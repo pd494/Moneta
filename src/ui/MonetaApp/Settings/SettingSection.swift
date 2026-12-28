@@ -2,11 +2,11 @@ import Moneta
 import SwiftUI
 
 enum SettingSection: String, CaseIterable, Identifiable {
-    case general, appearance, events, alerts
+    case appearance, events, alerts, time
 
     var id: Self { self }
 
-    var title: String { rawValue.capitalized }
+    var title: String { self == .time ? "Time and week" : rawValue.capitalized }
 }
 
 struct SettingRows: View {
@@ -22,16 +22,16 @@ struct SettingRows: View {
         @Bindable var preferences = preferences
         Group {
             switch section {
-            case .general: general($preferences.saved)
             case .appearance: look($preferences.saved)
             case .events: events($preferences.saved)
             case .alerts: alerts($preferences.saved)
+            case .time: time($preferences.saved)
             }
         }
         .hotReload()
     }
 
-    @ViewBuilder private func general(_ saved: Binding<Preferences.Saved>) -> some View {
+    @ViewBuilder private func time(_ saved: Binding<Preferences.Saved>) -> some View {
         SettingGroup {
             SettingLink(title: "Time zone", value: saved.zone.wrappedValue.map(ZoneSearch.city) ?? "Automatic") { show(.zone) }
             SettingLink(title: "Second time zone", value: saved.secondZone.wrappedValue.map(ZoneSearch.city) ?? "None") { show(.secondZone) }
@@ -43,7 +43,7 @@ struct SettingRows: View {
     }
 
     @ViewBuilder private func look(_ saved: Binding<Preferences.Saved>) -> some View {
-        SettingGroup { SettingMenu(title: "Theme", options: Appearance.allCases, picked: $appearance, name: \.name) }
+        ThemePicker(picked: $appearance)
         SettingGroup("Calendar") {
             SettingSwitch(title: "Weekends", on: saved.weekends)
             SettingSwitch(title: "Week numbers", on: saved.weekNumbers)
@@ -81,7 +81,7 @@ struct SettingRows: View {
     }
 
     @ViewBuilder private func alerts(_ saved: Binding<Preferences.Saved>) -> some View {
-        if eventAlerts.denied { AlertsOffRow() }
+        if eventAlerts.denied { SettingChoiceCard { AlertsOffRow() } }
         SettingGroup {
             SettingSwitch(title: "Event alerts", on: saved.alerts)
             if saved.alerts.wrappedValue {
