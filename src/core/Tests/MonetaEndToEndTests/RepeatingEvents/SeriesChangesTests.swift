@@ -230,8 +230,8 @@ struct SeriesChangesTests {
         try await google.scoped { made in
             let phone = try await phone(for: SeriesCase(name: "elsewhere", changes: []), made)
             let id = try #require(await phone.ids().first)
-            _ = try await google.moneta.events.edit(id + "_20310113T170000Z", in: testCalendar, edit { $0.start = local("2031-01-15 09:00") })
-            _ = try await google.moneta.events.edit(id, in: testCalendar, scope: .all, edit { $0.location = "Room 9" })
+            _ = try await google.editEvent(id + "_20310113T170000Z", in: testCalendar, edit { $0.start = local("2031-01-15 09:00") })
+            _ = try await google.editEvent(id, in: testCalendar, scope: .all, edit { $0.location = "Room 9" })
             let (write, _) = try await phone.write(.edit("2031-01-06 09:00", .all) { $0.title = "Moneta repeat new" })
             try await google.moneta.events.send(write)
             try await phone.sync()
@@ -265,7 +265,7 @@ struct SeriesChangesTests {
         edit.startZone = la
         edit.allDay = item.allDay ? true : nil
         edit.recurrence = [item.rule]
-        let series = try await google.moneta.events.create(in: testCalendar, edit)
+        let series = try await google.createEvent(in: testCalendar, edit)
         await made.add(series.id)
         let phone = Phone(google.moneta.events, series: series.id)
         try await phone.sync()
