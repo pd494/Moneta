@@ -1,10 +1,8 @@
 import Moneta
 import SwiftUI
 
-enum SettingSection: String, CaseIterable, Identifiable {
+enum SettingSection: String {
     case appearance, events, alerts, time
-
-    var id: Self { self }
 
     var title: String { self == .time ? "Time and week" : rawValue.capitalized }
 }

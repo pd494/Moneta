@@ -44,19 +44,23 @@ private struct WeekBlocks: View {
     private static let gap: CGFloat = 6
 
     var body: some View {
-        let days = days(of: page(containing: .now, step: 7), step: 7)
-        let week = days.map { day in eventStore.events(on: day).inDayOrder.filter { !$0.inAllDayRow && !$0.declined && $0.start >= day } }
-        let hours = zip(days, week).flatMap { day, events in events.flatMap { (event: CalendarEvent) -> [Double] in [event.start.timeIntervalSince(day) / 3600, event.end.timeIntervalSince(day) / 3600] } }
-        if let first = hours.min(), let last = hours.max() {
+        let days = days(of: page(containing: .now, step: 7), step: 7), week = days.map(Self.timed)
+        if let first = week.joined().map(\.start).min(), let last = week.joined().map(\.end).max() {
             let hoursPerRow = max(1, (last - first) / Double(Self.rows))
             HStack(spacing: Self.gap) {
-                ForEach(Array(zip(days, week)), id: \.0) { day, events in
-                    column(blocks(of: events, from: day + first * 3600, hoursPerRow: hoursPerRow)).opacity(Calendar.current.isDateInToday(day) ? 1 : 0.45)
+                ForEach(days.indices, id: \.self) { place in
+                    column(Self.blocks(of: week[place], first: first, hoursPerRow: hoursPerRow)).opacity(Calendar.current.isDateInToday(days[place]) ? 1 : 0.45)
                 }
             }
             .accessibilityHidden(true)
             .hotReload()
         }
+    }
+
+    private struct Timed {
+        let start: Double
+        let end: Double
+        let tone: Tone
     }
 
     private struct Block: Identifiable {
@@ -81,16 +85,22 @@ private struct WeekBlocks: View {
         }
     }
 
-    private func blocks(of events: [CalendarEvent], from top: Date, hoursPerRow: Double) -> [Block] {
+    private static func timed(on day: Date) -> [Timed] {
+        eventStore.events(on: day).inDayOrder
+            .filter { !$0.inAllDayRow && !$0.declined && $0.start >= day }
+            .map { Timed(start: $0.start.timeIntervalSince(day) / 3600, end: $0.end.timeIntervalSince(day) / 3600, tone: $0.tone) }
+    }
+
+    private static func blocks(of events: [Timed], first: Double, hoursPerRow: Double) -> [Block] {
         var blocks: [Block] = [], next = 0
         for event in events {
-            let start = max(next, Int(event.start.timeIntervalSince(top) / 3600 / hoursPerRow))
-            guard start < Self.rows else { break }
-            let length = min(Self.rows - start, max(1, Int((event.end.timeIntervalSince(event.start) / 3600 / hoursPerRow).rounded())))
+            let start = max(next, Int((event.start - first) / hoursPerRow))
+            guard start < rows else { break }
+            let length = min(rows - start, max(1, Int(((event.end - event.start) / hoursPerRow).rounded())))
             blocks += (next..<start).map { Block(id: $0, rows: 1, tone: nil) }
             blocks.append(Block(id: start, rows: length, tone: event.tone))
             next = start + length
         }
-        return blocks + (next..<Self.rows).map { Block(id: $0, rows: 1, tone: nil) }
+        return blocks + (next..<rows).map { Block(id: $0, rows: 1, tone: nil) }
     }
 }

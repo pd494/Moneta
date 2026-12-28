@@ -12,15 +12,15 @@ struct SettingsList: View {
         Group {
             if let account = accountStore.calendarAccounts.first { ProfileCard(account: account) }
             SettingGroup("You", inset: Self.iconInset) {
-                link("Accounts", .accounts, count: accountStore.calendarAccounts.count, expired: Self.expired(accountStore.calendarAccounts)) { show(.accounts) }
-                link("Connections", .connections, count: connected.count, expired: Self.expired(connected)) { show(.connections) }
+                link(.accounts, .accounts, accountStore.calendarAccounts)
+                link(.connections, .connections, accountStore.accounts.filter { IssueStore.providers.contains($0.kind) })
             }
             SettingGroup("Calendar", inset: Self.iconInset) {
-                SettingLink(title: "Appearance", icon: .appearance) { show(.section(.appearance)) }
-                SettingLink(title: "Calendars", icon: .calendars) { show(.calendars) }
-                SettingLink(title: "Events", icon: .events) { show(.section(.events)) }
-                SettingLink(title: "Alerts", icon: .alerts) { show(.section(.alerts)) }
-                SettingLink(title: "Time and week", icon: .time) { show(.section(.time)) }
+                link(.section(.appearance), .appearance)
+                link(.calendars, .calendars)
+                link(.section(.events), .events)
+                link(.section(.alerts), .alerts)
+                link(.section(.time), .time)
             }
             SettingGroup { SettingAction(title: signingOut ? "Signing out…" : "Sign out", icon: .leave, busy: signingOut, run: leave) }
             farewell
@@ -28,12 +28,13 @@ struct SettingsList: View {
         .hotReload()
     }
 
-    private var connected: [Account] { accountStore.accounts.filter { IssueStore.providers.contains($0.kind) } }
+    private func link(_ page: SettingChoices.Page, _ icon: SettingIcon, _ accounts: [Account]) -> some View {
+        let expired = accounts.contains { $0.status == .needsReauth }
+        return SettingLink(title: page.title, icon: icon, value: expired ? "Sign in" : accounts.isEmpty ? nil : "\(accounts.count)", urgent: expired) { show(page) }
+    }
 
-    private static func expired(_ accounts: [Account]) -> Bool { accounts.contains { $0.status == .needsReauth } }
-
-    private func link(_ title: String, _ icon: SettingIcon, count: Int, expired: Bool, open: @escaping () -> Void) -> some View {
-        SettingLink(title: title, icon: icon, value: expired ? "Sign in" : count == 0 ? nil : "\(count)", urgent: expired, open: open)
+    private func link(_ page: SettingChoices.Page, _ icon: SettingIcon) -> some View {
+        SettingLink(title: page.title, icon: icon) { show(page) }
     }
 
     private var farewell: some View {

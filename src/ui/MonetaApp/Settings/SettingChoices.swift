@@ -52,7 +52,7 @@ struct SettingChoices: View {
         let calendars = eventStore.calendars(of: account)
         SettingGroup {
             HStack(spacing: 14) {
-                if account.kind.hasCalendars { AccountFace(account: account, size: 40) } else { ConnectionMark(kind: account.kind, size: 26) }
+                if account.kind.hasCalendars { AccountFace(account: account, size: 40) } else { SourceMark(source: account.kind.source, size: 26) }
                 AccountWords(account: account)
             }
             .settingRow()

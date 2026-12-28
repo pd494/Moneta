@@ -64,11 +64,11 @@ struct ConnectionsPage: View {
 
     @ViewBuilder private func provider(_ kind: AccountKind) -> some View {
         if let account = accountStore.account(kind) {
-            AccountRow(account: account, open: { show(.account(account)) }) { mark(kind) }
+            AccountRow(account: account, open: { show(.account(account)) }) { SourceMark(source: kind.source, size: Self.mark) }
         } else {
             Button { Task { await accountStore.link(kind, with: browser) } } label: {
                 HStack(spacing: 14) {
-                    mark(kind)
+                    SourceMark(source: kind.source, size: Self.mark)
                     SettingWords(title: kind.name, note: "Your issues as to-dos").frame(maxWidth: .infinity, alignment: .leading)
                     Text(accountStore.linking == kind ? "Connecting…" : "Connect").pill(.violetInk)
                 }
@@ -79,17 +79,10 @@ struct ConnectionsPage: View {
             .disabled(accountStore.linking != nil)
         }
     }
-
-    private func mark(_ kind: AccountKind) -> some View { ConnectionMark(kind: kind, size: Self.mark) }
 }
 
-struct ConnectionMark: View {
-    let kind: AccountKind
-    let size: CGFloat
-
-    var body: some View {
-        SourceMark(source: kind == .github ? .issue : .linear, size: size).hotReload()
-    }
+extension AccountKind {
+    var source: Source { self == .github ? .issue : .linear }
 }
 
 private struct AccountRow<Leading: View>: View {
