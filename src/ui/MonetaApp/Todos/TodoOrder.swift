@@ -31,7 +31,7 @@ extension TodoStore {
     var entries: [Entry] {
         let moved = carried.flatMap { carried in carried.spot.map { arranged(carried.todo, at: $0) } }
         let sections = sections(of: moved ?? todos)
-        let headed = category.id == Category.all.id && sections.contains { $0.category != nil }
+        let headed = category.id == Category.all.id && (lists.count > 1 || sections.count > 1)
         return sections.flatMap { section in
             let header = headed ? [Entry(section: section.id, category: section.category)] : []
             let undated = dated ? section.todos.firstIndex { rank($0) == .distantFuture } : nil
@@ -101,8 +101,8 @@ extension TodoStore {
         return Spot(section: section, after: after, before: after == nil ? rows[row...].first { rank($0) == day }?.id : nil)
     }
 
-    private func accepts(_ todo: Todo, in section: String) -> Bool {
-        section == self.section(of: todo) || lists.contains { $0.id == section } || section == Self.loose && todo.provider == nil
+    func accepts(_ todo: Todo, in section: String) -> Bool {
+        section == self.section(of: todo) || lists.contains { $0.id == section } && category(of: todo, in: section).id == section
     }
 
     private func home(of todo: Todo) -> Spot? {

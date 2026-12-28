@@ -11,10 +11,14 @@ struct Category: Identifiable {
         var emoji: String?
     }
 
-    static let all = Category(id: "all", name: "All", icon: .emoji("🗂️"), tone: Tone(hex: "#6F63D9"))
+    private static let violet = "#6F63D9"
+    static let plain = Look(tone: violet)
+    static let all = Category(id: "all", name: "All", icon: .emoji("🗂️"), tone: Tone(hex: violet))
     static let tones = EventForm.colors.map { (hex: String(format: "#%06X", $0.hex), name: $0.name) }
     static let emoji = ["💼", "🏠", "🛒", "❤️", "🎓", "✈️", "💰", "💡", "🏋️", "📚", "🎨"]
+    static let inbox = Category.list(id: Todo.inbox, name: "Inbox", look: plain)
     private static let guesses = [
+        ("📥", ["inbox"]),
         ("💼", ["work", "job", "office", "client"]),
         ("🏠", ["home", "house", "chores"]),
         ("🛒", ["errands", "shopping", "groceries", "buy"]),
@@ -46,7 +50,7 @@ struct Category: Identifiable {
     }
 
     func holds(_ todo: Todo) -> Bool {
-        if let list { return todo.listId == list }
+        if let list { return todo.listId == list && (list != Todo.inbox || todo.provider == nil) }
         return provider == nil || todo.provider == provider
     }
 }
@@ -167,7 +171,7 @@ struct CategoryTabs: View {
         let count = open(in: category)
         return face(category, selected: selected, count: count)
             .onTapGesture { press(category) }
-            .gesture(LongPress(enabled: category.list != nil && todoStore.lists.count > 1 && !panes.naming, inWindow: true) { state, point in drag(category, state, to: point.x) })
+            .gesture(LongPress(enabled: todoStore.movable.contains { $0.id == category.id } && todoStore.movable.count > 1 && !panes.naming, inWindow: true) { state, point in drag(category, state, to: point.x) })
             .popover(isPresented: Binding(get: { editing == category.id }, set: { if !$0, editing == category.id { editing = nil } })) {
                 EditCategory(category: category) {
                     editing = nil
@@ -222,8 +226,8 @@ struct CategoryTabs: View {
     @ViewBuilder private func actions(_ category: Category) -> some View {
         if let index = todoStore.lists.firstIndex(where: { $0.id == category.id }) {
             Button("Edit") { editing = category.id }
-            if index > 0 { Button("Move left") { move(category, to: index - 1) } }
-            if index < todoStore.lists.count - 1 { Button("Move right") { move(category, to: index + 1) } }
+            if index > 1 { Button("Move left") { move(category, to: index - 1) } }
+            if index > 0, index < todoStore.lists.count - 1 { Button("Move right") { move(category, to: index + 1) } }
         }
     }
 
@@ -258,8 +262,8 @@ struct CategoryTabs: View {
 
     private func follow() {
         guard var moved = held, moved.lifted else { return }
-        let slots = todoStore.lists.indices
-        let low = rest(at: 0, from: moved.from) - Self.give, high = rest(at: slots.count - 1, from: moved.from) + Self.give
+        let slots = todoStore.movable.indices
+        let low = rest(at: slots.lowerBound, from: moved.from) - Self.give, high = rest(at: slots.upperBound - 1, from: moved.from) + Self.give
         moved.shift = min(max(moved.finger + strip.x - moved.start, low), high)
         held = moved
         let nearest = slots.min { abs(rest(at: $0, from: moved.from) - moved.shift) < abs(rest(at: $1, from: moved.from) - moved.shift) }
@@ -393,23 +397,27 @@ private struct EditCategory: View {
                 .frame(height: 44)
                 .background(category.tone.fill, in: .rect(cornerRadius: 12, style: .continuous))
             LookPicker(look: todoStore.look(of: category)) { todoStore.style(category, as: $0) }
-            Button(action: remove) {
-                HStack(spacing: 6) {
-                    Image(systemName: "trash").font(.symbol(13, weight: .bold))
-                    Text("Remove category").font(.text(14, weight: 600))
-                }
-                .foregroundStyle(Color.nowLine)
-                .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .contentShape(.rect)
-            }
-            .buttonStyle(PressStyle())
-            .accessibilityHint("Its to-dos are kept")
+            if category.id != Todo.inbox { removal }
         }
         .frame(width: LookPicker.width)
         .padding(12)
         .onDisappear(perform: rename)
         .hotReload()
+    }
+
+    private var removal: some View {
+        Button(action: remove) {
+            HStack(spacing: 6) {
+                Image(systemName: "trash").font(.symbol(13, weight: .bold))
+                Text("Remove category").font(.text(14, weight: 600))
+            }
+            .foregroundStyle(Color.nowLine)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityHint("Its to-dos move to \(todoStore.lists[0].name)")
     }
 
     private func rename() {
