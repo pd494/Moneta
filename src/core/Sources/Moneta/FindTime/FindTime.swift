@@ -76,7 +76,7 @@ extension Date {
 }
 
 package struct FindTime: Sendable {
-    let google: Google
+    let google: any CalendarService
 
     package func freeBusy(of calendars: [String], from start: Date, to end: Date) async throws -> FreeBusy {
         let items = calendars.map { JSON.object(["id": .string($0)]) }

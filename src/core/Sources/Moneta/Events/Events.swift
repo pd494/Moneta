@@ -10,7 +10,7 @@ public struct Events: Sendable {
         case changes([Event], deleted: Set<String>, calendar: String, account: String?)
     }
 
-    let google: Google
+    let google: any CalendarService
     let calendars: Calendars
 
     var repeating: RepeatingEvents { RepeatingEvents(events: self) }
@@ -48,7 +48,7 @@ public struct Events: Sendable {
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: Arrival.self)
         let task = Task {
             do {
-                let account = try await google.backend.account(for: .google).id
+                let account = try await google.backend.account(for: google.kind).id
                 async let recolored = loadPalette(into: cache)
                 let entries = try await cache.keep(calendars.list(), account: account)
                 continuation.yield(.calendars(entries, account: account))
