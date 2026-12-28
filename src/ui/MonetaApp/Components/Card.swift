@@ -31,6 +31,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
             Dim(shown: shown, hole: false) { leave(true) }.ignoresSafeArea()
             sheet
                 .padding(.horizontal, Self.side)
+                .modifier(CardPlace())
                 .padding(.bottom, lift)
                 .offset(y: max(0, drag) + entrance)
                 .opacity(shown || !reduceMotion ? 1 : 0)
@@ -134,9 +135,8 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     }
 
     private func followKeyboard(_ note: Notification) {
-        guard !closing || reduceMotion, let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        guard !closing || reduceMotion, let height = note.keyboardHeight else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-        let height = max(0, UIScreen.main.bounds.height - end.minY)
         withAnimation(duration > 0 ? .settle : nil) { keyboard = height > 0 ? max(keyboard, height) : 0 }
     }
 

@@ -1,0 +1,51 @@
+import SwiftUI
+
+struct PaneSpace: Equatable {
+    private static let narrowest: CGFloat = 300
+    private static let shortest: CGFloat = 124
+    private static let headroom: CGFloat = 12
+    private static let tallCard: CGFloat = 500
+
+    var size = CGSize.zero
+    var insets = EdgeInsets()
+    var roomy = false
+    var folded = false
+
+    var beside: Bool { roomy && size.width > size.height }
+    var top: CGFloat { max(insets.top, Self.headroom) }
+    var bar: CGFloat { max(insets.bottom, 12) + TabBar.height / 2 }
+    var travel: CGFloat { beside ? size.width : size.height - bar - insets.top - TabBar.height / 2 - TabBar.grabber }
+
+    var limits: ClosedRange<CGFloat> {
+        guard beside else { return Panes.lowest...max(Panes.lowest, 1 - Self.shortest / travel) }
+        return (Self.narrowest + insets.trailing) / travel...1 - (Self.narrowest + insets.leading) / travel
+    }
+
+    var center: CGFloat { roomy && !beside ? (size.height / 2 - bar) / travel : 0.5 }
+
+    var cardWidth: CGFloat { beside ? size.width / 2 - insets.trailing : roomy ? Self.tallCard : .infinity }
+
+    func split(showing shown: CGFloat, divider: Seam) -> CGFloat {
+        min((shown + divider.gap / 2 - bar) / travel, limits.upperBound)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var paneSpace = PaneSpace()
+}
+
+extension GeometryProxy {
+    var isFolded: Bool {
+        if #available(iOS 27.1, *) { !reservedRegions(kind: .division).isEmpty } else { false }
+    }
+}
+
+struct CardPlace: ViewModifier {
+    @Environment(\.paneSpace) private var space
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: space.cardWidth)
+            .frame(maxWidth: .infinity, alignment: space.beside ? .trailing : .center)
+    }
+}

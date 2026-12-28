@@ -6,35 +6,45 @@ struct PopupLayer: View {
     private static let gap: CGFloat = 6
 
     @AppStorage(Appearance.key) private var appearance = Appearance.system
+    @Environment(\.horizontalSizeClass) private var across
+    @Environment(\.verticalSizeClass) private var down
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        GeometryReader { proxy in popup(in: proxy.size) }
+            .ignoresSafeArea()
+            .onGeometryChange(for: CGSize.self, of: \.size) { old, new in if old != .zero, old != new { popups.dismiss() } }
+            .accessibilityAction(.escape) { popups.dismiss() }
+            .preferredColorScheme(appearance.scheme)
+            .hotReload()
+    }
+
+    private func popup(in screen: CGSize) -> some View {
         ZStack {
             switch popups.shown {
-            case .question(let question): asked(question)
-            case .menu(let groups, let anchor): menu(groups, from: anchor)
+            case .question(let question): asked(question, in: screen)
+            case .menu(let groups, let anchor): menu(groups, from: anchor, in: screen)
             case nil: EmptyView()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ignoresSafeArea()
-        .accessibilityAction(.escape) { popups.dismiss() }
-        .preferredColorScheme(appearance.scheme)
-        .hotReload()
     }
 
-    @ViewBuilder private func asked(_ question: PopupQuestion) -> some View {
+    @ViewBuilder private func asked(_ question: PopupQuestion, in screen: CGSize) -> some View {
         let low = Popups.design.pick == 0
         backdrop(Color.scrim)
         QuestionCard(question: question, low: low)
             .padding(.horizontal, low ? Self.side : 36)
+            .modifier(CardPlace())
+            .environment(\.paneSpace, PaneSpace(size: screen, insets: popups.edges, roomy: across == .regular && down == .regular))
+            .padding(.leading, popups.edges.leading)
+            .padding(.trailing, popups.edges.trailing)
             .padding(.bottom, popups.keyboard > 0 ? popups.keyboard + Self.side : low ? 6 : 0)
             .frame(maxHeight: .infinity, alignment: low ? .bottom : .center)
             .transition(motion(low ? .offset(y: Self.rise) : .scale(scale: 0.95)))
     }
 
-    @ViewBuilder private func menu(_ groups: [[PopupChoice]], from anchor: CGRect) -> some View {
-        let screen = UIScreen.main.bounds.size
+    @ViewBuilder private func menu(_ groups: [[PopupChoice]], from anchor: CGRect, in screen: CGSize) -> some View {
         let trailing = anchor.midX > screen.width / 2
         let above = anchor.midY > (screen.height - popups.keyboard) * 0.55
         let edges = popups.edges

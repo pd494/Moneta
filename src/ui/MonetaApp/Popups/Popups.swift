@@ -32,7 +32,7 @@ struct PopupQuestion {
     @ObservationIgnored private var window: UIWindow?
     @ObservationIgnored private var safeArea = UIEdgeInsets.zero
 
-    var edges: (top: CGFloat, bottom: CGFloat) { (safeArea.top, max(keyboard, safeArea.bottom)) }
+    var edges: EdgeInsets { EdgeInsets(top: safeArea.top, leading: safeArea.left, bottom: max(keyboard, safeArea.bottom), trailing: safeArea.right) }
 
     func ask(_ question: PopupQuestion) { show(.question(question)) }
 
@@ -54,8 +54,8 @@ struct PopupQuestion {
     }
 
     func followKeyboard(_ note: Notification) {
-        guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-        withAnimation(.settle) { keyboard = max(0, UIScreen.main.bounds.height - end.minY) }
+        guard let height = note.keyboardHeight else { return }
+        withAnimation(.settle) { keyboard = height }
     }
 
     private func show(_ popup: Popup) {

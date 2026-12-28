@@ -34,12 +34,15 @@ struct CalendarScreen: View {
     @State private var jumps = 0
     @State private var jumping = false
     @State private var panes = Panes()
+    @State private var space = PaneSpace()
+    @Environment(\.horizontalSizeClass) private var across
+    @Environment(\.verticalSizeClass) private var down
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         screen
-            .overlay { cards }
+            .overlay { cards.environment(\.paneSpace, space) }
             .animation(.fade, value: searching)
             .animation(.settle, value: settings)
             .modifier(Haptics(settings: settings))
@@ -89,32 +92,45 @@ struct CalendarScreen: View {
     }
 
     private var layout: some View {
-        GeometryReader { space in
-            let insets = space.safeAreaInsets
-            let height = space.size.height + insets.top + insets.bottom
+        GeometryReader { proxy in
+            let insets = proxy.safeAreaInsets
+            let size = CGSize(width: proxy.size.width + insets.leading + insets.trailing, height: proxy.size.height + insets.top + insets.bottom)
+            let space = PaneSpace(size: size, insets: insets, roomy: across == .regular && down == .regular, folded: proxy.isFolded)
             let corner = Self.corner * panes.opened
-            let divider = Seam.current
-            PaneLayout(page: panes.page, split: panes.split, divider: divider, insets: insets) {
-                pane(calendar.padding(.top, panes.inset(.calendar, top: insets.top)), .calendar, corner: corner)
-                pane(TodoList(panes: panes, top: insets.top, mode: $mode), .todos, corner: corner)
-                TabBar(panes: panes, travel: PaneLayout.travel(height, insets: insets), newEvent: newEvent)
+            PaneLayout(page: panes.page, split: panes.split, divider: .current, space: space) {
+                pane(calendar.padding(.top, panes.inset(.calendar, in: space)), .calendar, corner: corner, in: space)
+                pane(TodoList(panes: panes, space: space, mode: $mode), .todos, corner: corner, in: space)
+                TabBar(panes: panes, space: space, newEvent: newEvent)
                     .zIndex(2)
+                if space.beside { SideSeam(panes: panes, space: space, newEvent: newEvent).zIndex(3) }
             }
             .background(Color.violet)
             .ignoresSafeArea()
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-                followKeyboard(note, height: height, insets: insets)
-            }
+            .onChange(of: space, initial: true) { old, space in arrange(space, from: old) }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { followKeyboard($0, in: space) }
         }
     }
 
-    private func pane(_ content: some View, _ tab: Panes.Tab, corner: CGFloat) -> some View {
-        content
+    private func arrange(_ new: PaneSpace, from old: PaneSpace) {
+        let first = space == PaneSpace()
+        space = new
+        if first || (old.size, old.roomy) != (new.size, new.roomy) {
+            if first || old.roomy || new.roomy { panes.fit(new) }
+        } else if new.folded, !old.folded {
+            withAnimation(reduceMotion ? .fade : .settle) { panes.fold(at: new.center) }
+        }
+    }
+
+    private func pane(_ content: some View, _ tab: Panes.Tab, corner: CGFloat, in space: PaneSpace) -> some View {
+        let apart = 1 - (space.beside ? panes.opened : 0)
+        return content
+            .padding(.leading, space.insets.leading * (tab == panes.tab ? 1 : apart))
+            .padding(.trailing, space.insets.trailing * (tab == panes.tab ? apart : 1))
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             .frame(maxWidth: .infinity)
             .background(Color.canvas)
-            .clipShape(rounded(tab, corner))
-            .background { edge(tab, corner) }
+            .clipShape(rounded(tab, corner, in: space))
+            .background { edge(tab, corner, in: space) }
             .zIndex(panes.tab == tab ? 0 : 1)
             .modifier(Away(hidden: panes.isAway(tab)))
     }
@@ -166,13 +182,12 @@ struct CalendarScreen: View {
         .padding(.bottom, TabBar.height + 20)
     }
 
-    private func followKeyboard(_ note: Notification, height: CGFloat, insets: EdgeInsets) {
-        guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+    private func followKeyboard(_ note: Notification, in space: PaneSpace) {
+        guard let keyboard = note.keyboardHeight else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-        let keyboard = max(0, height - end.minY)
         withAnimation(.timingCurve(0.38, 0.7, 0.125, 1, duration: duration)) {
-            if keyboard > 0, panes.adding || panes.naming {
-                panes.lift(to: PaneLayout.split(showing: keyboard + TodoList.typingHeight, of: height, divider: .current, insets: insets))
+            if keyboard > 0, !space.beside, panes.adding || panes.naming {
+                panes.lift(to: space.split(showing: keyboard + TodoList.typingHeight, divider: .current))
             } else {
                 panes.lower()
             }
@@ -236,15 +251,19 @@ struct CalendarScreen: View {
         selected = calendar.startOfDay(for: start)
     }
 
-    private func rounded(_ tab: Panes.Tab, _ corner: CGFloat) -> UnevenRoundedRectangle {
-        let upper = tab == panes.tab
-        let foot = upper && Seam.current != .sheet ? corner : 0
-        return UnevenRoundedRectangle(topLeadingRadius: upper ? 0 : corner, bottomLeadingRadius: foot, bottomTrailingRadius: foot, topTrailingRadius: upper ? 0 : corner, style: .continuous)
+    private func rounded(_ tab: Panes.Tab, _ corner: CGFloat, in space: PaneSpace) -> UnevenRoundedRectangle {
+        let first = tab == panes.tab
+        let near = first && Seam.current == .sheet ? 0 : corner
+        let (start, end) = first ? (0, near) : (near, 0)
+        return space.beside
+            ? UnevenRoundedRectangle(topLeadingRadius: start, bottomLeadingRadius: start, bottomTrailingRadius: end, topTrailingRadius: end, style: .continuous)
+            : UnevenRoundedRectangle(topLeadingRadius: start, bottomLeadingRadius: end, bottomTrailingRadius: end, topTrailingRadius: start, style: .continuous)
     }
 
-    @ViewBuilder private func edge(_ tab: Panes.Tab, _ corner: CGFloat) -> some View {
+    @ViewBuilder private func edge(_ tab: Panes.Tab, _ corner: CGFloat, in space: PaneSpace) -> some View {
         if Seam.current == .sheet, tab != panes.tab, panes.opened > 0 {
-            rounded(tab, corner).fill(Color.canvas).shadow(color: .black.opacity(0.14 * panes.opened), radius: 14, y: -2)
+            rounded(tab, corner, in: space).fill(Color.canvas)
+                .shadow(color: .black.opacity(0.14 * panes.opened), radius: 14, x: space.beside ? -2 : 0, y: space.beside ? 0 : -2)
         }
     }
 
