@@ -241,12 +241,24 @@ struct TimeGrid: View {
         .onAppear { position.scrollTo(y: Self.opening * scaled) }
         .onChange(of: eventStore.opened?.id) {
             guard let opened = eventStore.opened, opened.reveals else { return }
-            let top: CGFloat = GridPage.hours(opened.times.start, in: Calendar.current.startOfDay(for: opened.times.start)) * scaled
-            withAnimation(.smooth(duration: 0.35)) { position.scrollTo(y: min(top, furthest)) }
+            reveal(opened.times.start)
+        }
+        .onChange(of: eventStore.sketch?.start) { old, start in
+            guard old != nil, let start, eventStore.opened?.new == true, resizing == nil, eventStore.sketch?.allDay == false else { return }
+            let top = self.top(of: start)
+            if top < offset || top > offset + viewport.height / 3 { reveal(start) }
         }
         .onChange(of: page(containing: selected, step: step), initial: true) { _, page in
             eventStore.look(at: DateInterval(start: start(of: page, step: step), end: start(of: page + 1, step: step)))
         }
+    }
+
+    private func top(of start: Date) -> CGFloat {
+        GridPage.hours(start, in: Calendar.current.startOfDay(for: start)) * scaled
+    }
+
+    private func reveal(_ start: Date) {
+        withAnimation(.smooth(duration: 0.35)) { position.scrollTo(y: min(top(of: start), furthest)) }
     }
 
     @ViewBuilder private var liftedBlock: some View {

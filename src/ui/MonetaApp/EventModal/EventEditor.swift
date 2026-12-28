@@ -26,6 +26,7 @@ struct EventEditor: View {
     @State private var editing: Bool
     @State private var open: Panel?
     @State private var customRepeat = false
+    @State private var typed = TypedSentence()
     @State private var guestQuery = ""
     @State private var placeQuery = ""
     @State private var titleHint = "New event"
@@ -232,13 +233,16 @@ struct EventEditor: View {
                 .padding(.top, 8)
                 .accessibilityHidden(true)
             titleRow.padding(.top, 8)
+            if opened.new { SentenceRow(typed: typed, form: $form, times: times, tone: tone) }
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 10)
         .contentShape(.rect)
         .onTapGesture { dropKeyboard() }
         .gesture(dismissDrag)
-        .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { header in
+            withAnimation(headerHeight > 0 ? .snappy(duration: 0.22) : nil) { headerHeight = header }
+        }
     }
 
     private var titleRow: some View {
@@ -250,7 +254,7 @@ struct EventEditor: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .focused($focus, equals: .title)
                         .submitLabel(.done)
-                        .onReturn(in: $form.title) { _ in focus = nil }
+                        .onReturn(in: $form.title) { _ in if !useSentence() { focus = nil } }
                 } else {
                     CopyText(text: form.title.isEmpty ? "(No title)" : form.title, font: .allo(Self.titleSize, weight: 600), accent: accent, struck: opened.event.declined)
                 }
@@ -336,6 +340,10 @@ struct EventEditor: View {
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         let height = max(0, UIScreen.main.bounds.height - end.minY)
         withAnimation(duration > 0 ? Self.typing : nil) { keyboard = height > 0 ? max(keyboard, height) : 0 }
+    }
+
+    private func useSentence() -> Bool {
+        withAnimation(.snappy(duration: 0.22)) { typed.use(in: &form, &times.wrappedValue) }
     }
 
     private func dropKeyboard() {

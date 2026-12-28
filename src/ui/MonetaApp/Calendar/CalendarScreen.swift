@@ -70,6 +70,10 @@ struct CalendarScreen: View {
             }
             .ignoresSafeArea(.keyboard)
             .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { (panes.adding, panes.naming) = (false, false) } }
+            .onChange(of: eventStore.sketch?.start) { old, start in
+                guard old != nil, eventStore.opened?.new == true, let start, !Calendar.current.isDate(start, inSameDayAs: selected) else { return }
+                turn(to: Calendar.current.startOfDay(for: start))
+            }
             .onChange(of: mode) { old, _ in
                 if old == .month, !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) {
                     selected = Calendar.current.dateInterval(of: .month, for: shown)!.start
@@ -170,6 +174,12 @@ struct CalendarScreen: View {
         mode = .day
     }
 
+    private func turn(to day: Date) {
+        let pages = abs(selected.timeIntervalSince(day)) / 86400 / (mode == .day ? 1 : 7)
+        withAnimation(mode != .month && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = day }
+        if mode != .month && pages >= 3 { jumps += 1 }
+    }
+
     private func showTodos() {
         todoStore.selected = Category.all.id
         searching = false
@@ -227,10 +237,7 @@ struct CalendarScreen: View {
             .buttonStyle(PressStyle())
             .accessibilityLabel("Search")
             Button("Today") {
-                let today = Calendar.current.startOfDay(for: .now)
-                let pages = abs(selected.timeIntervalSince(today)) / 86400 / (mode == .day ? 1 : 7)
-                withAnimation(mode != .month && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = today }
-                if mode != .month && pages >= 3 { jumps += 1 }
+                turn(to: Calendar.current.startOfDay(for: .now))
                 shown = .now
             }
             .font(.allo(14, weight: 600))
