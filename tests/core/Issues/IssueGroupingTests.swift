@@ -2,15 +2,17 @@ import Foundation
 import Testing
 
 @testable import Moneta
+import struct Moneta.Issue
 
-private func issue(_ id: String, _ kind: Issue.Kind, _ state: String = "open") -> Issue {
-    Issue(kind: kind, id: id, title: id, state: state, url: URL(string: "https://example.com/\(id.hashValue)")!)
+private func issues(_ list: [(id: String, kind: String, state: String)]) throws -> [Issue] {
+    let json = list.map { #"{"kind":"\#($0.kind)","id":"\#($0.id)","title":"t","state":"\#($0.state)","isOpen":true,"url":"https://example.com"}"# }
+    return try JSONDecoder().decode([Issue].self, from: Data("[\(json.joined(separator: ","))]".utf8))
 }
 
 private let github = [
-    issue("example/web#9", .githubPullRequest, "draft"),
-    issue("example/app#80", .githubPullRequest),
-    issue("example/web#3", .githubIssue),
+    (id: "example/web#9", kind: "githubPullRequest", state: "draft"),
+    (id: "example/app#80", kind: "githubPullRequest", state: "open"),
+    (id: "example/web#3", kind: "githubIssue", state: "open"),
 ]
 
 @Test(arguments: [
@@ -18,14 +20,14 @@ private let github = [
     (.state, ["Draft": ["example/web#9"], "Open": ["example/app#80", "example/web#3"]], ["Draft", "Open"]),
     (.kind, ["Pull requests": ["example/web#9", "example/app#80"], "Issues": ["example/web#3"]], ["Pull requests", "Issues"]),
 ])
-func gitHubIssuesAreGrouped(by grouping: IssueGrouping, members: [String: [String]], order: [String]) {
-    let groups = grouping.groups(of: github)
+func gitHubIssuesAreGrouped(by grouping: IssueGrouping, members: [String: [String]], order: [String]) throws {
+    let groups = try grouping.groups(of: issues(github))
     #expect(groups.map(\.id) == order)
     for group in groups { #expect(group.issues.map(\.id) == members[group.id]) }
 }
 
-@Test func linearIssuesAreGroupedByTeam() {
-    let groups = IssueGrouping.place.groups(of: [issue("MON-14", .linearIssue, "Todo"), issue("ENG-2", .linearIssue, "Todo"), issue("MON-3", .linearIssue, "Backlog")])
+@Test func linearIssuesAreGroupedByTeam() throws {
+    let groups = try IssueGrouping.place.groups(of: issues(["MON-14", "ENG-2", "MON-3"].map { ($0, "linearIssue", "Todo") }))
     #expect(groups.map(\.id) == ["ENG", "MON"])
     #expect(groups.last?.issues.map(\.id) == ["MON-14", "MON-3"])
 }
