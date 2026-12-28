@@ -69,6 +69,7 @@ struct TodoEditor: View {
             SlidingPage(title: pageTitle, footer: footer, moreBelow: $pageBelow, height: $pageHeight, back: back) { choices }
         }
         .onChange(of: form.repeats) { form.startRepeating() }
+        .onOpenURL { if WidgetLink($0) != nil { close(save: true) } }
         .sensoryFeedback(.selection, trigger: open)
         .hotReload()
     }
