@@ -25,7 +25,7 @@ struct ChoicesPage: View {
     var body: some View {
         ScrollViewReader { proxy in
             SlidingPage(title: title, footer: footer, moreBelow: $moreBelow, height: $height, back: back) {
-                if panel == .zone { zoneField }
+                if panel.picksZone { zoneField }
             } content: {
                 choices.id(Self.list)
             }
@@ -37,7 +37,7 @@ struct ChoicesPage: View {
                     }
                 }
         }
-        .task { if panel == .zone { zones = await ZoneSearch.load() } }
+        .task { if panel.picksZone { zones = await ZoneSearch.load() } }
         .hotReload()
     }
 
@@ -45,6 +45,7 @@ struct ChoicesPage: View {
         switch panel {
         case .alerts: "Remind me"
         case .zone: "Time zone"
+        case .endZone: "End time zone"
         case .findTime: "Find a time"
         default: customRepeat ? "Custom repeat" : "Repeat"
         }
@@ -77,9 +78,10 @@ struct ChoicesPage: View {
 
     private func pick(_ zone: TimeZone) {
         ZonePicker.remember(zone)
-        let end = form.endZone == form.zone ? zone : form.endZone
-        times.keepWallTime(from: (form.zone, form.endZone), to: (zone, end))
-        (form.zone, form.endZone) = (zone, end)
+        let start = panel == .endZone ? form.zone : zone
+        let end = panel == .endZone || form.endZone == form.zone ? zone : form.endZone
+        times.keepWallTime(from: (form.zone, form.endZone), to: (start, end))
+        (form.zone, form.endZone) = (start, end)
         picked()
     }
 
@@ -87,7 +89,7 @@ struct ChoicesPage: View {
         switch panel {
         case .alerts: alerts
         case .findTime: findTime
-        case .zone: ZonePicker(query: zoneQuery, search: zones, picked: form.zone, own: ownZone, accent: accent, pick: pick)
+        case .zone, .endZone: ZonePicker(query: zoneQuery, search: zones, picked: panel == .endZone ? form.endZone : form.zone, own: ownZone, accent: accent, pick: pick)
         default: repeats
         }
     }

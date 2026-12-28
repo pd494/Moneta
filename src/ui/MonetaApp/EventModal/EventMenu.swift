@@ -17,14 +17,9 @@ struct EventMenu: View {
 
     private var choices: [PopupChoice] {
         let another = PopupChoice(title: "Duplicate", symbol: "plus.square.on.square", run: duplicate)
-        let sharing = PopupChoice(title: "Share", symbol: "square.and.arrow.up", run: share)
+        let sharing = PopupChoice(title: "Share", symbol: "square.and.arrow.up") { ShareSheet.show(details) }
         guard let link = event.htmlLink else { return [another, sharing] }
         return [another, PopupChoice(title: "Copy link", symbol: "link") { UIPasteboard.general.string = link }, sharing]
-    }
-
-    private func share() {
-        let scene = UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first
-        scene?.keyWindow?.rootViewController?.present(UIActivityViewController(activityItems: [details], applicationActivities: nil), animated: true)
     }
 
     private var details: String {

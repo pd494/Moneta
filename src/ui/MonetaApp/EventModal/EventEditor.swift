@@ -3,7 +3,9 @@ import SwiftUI
 
 struct EventEditor: View {
     enum Panel: Hashable {
-        case start, end, zone, calendar, color, repeats, alerts, guests, findTime, place
+        case start, end, zone, endZone, calendar, color, repeats, alerts, guests, findTime, place
+
+        var picksZone: Bool { self == .zone || self == .endZone }
     }
 
     enum Field: Hashable { case title, zone, guests, place, notes, reply, step(String) }
@@ -153,10 +155,10 @@ struct EventEditor: View {
     private var findTimeHeight: CGFloat { guestSearch == nil ? 0 : FindTimeRow.height }
     private var footer: CGFloat { keyboard > 0 ? 10 : 22 }
     private var content: CGFloat { headerHeight + rowsHeight + actionsHeight }
-    private var page: Panel? { [.alerts, .repeats, .zone, .findTime].contains(open) ? open : nil }
+    private var page: Panel? { [.alerts, .repeats, .zone, .endZone, .findTime].contains(open) ? open : nil }
 
     private var height: CGFloat {
-        if page == .zone { return min(max(content, Self.zonePage), room) }
+        if page?.picksZone == true { return min(max(content, Self.zonePage), room) }
         guard page == .repeats || page == .findTime, choicesHeight > 0 else { return min(content, room) }
         let choices = SlidingPage<EmptyView, EmptyView>.header + choicesHeight + footer
         return min(page == .findTime || customRepeat ? choices : max(choices, content), room)
@@ -169,7 +171,7 @@ struct EventEditor: View {
                 .accessibilityHidden(page != nil)
             if let page {
                 ChoicesPage(form: $form, customRepeat: $customRepeat, moreBelow: $choicesBelow, height: $choicesHeight, panel: page,
-                            times: times, ownZone: initial.zone, footer: footer, accent: accent, focus: $focus, keepTyping: keepTyping, findTime: findTime,
+                            times: times, ownZone: page == .endZone ? initial.endZone : initial.zone, footer: footer, accent: accent, focus: $focus, keepTyping: keepTyping, findTime: findTime,
                             back: { back(from: page) }, picked: { toggle(page) })
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                     .zIndex(1)
@@ -215,20 +217,23 @@ struct EventEditor: View {
                 }
             }
             VStack(spacing: 0) {
-                if eventStore.canAnswer(opened.event) {
-                    InviteAnswer(answer: opened.event.myAnswer, note: opened.event.myNote, accent: accent, focus: $focus) { answer in
+                let invited = eventStore.canAnswer(opened.event)
+                if invited {
+                    InviteAnswer(answer: opened.event.myAnswer, note: opened.event.myNote, hidden: !owned && EventActions.hides(form.visibility), accent: accent, focus: $focus) { answer in
                         eventStore.respond(to: opened.event, answer)
                     } send: { note, sent in
                         guard let answer = opened.event.myAnswer else { return }
                         eventStore.respond(to: opened.event, answer, comment: note) { if $0 != nil { sent() } }
                     }
                 }
-                EventActions(form: $form, owned: owned, new: opened.new, usual: initial.visibility, tone: tone, toggle: toggle, edit: edit, delete: delete) {
-                    popups.ask(PopupQuestion(title: "Delete this event?", choices: [PopupChoice(title: "Delete", destructive: true, run: delete)]))
-                }
+                if owned || !invited {
+                    EventActions(form: $form, owned: owned, new: opened.new, usual: initial.visibility, tone: tone, toggle: toggle, edit: edit, delete: delete) {
+                        popups.ask(PopupQuestion(title: "Delete this event?", choices: [PopupChoice(title: "Delete", destructive: true, run: delete)]))
+                    }
                     .padding(.horizontal, 12)
-                    .padding(.bottom, footer)
+                }
             }
+            .padding(.bottom, footer)
             .onGeometryChange(for: CGFloat.self, of: \.size.height) { actions in
                 withAnimation(actionsHeight > 0 ? .snappy(duration: 0.22) : nil) { actionsHeight = actions }
             }
@@ -429,7 +434,7 @@ struct EventEditor: View {
     private func finish() {
         guard opened.new else { return close(save: true) }
         Task {
-            await typed.read(typed.ask(form.title, at: times.wrappedValue), waiting: false)
+            await typed.read(typed.ask(form.title, at: times.wrappedValue, in: form.zone), waiting: false)
             typed.fill(&form, &times.wrappedValue)
             close(save: true)
         }

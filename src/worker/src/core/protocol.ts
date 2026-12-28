@@ -125,6 +125,7 @@ const TODO_FIELDS = {
     .strictObject({ provider: z.enum(["github", "linear"]), ref: z.string().max(256), url: z.string().max(2048), title: z.string().max(500), state: z.enum(["open", "closed"]) })
     .nullable(),
 };
+export const DEFAULT_LIST = "inbox";
 const LIST_FIELDS = { name: z.string().max(200), orderKey };
 
 function patchOf<const Kind extends string, Fields extends z.ZodRawShape>(kind: Kind, fields: Fields) {
@@ -137,7 +138,12 @@ function patchOf<const Kind extends string, Fields extends z.ZodRawShape>(kind: 
 }
 
 const Patch = z.discriminatedUnion("kind", [patchOf("todo", TODO_FIELDS), patchOf("list", LIST_FIELDS)]);
-export const Patches = z.object({ patches: z.array(Patch).min(1).max(MAX_PATCHES) });
+export const Patches = z.object({
+  patches: z
+    .array(Patch.refine((patch) => !(patch.kind === "list" && patch.delete && patch.id === DEFAULT_LIST), "the default list cannot be deleted"))
+    .min(1)
+    .max(MAX_PATCHES),
+});
 
 export type RecordKind = Patch["kind"];
 export type Patch = z.infer<typeof Patch>;

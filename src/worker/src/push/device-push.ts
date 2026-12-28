@@ -3,6 +3,7 @@ import { z } from "zod";
 import { signedJwt } from "../core/crypto";
 import type { Payloads } from "../core/job-scheduler";
 import { logError } from "../core/log";
+import { fetchWithTimeout } from "../core/outbound";
 import type { Device, DeviceToken, SessionId } from "../core/protocol";
 import { devices } from "../core/schema";
 import type { UserDO } from "../core/user-durable-object";
@@ -58,7 +59,7 @@ export class Push {
   }
 
   private async send(device: typeof devices.$inferSelect, type: string): Promise<Response> {
-    return fetch(`${APNS_BASES[device.environment]}/3/device/${device.token}`, {
+    return fetchWithTimeout(`${APNS_BASES[device.environment]}/3/device/${device.token}`, {
       method: "POST",
       headers: { authorization: `bearer ${await this.providerToken()}`, "apns-topic": device.bundleId, ...APNS_HEADERS },
       body: JSON.stringify({ aps: { "content-available": 1 }, type }),

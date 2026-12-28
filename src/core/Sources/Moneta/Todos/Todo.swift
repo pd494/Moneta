@@ -274,14 +274,16 @@ public struct Todo: Codable, Sendable, Identifiable {
 
     public func dueDate(in zone: TimeZone) -> Date? { due?.date(in: zone) }
 
-    public init(id: String = newID(), title: String, listId: String = "inbox") {
+    public static let inbox = "inbox"
+
+    public init(id: String = newID(), title: String, listId: String = Todo.inbox) {
         self.id = id
         self.title = title
         self.listId = listId
         orderKey = ""
     }
 
-    public init(_ issue: Issue, listId: String = "inbox") {
+    public init(_ issue: Issue, listId: String = Todo.inbox) {
         self.init(title: issue.title, listId: listId)
         source = IssueSource(
             provider: issue.provider.rawValue, ref: issue.id, url: issue.url.absoluteString, title: issue.title, state: issue.isOpen ? "open" : "closed")

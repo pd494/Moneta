@@ -5,15 +5,15 @@ import Testing
 
 private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":"Work"}"#)
 
-@Suite(.serialized) struct EveryCalendarTests {
+@Suite(.serialized, .fakeServers) struct EveryCalendarTests {
     let moneta: Moneta
     let cache = EventCache(LocalDatabase())
-    let file = FileManager.default.temporaryDirectory.appending(path: "moneta-test-\(UUID().uuidString)").path
 
     init() async throws {
-        moneta = Moneta(backend: URL(string: "https://\(FakeServers.backend)")!, sessionFile: file)
+        moneta = Moneta(backend: URL(string: "https://\(FakeServers.backend)")!, sessionFile: FakeServers.sessionFile)
         try await moneta.backend.store("mt_user")
         FakeServers.calls = []
+        FakeServers.sent = []
     }
 
     func seed(_ id: String, syncToken: String?) async throws {
@@ -31,11 +31,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     @discardableResult func load() async throws -> LoadedCalendars {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         var loaded = try await cache.read()
         for try await arrival in moneta.events.everyCalendar(cachedIn: cache) { loaded.add(arrival) }
         let saved = try await cache.read()
@@ -63,14 +58,8 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     @Test func patchOnlyIncludesChangedTimeFields() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         FakeServers.reply = { request in
             switch request.url!.path() {
-            case "/calendar/v3/users/me/settings/timezone": (200, #"{"id":"timezone","value":"America/New_York"}"#)
             case "/calendar/v3/users/me/settings/defaultEventLength": (200, #"{"id":"defaultEventLength","value":"60"}"#)
             default: FakeServers.backendReply(request)
             }
@@ -97,12 +86,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     func emailsSent(for event: String, _ write: () async throws -> Void) async throws -> [String] {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
-        FakeServers.sent = []
         FakeServers.reply = { request in
             switch request.url!.path() {
             case "/calendar/v3/calendars/work/events/one":
@@ -136,12 +119,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     @Test func anEditThatAlreadyMovedItsEventFinishesOnTheNewCalendar() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
-        FakeServers.sent = []
         FakeServers.reply = { request in
             guard request.url!.path() == "/calendar/v3/calendars/home/events/one" else { return FakeServers.backendReply(request) }
             if request.httpMethod == "PATCH" { FakeServers.sent.append(FakeServers.body(of: request)) }
@@ -155,11 +132,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     @Test func aSplitThatCannotStartRemovesTheSeriesAnEarlierTryLeft() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         let instance = #"{"id":"s_3","recurringEventId":"s","start":\#(timed("2027-01-06 09:00")),"end":\#(timed("2027-01-06 09:30")),"originalStartTime":\#(timed("2027-01-06 09:00"))}"#
         FakeServers.reply = { request in
             switch request.url!.path() {
@@ -176,14 +148,8 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     @Test func aSplitThatCannotEndTheOldSeriesRemovesTheNewOne() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         let series = #"{"id":"s","iCalUID":"u","start":\#(timed("2027-01-04 09:00")),"end":\#(timed("2027-01-04 09:30")),"recurrence":["RRULE:FREQ=DAILY"]}"#
         let instance = #"{"id":"s_3","recurringEventId":"s","start":\#(timed("2027-01-06 09:00")),"end":\#(timed("2027-01-06 09:30")),"originalStartTime":\#(timed("2027-01-06 09:00"))}"#
-        FakeServers.sent = []
         FakeServers.reply = { request in
             let name = request.url!.lastPathComponent
             guard request.url!.path().hasPrefix("/calendar/v3/calendars/work/events") else { return FakeServers.backendReply(request) }
@@ -205,11 +171,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     func splitCalls(cloneExists: Bool, occurrenceGone: Bool, seriesEnded: Bool) async throws -> [String] {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         let series = #"{"id":"s","iCalUID":"u","summary":"Standup","start":\#(timed("2027-01-04 09:00")),"end":\#(timed("2027-01-04 09:30")),"recurrence":["RRULE:FREQ=DAILY"]}"#
         let instance = #"{"id":"s_3","recurringEventId":"s","start":\#(timed("2027-01-06 09:00")),"end":\#(timed("2027-01-06 09:30")),"originalStartTime":\#(timed("2027-01-06 09:00"))}"#
         let tail = #"{"id":"tail","summary":"Planning","start":\#(timed("2027-01-06 09:00")),"end":\#(timed("2027-01-06 09:30")),"recurrence":["RRULE:FREQ=DAILY"]}"#
@@ -250,11 +211,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     @Test func aSeriesThatAlreadyMovedIsNotMovedAgain() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         func series(_ day: String) -> String {
             #"{"id":"s","start":\#(timed(day + " 09:00")),"end":\#(timed(day + " 09:30")),"recurrence":["RRULE:FREQ=DAILY"]}"#
         }
@@ -275,22 +231,16 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         (.all, ["series declined"]),
     ])
     func anAnswerToARepeatingInviteChangesOneFollowingOrAllEvents(scope: Scope, saved: [String]) async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         func invite(_ id: String, _ day: String, _ fields: String) -> String {
             #"{"id":"\#(id)","iCalUID":"uid","start":{"date":"\#(day)"},"end":{"date":"\#(day)"},"attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"jo@example.com"}],\#(fields)}"#
         }
         let series = invite("series", "2027-01-04", #""recurrence":["RRULE:FREQ=WEEKLY"]"#)
         let one = invite("one", "2027-01-04", #""recurringEventId":"series","originalStartTime":{"date":"2027-01-04"}"#)
         let two = invite("two", "2027-01-11", #""recurringEventId":"series","originalStartTime":{"date":"2027-01-11"}"#)
-        FakeServers.sent = []
         FakeServers.reply = { request in
             let path = request.url!.path()
             if request.httpMethod == "PATCH" {
-                let answer = try? JSONDecoder().decode([String: JSON].self, from: Data(FakeServers.body(of: request).utf8))["attendees"]?[0]?["responseStatus"]?.string
+                let answer = try? decode([String: JSON].self, FakeServers.body(of: request))["attendees"]?[0]?["responseStatus"]?.string
                 FakeServers.sent.append("\(request.url!.lastPathComponent) \(answer ?? "")")
             }
             return switch path {
@@ -299,7 +249,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
             case "/calendar/v3/calendars/work/events/series/instances": (200, #"{"items":[\#(one),\#(two)]}"#)
             case "/calendar/v3/calendars/work/events/one": (200, one)
             case "/calendar/v3/calendars/work/events/two": (200, two)
-            case "/calendar/v3/users/me/settings/timezone": (200, #"{"id":"timezone","value":"America/New_York"}"#)
             default: FakeServers.backendReply(request)
             }
         }
@@ -308,11 +257,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     @Test func declinedEventsAreHiddenFromListUnlessAsked() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         func invite(_ id: String, _ answer: String) -> String {
             #"{"id":"\#(id)","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"},"attendees":[{"email":"me@example.com","self":true,"responseStatus":"\#(answer)"}]}"#
         }
@@ -320,7 +264,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         FakeServers.reply = { request in
             switch request.url!.path() {
             case "/calendar/v3/calendars/work/events": (200, items)
-            case "/calendar/v3/users/me/settings/timezone": (200, #"{"id":"timezone","value":"America/New_York"}"#)
             default: FakeServers.backendReply(request)
             }
         }
@@ -329,17 +272,12 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     @Test func successiveWatchRegistrationsKeepAllAccessibleCalendars() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         FakeServers.reply = { request in
             switch request.url!.path() {
             case "/calendar/v3/users/me/calendarList":
                 return (200, #"{"items":[{"id":"work","summary":"Work","selected":true},{"id":"home","summary":"Home","selected":false}]}"#)
             case "/v1/accounts/a1/watch":
-                let ids = try? JSONDecoder().decode([String: [String]].self, from: Data(FakeServers.body(of: request).utf8))
+                let ids = try? decode([String: [String]].self, FakeServers.body(of: request))
                 #expect(ids?["calendars"] == ["work", "home"])
                 return (200, "{}")
             default: return FakeServers.backendReply(request)
@@ -496,11 +434,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     @Test func aDeleteOnAnAccountThatWasRemovedFails() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         FakeServers.reply = { FakeServers.backendReply($0) }
         await #expect { try await moneta.events.on("removed").delete("e", in: "work") } throws: { !Events.gone($0) }
     }
@@ -519,11 +452,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     @Test func aToDosBlocksAreFoundOnEveryAccount() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         FakeServers.reply = { request in
             let second = request.value(forHTTPHeaderField: "Authorization") == "Bearer t2"
             let block = { (id: String) in #"{"items":[{"id":"\#(id)","start":{"date":"2027-01-31"},"end":{"date":"2027-02-01"},"extendedProperties":{"shared":{"monetaTodo":"t"}}}]}"# }
@@ -555,11 +483,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     @Test func liveUpdatesWatchEveryGoogleAccount() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         serveTwoAccounts()
         try await moneta.liveUpdates.register()
         #expect(FakeServers.calls.filter { $0.hasSuffix("/watch") }.count == 2)
@@ -626,11 +549,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     @Test func aChangeGoesToTheServiceOfItsAccount() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         serveGoogleAndOutlook { account, _ in (200, #"{"accessToken":"\#(account)","expiresAt":32503680000000}"#) }
         await #expect(throws: HTTPError.self) { try await moneta.events.on("o2").delete("other", in: "o2-main") }
         #expect(FakeServers.calls.contains { $0.contains("graph.microsoft.com") })
@@ -667,8 +585,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     @Test func aLoadWithNoChangesReportsTheCalendarAsSynced() async throws {
         serveWork { _ in (200, #"{"items":[],"nextSyncToken":"s2"}"#) }
         try await seed("a", syncToken: "s1")
-        URLProtocol.registerClass(FakeServers.self)
-        defer { URLProtocol.unregisterClass(FakeServers.self) }
         var loaded = try await cache.read()
         var changed: [Bool] = []
         for try await arrival in moneta.events.everyCalendar(cachedIn: cache) { changed.append(loaded.add(arrival)) }
@@ -732,6 +648,23 @@ private func day(_ id: String, color: String? = nil) -> String {
     #"{"id":"\#(id)",\#(color.map { #""colorId":"\#($0)","# } ?? "")"start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}}"#
 }
 
+private struct FakeServersTrait: SuiteTrait, TestTrait, TestScoping {
+    var isRecursive: Bool { true }
+
+    func provideScope(for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void) async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: FakeServers.sessionFile)
+        }
+        try await function()
+    }
+}
+
+extension Trait where Self == FakeServersTrait {
+    fileprivate static var fakeServers: Self { Self() }
+}
+
 func sentData(of request: URLRequest) -> Data {
     guard let stream = request.httpBodyStream else { return request.httpBody ?? Data() }
     stream.open()
@@ -744,6 +677,7 @@ func sentData(of request: URLRequest) -> Data {
 
 private final class FakeServers: URLProtocol {
     static let backend = "fake.moneta.example.com"
+    static let sessionFile = FileManager.default.temporaryDirectory.appending(path: "moneta-test-\(UUID().uuidString)").path
     nonisolated(unsafe) static var reply: @Sendable (URLRequest) -> (Int, String) = { _ in (404, "") }
     nonisolated(unsafe) static var calls: [String] = []
     nonisolated(unsafe) static var sent: [String] = []
@@ -752,6 +686,7 @@ private final class FakeServers: URLProtocol {
     static func backendReply(_ request: URLRequest) -> (Int, String) {
         switch request.url!.path() {
         case "/v1/me": (200, #"{"accounts":[{"id":"a1","kind":"google","email":"a@b.c","status":"active"}]}"#)
+        case "/calendar/v3/users/me/settings/timezone": (200, #"{"id":"timezone","value":"America/New_York"}"#)
         case "/v1/accounts/a1/token": (200, #"{"accessToken":"t","expiresAt":32503680000000}"#)
         default: (404, "")
         }
