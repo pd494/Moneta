@@ -524,11 +524,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     @Test func aChangeGoesToTheServiceOfItsAccount() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         serveGoogleAndOutlook { account, _ in (200, #"{"accessToken":"\#(account)","expiresAt":32503680000000}"#) }
         await #expect(throws: HTTPError.self) { try await moneta.events.on("o2").delete("other", in: "o2-main") }
         #expect(FakeServers.calls.contains { $0.contains("graph.microsoft.com") })
