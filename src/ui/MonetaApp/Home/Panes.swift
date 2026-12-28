@@ -16,7 +16,7 @@ import SwiftUI
     }
 
     static let headroom: CGFloat = 8
-    static let lowest: CGFloat = 0.22
+    nonisolated static let lowest: CGFloat = 0.22
 
     var page: CGFloat = 0
     var split: CGFloat = 0
