@@ -33,6 +33,7 @@ import {
   Start,
   WatchRequest,
   sessionToken,
+  type AccountKind,
   type GraphNotification,
   type Refusal,
   type UserKey,
@@ -167,6 +168,11 @@ app.post("/v1/session", limit(MAX_JSON_BYTES), async (c) => {
   if (opened === "wrongVerifier") throw refuse(400, "verifier does not match");
   if (opened === "invalidCode") throw refuse(401, "invalid code");
   return c.json(opened);
+});
+
+app.get("/v1/sign-in", (c) => {
+  const kinds: AccountKind[] = SIGN_IN_KINDS.filter((kind) => new OAuth(c.env, kind).configured);
+  return c.json({ kinds: new AppleId(c.env).configured ? [...kinds, "apple"] : kinds });
 });
 
 app.post("/v1/apple/code", limit(MAX_JSON_BYTES), async (c) => {

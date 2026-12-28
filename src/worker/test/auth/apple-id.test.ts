@@ -89,6 +89,18 @@ describe("signing in with Apple", () => {
   });
 });
 
+describe("the ways to sign in", () => {
+  it("lists only the providers that the server is set up for", async () => {
+    const kinds = async (changes: Partial<typeof env>) => {
+      const response = await worker.fetch(new Request(`${ORIGIN}/v1/sign-in`), { ...env, ...changes }, createExecutionContext());
+      return response.json();
+    };
+    expect(await kinds({})).toEqual({ kinds: ["google", "microsoft", "apple"] });
+    expect(await kinds({ APNS_KEY_ID: "" })).toEqual({ kinds: ["google", "microsoft"] });
+    expect(await kinds({ MICROSOFT_CLIENT_ID: "" })).toEqual({ kinds: ["google", "apple"] });
+  });
+});
+
 describe("an Apple account", () => {
   it("cannot go through the browser flow or hand out tokens", async () => {
     const { session } = await appleSignIn();
