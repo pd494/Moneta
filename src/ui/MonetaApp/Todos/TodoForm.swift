@@ -32,7 +32,7 @@ struct TodoForm: Equatable {
     func todo(from old: Todo, initial: TodoForm) -> Todo {
         var todo = old
         todo.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if notes != initial.notes { todo.notes = notes.isEmpty ? nil : notes }
+        if notes != initial.notes { todo.notes = notes }
         if list != initial.list { todo.move(to: list) }
         todo.due = due
         todo.estimateMinutes = minutes
