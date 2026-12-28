@@ -180,6 +180,7 @@ struct EventEditor: View {
         .frame(maxWidth: .infinity, alignment: .top)
         .background(Color.card, in: shape)
         .clipShape(shape)
+        .rim(shape)
         .shadow(color: .black.opacity(0.18), radius: 22, y: 14)
         .frame(height: height)
     }

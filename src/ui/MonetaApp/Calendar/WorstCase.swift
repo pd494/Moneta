@@ -10,7 +10,7 @@ func fixtureCalendars(_ data: String) -> LoadedCalendars {
     let (timed, allDay): ([Int: [(String, Double, Double, String)]], [[String: Any]]) = switch data {
     case "empty": ([:], [])
     case "one": ([4: [("Team sync", 10, 1, blue)]], [])
-    case "busy": (busyWeek, [conference])
+    case "busy": (busyWeek, [conference, planned])
     case "heavy": (heavyWeek, [conference])
     case "breaks": (breakWeek, breakAllDay)
     default: (worstCase, [
@@ -72,6 +72,12 @@ private var oneOffs: [[String: Any]] {
             "end": ["dateTime": start.timeIntervalSinceReferenceDate + length * 3600, "timeZone": TimeZone.current.identifier],
         ]
     }
+}
+
+private var planned: [String: Any] {
+    let start = Calendar.current.startOfDay(for: .now).timeIntervalSinceReferenceDate + 18 * 3600
+    return ["id": "planned", "summary": "Milk, eggs, bread", "color": purple, "extendedProperties": ["shared": ["monetaTodo": "milk"]],
+            "start": ["dateTime": start, "timeZone": TimeZone.current.identifier], "end": ["dateTime": start + 1800, "timeZone": TimeZone.current.identifier]]
 }
 
 private var conference: [String: Any] {

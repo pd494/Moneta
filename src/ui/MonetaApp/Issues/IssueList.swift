@@ -25,7 +25,7 @@ private struct IssueRow: View {
                 .font(.symbol(12, weight: .bold))
                 .foregroundStyle(Color.violetInk)
                 .frame(width: 28, height: 28)
-                .background(Color.violet.opacity(0.1), in: .circle)
+                .background(Color.violetWash, in: .circle)
         }
         .padding(.vertical, 10)
         .padding(.horizontal, TodoList.side)

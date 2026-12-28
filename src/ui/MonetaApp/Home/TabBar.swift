@@ -80,21 +80,7 @@ struct TabBar: View {
             .frame(height: reach)
             .contentShape(.rect)
             .frame(height: 44, alignment: .top)
-            .overlay(alignment: .leading) { if Seam.current != .sheet { plus } }
             .overlay(alignment: .trailing) { if Seam.current == .next { next } }
-    }
-
-    private var plus: some View {
-        Button(action: newEvent) {
-            Image(systemName: "plus")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(.white)
-                .padding(.leading, TodoList.side)
-                .frame(width: 60, height: 44, alignment: .leading)
-                .contentShape(Rectangle().size(width: 60, height: reach))
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel("New event")
     }
 
     private var next: some View {

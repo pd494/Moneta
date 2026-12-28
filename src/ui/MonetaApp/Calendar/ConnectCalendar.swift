@@ -31,7 +31,7 @@ struct ConnectCalendar: View {
         ForEach(AccountKind.withCalendars, id: \.self) { kind in
             Button { connect(kind) } label: {
                 Text(accountStore.linking == kind ? "Connecting…" : kind.name)
-                    .pill(.violetInk, fill: .violet.opacity(0.1))
+                    .pill(.violetInk, fill: .violetWash)
                     .frame(minHeight: 44)
                     .contentShape(.rect)
             }
