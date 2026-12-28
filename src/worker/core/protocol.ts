@@ -77,7 +77,7 @@ const ticketOf = (text: z.ZodString) =>
     .transform((value) => value.split("."))
     .pipe(z.tuple([UserKey, z.string()]))
     .transform(([userKey, secret]) => ({ userKey, secret }));
-const Ticket = ticketOf(z.string().regex(new RegExp(`^${HMAC_HEX}\\.${SECRET}$`), "malformed code"));
+export const Ticket = ticketOf(z.string().regex(new RegExp(`^${HMAC_HEX}\\.${SECRET}$`), "malformed code"));
 
 export const Start = z.discriminatedUnion("intent", [
   z.object({ intent: z.literal("signin"), return: ReturnUrl, challenge: Challenge }),
@@ -152,6 +152,11 @@ function patchOf<const Kind extends string, Fields extends z.ZodRawShape>(kind: 
 const Patch = z.discriminatedUnion("kind", [patchOf("todo", TODO_FIELDS), patchOf("list", LIST_FIELDS), patchOf("setting", SETTING_FIELDS)]);
 export const TodoBody = z.strictObject(TODO_FIELDS).partial().required({ title: true, listId: true, orderKey: true });
 export const ListBody = z.strictObject(LIST_FIELDS);
+const Shade = z.string().regex(/^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/, "colors are #RRGGBB or #RRGGBBAA");
+export const DesignValue = z.union([Shade, z.strictObject({ light: Shade.optional(), dark: Shade.optional() }), z.number()]).nullable();
+export const DesignChanges = z
+  .record(z.string().regex(/^[A-Za-z0-9-]{1,64}$/, "names hold only letters, digits and dashes"), DesignValue)
+  .refine((changes) => Object.keys(changes).length <= MAX_PATCHES, "too many changes");
 export const LocalTime = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/, "times are YYYY-MM-DD or YYYY-MM-DDTHH:MM")
@@ -170,6 +175,7 @@ export type RecordKind = Patch["kind"];
 export type Patch = z.infer<typeof Patch>;
 export type RecordBody = Exclude<Patch, { delete: true }>["set"];
 export type Due = NonNullable<z.infer<typeof due>>;
+export type DesignChanges = z.infer<typeof DesignChanges>;
 export type LocalTime = z.infer<typeof LocalTime>;
 export type Ticket = z.infer<typeof Ticket>;
 export type UserKey = z.infer<typeof UserKey>;
