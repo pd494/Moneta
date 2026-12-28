@@ -3,13 +3,11 @@ import SwiftUI
 
 struct TodoRow: View {
     let todo: Todo
-    var lined = true
     let open: (Todo) -> Void
 
     var body: some View {
         let done = todoStore.isDone(todo)
         TodoLine(todo: todo)
-            .rowDivider(lined)
             .contentShape(.rect)
             .opacity(todoStore.carried?.todo.id == todo.id ? 0.25 : 1)
             .onTapGesture { open(todo) }
@@ -184,19 +182,13 @@ struct FinishedTodos: View {
     }
 }
 
-extension View {
-    func rowDivider(_ shown: Bool = true) -> some View {
-        overlay(alignment: .bottom) { if shown { Hairline(inset: TodoList.side + TodoList.box + 12).padding(.trailing, TodoList.side) } }
-    }
-}
-
 private struct FinishedTodo: View {
     let todo: Todo
     let open: (Todo) -> Void
 
     var body: some View {
         HStack(spacing: 0) {
-            TodoRow(todo: todo, lined: false, open: open)
+            TodoRow(todo: todo, open: open)
             button("arrow.uturn.backward", "Restore") { todoStore.toggle(todo) }
             button("trash", "Delete") {
                 popups.ask(PopupQuestion(title: "Delete this to-do?", choices: [PopupChoice(title: "Delete", destructive: true) { todoStore.delete(todo) }]))
