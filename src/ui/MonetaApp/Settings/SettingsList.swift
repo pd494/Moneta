@@ -20,6 +20,7 @@ struct SettingsList: View {
                 link(.calendars, .calendars)
                 link(.section(.events), .events)
                 link(.section(.alerts), .alerts)
+                link(.section(.live), .island)
                 link(.section(.time), .time)
             }
             SettingGroup { SettingAction(title: signingOut ? "Signing out…" : "Sign out", icon: .leave, busy: signingOut, run: leave) }
