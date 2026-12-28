@@ -2,6 +2,7 @@ import Moneta
 import SwiftUI
 
 struct TodoList: View {
+    private static let adding = Design("New to-do", count: 2)
     static let side: CGFloat = 16
     static let box: CGFloat = 20
     static let row: CGFloat = 50
@@ -25,6 +26,9 @@ struct TodoList: View {
             header
             CategoryTabs(panes: panes)
             BlankTodo(panes: panes)
+                .frame(height: Self.adding.pick == 0 || panes.adding ? nil : 0, alignment: .top)
+                .clipped()
+                .accessibilityHidden(Self.adding.pick == 1 && !panes.adding)
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(todoStore.shown, content: row)
@@ -42,6 +46,7 @@ struct TodoList: View {
             .gesture(Swipe(begins: { !panes.isSplit && panes.tab == .todos && todoStore.carried == nil }) { swipe($0, moved: $1, speed: $2) })
         }
         .animation(.easeOut(duration: 0.2), value: panes.adding)
+        .offers(Self.adding, when: panes.shows(.todos))
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
         .sensoryFeedback(.impact(weight: .medium), trigger: todoStore.carried != nil) { _, carrying in carrying }
         .sensoryFeedback(.selection, trigger: todoStore.carried?.start)
@@ -77,9 +82,25 @@ struct TodoList: View {
         .scaleEffect(1 - (1 - Self.splitTitle / Self.title) * panes.opened, anchor: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: Self.header - (Self.header - Self.splitHeader) * panes.opened)
+        .overlay(alignment: .trailing) { if Self.adding.pick == 1 { plus } }
         .padding(.horizontal, Self.side)
         .padding(.vertical, 1 - panes.opened)
         .padding(.top, panes.inset(.todos, top: top))
+    }
+
+    private var plus: some View {
+        Button { panes.adding = true } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Color.violet)
+                .frame(width: 30, height: 30)
+                .background(Color.violet.opacity(0.1), in: .circle)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .padding(.trailing, -7)
+        .accessibilityLabel("New to-do")
     }
 
     private func swipe(_ state: UIGestureRecognizer.State, moved: CGFloat, speed: CGFloat) {
