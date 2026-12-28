@@ -26,7 +26,8 @@ struct TodoList: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let entries = todoStore.entries
+        let entries = todoStore.entries, look = TodoLook.current
+        let lead = todoStore.lead(of: entries)
         VStack(spacing: 0) {
             header
             CategoryTabs(panes: panes)
@@ -38,7 +39,7 @@ struct TodoList: View {
                 LazyVStack(spacing: 0) {
                     ForEach(entries) { entry in
                         Group {
-                            if let todo = entry.todo { TodoRow(todo: todo, open: open) } else { TodoHeader(section: entry.section) }
+                            if let todo = entry.todo { TodoRow(todo: todo, look: look, leads: todo.id == lead, open: open) } else { TodoHeader(section: entry.section) }
                         }
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.layout.rows[entry.id] = $0 }
                     }
@@ -63,6 +64,7 @@ struct TodoList: View {
         }
         .animation(.easeOut(duration: 0.2), value: panes.adding)
         .offers(Self.adding, when: panes.shows(.todos))
+        .offers(TodoLook.design, when: panes.shows(.todos))
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
         .sensoryFeedback(.impact(weight: .medium), trigger: todoStore.carried != nil) { _, carrying in carrying }
         .sensoryFeedback(.selection, trigger: todoStore.carried?.start)

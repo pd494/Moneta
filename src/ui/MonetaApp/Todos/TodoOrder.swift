@@ -37,6 +37,11 @@ extension TodoStore {
         }
     }
 
+    func lead(of entries: [Entry]) -> String? {
+        let open = entries.filter { $0.todo.map { !isDone($0) } == true }
+        return (open.first { $0.section == .today } ?? open.first { $0.section == .undated } ?? open.first)?.id
+    }
+
     func todo(at point: CGPoint) -> Todo? {
         entries.lazy.compactMap(\.todo).first { self.layout.frame(of: $0.id)?.contains(point) == true }
     }
