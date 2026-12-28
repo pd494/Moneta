@@ -88,6 +88,15 @@ struct RepeatRules {
             throw HTTPError(400, "invalid recurrence frequency")
         }
 
+        switch edit.ends {
+        case .after(let count): edit.count = count
+        case .on(let day):
+            let calendar = Calendar.gregorian(new.zone)
+            edit.until = calendar.adding(days: 1, to: calendar.startOfDay(for: max(calendar.date(from: day)!, new.start)))
+        case .never: rule = parts(of: RepeatEnd.removed(from: line))
+        case nil: break
+        }
+
         let oldWall = old.wall(old.start)
         let newWall = new.wall(new.start)
         let days = utc.days(from: oldWall, to: newWall)

@@ -1,3 +1,5 @@
+import Foundation
+
 public enum Role: String, Codable, Sendable {
     case none, freeBusyReader, reader, writer, owner
 }
@@ -27,26 +29,45 @@ package struct CalendarNotification: Codable, Equatable {
     package let method: String
 }
 
-public struct CalendarListEntry: Codable, Equatable, Sendable {
+public struct CalendarListEntry: Codable, Equatable, Sendable, Identifiable {
     package struct NotificationSettings: Codable, Equatable {
         package let notifications: [CalendarNotification]
     }
 
     public let id: String
-    public let summary: String
-    package let summaryOverride: String?
+    public private(set) var summary: String
+    package private(set) var summaryOverride: String?
     package let description: String?
-    package let timeZone: String?
-    package let colorId: String?
-    public let backgroundColor: String?
+    public let timeZone: String?
+    package private(set) var colorId: String?
+    public private(set) var backgroundColor: String?
     package let foregroundColor: String?
-    public let defaultReminders: [Reminder]?
+    public private(set) var defaultReminders: [Reminder]?
     package let notificationSettings: NotificationSettings?
     public let accessRole: Role?
     public let selected: Bool?
     public let primary: Bool?
     package let hidden: Bool?
     public internal(set) var account: String?
+    package let dataOwner: String?
+
+    public init(id: String, name: String, color: String, role: Role) {
+        self.id = id
+        summary = name
+        summaryOverride = nil
+        description = nil
+        timeZone = TimeZone.current.identifier
+        colorId = nil
+        backgroundColor = color
+        foregroundColor = nil
+        defaultReminders = nil
+        notificationSettings = nil
+        accessRole = role
+        selected = true
+        primary = nil
+        hidden = nil
+        dataOwner = nil
+    }
 
     public var name: String { summaryOverride ?? summary }
 
@@ -56,6 +77,64 @@ public struct CalendarListEntry: Codable, Equatable, Sendable {
         var entry = self
         entry.account = account
         return entry
+    }
+
+    public var owned: Bool { accessRole == .owner }
+
+    public func removal(for me: String?) -> CalendarRemoval? {
+        if primary == true { return nil }
+        guard owned else { return .unsubscribe }
+        guard let dataOwner else { return id.hasSuffix("@group.calendar.google.com") ? .delete : .unsubscribe }
+        return dataOwner.caseInsensitiveCompare(me ?? "") == .orderedSame ? .delete : .unsubscribe
+    }
+
+    public func applying(_ edit: CalendarEdit) -> CalendarListEntry {
+        var entry = self
+        if let name = edit.name {
+            if owned { entry.summary = name }
+            entry.summaryOverride = owned ? nil : name
+        }
+        if let color = edit.color {
+            entry.colorId = CalendarColor.named(color)?.id
+            entry.backgroundColor = color
+        }
+        if let reminders = edit.reminders { entry.defaultReminders = reminders }
+        return entry
+    }
+}
+
+public enum CalendarRemoval: Sendable {
+    case unsubscribe, delete
+}
+
+public struct CalendarEdit: Sendable {
+    public var name: String?
+    public var color: String?
+    public var reminders: [Reminder]?
+
+    public init(name: String? = nil, color: String? = nil, reminders: [Reminder]? = nil) {
+        self.name = name
+        self.color = color
+        self.reminders = reminders
+    }
+}
+
+public struct CalendarColor: Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let hex: String
+
+    public static let all = [
+        ("Cocoa", "#ac725e"), ("Flamingo", "#d06b64"), ("Tomato", "#f83a22"), ("Tangerine", "#fa573c"), ("Pumpkin", "#ff7537"), ("Mango", "#ffad46"),
+        ("Eucalyptus", "#42d692"), ("Basil", "#16a765"), ("Pistachio", "#7bd148"), ("Avocado", "#b3dc6c"), ("Citron", "#fbe983"), ("Banana", "#fad165"),
+        ("Sage", "#92e1c0"), ("Peacock", "#9fe1e7"), ("Cobalt", "#9fc6e7"), ("Blueberry", "#4986e7"), ("Lavender", "#9a9cff"), ("Wisteria", "#b99aff"),
+        ("Graphite", "#c2c2c2"), ("Birch", "#cabdbf"), ("Radicchio", "#cca6ac"), ("Cherry blossom", "#f691b2"), ("Grape", "#cd74e6"), ("Amethyst", "#a47ae2"),
+    ].enumerated().map { CalendarColor(id: "\($0 + 1)", name: $1.0, hex: $1.1) }
+
+    public static let usual = all[15]
+
+    public static func named(_ hex: String?) -> CalendarColor? {
+        all.first { $0.hex.caseInsensitiveCompare(hex ?? "") == .orderedSame }
     }
 }
 
@@ -74,25 +153,45 @@ package struct Setting: Codable {
     package let value: String
 }
 
-package struct AclRule: Codable {
-    package enum ScopeType: String, Codable {
+public struct AclRule: Codable, Sendable, Identifiable {
+    public enum ScopeType: String, Codable, Sendable {
         case `default`, user, group, domain
     }
 
-    package struct Scope: Codable {
-        package let type: ScopeType
-        package let value: String?
+    public struct Scope: Codable, Hashable, Sendable {
+        public let type: ScopeType
+        public let value: String?
 
         package var ruleID: String { value.map { "\(type.rawValue):\($0)" } ?? type.rawValue }
     }
 
-    package let id: String
-    package let role: Role
-    package let scope: Scope
+    public let id: String
+    public let role: Role
+    public let scope: Scope
+
+    public init(_ scope: Scope, role: Role) {
+        id = scope.ruleID
+        self.role = role
+        self.scope = scope
+    }
+
+    public init(email: String, role: Role) {
+        self.init(Scope(type: .user, value: email.lowercased()), role: role)
+    }
+}
+
+extension [AclRule] {
+    public func applying(_ rule: AclRule) -> [AclRule] {
+        if rule.role == .none { return filter { $0.scope != rule.scope } }
+        guard let index = firstIndex(where: { $0.scope == rule.scope }) else { return self + [rule] }
+        var rules = self
+        rules[index] = rule
+        return rules
+    }
 }
 
 extension AclRule.Scope {
-    package init?(argument: String) {
+    public init?(argument: String) {
         let parts = argument.split(separator: ":", maxSplits: 1)
         if argument == "default" {
             self.init(type: .default, value: nil)

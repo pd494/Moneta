@@ -1,0 +1,155 @@
+import Moneta
+import SwiftUI
+import UserNotifications
+
+@MainActor let eventAlerts = EventAlerts()
+
+@MainActor @Observable final class EventAlerts: NSObject {
+    private enum Action: String { case join, snooze }
+
+    private nonisolated static let most = 60
+    private nonisolated static let snooze: TimeInterval = 300
+    private static let demoDelay: TimeInterval = 5
+
+    private(set) var denied = false
+    var tapped: EventAlert?
+    @ObservationIgnored private var asks = false
+    @ObservationIgnored private var demonstrated = false
+    @ObservationIgnored private var planning: Task<Void, Never>?
+
+    func listen() {
+        let snooze = UNNotificationAction(identifier: Action.snooze.rawValue, title: "Snooze 5 min", options: [], icon: UNNotificationActionIcon(systemImageName: "clock"))
+        let join = UNNotificationAction(identifier: Action.join.rawValue, title: "Join", options: .foreground, icon: UNNotificationActionIcon(systemImageName: "video"))
+        let center = UNUserNotificationCenter.current()
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: EventAlert.plainCategory, actions: [snooze], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: EventAlert.callCategory, actions: [join, snooze], intentIdentifiers: [], options: []),
+        ])
+        center.delegate = self
+    }
+
+    func cardClosed() {
+        asks = true
+        plan()
+    }
+
+    func plan() {
+        let loaded = eventStore.loaded
+        guard !loaded.calendars.isEmpty else { return }
+        let calendars = loaded.calendars.filter(eventStore.isShown)
+        let last = planning
+        last?.cancel()
+        planning = Task {
+            await last?.value
+            guard !Task.isCancelled else { return }
+            let fixture = EventStore.fixture != nil
+            let alerts = if fixture { demo(loaded) } else { await Self.soonest(in: loaded, calendars) }
+            let allowed = await Self.allowed(asking: asks && !alerts.isEmpty)
+            guard !Task.isCancelled else { return }
+            asks = false
+            denied = allowed == false
+            guard allowed == true, !fixture || !alerts.isEmpty else { return }
+            await Self.schedule(alerts, in: loaded, calendars)
+            demonstrated = fixture && !Task.isCancelled
+        }
+    }
+
+    func clear() {
+        let last = planning
+        last?.cancel()
+        tapped = nil
+        asks = false
+        planning = Task {
+            await last?.value
+            let center = UNUserNotificationCenter.current()
+            center.removeAllPendingNotificationRequests()
+            center.removeAllDeliveredNotifications()
+        }
+    }
+
+    private func demo(_ loaded: LoadedCalendars) -> [EventAlert] {
+        guard UserDefaults.standard.bool(forKey: "alertDemo"), !demonstrated else { return [] }
+        let event = loaded.events.first { $0.videoLink != nil } ?? loaded.events.first { $0.recurrence == nil }
+        let fires = Date.now + Self.demoDelay
+        return event.map { [EventAlert($0, start: fires + 600, fires: fires, zone: .current)] } ?? []
+    }
+
+    @concurrent private static func soonest(in loaded: LoadedCalendars, _ calendars: [CalendarListEntry]) async -> [EventAlert] {
+        EventAlert.soonest(most, of: loaded.events, in: calendars, after: .now, zone: .current)
+    }
+
+    @concurrent private static func allowed(asking: Bool) async -> Bool? {
+        let center = UNUserNotificationCenter.current()
+        switch await center.notificationSettings().authorizationStatus {
+        case .notDetermined:
+            guard asking else { return nil }
+            return try? await center.requestAuthorization(options: [.alert, .sound])
+        case .denied: return false
+        default: return true
+        }
+    }
+
+    @concurrent private static func schedule(_ alerts: [EventAlert], in loaded: LoadedCalendars, _ calendars: [CalendarListEntry]) async {
+        let center = UNUserNotificationCenter.current()
+        let pending = await center.pendingNotificationRequests()
+        guard !Task.isCancelled else { return }
+        let planned = Set(alerts.map(\.id))
+        let stale = pending.filter { request in
+            guard !planned.contains(request.identifier) else { return false }
+            guard let alert = request.content.alert, alert.snoozed else { return true }
+            guard calendars.contains(where: { $0.id == alert.calendar && $0.account == alert.account }),
+                let event = loaded.event(alert, zone: .current) else { return true }
+            return event.declined || event.start.instant(in: .current) != alert.start
+        }
+        center.removePendingNotificationRequests(withIdentifiers: stale.map(\.identifier))
+        let kept = pending.compactMap(\.content.alert)
+        for alert in alerts where !kept.contains(alert) && !Task.isCancelled {
+            try? await center.add(alert.request)
+        }
+    }
+}
+
+extension EventAlerts: UNUserNotificationCenterDelegate {
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .list, .sound])
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        defer { completionHandler() }
+        guard let alert = response.notification.request.content.alert else { return }
+        switch Action(rawValue: response.actionIdentifier) {
+        case .snooze: center.add(alert.snoozed(until: .now + Self.snooze, zone: .current).request)
+        case .join: Task { @MainActor in if let call = alert.call { await UIApplication.shared.open(call) } }
+        case nil: Task { @MainActor in tapped = alert }
+        }
+    }
+}
+
+private extension EventAlert {
+    static let plainCategory = "event"
+    static let callCategory = "call"
+
+    var request: UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.categoryIdentifier = call == nil ? Self.plainCategory : Self.callCategory
+        content.threadIdentifier = event
+        content.userInfo = ["alert": try! JSONEncoder().encode(self)]
+        let time = Calendar.current.dateComponents([.calendar, .timeZone, .year, .month, .day, .hour, .minute, .second], from: max(fires, Date.now + 2))
+        return UNNotificationRequest(identifier: id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: time, repeats: false))
+    }
+}
+
+private extension UNNotificationContent {
+    var alert: EventAlert? {
+        (userInfo["alert"] as? Data).flatMap { try? JSONDecoder().decode(EventAlert.self, from: $0) }
+    }
+}

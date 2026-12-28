@@ -46,8 +46,7 @@ struct RepeatFields: ParsableArguments {
         } else if text.hasPrefix("RRULE:") {
             edit.recurrence = [text]
         } else if let preset = RepeatPreset(rawValue: text) {
-            let calendar = Calendar.gregorian(zone)
-            if preset == .monthlyLastWeekday, calendar.component(.day, from: start) + 7 <= calendar.range(of: .day, in: .month, for: start)!.count {
+            if preset == .monthlyLastWeekday, !preset.suits(start, in: zone) {
                 throw ValidationError("monthly-last-weekday needs a start in the last 7 days of its month. Google offers \"last weekday\" only there.")
             }
             edit.recurrence = [preset.rule(starting: start, in: zone)]

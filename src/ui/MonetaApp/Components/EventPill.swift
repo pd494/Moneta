@@ -1,10 +1,11 @@
+import Moneta
 import SwiftUI
 
 struct EventPill: View {
     let title: String
     let tone: Tone
     var detail = ""
-    var declined = false
+    var answer = Event.Response.accepted
     var chip = false
     let size: CGSize
 
@@ -40,10 +41,10 @@ struct EventPill: View {
         .padding(.leading, narrow ? Self.narrowEdge : Grid.edge)
         .padding(.trailing, narrow ? Self.narrowTrail : Grid.trail)
         .frame(width: size.width, height: height, alignment: .leading)
-        .strikethrough(declined)
-        .background(tone.block, in: .rect(cornerRadius: Self.radius(height), style: .continuous))
+        .strikethrough(answer == .declined)
+        .background { tone.surface(RoundedRectangle(cornerRadius: Self.radius(height), style: .continuous), answer) }
         .clipped()
-        .opacity(declined ? 0.5 : 1)
+        .opacity(answer == .declined ? 0.5 : 1)
         .hotReload()
     }
 
@@ -139,6 +140,36 @@ struct Tone: Hashable {
     }
 
     static let barWidth: CGFloat = 2.25
+    static let outline: CGFloat = 1.25
+    private static let stripe: CGFloat = 8
+    @MainActor private static var striped: [Tone: UIImage] = [:]
+
+    @MainActor var stripes: UIImage {
+        if let made = Self.striped[self] { return made }
+        let side = Self.stripe
+        let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+            UIColor(faint.mix(with: .white, by: 0.82)).setFill()
+            context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            UIColor(block).setStroke()
+            for shift in [-side, 0, side] {
+                let line = UIBezierPath()
+                line.move(to: CGPoint(x: shift - side, y: 2 * side))
+                line.addLine(to: CGPoint(x: shift + 2 * side, y: -side))
+                line.lineWidth = side / 2.8
+                line.stroke()
+            }
+        }
+        Self.striped[self] = image
+        return image
+    }
+
+    @MainActor @ViewBuilder func surface(_ shape: RoundedRectangle, _ answer: Event.Response) -> some View {
+        switch answer {
+        case .needsAction: shape.fill(Color.canvas).overlay { shape.strokeBorder(faint, lineWidth: Self.outline) }
+        case .tentative: shape.fill(ImagePaint(image: Image(uiImage: stripes)))
+        case .accepted, .declined: shape.fill(block)
+        }
+    }
 
     var fill: Color { faint.mix(with: .white, by: 0.8) }
     var block: Color { faint.mix(with: .white, by: 0.64) }

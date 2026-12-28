@@ -5,6 +5,7 @@ struct EventActions: View {
     @Binding var form: EventForm
     let owned: Bool
     let new: Bool
+    let usual: Event.Visibility
     let tone: Tone
     let toggle: (EventEditor.Panel) -> Void
     let edit: (() -> Void) -> Void
@@ -92,10 +93,13 @@ struct EventActions: View {
         .sensoryFeedback(.selection, trigger: form.busy)
     }
 
+    private static func hides(_ visibility: Event.Visibility) -> Bool { visibility == .private || visibility == .confidential }
+
     private var privacy: some View {
-        let hidden = form.visibility == .private || form.visibility == .confidential
+        let hidden = Self.hides(form.visibility)
+        let other: Event.Visibility = hidden ? .public : .private
         return Button {
-            edit { withAnimation(.snappy(duration: 0.22)) { form.visibility = hidden ? .public : .private } }
+            edit { withAnimation(.snappy(duration: 0.22)) { form.visibility = Self.hides(usual) == hidden ? other : usual } }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: hidden ? "lock.fill" : "lock.open.fill")
@@ -109,39 +113,5 @@ struct EventActions: View {
         .sensoryFeedback(.selection, trigger: hidden)
         .accessibilityLabel("Visibility")
         .accessibilityValue(hidden ? "Private" : "Public")
-    }
-}
-
-struct InviteAnswer: View {
-    private static let choices: [(name: String, response: Event.Response)] = [("Yes", .accepted), ("No", .declined), ("Maybe", .tentative)]
-
-    let answer: Event.Response?
-    let pick: (Event.Response) -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text("Going?")
-                .font(.rowValue)
-                .foregroundStyle(Color.cardInk)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            ForEach(Self.choices, id: \.response) { choice in
-                let on = answer == choice.response
-                Button { pick(choice.response) } label: {
-                    Text(choice.name)
-                        .pill(on ? .white : Color.chipInk, fill: on ? Color.cardInk : Color.chipFill)
-                        .frame(minHeight: 44)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .padding(.horizontal, 18)
-        .padding(.top, 8)
-        .animation(.easeOut(duration: 0.18), value: answer)
-        .sensoryFeedback(.selection, trigger: answer)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Your answer")
-        .hotReload()
     }
 }
