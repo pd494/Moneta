@@ -29,6 +29,7 @@ export default defineConfig({
       wrangler: { configPath: "./wrangler.jsonc", environment: "dev" },
       miniflare: {
         bindings: {
+          PUBLIC_BASE: "https://moneta.test",
           APNS_TEAM_ID: "TEAM123456",
           APNS_KEY_ID: "KEY1234567",
           APNS_KEY: apnsKey.privatePem,

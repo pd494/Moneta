@@ -138,6 +138,7 @@ struct EventEditor: View {
         .task(id: guestSearch) { await guestTimes.load(guestSearch) }
         .onChange(of: reopened) { _, again in if again { reopen() } }
         .onChange(of: eventAlerts.tapped) { _, tapped in if tapped != nil { leave() } }
+        .onOpenURL { if WidgetLink($0) != nil { leave() } }
         .onChange(of: form.title) { _, title in if typed.offer?.hasDetails != true { eventStore.sketch?.title = title } }
         .onChange(of: firstDay) { old, new in form.follow(from: old, to: new, initial: initial) }
         .onChange(of: times.wrappedValue.allDay) { _, allDay in if opened.new { form.follow(allDay: allDay) } }

@@ -269,6 +269,8 @@ public struct Todo: Codable, Sendable, Identifiable {
 
     public static let inbox = "inbox"
 
+    public func dueDate(in zone: TimeZone) -> Date? { due?.date(in: zone) }
+
     public init(id: String = newID(), title: String, listId: String = Todo.inbox) {
         self.id = id
         self.title = title
