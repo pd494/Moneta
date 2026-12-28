@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import InjectionImpl
 import Pill
@@ -7,7 +8,16 @@ import UIKit
 private struct Config: Decodable {
     let host: String
     let token: String
+    /// The public half of the Mac's signing key.
+    let key: Data
     let build: String
+}
+
+/// What the Mac says. Only one of these is set.
+private struct Message: Decodable {
+    let patch: Patch?
+    let note: String?
+    let install: URL?
 }
 
 private struct Patch: Decodable {
@@ -25,7 +35,7 @@ public func start() {
     guard let url = Bundle.main.url(forResource: "reload", withExtension: "json"),
           let config = try? JSONDecoder().decode(Config.self, from: Data(contentsOf: url)) else { return }
     MainActor.assumeIsolated {
-        phone = Phone(config)
+        phone = try? Phone(config)
         phone?.restore()
         phone?.connect()
     }
@@ -33,6 +43,7 @@ public func start() {
 
 @MainActor private final class Phone {
     private let config: Config
+    private let key: Curve25519.Signing.PublicKey
     private let folder = URL.cachesDirectory.appending(path: "Reload")
     private var reloader = Reloader()
     private var socket: URLSessionWebSocketTask?
@@ -43,8 +54,9 @@ public func start() {
     /// Exists only while a saved patch is being tried, so one that crashes is not loaded twice.
     private var trying: URL { folder.appending(path: "trying") }
 
-    init(_ config: Config) {
+    init(_ config: Config) throws {
         self.config = config
+        key = try Curve25519.Signing.PublicKey(rawRepresentation: config.key)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { if self?.socket == nil { self?.connect() } }
@@ -66,7 +78,7 @@ public func start() {
             try? files.removeItem(at: saved)
             return
         }
-        guard let data = try? Data(contentsOf: saved), let (patch, code) = split(data) else { return }
+        guard let data = try? Data(contentsOf: saved), let (message, code) = open(data), let patch = message.patch, patch.build == config.build else { return }
         files.createFile(atPath: trying.path, contents: nil)
         if load(code, seq: patch.seq) == nil { seq = patch.seq }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [trying] in try? files.removeItem(at: trying) }
@@ -97,35 +109,33 @@ public func start() {
         }
     }
 
-    private func receive(_ message: URLSessionWebSocketTask.Message) {
-        switch message {
-        case .data(let data):
-            guard let (patch, code) = split(data), patch.build == config.build, patch.seq > seq, !blocked else { return }
-            guard patch.all || patch.seq == seq + 1 else {
-                // A step went missing. Connecting again brings everything since the build.
-                socket?.cancel(with: .goingAway, reason: nil)
-                return
-            }
-            let started = Date()
-            let failure = load(code, seq: patch.seq)
-            if failure == nil {
-                seq = patch.seq
-                if patch.all { try? data.write(to: saved, options: .atomic) }
-            } else {
-                blocked = true
-            }
-            let name = patch.files.count == 1 ? patch.files[0] : "\(patch.files.count) files"
-            show(failure == nil ? "Updated \(name)" : "\(name) needs a new build")
-            // Two frames later the new code is on the screen.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.034) { [self] in
-                report(["seq": patch.seq, "ms": Int(Date().timeIntervalSince(started) * 1000), "failure": (failure as Any?) ?? NSNull()])
-            }
-        case .string(let text):
-            guard let message = try? JSONDecoder().decode([String: String].self, from: Data(text.utf8)) else { return }
-            if let note = message["note"] { show(note) }
-            if let install = message["install"].flatMap(URL.init) { UIApplication.shared.open(install) }
-        @unknown default:
-            break
+    private func receive(_ received: URLSessionWebSocketTask.Message) {
+        guard case .data(let data) = received, let (message, code) = open(data) else { return }
+        if let note = message.note { show(note) }
+        if let install = message.install { UIApplication.shared.open(install) }
+        if let patch = message.patch { apply(patch, code, data) }
+    }
+
+    private func apply(_ patch: Patch, _ code: Data, _ data: Data) {
+        guard patch.build == config.build, patch.seq > seq, !blocked else { return }
+        guard patch.all || patch.seq == seq + 1 else {
+            // A step went missing. Connecting again brings everything since the build.
+            socket?.cancel(with: .goingAway, reason: nil)
+            return
+        }
+        let started = Date()
+        let failure = load(code, seq: patch.seq)
+        if failure == nil {
+            seq = patch.seq
+            if patch.all { try? data.write(to: saved, options: .atomic) }
+        } else {
+            blocked = true
+        }
+        let name = patch.files.count == 1 ? patch.files[0] : "\(patch.files.count) files"
+        show(failure == nil ? "Updated \(name)" : "\(name) needs a new build")
+        // Two frames later the new code is on the screen.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.034) { [self] in
+            report(["seq": patch.seq, "ms": Int(Date().timeIntervalSince(started) * 1000), "failure": (failure as Any?) ?? NSNull()])
         }
     }
 
@@ -150,8 +160,11 @@ public func start() {
         return nil
     }
 
-    private func split(_ data: Data) -> (Patch, Data)? {
-        guard let end = data.firstIndex(of: UInt8(ascii: "\n")), let patch = try? JSONDecoder().decode(Patch.self, from: data[..<end]) else { return nil }
-        return (patch, Data(data[(end + 1)...]))
+    /// Reads a message, and refuses any that this Mac didn't sign.
+    private func open(_ data: Data) -> (Message, Data)? {
+        let signature = data.prefix(64), content = data.dropFirst(64)
+        guard key.isValidSignature(signature, for: content), let end = content.firstIndex(of: UInt8(ascii: "\n")),
+              let message = try? JSONDecoder().decode(Message.self, from: content[..<end]) else { return nil }
+        return (message, Data(content[(end + 1)...]))
     }
 }

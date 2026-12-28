@@ -3,7 +3,10 @@ import { timingSafeEqual } from "node:crypto";
 
 interface Env {
   RELAY: DurableObjectNamespace<Relay>;
-  TOKEN: string;
+  /** Only the Mac has this one. It may send. */
+  MAC_TOKEN: string;
+  /** Built into the app. It may only listen. */
+  PHONE_TOKEN: string;
 }
 
 const CHUNK = 4 * 1024 * 1024;
@@ -13,15 +16,16 @@ export default {
     const { pathname } = new URL(request.url);
     // iOS downloads an install without headers, so the random build id in its path is the key.
     if (!pathname.startsWith("/install/")) {
+      const token = pathname === "/phone" ? env.PHONE_TOKEN : env.MAC_TOKEN;
       const given = new TextEncoder().encode(request.headers.get("Authorization") ?? "");
-      const wanted = new TextEncoder().encode(`Bearer ${env.TOKEN}`);
-      if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return new Response(null, { status: 404 });
+      const wanted = new TextEncoder().encode(`Bearer ${token}`);
+      if (!token || given.length !== wanted.length || !timingSafeEqual(given, wanted)) return new Response(null, { status: 404 });
     }
     return env.RELAY.getByName("moneta").fetch(request);
   },
 };
 
-/** Passes code from the Mac to the phone, and the phone's answers back. */
+/** Passes messages from the Mac to the phone, and the phone's answers back. The Mac signs its messages and the app checks them, so nobody can slip in code here. */
 export class Relay extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -51,7 +55,6 @@ export class Relay extends DurableObject<Env> {
         return new Response();
       case "POST /app":
         this.store("app", await request.arrayBuffer());
-        this.send("phone", JSON.stringify({ install: this.installURL(url, build!) }));
         return new Response();
       case `GET /install/${build}/manifest.plist`:
         return new Response(manifest(`${url.origin}/install/${build}/app.ipa`, url.searchParams.get("bundle") ?? ""), { headers: { "Content-Type": "text/xml" } });
@@ -77,8 +80,10 @@ export class Relay extends DurableObject<Env> {
   private accept(who: "mac" | "phone", seq = 0, build: string | null = null): Response {
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [who]);
-    if (who === "phone" && build === this.ctx.storage.kv.get("build") && seq < (this.ctx.storage.kv.get<number>("seq") ?? 0)) {
-      server.send(this.load("all"));
+    if (who === "phone" && build === this.ctx.storage.kv.get("build")) {
+      // It is installed, so the download can go.
+      this.ctx.storage.sql.exec("DELETE FROM chunk WHERE name = 'app'");
+      if (seq < (this.ctx.storage.kv.get<number>("seq") ?? 0)) server.send(this.load("all"));
     }
     this.announce();
     return new Response(null, { status: 101, webSocket: client });
@@ -98,11 +103,6 @@ export class Relay extends DurableObject<Env> {
         // It is closing, and gets what it missed when it connects again.
       }
     }
-  }
-
-  private installURL(url: URL, build: string): string {
-    const plist = `${url.origin}/install/${build}/manifest.plist?bundle=${url.searchParams.get("bundle")}`;
-    return `itms-services://?action=download-manifest&url=${encodeURIComponent(plist)}`;
   }
 
   private store(name: string, bytes: ArrayBuffer): void {
