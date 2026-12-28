@@ -26,6 +26,7 @@ struct CalendarScreen: View {
     @State private var selected = Calendar.current.startOfDay(for: .now)
     @State private var shown = Date.now
     @State private var signOutFailed = false
+    @State private var losingChanges = false
     @State private var signingOut = false
     @State private var searching = false
     @State private var managingCalendars = false
@@ -219,12 +220,22 @@ struct CalendarScreen: View {
             .alert("Sign out of Moneta?", isPresented: $signingOut) {
                 Button("Sign out", role: .destructive) {
                     Task {
-                        await eventStore.sendHeldWrites()
-                        signOutFailed = (try? await moneta.backend.signOut()) == nil
+                        await eventStore.finishSending()
+                        if eventStore.hasUnsent { losingChanges = true } else { await signOut() }
                     }
                 }
                 Button("Cancel", role: .cancel) {}
             }
+            .alert("Some changes haven't been sent", isPresented: $losingChanges) {
+                Button("Sign out anyway", role: .destructive) { Task { await signOut() } }
+                Button("Stay", role: .cancel) {}
+            } message: {
+                Text("Google can't be reached. Signing out now loses them.")
+            }
+    }
+
+    private func signOut() async {
+        signOutFailed = (try? await moneta.backend.signOut()) == nil
     }
 
     private var bar: some View {

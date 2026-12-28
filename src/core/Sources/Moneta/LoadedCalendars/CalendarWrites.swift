@@ -46,6 +46,8 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
 
     public var changes: [LoadedCalendars.Change] { entries.keys.sorted().compactMap { entries[$0]?.write.change } }
 
+    public var hasUnsent: Bool { entries.values.contains { !$0.sent } }
+
     public var sent: Set<Int> { Set(entries.filter(\.value.sent).keys) }
 
     @discardableResult public func add(_ write: EventWrite, heldFor delay: Duration? = nil) -> Int {
@@ -74,11 +76,6 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
     public func releaseHeld() {
         for id in entries.keys { entries[id]?.held = false }
         resume()
-    }
-
-    public func flush() async {
-        releaseHeld()
-        while let call = entries.values.lazy.compactMap(\.call).first { await call.value }
     }
 
     public func withdraw(_ id: Int) -> Bool {
