@@ -1,11 +1,7 @@
 import Moneta
 import SwiftUI
 
-private func hourText(_ hours: Double) -> String {
-    let minutes = Int((hours * 60).rounded())
-    if minutes < 60 { return "\(minutes) min" }
-    return minutes % 60 == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(minutes % 60) min"
-}
+private func hourText(_ hours: Double) -> String { Todo.length(Int((hours * 60).rounded())) }
 
 struct YourWeek: View {
     @State private var shown: Int?
@@ -104,7 +100,7 @@ private struct WeekSummary: View {
                     WeekColors(parts: parts(of: insights.slices))
                     if insights.meetingHours > 0 { MeetingDays(days: days, hours: insights.meetingHoursByDay) }
                     if insights.meetingHours + insights.focusHours > 0 { figures(insights) }
-                    if !insights.people.isEmpty { people(insights.people) }
+                    if !insights.people.isEmpty { WeekPeople(people: insights.people) }
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 8)
@@ -172,22 +168,21 @@ private struct WeekSummary: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
+}
 
-    private func people(_ people: [(email: String, hours: Double)]) -> some View {
+private struct WeekPeople: View {
+    let people: [(email: String, hours: Double)]
+
+    var body: some View {
+        let known = GuestSearch.known()
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle("People")
             ForEach(people, id: \.email) { person in
-                let guest = guest(person.email)
+                let guest = known.first { $0.email == person.email } ?? EventForm.Guest(email: person.email, name: person.email)
                 HoursRow(name: contactBook.name(of: guest), hours: person.hours) { Face(guest: guest, size: 28) }
             }
         }
-    }
-
-    private func guest(_ email: String) -> EventForm.Guest {
-        let name = eventStore.loaded.events.lazy.compactMap { event in
-            event.attendees?.first { $0.email.lowercased() == email }?.displayName
-        }.first
-        return EventForm.Guest(email: email, name: name ?? email)
+        .hotReload()
     }
 }
 

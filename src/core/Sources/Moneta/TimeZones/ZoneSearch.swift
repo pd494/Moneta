@@ -69,7 +69,7 @@ public struct ZoneSearch: Sendable {
     }
 
     private static func folded(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).replacing("-", with: " ").replacing("\u{2019}", with: "'")
+        SearchQuery.fold(text).replacing("-", with: " ").replacing("\u{2019}", with: "'")
     }
 }
 

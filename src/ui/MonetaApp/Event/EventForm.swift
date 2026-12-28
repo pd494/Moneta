@@ -204,17 +204,23 @@ struct EventForm: Equatable {
         notes = event.notes
         guests = (event.attendees ?? []).map { Guest(email: $0.email, name: $0.displayName ?? $0.email) }
         meet = event.videoLink != nil
-        savedReminders = event.reminders?.useDefault == false ? event.reminders?.overrides ?? [] : defaults
+        savedReminders = event.reminders?.useDefault == false ? event.reminders?.overrides ?? [] : event.start.isDay ? [] : defaults
         reminders = Self.minutes(savedReminders)
         busy = event.transparency != .free
         visibility = event.visibility ?? .default
         color = event.colorId
     }
 
+    mutating func follow(allDay: Bool) {
+        busy = !allDay
+        let usual = Self.minutes(savedReminders)
+        if reminders == (allDay ? usual : []) { reminders = allDay ? [] : usual }
+    }
+
     func zone(of times: EventStore.Sketch) -> TimeZone { times.allDay ? .current : zone }
 
-    func copying(_ event: Event, rules: [String], start: Date) -> EventForm {
-        var copy = EventForm(event, rules: rules, start: start, defaults: savedReminders)
+    func copying(_ event: Event, start: Date) -> EventForm {
+        var copy = EventForm(event, rules: [], start: start, defaults: savedReminders)
         copy.calendar = calendar
         copy.guests = []
         copy.savedReminders = savedReminders
@@ -322,6 +328,15 @@ struct EventForm: Equatable {
         let minutes = Int(end.timeIntervalSince(start) / 60)
         if minutes < 60 { return "\(minutes) min" }
         return minutes % 60 == 0 ? "\(minutes / 60) hr" : "\(minutes / 60) hr \(minutes % 60) min"
+    }
+
+    static func relativeDay(_ date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "Today" }
+        if calendar.isDateInTomorrow(date) { return "Tomorrow" }
+        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        return calendar.isDate(date, equalTo: .now, toGranularity: .year) ? day(date)
+            : date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
     }
 
     static func day(_ date: Date, in zone: TimeZone = .current) -> String {

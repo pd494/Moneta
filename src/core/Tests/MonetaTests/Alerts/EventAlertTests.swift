@@ -49,6 +49,10 @@ private func soonest(_ events: [Event], limit: Int = 60, after now: Date = monda
     #expect(soonest(quiet).isEmpty)
 }
 
+@Test func anAllDayEventIgnoresTheCalendarsPopups() throws {
+    #expect(soonest([try allDay()]).isEmpty)
+}
+
 @Test func anAllDayEventCountsBackFromMidnight() throws {
     let alerts = soonest([try allDay(popups(0, 900, 2880))], after: at("2027-01-03 08:00", newYork))
     #expect(alerts.map(\.fires) == [at("2027-01-04 00:00", newYork), at("2027-01-05 09:00", newYork), at("2027-01-06 00:00", newYork)])

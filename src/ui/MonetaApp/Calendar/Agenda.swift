@@ -16,6 +16,7 @@ struct Agenda: View {
         var range: ClosedRange<Int>
         var days: [Date] = []
         var events: [Date: [CalendarEvent]] = [:]
+        var monthStarts: Set<Date> = []
     }
 
     let selected: Date
@@ -30,7 +31,7 @@ struct Agenda: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { go(to: selected) }
-        .onChange(of: eventStore.drawn.version) { if let plan { widen(plan.range) } }
+        .onChange(of: ObjectIdentifier(eventStore.drawn.occurrences)) { if let plan { widen(plan.range) } }
         .onChange(of: top) { _, day in report(day) }
         .onChange(of: shown) { _, day in if day != reported { go(to: day) } }
         .offers(AgendaLook.design)
@@ -42,7 +43,7 @@ struct Agenda: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if plan.range.lowerBound > -Self.furthest { more("Show earlier") { widen(plan.range.lowerBound - Self.step...plan.range.upperBound) } }
                 ForEach(plan.days, id: \.self) { day in
-                    AgendaDay(day: day, planned: plan.events[day] ?? [], opensMonth: opensMonth(day, in: plan.days))
+                    AgendaDay(day: day, events: plan.events[day] ?? [], opensMonth: plan.monthStarts.contains(day))
                 }
                 if plan.range.upperBound < Self.furthest { more("Show later") { widen(plan.range.lowerBound...plan.range.upperBound + Self.step) } }
             }
@@ -61,17 +62,13 @@ struct Agenda: View {
             .buttonStyle(PressStyle())
     }
 
-    private func opensMonth(_ day: Date, in days: [Date]) -> Bool {
-        guard let index = days.firstIndex(of: day), index > 0 else { return false }
-        return !Calendar.current.isDate(days[index - 1], equalTo: day, toGranularity: .month)
-    }
-
     private func go(to moment: Date) {
         let calendar = Calendar.current
         let day = calendar.startOfDay(for: moment)
         let offset = calendar.dateComponents([.day], from: calendar.startOfDay(for: .now), to: day).day!
         let range = plan?.range ?? -Self.step...Self.step
-        widen(min(range.lowerBound, offset - 7)...max(range.upperBound, offset + Self.step))
+        let wanted = min(range.lowerBound, offset - 7)...max(range.upperBound, offset + Self.step)
+        if wanted != plan?.range { widen(wanted) }
         withAnimation(top == nil ? nil : .smooth(duration: 0.3)) { top = plan?.days.first { $0 >= day } }
     }
 
@@ -81,8 +78,9 @@ struct Agenda: View {
         var next = Plan(range: range)
         for offset in range {
             let day = calendar.date(byAdding: .day, value: offset, to: today)!
-            let events = eventStore.events(on: day)
+            let events = eventStore.events(on: day).inDayOrder
             guard offset == 0 || !events.isEmpty else { continue }
+            if let last = next.days.last, !calendar.isDate(last, equalTo: day, toGranularity: .month) { next.monthStarts.insert(day) }
             next.days.append(day)
             next.events[day] = events
         }
@@ -103,7 +101,7 @@ private struct AgendaDay: View {
     private static let mark: CGFloat = 32
 
     let day: Date
-    let planned: [CalendarEvent]
+    let events: [CalendarEvent]
     let opensMonth: Bool
 
     var body: some View {
@@ -123,8 +121,7 @@ private struct AgendaDay: View {
     }
 
     private var agenda: some View {
-        let events = planned.sorted { ($0.inAllDayRow ? 0 : 1, $0.start, $0.title, $0.id) < ($1.inAllDayRow ? 0 : 1, $1.start, $1.title, $1.id) }
-        return TimelineView(.everyMinute) { clock in
+        TimelineView(.everyMinute) { clock in
             let today = Calendar.current.isDate(day, inSameDayAs: clock.date)
             let next = today ? events.first { !$0.inAllDayRow && $0.start > clock.date } : nil
             switch AgendaLook.current {
@@ -264,11 +261,11 @@ private struct AgendaDetail: View {
     let time: String?
 
     var body: some View {
-        let place = eventStore.event(event)?.location.flatMap { $0.isEmpty || $0.hasPrefix("http") ? nil : EventForm.Place($0).name }
-        let parts = [time, place].compactMap(\.self)
-        if !parts.isEmpty {
-            Text(parts.joined(separator: " \u{00B7} ")).font(.allo(12.5, weight: 500, digits: true)).lineLimit(1).hotReload()
+        let parts = [time, eventStore.event(event)?.placeName].compactMap(\.self)
+        Group {
+            if !parts.isEmpty { Text(parts.joined(separator: " \u{00B7} ")).font(.allo(12.5, weight: 500, digits: true)).lineLimit(1) }
         }
+        .hotReload()
     }
 }
 
