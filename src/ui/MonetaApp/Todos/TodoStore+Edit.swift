@@ -60,6 +60,7 @@ extension TodoStore {
 
     func change(_ old: Todo, to new: Todo, steps: [TodoForm.Step]) {
         let before = todos, current = self.steps(of: old)
+        let touched = Set([old.id] + current.map(\.id) + steps.map(\.id))
         let kept = Set(steps.map(\.id)), known = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0.title) })
         let removed = current.map(\.id).filter { !kept.contains($0) }
         let renamed = steps.filter { known[$0.id] != nil && known[$0.id] != $0.title }
@@ -84,7 +85,7 @@ extension TodoStore {
             for step in added { try await moneta.todos.add(step) }
         } saved: { _ in
         } undo: { [self] in
-            todos = before
+            restore(touched, from: before)
         }
     }
 
@@ -95,8 +96,13 @@ extension TodoStore {
             try await moneta.todos.delete(todo.id)
         } saved: { _ in
         } undo: { [self] in
-            todos = before
+            restore(family, from: before)
         }
+    }
+
+    func restore(_ ids: Set<String>, from before: [Todo]) {
+        todos.removeAll { ids.contains($0.id) }
+        for (index, todo) in before.enumerated() where ids.contains(todo.id) { todos.insert(todo, at: min(index, todos.count)) }
     }
 
     func family(of todo: Todo) -> Set<String> {

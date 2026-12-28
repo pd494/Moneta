@@ -37,37 +37,19 @@ struct CalendarScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        dialogs
-            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
-            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
+        screen
+            .overlay { cards }
+            .animation(.easeOut(duration: 0.18), value: searching)
+            .modifier(Haptics())
             .modifier(AlertedEvents())
             .scopeQuestion()
             .guestQuestion()
             .overlay(alignment: .bottom) { toast }
-            .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
             .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
             .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.deleted)
             .background(Color.canvas)
             .environment(\.colorScheme, .light)
             .hotReload()
-    }
-
-    private var dialogs: some View {
-        screen
-            .overlay { cards }
-            .animation(.easeOut(duration: 0.18), value: searching)
-            .sheet(isPresented: $managingCalendars) { CalendarsSheet() }
-            .sheet(isPresented: $reviewingWeek) { YourWeek(day: mode.pages ? selected : shown) }
-            .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
-            .alert("Sign out of Moneta?", isPresented: $signingOut) {
-                Button("Sign out", role: .destructive) {
-                    Task {
-                        await eventStore.sendHeldWrites()
-                        signOutFailed = (try? await moneta.backend.signOut()) == nil
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
-            }
     }
 
     private var screen: some View {
@@ -304,6 +286,18 @@ struct CalendarScreen: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 1)
+        .sheet(isPresented: $managingCalendars) { CalendarsSheet() }
+        .sheet(isPresented: $reviewingWeek) { YourWeek(day: mode.pages ? selected : shown) }
+        .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
+        .alert("Sign out of Moneta?", isPresented: $signingOut) {
+            Button("Sign out", role: .destructive) {
+                Task {
+                    await eventStore.sendHeldWrites()
+                    signOutFailed = (try? await moneta.backend.signOut()) == nil
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
     private func monthTitle(_ date: Date, _ month: Date.FormatStyle.Symbol.Month) -> some View {
@@ -326,5 +320,16 @@ private struct Away: ViewModifier {
         content
             .opacity(hidden ? 0 : 1)
             .animation(hidden ? .linear(duration: 0.01).delay(0.5) : nil, value: hidden)
+    }
+}
+
+private struct Haptics: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
+            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in
+                old == nil && new != nil && eventStore.opened?.new == false
+            }
+            .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
     }
 }
