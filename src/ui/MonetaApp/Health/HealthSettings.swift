@@ -6,9 +6,11 @@ struct HealthSettings: View {
     var body: some View {
         Group {
             SettingCard(footer: "Read from Apple Health. It stays on this iPhone, and only you see it.") {
-                row(.workouts, "Workouts", note: "Runs, rides, the gym and more")
-                Hairline(inset: 16)
-                row(.sleep, "Sleep", note: "When you slept and for how long")
+                VStack(alignment: .leading, spacing: 0) {
+                    row(.workouts, "Workouts", note: "Runs, rides, the gym and more")
+                    Hairline(inset: 16)
+                    row(.sleep, "Sleep", note: "When you slept and for how long")
+                }
             }
             if healthStore.checked, !healthStore.shown.isEmpty, healthStore.entries.isEmpty {
                 SettingCard(footer: "If you expected something, check in the Health app that Moneta can read it: tap your picture, then Apps.") {
