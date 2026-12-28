@@ -36,8 +36,10 @@ final class PanDelegate: NSObject, UIGestureRecognizerDelegate {
     func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
         let speed = pan.velocity(in: nil)
-        return begins(pan.location(in: nil)) && (axis == .horizontal ? abs(speed.x) > 1.5 * abs(speed.y) : abs(speed.y) > abs(speed.x))
+        return begins(pan.location(in: nil)) && (axis == .horizontal ? Self.isSideways(speed) : abs(speed.y) > abs(speed.x))
     }
+
+    static func isSideways(_ speed: CGPoint) -> Bool { abs(speed.x) > 1.5 * abs(speed.y) }
 
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { axis == .vertical }
 }

@@ -11,8 +11,6 @@ struct TodoList: View {
     private static let splitHeader: CGFloat = 32
     private static let title: CGFloat = 24
     private static let splitTitle: CGFloat = 17
-    private static let flick: CGFloat = 0.2
-    private static let flickSpeed: CGFloat = 400
     private static let edge: CGFloat = 40
     private static let pause: CGFloat = 14
     private static let nudge: CGFloat = 12
@@ -21,8 +19,6 @@ struct TodoList: View {
     let panes: Panes
     let top: CGFloat
     @Binding var mode: CalendarMode
-    @State private var previousMode: CalendarMode?
-    @State private var width: CGFloat = 1
     @State private var position = ScrollPosition(edge: .top)
     @State private var pace: CGFloat = 0
     @State private var keyboard = CGFloat.infinity
@@ -42,7 +38,6 @@ struct TodoList: View {
         .animation(.fade, value: panes.adding)
         .offers(Self.adding, when: panes.shows(.todos))
         .offers(IssueLook.design, when: panes.shows(.todos) && waiting != nil)
-        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
         .modifier(CarryHaptics())
         .onChange(of: todoStore.category.id) { position = ScrollPosition(edge: .top) }
         .task(id: pace) { await scrollAlong() }
@@ -65,7 +60,7 @@ struct TodoList: View {
                     empty
                 }
             }
-            .gesture(Pan(axis: .horizontal, begins: { !panes.isSplit && panes.tab == .todos && todoStore.carried == nil && todoStore.sliding == nil && !issueStore.strip.contains($0) }) { swipe($0, moved: $1, speed: $2) })
+            .modifier(PaneSwipe(panes: panes, from: .todos, mode: $mode) { todoStore.sliding == nil && !issueStore.strip.contains($0) })
     }
 
     private func rows(_ entries: [TodoStore.Entry]) -> some View {
@@ -176,31 +171,6 @@ struct TodoList: View {
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel("New to-do")
-    }
-
-    private func swipe(_ state: UIGestureRecognizer.State, moved: CGFloat, speed: CGFloat) {
-        switch state {
-        case .began:
-            panes.begin()
-            previousMode = previousMode ?? mode
-            mode = .month
-        case .changed:
-            withTransaction(\.tracksVelocity, true) { panes.page = min(max(1 - moved / width, 0), 1) }
-        case .ended:
-            let flicked = panes.page == 1 && speed < -Self.flickSpeed
-            land(on: flicked || panes.page - speed / width * Self.flick < 0.5 ? .calendar : .todos)
-        default:
-            land(on: .todos)
-        }
-    }
-
-    private func land(on tab: Panes.Tab) {
-        if tab == .calendar { previousMode = nil }
-        withAnimation(reduceMotion ? .fade : .settle) { panes.page = tab.rawValue } completion: {
-            guard panes.page == 1, let previousMode else { return }
-            mode = previousMode
-            self.previousMode = nil
-        }
     }
 
     private func open(_ todo: Todo) {
