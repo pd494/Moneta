@@ -9,17 +9,20 @@ struct SettingsList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             section("Accounts") {
-                ForEach(accountStore.google) { account in
+                ForEach(accountStore.calendarAccounts) { account in
                     SettingRow(title: contactBook.names[account.email] ?? account.email, detail: detail(account), urgent: account.status == .needsReauth) {
                         show(.account(account))
                     } leading: {
                         Face(guest: account.guest, size: 36)
                     }
                 }
-                ActionRow(symbol: "plus", title: accountStore.linking == .google ? "Adding account…" : "Add Google account", busy: accountStore.linking != nil) {
-                    Task { await accountStore.link(.google, with: browser) }
+                ForEach(AccountKind.withCalendars, id: \.self) { kind in
+                    ActionRow(symbol: "plus", title: accountStore.linking == kind ? "Adding account…" : "Add \(kind.name) account", busy: accountStore.linking != nil) {
+                        Task { await accountStore.link(kind, with: browser) }
+                    }
                 }
             }
+            section("Connections") { Connections(show: show) }
             if spread {
                 ForEach(SettingSection.allCases) { group in section(group.title) { SettingRows(section: group, show: show) } }
                 section("Calendars") { calendars }

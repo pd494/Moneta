@@ -32,6 +32,7 @@ struct ContentView: View {
                 contactBook.clear()
                 accountStore.clear()
                 widgetFeed.clear()
+                issueStore.clear()
                 popups.dismiss()
                 UserDefaults.standard.removeObject(forKey: SearchScreen.recentKey)
             }
