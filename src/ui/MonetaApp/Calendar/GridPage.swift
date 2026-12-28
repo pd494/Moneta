@@ -57,7 +57,7 @@ struct GridPage: View {
             }
             ForEach(all.filter { !$0.folded }, id: \.event) { slot in
                 let height = max((slot.bottom - slot.top) * scaled - 2 * Self.gap, Self.shortest)
-                EventPill(title: slot.event.label, tone: slot.event.tone, detail: slot.event.detail ?? slot.event.duration, answer: slot.event.answer,
+                EventPill(title: slot.event.label, tone: slot.event.tone, detail: slot.event.detail ?? slot.event.duration, answer: slot.event.answer, todo: slot.event.todo,
                           size: CGSize(width: max(0, proxy.size.width * slot.width - 2), height: height))
                     .fadesWhenOver(slot.event)
                     .background {

@@ -43,7 +43,7 @@ struct AllDayRow: View {
         let top = CGFloat(lanes) * (height + gap)
         ZStack(alignment: .topLeading) {
             ForEach(bars.filter { (!collapsed || $0.lane < Self.collapsedLanes) && $0.event != eventStore.lifted }, id: \.event) { bar in
-                EventPill(title: bar.event.label, tone: bar.event.tone, answer: bar.event.answer, chip: true,
+                EventPill(title: bar.event.label, tone: bar.event.tone, answer: bar.event.answer, chip: true, todo: bar.event.todo,
                           size: CGSize(width: width * CGFloat(bar.last - bar.first + 1) - 2 * gap, height: height))
                     .fadesWhenOver(bar.event)
                     .offset(x: width * CGFloat(bar.first) + gap, y: CGFloat(bar.lane) * (height + gap))

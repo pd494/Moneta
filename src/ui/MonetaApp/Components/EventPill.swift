@@ -8,6 +8,7 @@ struct EventPill: View {
     var detail = ""
     var answer = Event.Response.accepted
     var chip = false
+    var todo: Todo?
     let size: CGSize
 
     var body: some View {
@@ -16,9 +17,18 @@ struct EventPill: View {
         let (points, top, lines) = Self.text(size, chip: chip)
         let weight: CGFloat = narrow ? 700 : 600
         let font = Font.allo(points, weight: weight)
+        let done = todo.map(todoStore.isDone) == true
         let room = max(0, size.width - Self.narrowEdge - Self.narrowBar - Self.narrowTrail)
         HStack(spacing: 0) {
             tone.bar(height, slot: narrow ? Self.narrowBar : Grid.bar)
+            if let todo, !narrow {
+                Checkbox(done: done, tone: tone) { todoStore.toggle(todo) }
+                    .scaleEffect(min(1, (height - 3) / Grid.mark))
+                    .frame(height: points * 1.25)
+                    .padding(.top, chip ? 0 : top)
+                    .frame(maxHeight: .infinity, alignment: chip ? .leading : .topLeading)
+                    .padding(.trailing, Self.boxGap)
+            }
             Group {
                 if (chip || height < 24) && detail.isEmpty {
                     Text(title).font(font).lineLimit(1)
@@ -42,15 +52,16 @@ struct EventPill: View {
         .padding(.leading, narrow ? Self.narrowEdge : Grid.edge)
         .padding(.trailing, narrow ? Self.narrowTrail : Grid.trail)
         .frame(width: size.width, height: height, alignment: .leading)
-        .strikethrough(answer == .declined)
+        .strikethrough(answer == .declined || done)
         .background { tone.surface(RoundedRectangle(cornerRadius: Self.radius(height), style: .continuous), answer) }
         .clipped()
-        .opacity(answer == .declined ? 0.5 : 1)
+        .opacity(answer == .declined || done ? 0.5 : 1)
+        .animation(.change, value: done)
         .hotReload()
     }
 
     private func wide(font: Font, uiFont: UIFont, lines: Int) -> some View {
-        let line = size.width - Grid.edge - Grid.bar - Grid.trail
+        let line = size.width - Grid.edge - Grid.bar - Grid.trail - (todo == nil ? 0 : Grid.mark + Self.boxGap)
         let beside = Self.rows(title, in: line - Self.length(detail), font: uiFont)
         let length = beside.count <= max(1, lines) && beside.allSatisfy { !$0.overflows } ? detail : ""
         let rows = length == detail ? beside : Self.rows(title, in: line, font: uiFont)
@@ -60,6 +71,7 @@ struct EventPill: View {
         }
     }
 
+    private static let boxGap: CGFloat = 6
     private static let narrowEdge: CGFloat = 2.5
     static let narrowBar: CGFloat = 3.75
     static let narrowTrail: CGFloat = 2

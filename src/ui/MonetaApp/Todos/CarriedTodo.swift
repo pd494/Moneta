@@ -63,7 +63,7 @@ struct CarriedTodo: View {
         let start = carried.start ?? .now
         id = carried.id
         self.finger = finger
-        event = CalendarEvent(id: carried.todo.id, title: carried.todo.title, start: start, end: eventStore.sketch?.end ?? start, tone: eventStore.homeTone)
+        event = CalendarEvent(id: carried.todo.id, title: carried.todo.title, start: start, end: eventStore.sketch?.end ?? start, tone: eventStore.homeTone, todoID: carried.todo.id)
         detail = carried.start.map { EventForm.clock($0) } ?? ""
         target = carried.slot
         clip = carried.clip
@@ -91,7 +91,7 @@ struct CarriedTodo: View {
             scale = 1
         } else {
             let size = CarriedTodo.size
-            event = CalendarEvent(id: dropped.todo.id, title: dropped.todo.title, start: .now, end: .now, tone: eventStore.homeTone)
+            event = CalendarEvent(id: dropped.todo.id, title: dropped.todo.title, start: .now, end: .now, tone: eventStore.homeTone, todoID: dropped.todo.id)
             detail = ""
             target = CGRect(x: dropped.frame.midX - size.width / 2, y: dropped.frame.midY - size.height / 2, width: size.width, height: size.height)
             clip = nil
@@ -180,7 +180,7 @@ private struct TodoBlock: View, Animatable {
         if moving.monthly {
             MonthPillFace(event: moving.event, size: target.size, compact: moving.compact).frame(width: target.width, height: target.height)
         } else {
-            EventPill(title: moving.event.label, tone: moving.event.tone, detail: moving.detail, size: target.size)
+            EventPill(title: moving.event.label, tone: moving.event.tone, detail: moving.detail, todo: moving.event.todo, size: target.size)
         }
     }
 
