@@ -1,41 +1,56 @@
 import Foundation
 
 public struct SearchQuery: Equatable, Sendable {
+    struct Word: Equatable, Sendable {
+        let text: String
+        var misspelled: Set<String> = []
+        var similar: Set<String> = []
+
+        func range(in text: Substring) -> Range<String.Index>? {
+            let whole = misspelled.union(similar).compactMap { Self.wholeWord($0, in: text) }
+            return (whole + [text.range(of: self.text, options: folding)].compactMap(\.self))
+                .min { ($0.lowerBound, $1.upperBound) < ($1.lowerBound, $0.upperBound) }
+        }
+
+        private static func wholeWord(_ word: String, in text: Substring) -> Range<String.Index>? {
+            var rest = text
+            while let range = rest.range(of: word, options: folding) {
+                let isWhole = text[..<range.lowerBound].last?.isLetter != true && text[range.upperBound...].first?.isLetter != true
+                if isWhole { return range }
+                rest = text[range.upperBound...]
+            }
+            return nil
+        }
+    }
+
     private static let folding: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
     private static let lead = 4
+    private static let fillers: Set = ["a", "an", "and", "at", "about", "by", "for", "from", "in", "my", "of", "on", "or", "the", "to", "with"]
 
     public let text: String
-    let words: [String]
-    private let bytes: [[UInt8]]
+    var words: [Word]
 
     public init(_ text: String) {
         self.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        words = Self.fold(self.text).split(whereSeparator: \.isWhitespace).map(String.init)
-        bytes = words.map { Array($0.utf8) }
+        words = Self.fold(self.text).split(whereSeparator: \.isWhitespace).map { Word(text: String($0)) }
     }
 
     public var isEmpty: Bool { words.isEmpty }
 
+    var withoutFillers: SearchQuery {
+        var query = self
+        query.words.removeAll { Self.fillers.contains($0.text) }
+        return query
+    }
+
     static func fold(_ text: String) -> String { text.folding(options: folding, locale: nil) }
 
-    func isFound(in folded: [UInt8]) -> Bool {
-        bytes.allSatisfy { Self.contains(folded, $0) }
-    }
-
-    private static func contains(_ text: [UInt8], _ word: [UInt8]) -> Bool {
-        guard text.count >= word.count else { return false }
-        return (0...text.count - word.count).contains { start in
-            text[start] == word[0] && word.indices.allSatisfy { text[start + $0] == word[$0] }
-        }
-    }
-
-    func starts(_ folded: String) -> Bool { folded.hasPrefix(words.joined(separator: " ")) }
+    func starts(_ folded: String) -> Bool { folded.hasPrefix(words.map(\.text).joined(separator: " ")) }
 
     public func pieces(of text: String) -> [(text: String, matched: Bool)] {
         var pieces: [(text: String, matched: Bool)] = []
         var start = text.startIndex
-        while let next = words.compactMap({ text.range(of: $0, options: Self.folding, range: start..<text.endIndex) })
-            .min(by: { ($0.lowerBound, $1.upperBound) < ($1.lowerBound, $0.upperBound) }), !next.isEmpty {
+        while let next = first(of: words, in: text[start...]), !next.isEmpty {
             if start < next.lowerBound { pieces.append((String(text[start..<next.lowerBound]), false)) }
             pieces.append((String(text[next]), true))
             start = next.upperBound
@@ -44,13 +59,18 @@ public struct SearchQuery: Equatable, Sendable {
         return pieces
     }
 
-    func excerpt(of text: String) -> String? {
+    func excerpt(of text: String, missingFrom title: String) -> String? {
+        let missing = words.filter { $0.range(in: title[...]) == nil }
         for line in text.split(whereSeparator: \.isNewline) {
-            guard let match = words.compactMap({ line.range(of: $0, options: Self.folding)?.lowerBound }).min() else { continue }
+            guard let match = first(of: missing, in: line)?.lowerBound else { continue }
             let before = line[..<match].split(separator: " ", omittingEmptySubsequences: false)
             guard before.count > Self.lead else { return String(line) }
             return "\u{2026}" + before.suffix(Self.lead).joined(separator: " ") + line[match...]
         }
         return nil
+    }
+
+    private func first(of words: [Word], in text: Substring) -> Range<String.Index>? {
+        words.compactMap { $0.range(in: text) }.min { ($0.lowerBound, $1.upperBound) < ($1.lowerBound, $0.upperBound) }
     }
 }

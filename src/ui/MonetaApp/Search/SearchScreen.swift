@@ -48,7 +48,7 @@ struct SearchScreen: View {
         .background(Color.canvas)
         .accessibilityAddTraits(eventStore.opened == nil ? .isModal : [])
         .task { typing = true }
-        .task(id: Source(drawn: ObjectIdentifier(eventStore.drawn.occurrences), todos: todoStore.todos.count)) {
+        .task(id: Source(drawn: ObjectIdentifier(eventStore.drawn.occurrences), todos: todoStore.revision)) {
             let shown = Set(eventStore.loaded.calendars.filter(eventStore.isShown).map(\.id))
             let built = await Self.index(eventStore.loaded, shown, todoStore.todos, eventStore.drawn.zone)
             if !Task.isCancelled { index = built }
@@ -143,22 +143,33 @@ struct SearchScreen: View {
     }
 
     @ViewBuilder private func found(_ results: SearchResults) -> some View {
-        days(results.upcoming, results.query)
-        if !results.todos.isEmpty {
+        let exact = results.exact, similar = results.similar
+        days(exact.upcoming, results.query)
+        if !exact.todos.isEmpty {
             heading("To-dos")
-            ForEach(results.todos) { todo in
-                let done = todoStore.isDone(todo)
-                SearchRow(title: todo.title, detail: todoStore.category(of: todo).name, struck: done, query: results.query) {
-                    Image(systemName: done ? "checkmark.square" : "square").font(.symbol(14, weight: .semibold)).foregroundStyle(Color.soft)
-                } action: {
-                    remember()
-                    showTodos()
-                }
-            }
+            todos(exact.todos, results.query)
         }
-        if !results.earlier.isEmpty {
+        if !exact.earlier.isEmpty {
             heading("Earlier")
-            days(results.earlier, results.query)
+            days(exact.earlier, results.query)
+        }
+        if !similar.isEmpty {
+            heading("Similar")
+            todos(similar.todos, results.query)
+            days(similar.upcoming, results.query)
+            days(similar.earlier, results.query)
+        }
+    }
+
+    private func todos(_ todos: [Todo], _ query: SearchQuery) -> some View {
+        ForEach(todos) { todo in
+            let done = todoStore.isDone(todo)
+            SearchRow(title: todo.title, detail: todoStore.category(of: todo).name, struck: done, query: query) {
+                Image(systemName: done ? "checkmark.square" : "square").font(.symbol(14, weight: .semibold)).foregroundStyle(Color.soft)
+            } action: {
+                remember()
+                showTodos()
+            }
         }
     }
 

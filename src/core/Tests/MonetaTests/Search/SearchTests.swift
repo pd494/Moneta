@@ -9,8 +9,18 @@ private func item(_ id: String, _ title: String, _ start: String, _ end: String,
     try decode(Event.self, #"{"id":"\#(id)","summary":"\#(title)","start":\#(timed(start)),"end":\#(timed(end))\#(more.isEmpty ? "" : "," + more)}"#)
 }
 
-private func search(_ text: String, _ events: [Event], todos: [Todo] = []) throws -> SearchResults {
-    try #require(SearchIndex(events: events, todos: todos, zone: newYork, now: now).results(for: SearchQuery(text)))
+private let plain = Meanings { _ in true } near: { _ in [] }
+
+private func results(_ text: String, _ events: [Event], todos: [Todo] = [], meanings: Meanings = plain) throws -> SearchResults {
+    try #require(SearchIndex(events: events, todos: todos, zone: newYork, now: now, meanings: meanings).results(for: SearchQuery(text)))
+}
+
+private func search(_ text: String, _ events: [Event], todos: [Todo] = []) throws -> SearchResults.Matches {
+    try results(text, events, todos: todos).exact
+}
+
+private func day(_ id: String, _ title: String, _ date: String, _ more: String = "") throws -> Event {
+    try item(id, title, "\(date) 09:00", "\(date) 10:00", more)
 }
 
 private func ids(_ days: [SearchResults.Day]) -> [[String]] { days.map { $0.hits.map(\.event.id) } }
@@ -85,4 +95,68 @@ private func ids(_ days: [SearchResults.Day]) -> [[String]] { days.map { $0.hits
     #expect(marked("team teams", "Teams") == ["[Teams]"])
     #expect(marked("x", "Lunch") == ["Lunch"])
     #expect(marked("x", "") == [])
+}
+
+@Test func aTypoStillFindsEventsPlacesGuestsAndTodosFromAnyYear() throws {
+    let events = try [
+        day("old", "Dentist", "2014-03-05"), day("next", "Dentist", "2027-02-01"),
+        day("lunch", "Lunch", "2019-06-01", #""location":"Harbour Kitchen","attendees":[{"email":"priya.shah@example.com"}]"#),
+    ]
+    for text in ["dentsit", "dentit", "dentisst", "dentixt", "sentist", "dents", "dentsi"] {
+        let found = try search(text, events)
+        #expect(ids(found.upcoming) == [["next"]], "\(text)")
+        #expect(ids(found.earlier) == [["old"]], "\(text)")
+    }
+    for text in ["lunhc", "lnch", "luch harbor", "kitchne", "pirya"] { #expect(try ids(search(text, events).earlier) == [["lunch"]], "\(text)") }
+    #expect(try search("pasport", [], todos: [Todo(title: "Renew passport"), Todo(title: "Pack")]).todos.map(\.title) == ["Renew passport"])
+}
+
+@Test func aWordThatIsSpelledRightDoesNotBringLookalikes() throws {
+    let events = try [day("lunch", "Lunch", "2027-01-05"), day("launch", "Launch", "2027-01-06"), day("gym", "Gym", "2027-01-07")]
+    #expect(try ids(search("lunch", events).upcoming) == [["lunch"]])
+    #expect(try ids(search("gmy", events).upcoming) == [["gym"]])
+    for text in ["gem", "room 12", "xy", "zzzzz"] { #expect(try results(text, events).isEmpty, "\(text)") }
+}
+
+@Test func anEventWithATypoInItsOwnTitleIsFound() throws {
+    let events = try [day("right", "Dentist", "2027-01-05"), day("wrong", "Dentsit appt", "2027-01-06"), day("other", "Dentists", "2027-01-07")]
+    let found = try results("dentist", events, meanings: Meanings { $0 != "dentsit" } near: { _ in [] })
+    #expect(ids(found.exact.upcoming) == [["right"], ["wrong"], ["other"]])
+}
+
+@Test func anotherWordForTheSameThingIsListedAsSimilar() throws {
+    let events = try [
+        day("bday", "Mom bday", "2020-05-01"), day("birthday", "Birthday cake", "2027-01-05"), day("flights", "Flights to Oslo", "2018-07-01"),
+        day("street", "Tasting", "2027-01-09", #""location":"12 Oak Dr""#), day("visit", "Dr. Lee", "2027-01-08"),
+    ]
+    let birthday = try results("birthday", events)
+    #expect(ids(birthday.exact.upcoming) == [["birthday"]])
+    #expect(ids(birthday.similar.earlier) == [["bday"]])
+    #expect(try ids(results("plane oslo", events).similar.earlier) == [["flights"]])
+    #expect(try ids(results("doctor", events).similar.upcoming) == [["visit"]])
+    #expect(try results("workout", [], todos: [Todo(title: "Gym bag")]).similar.todos.map(\.title) == ["Gym bag"])
+}
+
+@Test func theDeviceSuggestsWordsOnlyWhenNothingElseIsFound() throws {
+    let meanings = Meanings { _ in true } near: { $0 == "violin" ? ["cello"] : [] }
+    let cello = try day("cello", "Cello", "2016-01-05")
+    #expect(try ids(results("violin", [cello], meanings: meanings).similar.earlier) == [["cello"]])
+    let both = try results("violin", [cello, day("violin", "Violin", "2027-01-05")], meanings: meanings)
+    #expect(ids(both.exact.upcoming) == [["violin"]])
+    #expect(both.similar.isEmpty)
+}
+
+@Test func theClosestMatchesShowWhenNoEventHasEveryWord() throws {
+    let events = try [day("budget", "Sam budget", "2027-01-05"), day("sam", "Sam", "2027-01-06"), day("with", "Dinner with Jo", "2027-01-07")]
+    let found = try results("paint with sam about budget", events)
+    #expect(found.exact.isEmpty)
+    #expect(ids(found.similar.upcoming) == [["budget"]])
+    #expect(try results("zzz with", events).isEmpty)
+}
+
+@Test func matchesFromTyposAndSimilarWordsAreMarked() throws {
+    let events = try [day("d", "Dentist, address", "2027-01-05"), day("v", "Dr. Lee address", "2027-01-06")]
+    func marked(_ text: String, _ title: String) throws -> [String] { try results(text, events).query.pieces(of: title).filter(\.matched).map(\.text) }
+    #expect(try marked("dentsit", "Dentist, address") == ["Dentist"])
+    #expect(try marked("doctor", "Dr. Lee address") == ["Dr"])
 }
