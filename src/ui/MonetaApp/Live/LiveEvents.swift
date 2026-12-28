@@ -39,7 +39,7 @@ import os
         last?.cancel()
         planning = Task {
             await last?.value
-            for activity in Activity<EventActivity>.activities { await activity.end(nil, dismissalPolicy: .immediate) }
+            for activity in Activity<EventActivity>.activities { await Self.end(activity.id) }
             asked = [:]
         }
     }
@@ -80,17 +80,17 @@ import os
         let shown = activity.content.state.event
         let pending = activity.activityState == .pending
         guard let event = picked.first(where: { $0.id == shown.id }) ?? (pending ? nil : shown.moved(in: picked.filter { asked[$0.id] == nil })) else {
-            await activity.end(nil, dismissalPolicy: .immediate)
+            await Self.end(activity.id)
             asked[shown.id] = nil
             return
         }
-        let next = content(event, choices)
+        let next = state(event, choices)
         if pending {
-            guard canStart, activity.content.state != next.state || activity.attributes.appears != choices.appears(event) else { return }
-            await activity.end(nil, dismissalPolicy: .immediate)
+            guard canStart, activity.content.state != next || activity.attributes.appears != choices.appears(event) else { return }
+            await Self.end(activity.id)
             asked[shown.id] = nil
-        } else if activity.content.state != next.state {
-            await activity.update(next)
+        } else if activity.content.state != next {
+            await Self.update(activity.id, to: next)
             if event.id != shown.id { (asked[shown.id], asked[event.id]) = (nil, event.end) }
         }
     }
@@ -98,7 +98,7 @@ import os
     private func start(_ event: LiveEvent, _ choices: LiveChoices) throws {
         let appears = choices.appears(event)
         let attributes = EventActivity(appears: appears)
-        let content = content(event, choices)
+        let content = Self.content(state(event, choices))
         if appears <= .now {
             _ = try Activity.request(attributes: attributes, content: content, pushType: nil)
         } else {
@@ -107,9 +107,20 @@ import os
         }
     }
 
-    private func content(_ event: LiveEvent, _ choices: LiveChoices) -> ActivityContent<EventActivity.ContentState> {
-        let state = EventActivity.ContentState(event: event, started: event.start <= .now, showsTitle: choices.showsTitle, tapJoins: choices.tapJoins)
-        return ActivityContent(state: state, staleDate: event.end, relevanceScore: event.start.timeIntervalSinceReferenceDate)
+    private func state(_ event: LiveEvent, _ choices: LiveChoices) -> EventActivity.ContentState {
+        EventActivity.ContentState(event: event, started: event.start <= .now, showsTitle: choices.showsTitle, tapJoins: choices.tapJoins)
+    }
+
+    private nonisolated static func content(_ state: EventActivity.ContentState) -> ActivityContent<EventActivity.ContentState> {
+        ActivityContent(state: state, staleDate: state.event.end, relevanceScore: state.event.start.timeIntervalSinceReferenceDate)
+    }
+
+    @concurrent private static func end(_ id: String) async {
+        for activity in Activity<EventActivity>.activities where activity.id == id { await activity.end(nil, dismissalPolicy: .immediate) }
+    }
+
+    @concurrent private static func update(_ id: String, to state: EventActivity.ContentState) async {
+        for activity in Activity<EventActivity>.activities where activity.id == id { await activity.update(content(state)) }
     }
 
     private func upcoming(from now: Date) -> [LiveEvent] {
