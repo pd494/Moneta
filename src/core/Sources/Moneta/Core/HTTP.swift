@@ -35,6 +35,15 @@ func isOffline(_ error: any Error) -> Bool {
     return error is URLError
 }
 
+func isUnreachable(_ error: any Error) -> Bool {
+    if let noted = error as? NotedError { return isUnreachable(noted.cause) }
+    let codes: [URLError.Code] = [
+        .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .dataNotAllowed,
+        .internationalRoamingOff, .callIsActive, .cancelled,
+    ]
+    return (error as? URLError).map { codes.contains($0.code) } == true
+}
+
 func segment(_ value: String) -> String {
     value.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))) ?? value
 }

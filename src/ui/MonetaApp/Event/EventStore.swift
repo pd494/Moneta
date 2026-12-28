@@ -513,6 +513,11 @@ import os
         draw()
     }
 
+    func finishSending() async {
+        deleted = nil
+        await writes.finishSending(within: .seconds(5))
+    }
+
     func clear() {
         session += 1
         loading?.cancel()
