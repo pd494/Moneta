@@ -2,7 +2,51 @@ import Moneta
 import SwiftUI
 
 struct EventForm: Equatable {
-    enum Repeat: Hashable { case never, preset(RepeatPreset), every(Every), custom }
+    enum Repeat: Hashable {
+        case never, preset(RepeatPreset), every(Every), custom
+
+        func text(start: Date) -> String {
+            switch self {
+            case .never: "Does not repeat"
+            case .every(let every): every.text
+            case .preset(.daily): "Every day"
+            case .preset(.weekdays): "Every weekday"
+            case .preset(.weekly): "Every \(start.formatted(.dateTime.weekday(.wide)))"
+            case .preset(.monthly): "Monthly on day \(Calendar.current.component(.day, from: start))"
+            case .preset(.yearly): "Every \(start.formatted(.dateTime.month(.abbreviated).day()))"
+            case .custom, .preset: "Custom"
+            }
+        }
+
+        var every: Every? {
+            if case .every(let every) = self { every } else { nil }
+        }
+
+        var short: String? {
+            switch self {
+            case .never: nil
+            case .every(let every): every.short
+            case .preset(.daily): "Daily"
+            case .preset(.weekdays): "Weekdays"
+            case .preset(.weekly): "Weekly"
+            case .preset(.monthly): "Monthly"
+            case .preset(.yearly): "Yearly"
+            case .custom, .preset: "Custom"
+            }
+        }
+
+        var followsDate: Bool {
+            if case .preset = self { true } else { false }
+        }
+
+        func rule(start: Date) -> String? {
+            switch self {
+            case .never, .custom: nil
+            case .preset(let preset): preset.rule(starting: start, in: .current)
+            case .every(let every): every.rule
+            }
+        }
+    }
 
     struct Every: Hashable {
         enum Unit: String, CaseIterable { case day = "DAILY", week = "WEEKLY", month = "MONTHLY", year = "YEARLY" }
@@ -132,10 +176,8 @@ struct EventForm: Equatable {
         if new { edit.startZone = .current }
         let current = Self.repeatLines(rules)
         let lines = switch repeats {
-        case .never: [String]()
-        case .preset(let preset): [preset.rule(starting: times.start, in: .current)]
-        case .every(let every): [every.rule]
         case .custom: current
+        default: repeats.rule(start: times.start).map { [$0] } ?? []
         }
         if repeats != initial.repeats && lines != current { edit.recurrence = lines }
         if new || calendar != initial.calendar { edit.calendar = calendar }
@@ -155,39 +197,9 @@ struct EventForm: Equatable {
         return edit
     }
 
-    func repeatText(_ repeats: Repeat, start: Date) -> String {
-        switch repeats {
-        case .never: "Does not repeat"
-        case .every(let every): every.text
-        case .preset(.daily): "Every day"
-        case .preset(.weekdays): "Every weekday"
-        case .preset(.weekly): "Every \(start.formatted(.dateTime.weekday(.wide)))"
-        case .preset(.monthly): "Monthly on day \(Calendar.current.component(.day, from: start))"
-        case .preset(.yearly): "Every \(start.formatted(.dateTime.month(.abbreviated).day()))"
-        case .custom, .preset: "Custom"
-        }
-    }
-
-    var every: Every? {
-        if case .every(let every) = repeats { every } else { nil }
-    }
-
-    var repeatShort: String? {
-        switch repeats {
-        case .never: nil
-        case .every(let every): every.short
-        case .preset(.daily): "Daily"
-        case .preset(.weekdays): "Weekdays"
-        case .preset(.weekly): "Weekly"
-        case .preset(.monthly): "Monthly"
-        case .preset(.yearly): "Yearly"
-        case .custom, .preset: "Custom"
-        }
-    }
-
     private static func repeatLines(_ rules: [String]) -> [String] { rules.filter { $0.hasPrefix("RRULE:") } }
 
-    private static func repeating(_ lines: [String], start: Date) -> Repeat {
+    static func repeating(_ lines: [String], start: Date) -> Repeat {
         if lines.isEmpty { return .never }
         if let preset = presets.first(where: { [$0.rule(starting: start, in: .current)] == lines }) { return .preset(preset) }
         if lines.count == 1, let every = Every(rule: lines[0]) { return .every(every) }

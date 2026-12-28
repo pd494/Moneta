@@ -11,6 +11,7 @@ extension Todo {
 @MainActor @Observable final class TodoStore {
     private static let log = Logger(subsystem: "app.moneta.ios", category: "todos")
     private static let looksKey = "categoryLooks"
+    private static let rolling = Duration.milliseconds(700)
 
     struct Carried {
         let id = UUID()
@@ -21,6 +22,7 @@ extension Todo {
         var clip: CGRect?
         var monthly = false
         var category: String?
+        var spot: Spot?
     }
 
     struct Dropped: Identifiable {
@@ -55,12 +57,14 @@ extension Todo {
         case loading, loaded, failed
     }
 
-    private(set) var todos: [Todo] = []
+    var todos: [Todo] = []
+    var opened: Todo?
     var carried: Carried? { didSet { if carried == nil { finger = nil } } }
     var finger: CGPoint?
     var dropped: Dropped?
     var selected = Category.all.id
     @ObservationIgnored var tabs: [String: CGRect] = [:]
+    @ObservationIgnored var layout = Layout()
     private(set) var lists: [Category] = []
     private var looks: [String: Category.Look] = UserDefaults.standard.data(forKey: TodoStore.looksKey).flatMap { try? JSONDecoder().decode([String: Category.Look].self, from: $0) } ?? [:] {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(looks), forKey: Self.looksKey) }
@@ -78,9 +82,8 @@ extension Todo {
     }
 
     var category: Category { categories.first { $0.id == selected } ?? .all }
-    var shown: [Todo] { todos.filter(category.holds) }
 
-    func open(in category: Category) -> Int { todos.count { !isDone($0) && category.holds($0) } }
+    func open(in category: Category) -> Int { todos.count { $0.parentId == nil && !isDone($0) && category.holds($0) } }
 
     func category(of todo: Todo) -> Category? {
         lists.first { $0.list == todo.listId } ?? todo.provider.map(Category.provider)
@@ -98,12 +101,17 @@ extension Todo {
 
     private static func look(at index: Int) -> Category.Look { Category.Look(tone: Category.tones[index % Category.tones.count].hex) }
 
-    private func home(_ category: Category) -> String { category.list ?? "inbox" }
+    func home(_ category: Category) -> String { category.list ?? "inbox" }
 
     func isDone(_ todo: Todo) -> Bool { finished[todo.id] ?? (todo.completedAt != nil) }
 
     func load() async {
-        guard EventStore.fixture == nil else { return status = .loaded }
+        #if DEBUG
+        if EventStore.fixture != nil {
+            if status != .loaded { (lists, todos, status) = (TodoFixture.lists, TodoFixture.todos, .loaded) }
+            return
+        }
+        #endif
         guard saving == 0 else { return stale = true }
         if status == .failed { status = .loading }
         stale = false
@@ -112,13 +120,12 @@ extension Todo {
             let loaded = try await moneta.todos.everything()
             guard session == started else { return }
             guard changes == before else { return await load() }
-            let today = Calendar.current.startOfDay(for: .now)
             lists = loaded.lists.filter { $0.id != "inbox" }.enumerated().map { index, list in
                 let look = looks[list.id] ?? Self.look(at: index)
                 if looks[list.id] == nil { looks[list.id] = look }
                 return .list(id: list.id, name: list.name, look: look)
             }
-            todos = loaded.todos.filter { $0.completedAt.map { $0 >= today } ?? true }.reversed()
+            todos = loaded.todos.reversed()
             finished = [:]
             status = .loaded
         } catch {
@@ -127,11 +134,8 @@ extension Todo {
         }
     }
 
-    func add(_ title: String) {
-        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return }
+    func add(_ todo: Todo) {
         if category.provider != nil { selected = Category.all.id }
-        let todo = Todo(title: title, listId: home(category))
         withAnimation(.spring(duration: 0.3)) { todos.insert(todo, at: 0) }
         save(failure: "Couldn't add the to-do.") {
             try await moneta.todos.add(todo)
@@ -144,6 +148,7 @@ extension Todo {
     func toggle(_ todo: Todo) {
         let done = !isDone(todo)
         finished[todo.id] = done
+        if done, let next = try? todo.repeat?.next(after: todo.due, in: .current) { roll(todo, to: next) }
         save(failure: "Couldn't save the to-do.") {
             if done {
                 return try await moneta.todos.complete(todo.id, in: .current)
@@ -155,6 +160,18 @@ extension Todo {
             todos[index] = saved
         } undo: { [self] in
             if saving == 1 { finished[todo.id] = nil }
+            if todo.repeat != nil, let index = todos.firstIndex(where: { $0.id == todo.id }) { todos[index].due = todo.due }
+        }
+    }
+
+    private func roll(_ todo: Todo, to due: Due) {
+        Task {
+            try? await Task.sleep(for: Self.rolling)
+            guard finished[todo.id] == true, let index = todos.firstIndex(where: { $0.id == todo.id }) else { return }
+            withAnimation(.spring(duration: 0.35)) {
+                todos[index].due = due
+                for id in [todo.id] + steps(of: todo).map(\.id) { finished[id] = false }
+            }
         }
     }
 
@@ -239,7 +256,7 @@ extension Todo {
         looks[category.id] = nil
         withAnimation(.snappy(duration: 0.25)) {
             lists.removeAll { $0.id == category.id }
-            for index in todos.indices where category.holds(todos[index]) { todos[index].move(to: "inbox") }
+            for index in todos.indices where category.holds(todos[index]) { todos[index].listId = "inbox" }
         }
         save(failure: "Couldn't remove the category.") {
             try await moneta.todos.dissolveList(category.id)
@@ -258,6 +275,7 @@ extension Todo {
         stale = false
         status = .loading
         todos = []
+        opened = nil
         lists = []
         looks = [:]
         selected = Category.all.id
@@ -266,7 +284,7 @@ extension Todo {
         dropped = nil
     }
 
-    private func save<Saved: Sendable>(failure: String, _ call: @escaping @Sendable () async throws -> Saved, saved: @escaping @MainActor (Saved) -> Void,
+    func save<Saved: Sendable>(failure: String, _ call: @escaping @Sendable () async throws -> Saved, saved: @escaping @MainActor (Saved) -> Void,
                                        undo: @escaping @MainActor () -> Void) {
         guard EventStore.fixture == nil else { return }
         saving += 1

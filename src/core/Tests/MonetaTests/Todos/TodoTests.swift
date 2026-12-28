@@ -410,3 +410,28 @@ func repeatPhrasesAreCaptured(text: String, title: String, rule: String) async t
     #expect(partial.listId == "inbox")
     #expect(partial.title == "paint @homework")
 }
+
+@Test func takingAnEditKeepsFieldsTheEditDidNotTouch() {
+    var old = Todo(title: "plan trip")
+    old.priority = .low
+    var new = old
+    new.title = "plan the trip"
+    new.priority = nil
+    var stored = old
+    stored.notes = "from another device"
+    stored.take(new, over: old)
+    #expect(stored.title == "plan the trip")
+    #expect(stored.priority == nil)
+    #expect(stored.notes == "from another device")
+}
+
+@Test func movingToAnotherListLeavesTheParent() {
+    var old = Todo(title: "step", listId: "w1")
+    old.parentId = "parent"
+    var new = old
+    new.move(to: "h1")
+    var stored = old
+    stored.take(new, over: old)
+    #expect(stored.listId == "h1")
+    #expect(stored.parentId == nil)
+}

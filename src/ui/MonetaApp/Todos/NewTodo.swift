@@ -1,9 +1,12 @@
+import Moneta
 import SwiftUI
 
 struct BlankTodo: View {
     let panes: Panes
     @State private var title = ""
     @State private var added = 0
+    @State private var read: Todo?
+    @State private var plain = false
     @FocusState private var typing: Bool
 
     private var prompt: String { todoStore.category.list == nil ? "New to-do" : "New to-do in \(todoStore.category.name)" }
@@ -16,17 +19,27 @@ struct BlankTodo: View {
                     .foregroundStyle(panes.adding ? Color.violet : .hint)
                     .frame(width: TodoList.box, height: TodoList.box)
                     .accessibilityHidden(true)
-                TodoField(prompt: prompt, title: $title) {
-                    if title.isEmpty { panes.adding = false } else { add() }
+                VStack(alignment: .leading, spacing: 0) {
+                    TodoField(prompt: prompt, title: $title) {
+                        if title.isEmpty { panes.adding = false } else { add() }
+                    }
+                    .focused($typing)
+                    .allowsHitTesting(typing)
+                    if let read, !plain { understood(read).transition(.opacity) }
                 }
-                .focused($typing)
-                .allowsHitTesting(typing)
                 .padding(.vertical, 12)
             }
             .padding(.horizontal, TodoList.side)
             .frame(minHeight: TodoList.row)
         }
         .overlay(alignment: .bottom) { Color.gridLine.frame(height: 1).padding(.leading, TodoList.side + TodoList.box + 12) }
+        .animation(.easeOut(duration: 0.15), value: read?.said)
+        .animation(.easeOut(duration: 0.15), value: plain)
+        .task(id: title) {
+            guard !title.isEmpty else { return read = nil }
+            let found = await todoStore.read(title)
+            if !Task.isCancelled { read = found }
+        }
         .contentShape(.rect)
         .onTapGesture {
             panes.adding = true
@@ -39,6 +52,24 @@ struct BlankTodo: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: added)
         .hotReload()
+    }
+
+    private func understood(_ todo: Todo) -> some View {
+        HStack(alignment: .top, spacing: 4) {
+            Text(todo.said)
+                .font(.allo(13, weight: 600))
+                .foregroundStyle(Color.violet)
+                .padding(.top, 4)
+            Button { plain = true } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Color.hint)
+                    .frame(width: 32, height: 24)
+                    .contentShape(Rectangle().inset(by: -6))
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel("Keep it as plain text")
+        }
     }
 
     private func start() {
@@ -54,8 +85,9 @@ struct BlankTodo: View {
 
     private func add() {
         guard !title.isEmpty else { return }
-        todoStore.add(title)
+        todoStore.add(title, plain: plain)
         title = ""
+        plain = false
         added += 1
     }
 }
