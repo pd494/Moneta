@@ -9,7 +9,16 @@ struct LiveSettings: View {
 
     var body: some View {
         Group {
-            if live { LivePreview(choices: choices) }
+            if live {
+                VStack(spacing: 4) {
+                    Button(action: liveEvents.showAgain) { LivePreview(choices: choices) }
+                        .buttonStyle(PressStyle())
+                        .disabled(!liveEvents.allowed)
+                        .accessibilityLabel("Preview of the Dynamic Island")
+                        .accessibilityHint("Shows it on your Home Screen")
+                    if liveEvents.allowed { LiveNote() }
+                }
+            }
             if !liveEvents.allowed { SettingGroup { LiveOffRow() } }
             SettingGroup {
                 SettingMenu(title: "Show", options: LiveChoices.Kind.allCases, picked: $choices.kind, name: Self.name)
@@ -25,6 +34,7 @@ struct LiveSettings: View {
                 }
             }
         }
+        .task { liveEvents.plan() }
         .hotReload()
     }
 
@@ -78,17 +88,48 @@ private struct LivePreview: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
         .animation(.pop, value: choices)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Preview of the Dynamic Island")
         .hotReload()
     }
 
     private var state: EventActivity.ContentState {
-        let start = Self.opened + TimeInterval(choices.minutesBefore * 60)
-        let event = LiveEvent(
-            spot: EventSpot(event: "preview", calendar: "", account: nil, start: start), title: "Coffee with Maya", end: start + 1800,
-            color: "#6F63D9", call: URL(string: "https://meet.google.com"))
-        return EventActivity.ContentState(event: event, hours: event.hours, started: start <= .now, showsTitle: choices.showsTitle, tapJoins: choices.tapJoins)
+        let event = LiveEvent.sample(from: Self.opened + TimeInterval(choices.minutesBefore * 60))
+        return EventActivity.ContentState(event: event, hours: event.hours, started: event.start <= .now, showsTitle: choices.showsTitle, tapJoins: choices.tapJoins)
+    }
+}
+
+private struct LiveNote: View {
+    private static let mostTitle = 40
+
+    var body: some View {
+        Text(text)
+            .font(.text(13, weight: 400))
+            .foregroundStyle(Color.muted)
+            .multilineTextAlignment(.center)
+            .lineLimit(3)
+            .frame(maxWidth: .infinity)
+            .contentTransition(.opacity)
+            .animation(.fade, value: text)
+            .hotReload()
+    }
+
+    private var text: String {
+        if liveEvents.sampling { return "Go to your Home Screen to see it" }
+        return switch liveEvents.status {
+        case .none: "No events in the next 3 days. Tap to try it."
+        case .next(let event, let appears): "\(Self.name(event)) shows \(Self.time(appears)). Tap to try it now."
+        case .showing(let event): "\(Self.name(event)) should be on your Home Screen now. If it isn't, restart your iPhone."
+        case .closed(let event): "You closed \(Self.name(event)). Tap to show it again."
+        case .failed(let reason): "iOS didn't start it: \(reason) Tap to try again."
+        }
+    }
+
+    private static func name(_ event: LiveEvent) -> String {
+        event.title.count > mostTitle ? "\(event.title.prefix(mostTitle))…" : event.title
+    }
+
+    private static func time(_ date: Date) -> String {
+        let clock = EventForm.clock(date)
+        return Calendar.current.isDateInToday(date) ? "at \(clock)" : "\(date.formatted(.dateTime.weekday(.wide))) at \(clock)"
     }
 }
 
