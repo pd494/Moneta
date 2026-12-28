@@ -17,7 +17,7 @@ private struct IssueRow: View {
         HStack(spacing: 12) {
             SourceMark(source: issue.kind.source).frame(width: TodoList.box)
             VStack(alignment: .leading, spacing: 2) {
-                Text(issue.title).font(.text(16, weight: 500)).foregroundStyle(Color.cardInk).multilineTextAlignment(.leading)
+                Text(issue.title).font(.text(16, weight: 650)).foregroundStyle(Color.cardInk).multilineTextAlignment(.leading)
                 Text(issue.detail).font(.text(13, weight: 500)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
