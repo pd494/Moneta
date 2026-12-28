@@ -43,9 +43,6 @@ final class TabHost: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         bar.tintColor = UIColor(Color.violet)
-        bar.items = Panes.Tab.allCases.map { tab in
-            UITabBarItem(title: tab.title, image: nil, tag: Int(tab.rawValue))
-        }
         addSubview(bar)
     }
 
@@ -54,9 +51,10 @@ final class TabHost: UIView {
     func show(selected: Panes.Tab, day: Int) {
         if drawn != day {
             drawn = day
-            for (item, tab) in zip(bar.items ?? [], Panes.Tab.allCases) {
-                item.image = TabIcon.image(tab, on: false, day: day)
-                item.selectedImage = TabIcon.image(tab, on: true, day: day)
+            bar.items = Panes.Tab.allCases.map { tab in
+                let item = UITabBarItem(title: tab.title, image: TabIcon.image(tab, on: false, day: day), selectedImage: TabIcon.image(tab, on: true, day: day))
+                item.tag = Int(tab.rawValue)
+                return item
             }
             setNeedsLayout()
         }

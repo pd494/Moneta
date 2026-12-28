@@ -36,7 +36,7 @@ struct CalendarScreen: View {
 
     private var screen: some View {
         layout
-            .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, 11) }
+            .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, panes.isSplit ? 11 : TabBar.height + TabBar.grabber) }
             .overlay { CarriedTodo() }
             .offers(Divider.design, when: panes.isSplit)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
@@ -63,14 +63,16 @@ struct CalendarScreen: View {
             PaneLayout(page: panes.page, split: panes.split, divider: divider, insets: insets) {
                 calendar
                     .padding(.top, panes.inset(.calendar, top: insets.top))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+                    .frame(maxWidth: .infinity)
                     .background(Color.canvas)
                     .clipShape(rounded(.calendar, corner))
                     .background { edge(.calendar, corner) }
                     .zIndex(panes.tab == .calendar ? 0 : 1)
                     .modifier(Away(hidden: panes.isAway(.calendar)))
                 TodoList(panes: panes, top: insets.top, mode: $mode)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+                    .frame(maxWidth: .infinity)
                     .background(Color.canvas)
                     .clipShape(rounded(.todos, corner))
                     .background { edge(.todos, corner) }
