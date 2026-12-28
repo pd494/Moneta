@@ -51,12 +51,16 @@ struct IssueCards: View {
     private func card(_ issue: Issue, first: Bool) -> some View {
         let side = aim(of: issue)
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 7) {
-                SourceMark(source: issue.kind.source, size: 14)
-                Text(issue.detail).font(.text(13, weight: 600)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 7) {
+                    SourceMark(source: issue.kind.source, size: 14)
+                    Text(issue.detail).font(.text(13, weight: 600)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
+                }
+                Text(issue.title).font(.text(18, weight: 600)).foregroundStyle(Color.cardInk).lineLimit(2)
+                Spacer(minLength: 0)
             }
-            Text(issue.title).font(.text(18, weight: 600)).foregroundStyle(Color.cardInk).lineLimit(2).padding(.top, 8)
-            Spacer(minLength: 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .opens(issue)
             HStack {
                 if issues.count > 1 {
                     Button { leave(issue, by: -1) } label: { Text("Later").pill(side < 0 ? .white : .chipInk, fill: side < 0 ? .muted : .chipFill) }

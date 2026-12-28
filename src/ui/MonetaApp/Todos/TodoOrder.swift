@@ -32,15 +32,22 @@ extension TodoStore {
         if sliding != nil { return slid.map { Entry(section: $0.id, category: $0) } }
         let moved = carried.flatMap { carried in carried.spot.map { arranged(carried.todo, at: $0) } }
         let sections = sections(of: moved ?? todos)
-        let headed = headed
+        let headed = headed, listed = listed
         return sections.flatMap { section in
+            let todos = section.todos.filter { todo in todo.issue.map { !listed.contains($0.id) } ?? true }
             let header = headed ? [Entry(section: section.id, category: section.category)] : []
-            let undated = dated ? section.todos.firstIndex { rank($0) == .distantFuture } : nil
-            let shown = headed && isFolded(section.category) ? section.todos.filter { $0.id == carried?.todo.id } : section.todos
+            let undated = dated ? todos.firstIndex { rank($0) == .distantFuture } : nil
+            let shown = headed && isFolded(section.category) ? todos.filter { $0.id == carried?.todo.id } : todos
             return header + shown.enumerated().map { index, todo in
                 Entry(section: section.id, todo: todo, spaced: index > 0 && index == undated)
             }
         }
+    }
+
+    private var listed: Set<String> {
+        guard IssueLook.current != .cards, let provider = category.provider.flatMap(AccountKind.init),
+              case .loaded(let issues) = issueStore.status(of: provider) else { return [] }
+        return Set(issues.map(\.id))
     }
 
     func measured(_ id: String, _ frame: CGRect) {

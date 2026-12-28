@@ -18,7 +18,7 @@ struct IssuePicker: View {
         case .loaded(let issues) where !issues.isEmpty:
             switch look {
             case .list: IssueList(issues: issues)
-            case .cards: IssueCards(issues: issues)
+            case .cards: IssueCards(issues: issues.filter { todoStore.todo(of: $0) == nil })
             case .tray: IssueTray(issues: issues)
             }
         case .failed:
@@ -86,16 +86,45 @@ struct IssueLink: View {
     }
 }
 
-extension View {
-    func adds(_ issue: Issue) -> some View {
-        contentShape(.rect)
-            .onTapGesture { todoStore.add(Todo(issue)) }
-            .carries(issue)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Add \(issue.title), \(issue.detail)")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { todoStore.add(Todo(issue)) }
+struct IssueButton: View {
+    let issue: Issue
+
+    var body: some View {
+        let todo = todoStore.todo(of: issue)
+        Button { if let todo { todoStore.opened = todo } else { todoStore.add(Todo(issue)) } } label: {
+            Image(systemName: todo == nil ? "plus" : "checkmark")
+                .font(.symbol(12, weight: .bold))
+                .contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(todo == nil ? Color.violetInk : .soft)
+                .frame(width: 28, height: 28)
+                .background(Color.violet.opacity(todo == nil ? 0.1 : 0), in: .circle)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .padding(-8)
+        .accessibilityLabel(todo == nil ? "Add \(issue.title) to to-dos" : "Show the to-do for \(issue.title)")
+        .hotReload()
     }
+}
+
+private struct OpensIssue: ViewModifier {
+    let issue: Issue
+    @Environment(\.openURL) private var openURL
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(.rect)
+            .onTapGesture { openURL(issue.url) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Open \(issue.title), \(issue.detail)")
+            .accessibilityAddTraits(.isLink)
+            .accessibilityAction { openURL(issue.url) }
+    }
+}
+
+extension View {
+    func opens(_ issue: Issue) -> some View { modifier(OpensIssue(issue: issue)) }
 
     func carries(_ issue: Issue, when active: Bool = true) -> some View {
         opacity(todoStore.carried?.todo.issue?.id == issue.id ? 0.25 : 1)

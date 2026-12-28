@@ -31,15 +31,15 @@ import os
         guard let account = accountStore.account(provider) else { return nil }
         if account.status == .needsReauth { return .signedOut }
         guard let assigned = assigned[provider] else { return failed.contains(provider) ? .failed : .loading }
-        let taken = Set(todoStore.todos.compactMap { $0.issue?.id })
-        let waiting = assigned.filter { !taken.contains($0.id) }
+        let done = Set(todoStore.todos.filter(todoStore.isDone).compactMap { $0.issue?.id })
+        let waiting = assigned.filter { !done.contains($0.id) }
         let postponed = later.compactMap { id in waiting.first { $0.id == id } }
         return .loaded(waiting.filter { !later.contains($0.id) } + postponed)
     }
 
     func todo(at point: CGPoint) -> Todo? {
         guard let id = frames.first(where: { $0.value.contains(point) })?.key else { return nil }
-        return assigned.values.joined().first { $0.id == id }.map { Todo($0) }
+        return assigned.values.joined().first { $0.id == id }.map { todoStore.todo(of: $0) ?? Todo($0) }
     }
 
     func load() async {
