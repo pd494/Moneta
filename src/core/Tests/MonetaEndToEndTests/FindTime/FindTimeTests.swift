@@ -83,6 +83,7 @@ struct FindTimeTests {
             let busy = try await googleBusy([testCalendar, "primary"], from: at(0, 0), to: at(5, 0), in: zone).map {
                 (start: try Date($0.start, strategy: .iso8601), end: try Date($0.end, strategy: .iso8601))
             }
+            #expect(busy.contains { $0.end.timeIntervalSince($0.start) >= 86_400 }, "the busy all-day event blocks a whole day")
             let times = try await google.moneta.findTime.slots(
                 of: [testCalendar, "primary", unreadable], from: at(0, 0), to: at(5, 0), length: 30, hours: .workday, days: weekdays, in: zone)
             #expect(times.unknown == [unreadable: "notFound"])

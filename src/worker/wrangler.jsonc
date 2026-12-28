@@ -2,7 +2,7 @@
   "name": "moneta",
   "main": "src/core/worker.ts",
   "compatibility_date": "2026-12-01",
-  "observability": { "enabled": true },
+  "observability": { "enabled": true, "redact_query_string": true, "traces": { "enabled": true } },
   "env": {
     "dev": {
       "vars": {
@@ -17,7 +17,7 @@
         "GITHUB_CLIENT_SECRET": "dev-github-secret",
         "LINEAR_CLIENT_ID": "dev-linear-client",
         "LINEAR_CLIENT_SECRET": "dev-linear-secret",
-        "APNS_BUNDLE_IDS": "app.moneta.ios"
+        "APNS_BUNDLE_IDS": "app.moneta.ios,dev.pd494.moneta"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]
@@ -26,7 +26,7 @@
       "name": "moneta-staging",
       "vars": {
         "PUBLIC_BASE": "https://moneta-staging.prasanthdendukuri.workers.dev",
-        "APNS_BUNDLE_IDS": "app.moneta.ios"
+        "APNS_BUNDLE_IDS": "app.moneta.ios,dev.pd494.moneta"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [
@@ -40,7 +40,7 @@
     "production": {
       "vars": {
         "PUBLIC_BASE": "https://REPLACE-ME-production-public-base.invalid",
-        "APNS_BUNDLE_IDS": "app.moneta.ios"
+        "APNS_BUNDLE_IDS": "app.moneta.ios,dev.pd494.moneta"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]

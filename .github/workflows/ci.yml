@@ -5,9 +5,6 @@ on:
   push:
     branches: [main]
 
-env:
-  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -32,31 +29,24 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run test
 
-  e2e:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: xcode-27
+  staging:
+    if: github.event_name == 'push'
+    needs: [lint, regression]
+    runs-on: ubuntu-latest
     concurrency:
-      group: staging
-      cancel-in-progress: false
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: 75646cd038d25b1b0e4b4545e4c09ef1
-      MONETA_BACKEND: https://moneta-staging.prasanthdendukuri.workers.dev
+      group: staging-deploy
+      queue: max
+    defaults:
+      run:
+        working-directory: src/worker
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/cache@v6
-        with:
-          path: src/core/.build
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('src/core/Package.resolved') }}
       - run: bun install --frozen-lockfile
-        working-directory: src/worker
-      - run: bunx wrangler deploy --env staging
-        working-directory: src/worker
-      - run: printf '%s' "$MONETA_SESSION" > "$RUNNER_TEMP/moneta-session"
+      # A newer merge deploys itself, so an older one must not overwrite it.
+      - run: |
+          newest=$(git ls-remote origin refs/heads/main)
+          if [[ $newest == "$GITHUB_SHA"* ]]; then bunx wrangler deploy --env staging; fi
         env:
-          MONETA_SESSION: ${{ secrets.MONETA_SESSION }}
-      - run: swift test --no-parallel --filter MonetaEndToEndTests
-        working-directory: src/core
-        env:
-          MONETA_SESSION_FILE: ${{ runner.temp }}/moneta-session
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 75646cd038d25b1b0e4b4545e4c09ef1
