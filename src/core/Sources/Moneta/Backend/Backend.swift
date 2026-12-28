@@ -130,9 +130,17 @@ public actor Backend {
     }
 
     public func signOut(everywhere: Bool = false) async throws {
+        try await endSession(deleting: everywhere ? "v1/sessions" : "v1/session")
+    }
+
+    public func deleteAccount() async throws {
+        try await endSession(deleting: "v1/me")
+    }
+
+    private func endSession(deleting path: String) async throws {
         let sent = try bearer()
         do {
-            _ = try await send("DELETE", url.appending(path: everywhere ? "v1/sessions" : "v1/session"), bearer: sent, as: JSON?.self)
+            _ = try await send("DELETE", url.appending(path: path), bearer: sent, as: JSON?.self)
         } catch let error as HTTPError where error.status == 401 {}
         try endSession(sent)
     }
