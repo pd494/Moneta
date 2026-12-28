@@ -122,7 +122,7 @@ private struct TodoCheck: View {
     let size: CGFloat
 
     var body: some View {
-        Checkbox(done: todoStore.isDone(todo), ring: todo.priority?.tone.faint ?? Color.muted.opacity(0.6)) { todoStore.toggle(todo) }
+        Checkbox(done: todoStore.isDone(todo), ring: todo.priority?.tone.faint) { todoStore.toggle(todo) }
             .scaleEffect(size / Grid.mark)
             .frame(width: size, height: size)
             .padding(.leading, TodoList.side)

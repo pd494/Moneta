@@ -58,6 +58,15 @@ extension Due {
         self = timed ? .at(date) : .day(calendar.dateComponents([.year, .month, .day], from: date))
     }
 
+    init(_ day: Date, timeOf old: Due?) {
+        if let old, old.timed {
+            let clock = Calendar.current.dateComponents([.hour, .minute], from: old.start)
+            self = .at(Calendar.current.date(bySettingHour: clock.hour!, minute: clock.minute!, second: 0, of: day)!)
+        } else {
+            self.init(day, timed: false)
+        }
+    }
+
     var start: Date { date(in: .current) }
 
     var timed: Bool {

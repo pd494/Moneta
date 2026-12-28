@@ -72,15 +72,9 @@ struct DueRow: View {
         let calendar = Calendar.current
         let day = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: .now))!
         let on = due.map { calendar.isDate($0.start, inSameDayAs: day) } == true
-        return Button { move(to: day) } label: { Text(name).pill(on ? accent : Color.chipInk, fill: on ? nil : Color.chipFill) }
+        return Button { due = Due(day, timeOf: due) } label: { Text(name).pill(on ? accent : Color.chipInk, fill: on ? nil : Color.chipFill) }
             .buttonStyle(PressStyle())
             .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    private func move(to day: Date) {
-        guard let due, due.timed else { return self.due = Due(day, timed: false) }
-        let clock = Calendar.current.dateComponents([.hour, .minute], from: due.start)
-        self.due = Due(Calendar.current.date(bySettingHour: clock.hour!, minute: clock.minute!, second: 0, of: day)!, timed: true)
     }
 
     private var daysToMonday: Int { (9 - Calendar.current.component(.weekday, from: .now) - 1) % 7 + 1 }
