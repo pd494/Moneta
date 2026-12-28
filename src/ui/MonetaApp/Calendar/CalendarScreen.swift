@@ -112,7 +112,7 @@ struct CalendarScreen: View {
                 }
             }
             .id(eventStore.drawn.zone)
-            .id(eventStore.weekStart)
+            .id(mode == .day ? nil : eventStore.weekStart)
             .animation(.easeOut(duration: 0.2), value: mode)
             .keyframeAnimator(initialValue: 1.0, trigger: jumps) { $0.opacity($1) } keyframes: { _ in
                 MoveKeyframe(0)
