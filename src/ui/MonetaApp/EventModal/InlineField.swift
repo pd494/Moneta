@@ -26,7 +26,7 @@ extension View {
             guard typed.contains("\n") else { return }
             let clean = typed.replacingOccurrences(of: "\n", with: "")
             text.wrappedValue = clean
-            perform(clean)
+            Task { perform(clean) }
         }
     }
 }
