@@ -52,7 +52,7 @@ import os
         guard EventStore.fixture == nil, let account = accountStore.account(provider), account.status == .active else { return }
         let started = session
         failed.remove(provider)
-        if assigned[provider] == nil { await showSaved(provider, of: account) }
+        await showSaved(provider)
         do {
             let found = try await moneta.issues.assigned(in: provider)
             guard session == started, accountStore.account(provider)?.id == account.id else { return }
@@ -64,11 +64,16 @@ import os
         }
     }
 
-    private func showSaved(_ provider: AccountKind, of account: Account) async {
+    func showSaved() async {
+        for provider in Self.providers { await showSaved(provider) }
+    }
+
+    private func showSaved(_ provider: AccountKind) async {
+        guard EventStore.fixture == nil, assigned[provider] == nil, let account = accountStore.account(provider) else { return }
         let started = session
         do {
             let saved = try await cache.issues(of: account.id)
-            if session == started, assigned[provider] == nil { assigned[provider] = saved }
+            if session == started, assigned[provider] == nil, accountStore.account(provider)?.id == account.id { assigned[provider] = saved }
         } catch {
             Self.log.error("Reading saved \(provider.rawValue) issues failed: \(error.localizedDescription)")
         }

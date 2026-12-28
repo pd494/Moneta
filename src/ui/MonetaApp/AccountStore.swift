@@ -50,7 +50,9 @@ extension AccountKind {
             let loaded = try await moneta.backend.accounts()
             guard session == started else { return }
             let changed = !accounts.isEmpty && Set(loaded.map(\.id)) != Set(accounts.map(\.id))
+            let removed = accounts.filter { old in !loaded.contains { $0.id == old.id } }
             accounts = loaded
+            removed.filter { $0.kind != .google }.forEach(issueStore.forget)
             google.forEach(contactBook.load)
             if changed { eventStore.accountsChanged() }
         } catch {
