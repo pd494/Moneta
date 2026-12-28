@@ -287,6 +287,45 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         await #expect { try await moneta.events.on("removed").delete("e", in: "work") } throws: { !Events.gone($0) }
     }
 
+    @Test func theLastUnlinkedAccountLeavesWithItsEvents() async throws {
+        serveTwoAccounts()
+        try await load()
+        FakeServers.reply = { request in
+            request.url!.path() == "/v1/me" ? (200, #"{"accounts":[]}"#) : FakeServers.backendReply(request)
+        }
+        try await moneta.backend.store("mt_user")
+        await #expect(throws: HTTPError.self) { try await load() }
+        serveTwoAccounts(secondToken: 409)
+        try await moneta.backend.store("mt_user")
+        #expect(try await load().events.map(\.id) == ["mine"])
+    }
+
+    @Test func aToDosBlocksAreFoundOnEveryAccount() async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        FakeServers.reply = { request in
+            let second = request.value(forHTTPHeaderField: "Authorization") == "Bearer t2"
+            let block = { (id: String) in #"{"items":[{"id":"\#(id)","start":{"date":"2027-01-31"},"end":{"date":"2027-02-01"},"extendedProperties":{"shared":{"monetaTodo":"t"}}}]}"# }
+            return switch request.url!.path() {
+            case "/v1/me":
+                (200, #"{"accounts":[{"id":"a1","kind":"google","email":"a@b.c","status":"active"},{"id":"a2","kind":"google","email":"d@e.f","status":"active"}]}"#)
+            case "/v1/accounts/a2/token": (200, #"{"accessToken":"t2","expiresAt":32503680000000}"#)
+            case "/calendar/v3/users/me/calendarList":
+                (200, #"{"items":[{"id":"shared","summary":"Team","accessRole":"writer"},{"id":"\#(second ? "job" : "work")","summary":"Main","accessRole":"owner"}]}"#)
+            case "/calendar/v3/users/me/settings/timezone": (200, #"{"id":"timezone","value":"America/New_York"}"#)
+            case "/calendar/v3/calendars/work/events" where !second: (200, block("mine"))
+            case "/calendar/v3/calendars/job/events" where second: (200, block("theirs"))
+            case "/calendar/v3/calendars/shared/events" where !second: (200, block("team"))
+            default: FakeServers.backendReply(request)
+            }
+        }
+        let blocks = try await moneta.timeBlocking.blocks(of: [Todo(id: "t", title: "Plan")])
+        #expect(Set(blocks.map { "\($0.id) \($0.account ?? "")" }) == ["mine a1", "team a1", "theirs a2"])
+    }
+
     @Test func anUnlinkedAccountLeavesWithItsEvents() async throws {
         serveTwoAccounts()
         try await load()

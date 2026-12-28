@@ -25,6 +25,16 @@ import SwiftUI
         }
     }
 
+    func load(_ account: Account) {
+        guard photos[account.email] == nil else { return }
+        let started = session
+        Task {
+            guard let owner = try? await moneta.contacts.owner(of: account.id, photoSize: 96), session == started else { return }
+            if let photo = owner.photo { photos[account.email] = photo }
+            if let name = owner.name { names[account.email] = name }
+        }
+    }
+
     func clear() {
         session += 1
         looked = []

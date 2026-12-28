@@ -344,7 +344,7 @@ struct TimeGrid: View {
     private func handle(_ edge: EventDrag.Handle) -> some View {
         let above = edge == .start
         return Circle()
-            .fill(.white)
+            .fill(Color.card)
             .stroke(drag?.tone.faint ?? .violet, lineWidth: 2)
             .frame(width: Self.handle, height: Self.handle)
             .frame(width: Self.handleTouch, height: Self.handleTouch, alignment: above ? .bottom : .top)

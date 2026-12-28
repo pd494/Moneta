@@ -2,6 +2,13 @@ import Moneta
 import SwiftUI
 
 struct SettingsBoard: View {
+    private struct Picks: Equatable {
+        let shown: [String: Bool]
+        let home: String?
+        let weekStart: WeekStart
+        let appearance: Appearance
+    }
+
     let show: (SettingChoices.Page) -> Void
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -29,16 +36,14 @@ struct SettingsBoard: View {
         .padding(.horizontal, 6)
         .padding(.top, 6)
         .padding(.bottom, 14)
-        .sensoryFeedback(.selection, trigger: eventStore.shown)
-        .sensoryFeedback(.selection, trigger: eventStore.home?.id)
-        .sensoryFeedback(.selection, trigger: eventStore.weekStart)
-        .sensoryFeedback(.selection, trigger: appearance)
+        .sensoryFeedback(.selection, trigger: Picks(shown: eventStore.shown, home: eventStore.home?.id, weekStart: eventStore.weekStart, appearance: appearance))
         .hotReload()
     }
 
     private func header(_ account: Account) -> some View {
         Button { show(.account(account)) } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
+                Face(guest: EventForm.Guest(email: account.email, name: account.email), size: 28)
                 Text(account.email).font(.rowValue).foregroundStyle(Color.cardInk).truncationMode(.middle)
                 Spacer(minLength: 0)
                 if account.status == .needsReauth { Text("Sign in again").font(.row).foregroundStyle(Color.nowLine).layoutPriority(1) }
@@ -79,7 +84,7 @@ struct SettingsBoard: View {
         let on = eventStore.isShown(calendar)
         let tone = Tone(hex: calendar.backgroundColor)
         return Button {
-            withAnimation(.snappy(duration: 0.22)) { eventStore.toggle(calendar) }
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { eventStore.toggle(calendar) }
         } label: {
             Text(EventStore.label(calendar))
                 .font(.allo(14, weight: 600))
@@ -97,7 +102,7 @@ struct SettingsBoard: View {
     private func swatch(_ calendar: CalendarListEntry, on: Bool) -> some View {
         let fill = Tone(hex: calendar.backgroundColor).faint
         return Button {
-            withAnimation(.snappy(duration: 0.22)) { eventStore.setHome(calendar) }
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { eventStore.setHome(calendar) }
         } label: {
             Circle()
                 .fill(fill)
@@ -113,7 +118,7 @@ struct SettingsBoard: View {
     }
 
     private var week: some View {
-        strip(eventStore.weekStart.week, picked: eventStore.weekStart, text: \.letter, name: \.name) { day in
+        strip(WeekStart.allCases, picked: eventStore.weekStart, text: \.letter, name: \.name) { day in
             withAnimation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.2)) { eventStore.setWeekStart(day) }
         }
     }

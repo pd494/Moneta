@@ -9,10 +9,10 @@ struct SettingsList: View {
     var body: some View {
         VStack(spacing: 0) {
             ForEach(accountStore.google) { account in
-                SettingRow(title: account.email, detail: detail(account), urgent: account.status == .needsReauth) {
+                SettingRow(title: contactBook.names[account.email] ?? account.email, detail: detail(account), urgent: account.status == .needsReauth) {
                     show(.account(account))
                 } leading: {
-                    Face(guest: EventForm.Guest(email: account.email, name: account.email), size: 26)
+                    Face(guest: EventForm.Guest(email: account.email, name: account.email), size: 36)
                 }
             }
             ActionRow(symbol: "plus", title: accountStore.linking == .google ? "Adding account…" : "Add Google account", busy: accountStore.linking != nil) {
@@ -27,9 +27,8 @@ struct SettingsList: View {
         .hotReload()
     }
 
-    private func detail(_ account: Account) -> String {
+    private func detail(_ account: Account) -> String? {
         if account.status == .needsReauth { return "Needs a new sign-in" }
-        let calendars = eventStore.calendars(of: account)
-        return "Showing \(calendars.count(where: eventStore.isShown)) of \(calendars.count) calendars"
+        return contactBook.names[account.email] == nil ? nil : account.email
     }
 }

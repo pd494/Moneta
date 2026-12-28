@@ -51,24 +51,28 @@ extension AccountKind {
             guard session == started else { return }
             let changed = !accounts.isEmpty && Set(loaded.map(\.id)) != Set(accounts.map(\.id))
             accounts = loaded
+            google.forEach(contactBook.load)
             if changed { eventStore.accountsChanged() }
         } catch {
             Self.log.error("Loading accounts failed: \(error.localizedDescription)")
         }
     }
 
-    func link(_ kind: AccountKind, with browser: WebAuthenticationSession) async {
+    func link(_ kind: AccountKind, email: String? = nil, with browser: WebAuthenticationSession) async {
         guard linking == nil else { return }
         linking = kind
         defer { linking = nil }
         let started = session
         do {
-            let linked = try await moneta.backend.link(kind, returnURL: "moneta://auth") { start in
+            let linked = try await moneta.backend.link(kind, email: email, returnURL: "moneta://auth") { start in
                 try await browser.authenticate(using: start, callback: .customScheme("moneta"), additionalHeaderFields: [:])
             }
             guard session == started else { return }
             if let old = accounts.firstIndex(where: { $0.id == linked.id }) { accounts[old] = linked } else { accounts.append(linked) }
-            if kind == .google { eventStore.accountsChanged() }
+            if kind == .google {
+                contactBook.load(linked)
+                eventStore.accountsChanged()
+            }
         } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {
         } catch {
             Self.log.error("Linking \(kind.rawValue) failed: \(error.localizedDescription)")
