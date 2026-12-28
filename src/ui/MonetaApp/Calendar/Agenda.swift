@@ -68,11 +68,17 @@ struct Agenda: View {
         let calendar = Calendar.current
         let day = calendar.startOfDay(for: moment)
         let offset = calendar.dateComponents([.day], from: calendar.startOfDay(for: .now), to: day).day!
-        let range = plan?.range ?? -Self.step...Self.step
-        let wanted = min(range.lowerBound, offset - 7)...max(range.upperBound, offset + Self.step)
-        if wanted != plan?.range { widen(wanted) }
+        guard let range = plan?.range else { return widen(offset...offset + Self.step) }
+        let wanted = min(range.lowerBound, offset)...max(range.upperBound, offset + Self.step)
+        let widened = wanted != range
+        if widened { widen(wanted) }
         guard let next = plan?.days.first(where: { $0 >= day }) else { return }
-        withAnimation(top == nil ? nil : .smooth(duration: 0.3)) { position.scrollTo(id: next, anchor: .top) }
+        guard !widened else { return hold(next) }
+        withAnimation(.smooth(duration: 0.3)) { position.scrollTo(id: next, anchor: .top) }
+    }
+
+    private func hold(_ day: Date) {
+        Task { position.scrollTo(id: day, anchor: .top) }
     }
 
     private func widen(_ range: ClosedRange<Int>) {
@@ -87,9 +93,9 @@ struct Agenda: View {
             next.days.append(day)
             next.events[day] = events
         }
-        let held = top
+        let moved = top.flatMap { held in plan?.days.firstIndex(of: held) == next.days.firstIndex(of: held) ? nil : held }
         plan = next
-        if let held { position.scrollTo(id: held, anchor: .top) }
+        if let moved { hold(moved) }
         eventStore.look(at: DateInterval(start: calendar.date(byAdding: .day, value: range.lowerBound, to: today)!, end: calendar.date(byAdding: .day, value: range.upperBound, to: today)!))
     }
 
