@@ -50,9 +50,7 @@ struct CalendarScreen: View {
             .ignoresSafeArea(.keyboard)
             .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { (panes.adding, panes.naming) = (false, false) } }
             .onChange(of: mode) { old, _ in
-                if old == .month, !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) {
-                    selected = Calendar.current.dateInterval(of: .month, for: shown)!.start
-                }
+                if old == .month, let day = browsed { selected = day }
             }
     }
 
@@ -63,23 +61,8 @@ struct CalendarScreen: View {
             let corner = Self.corner * panes.opened
             let divider = Seam.current
             PaneLayout(page: panes.page, split: panes.split, divider: divider, insets: insets) {
-                calendar
-                    .padding(.top, panes.inset(.calendar, top: insets.top))
-                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.canvas)
-                    .clipShape(rounded(.calendar, corner))
-                    .background { edge(.calendar, corner) }
-                    .zIndex(panes.tab == .calendar ? 0 : 1)
-                    .modifier(Away(hidden: panes.isAway(.calendar)))
-                TodoList(panes: panes, top: insets.top, mode: $mode)
-                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.canvas)
-                    .clipShape(rounded(.todos, corner))
-                    .background { edge(.todos, corner) }
-                    .zIndex(panes.tab == .todos ? 0 : 1)
-                    .modifier(Away(hidden: panes.isAway(.todos)))
+                pane(calendar.padding(.top, panes.inset(.calendar, top: insets.top)), .calendar, corner: corner)
+                pane(TodoList(panes: panes, top: insets.top, mode: $mode), .todos, corner: corner)
                 TabBar(panes: panes, travel: PaneLayout.travel(height, insets: insets), newEvent: newEvent)
                     .zIndex(2)
             }
@@ -89,6 +72,17 @@ struct CalendarScreen: View {
                 followKeyboard(note, height: height, insets: insets)
             }
         }
+    }
+
+    private func pane(_ content: some View, _ tab: Panes.Tab, corner: CGFloat) -> some View {
+        content
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity)
+            .background(Color.canvas)
+            .clipShape(rounded(tab, corner))
+            .background { edge(tab, corner) }
+            .zIndex(panes.tab == tab ? 0 : 1)
+            .modifier(Away(hidden: panes.isAway(tab)))
     }
 
     @ViewBuilder private var cards: some View {
@@ -151,12 +145,14 @@ struct CalendarScreen: View {
         mode = .day
     }
 
+    private var browsed: Date? {
+        let calendar = Calendar.current
+        return calendar.isDate(selected, equalTo: shown, toGranularity: .month) ? nil : calendar.dateInterval(of: .month, for: shown)!.start
+    }
+
     private func newEvent() {
         let calendar = Calendar.current
-        var day = selected
-        if mode == .month, !calendar.isDate(selected, equalTo: shown, toGranularity: .month) {
-            day = calendar.dateInterval(of: .month, for: shown)!.start
-        }
+        let day = mode == .month ? browsed ?? selected : selected
         let start = calendar.isDateInToday(day)
             ? calendar.nextDate(after: .now, matching: DateComponents(minute: calendar.component(.minute, from: .now) < 30 ? 30 : 0), matchingPolicy: .nextTime)!
             : calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day)!

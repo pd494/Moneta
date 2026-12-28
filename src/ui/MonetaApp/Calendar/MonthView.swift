@@ -372,17 +372,14 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         guard start != todoStore.carried?.start else { return }
         let tone = eventStore.homeTone
         todoStore.carried?.monthly = true
-        todoStore.carried?.start = start
-        eventStore.sketch = EventStore.Sketch(start: start, end: start + eventStore.length(of: todo), allDay: false, tone: tone, title: todo.title)
+        todoStore.hover(from: start, to: start + eventStore.length(of: todo))
         light(cell.insetBy(dx: 1, dy: 1), tone: tone)
     }
 
     private func leave() {
         if carry == nil, making == nil { stopScrolling() }
         UIView.animate(withDuration: 0.15) { self.spotlight.alpha = 0 }
-        guard todoStore.carried?.start != nil else { return }
-        todoStore.carried?.start = nil
-        eventStore.sketch = nil
+        todoStore.unhover()
     }
 
     private func light(_ cell: CGRect, tone: Tone) {

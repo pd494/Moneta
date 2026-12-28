@@ -403,13 +403,7 @@ struct TimeGrid: View {
             if todoStore.carried?.start != nil { todoStore.carried?.start = nil }
             return
         }
-        guard let point else {
-            if todoStore.carried?.start != nil {
-                todoStore.carried?.start = nil
-                eventStore.sketch = nil
-            }
-            return
-        }
+        guard let point else { return todoStore.unhover() }
         let (day, hour, _) = spot(point)
         let length = eventStore.length(of: todo)
         let finger = EventDrag.time(on: day, hour: min(hour, 23.99), calendar: .current)
@@ -418,8 +412,7 @@ struct TimeGrid: View {
         todoStore.carried?.slot = slotFrame(day: shown.firstIndex(of: day)!, top: top, bottom: bottom)
         todoStore.carried?.clip = onScreen
         guard start != todoStore.carried?.start else { return }
-        todoStore.carried?.start = start
-        eventStore.sketch = EventStore.Sketch(start: start, end: end, allDay: false, tone: eventStore.homeTone, title: todo.title)
+        todoStore.hover(from: start, to: end)
     }
 
     private func slotFrame(day: Int, top: Double, bottom: Double, left: Double = 0, width: Double = 1) -> CGRect {

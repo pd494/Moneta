@@ -107,6 +107,18 @@ extension Todo {
 
     private func home(_ category: Category) -> String { category.list ?? "inbox" }
 
+    func hover(from start: Date, to end: Date) {
+        guard let title = carried?.todo.title else { return }
+        carried?.start = start
+        eventStore.sketch = EventStore.Sketch(start: start, end: end, allDay: false, tone: eventStore.homeTone, title: title)
+    }
+
+    func unhover() {
+        guard carried?.start != nil else { return }
+        carried?.start = nil
+        eventStore.sketch = nil
+    }
+
     func isDone(_ todo: Todo) -> Bool { finished[todo.id] ?? (todo.completedAt != nil) }
 
     func load() async {
@@ -135,8 +147,6 @@ extension Todo {
     }
 
     func add(_ title: String) {
-        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return }
         if category.provider != nil { selected = Category.all.id }
         let todo = Todo(title: title, listId: home(category))
         withAnimation(.spring(duration: 0.3)) { todos.insert(todo, at: 0) }
