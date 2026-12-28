@@ -146,13 +146,13 @@ describe("writing events", () => {
   it("refuses a repeat change to one occurrence", async () => {
     const { agent, calls } = await agentWithSeries();
     const reply = await agent.call("update_event", { id: OCCURRENCE.id, recurrence: ["RRULE:FREQ=DAILY"] });
-    expect(reply).toEqual({ isError: true, text: "a repeat change needs scope all" });
+    expect(reply).toEqual({ isError: true, text: "a repeat change needs scope all or following" });
     expect(calls.filter((call) => call.key.startsWith("PATCH"))).toEqual([]);
   });
 
-  it.each(["delete_event", "update_event"])("refuses the series id in %s without scope all", async (tool) => {
+  it.each([["delete_event", {}], ["update_event", { title: "Standup" }]])("refuses the series id in %s without scope all", async (tool, change) => {
     const { agent, calls } = await agentWithSeries();
-    const reply = await agent.call(tool, { id: SERIES.id, title: "Standup" });
+    const reply = await agent.call(tool, { id: SERIES.id, ...change });
     expect(reply).toEqual({ isError: true, text: "this id is the whole series: use scope all, or the id of one occurrence from list_events" });
     expect(calls.filter((call) => /^(PATCH|DELETE)/.test(call.key))).toEqual([]);
   });

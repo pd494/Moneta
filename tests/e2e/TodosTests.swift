@@ -443,6 +443,7 @@ private let staleSweep = Task {
 }
 
 private func isStale(_ name: String) -> Bool {
+    if name.hasPrefix("Moneta e2e ") || name.hasPrefix("capture e2e ") { return true }
     guard name.hasPrefix("e2e") else { return false }
     guard let created = Int(name.dropFirst(3).prefix { $0 != "-" }) else { return false }
     return created < Int(Date.now.timeIntervalSince1970) - 3600

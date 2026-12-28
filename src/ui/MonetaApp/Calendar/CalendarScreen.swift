@@ -60,10 +60,12 @@ struct CalendarScreen: View {
         layout
             .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, panes.isSplit ? 11 : TabBar.height + TabBar.grabber) }
             .overlay { CarriedTodo() }
+            .offers(SleepOnGrid.design, when: !panes.isSplit && panes.tab == .calendar && mode.pages && healthStore.shown.contains(.sleep))
             .offers(Seam.design, when: panes.isSplit)
             .offers(ProfileButton.place, when: !panes.isSplit && panes.tab == .calendar)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
+            .onChange(of: phase) { if phase == .active { healthStore.refresh() } }
             .task(id: phase) { if phase == .active { await issueStore.showSaved(); await accountStore.load(); await AppleCredential.signOutIfRevoked(); await issueStore.load() } }
             .animation(.fade, value: accountStore.needsCalendar)
             .onChange(of: phase) { if phase == .background { eventStore.finishInBackground() } }
@@ -88,7 +90,7 @@ struct CalendarScreen: View {
             .onChange(of: mode) { old, _ in if !old.pages, let day = browsed { selected = day } }
             .onChange(of: eventStore.weekStart) { if !mode.pages, let day = browsed { selected = day } }
             .onChange(of: preferences.saved) { if !mode.pages, let day = browsed { selected = day } }
-            .onChange(of: todoStore.finishedCount) { if !preferences.saved.finishedTodos { eventStore.preferencesChanged() } }
+            .onChange(of: todoStore.finishedCount) { if !preferences.saved.finishedTodos { eventStore.redrawAll() } }
     }
 
     private var layout: some View {
@@ -142,6 +144,7 @@ struct CalendarScreen: View {
         }
         if let opened = eventStore.opened { EventEditor(opened: opened).id(opened.id) }
         if let opened = todoStore.opened { TodoEditor(todo: opened).id(opened.id) }
+        if let opened = healthStore.opened { HealthCard(entry: opened).id(opened.id) }
         if settings {
             SettingsScreen { settings = false }
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing))
@@ -393,7 +396,7 @@ private struct Haptics: ViewModifier {
         return opened.id
     }
 
-    private var card: String? { event ?? todoStore.opened?.id ?? (settings ? "settings" : nil) }
+    private var card: String? { event ?? todoStore.opened?.id ?? healthStore.opened?.id ?? (settings ? "settings" : nil) }
 
     func body(content: Content) -> some View {
         content

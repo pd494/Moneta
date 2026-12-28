@@ -2,6 +2,7 @@ import Foundation
 
 @MainActor func forgetEverything() {
     preferences.clear()
+    healthStore.clear()
     eventStore.clear()
     eventAlerts.clear()
     liveEvents.clear()
