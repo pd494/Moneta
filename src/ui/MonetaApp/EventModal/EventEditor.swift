@@ -4,6 +4,8 @@ import SwiftUI
 struct EventEditor: View {
     enum Panel: Hashable {
         case start, end, zone, endZone, calendar, color, repeats, alerts, guests, findTime, place
+
+        var picksZone: Bool { self == .zone || self == .endZone }
     }
 
     enum Field: Hashable { case title, zone, guests, place, notes, reply, step(String) }
@@ -161,7 +163,7 @@ struct EventEditor: View {
     private var page: Panel? { [.alerts, .repeats, .zone, .endZone, .findTime].contains(open) ? open : nil }
 
     private var height: CGFloat {
-        if page == .zone || page == .endZone { return min(max(content, Self.zonePage), room) }
+        if page?.picksZone == true { return min(max(content, Self.zonePage), room) }
         guard page == .repeats || page == .findTime, choicesHeight > 0 else { return min(content, room) }
         let choices = SlidingPage<EmptyView, EmptyView>.header + choicesHeight + footer
         return min(page == .findTime || customRepeat ? choices : max(choices, content), room)

@@ -68,7 +68,7 @@ import SwiftUI
         if now != old {
             sketch.allDay = now.allDay
             sketch.start = now.allDay ? now.start : now.start.keepingWallTime(from: .current, to: form.zone)
-            sketch.end = now.allDay ? now.end : sketch.start + now.end.timeIntervalSince(now.start)
+            sketch.end = sketch.start + now.end.timeIntervalSince(now.start)
         }
         sketch.title = title(of: form.title)
         place.fill(&form.location, with: offer?.place)

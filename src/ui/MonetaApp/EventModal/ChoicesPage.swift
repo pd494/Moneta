@@ -25,7 +25,7 @@ struct ChoicesPage: View {
     var body: some View {
         ScrollViewReader { proxy in
             SlidingPage(title: title, footer: footer, moreBelow: $moreBelow, height: $height, back: back) {
-                if picksZone { zoneField }
+                if panel.picksZone { zoneField }
             } content: {
                 choices.id(Self.list)
             }
@@ -37,11 +37,9 @@ struct ChoicesPage: View {
                     }
                 }
         }
-        .task { if picksZone { zones = await ZoneSearch.load() } }
+        .task { if panel.picksZone { zones = await ZoneSearch.load() } }
         .hotReload()
     }
-
-    private var picksZone: Bool { panel == .zone || panel == .endZone }
 
     private var title: String {
         switch panel {
