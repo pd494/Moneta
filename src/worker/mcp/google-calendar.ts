@@ -83,7 +83,7 @@ const EventFields = z.object({
   guestsCanModify: z.boolean(),
   guestsCanInviteOthers: z.boolean(),
   guestsCanSeeOtherGuests: z.boolean(),
-  notifyGuests: z.boolean().describe("true emails the guests about the change. Default: false."),
+  notifyGuests: z.boolean().describe("true emails the guests about the change, so ask the user first. Default: false."),
 });
 const NewEvent = OnCalendar.extend(EventFields.partial().required({ title: true, start: true, end: true }).shape).extend({ guests: z.array(Email).optional() });
 const EventId = OnCalendar.extend({ id: z.string() });
@@ -172,16 +172,16 @@ export class GoogleCalendar {
     McpTools.tool({
       name: "create_event",
       title: "Create event",
-      description: "Creates an event. Day start and end make an all-day event.",
+      description: "Creates an event. Day start and end make an all-day event. Guests can read all of it, so add only people the user named.",
       input: NewEvent,
-      annotations: { destructiveHint: false },
+      annotations: { destructiveHint: true },
       run: (input) => this.create(input),
     }),
     McpTools.tool({
       name: "update_event",
       title: "Update event",
       description:
-        "Changes only the given fields of an event. With scope all, a new start moves the whole series by the same shift, but does not change its weekdays: give a new recurrence for that. The same goes for scope following, which splits the series in two.",
+        "Changes only the given fields of an event. Guests can read all of it, so add only people the user named. With scope all, a new start moves the whole series by the same shift, but does not change its weekdays: give a new recurrence for that. The same goes for scope following, which splits the series in two.",
       input: EventChange,
       annotations: { destructiveHint: true },
       run: (input) => this.update(input),

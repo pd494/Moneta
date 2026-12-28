@@ -1,4 +1,4 @@
-import { AuthorizationError, CimdFetchError, OAuthProvider, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import { AuthorizationError, CimdFetchError, OAuthError, OAuthProvider, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { env } from "cloudflare:workers";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -341,10 +341,24 @@ app.onError((error, c) => {
   throw error;
 });
 
+function disconnected(): Response {
+  const challenge = `Bearer error="invalid_token", resource_metadata="${env.PUBLIC_BASE}/.well-known/oauth-protected-resource/mcp"`;
+  return Response.json({ error: "invalid_token" }, { status: 401, headers: { "www-authenticate": challenge } });
+}
+
 export default new OAuthProvider<Env>({
   apiRoute: "/mcp",
-  apiHandler: { fetch: (request, bindings, ctx) => bindings.USER.getByName(McpProps.parse(ctx.props).userKey).serveMcp(request) },
+  apiHandler: {
+    fetch: async (request, bindings, ctx) => {
+      const { userKey, pass } = McpProps.parse(ctx.props);
+      return (await bindings.USER.getByName(userKey).serveMcp(request, pass)) ?? disconnected();
+    },
+  },
   defaultHandler: app,
+  tokenExchangeCallback: async ({ props, env: bindings }) => {
+    const { userKey, pass } = McpProps.parse(props);
+    if (!(await bindings.USER.getByName(userKey).admitsAgent(pass))) throw new OAuthError("invalid_grant", { description: "the user disconnected this app" });
+  },
   authorizeEndpoint: "/authorize",
   tokenEndpoint: "/token",
   clientRegistrationEndpoint: "/register",

@@ -157,7 +157,7 @@ export const LocalTime = z
   .regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/, "times are YYYY-MM-DD or YYYY-MM-DDTHH:MM")
   .refine(isRealTime, "the date or time does not exist")
   .brand<"LocalTime">();
-export const McpProps = z.object({ userKey: UserKey });
+export const McpProps = z.object({ userKey: UserKey, pass: z.string().default("") });
 export const McpAuthRequest = z.custom<AuthRequest>((value) => typeof value === "object" && value !== null);
 export const Patches = z.object({
   patches: z

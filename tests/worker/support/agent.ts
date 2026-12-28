@@ -13,6 +13,8 @@ const CLIENT_STATE = "client-state";
 export type ToolReply = { isError: boolean; text: string };
 export type Agent = {
   accessToken: string;
+  refreshToken: string;
+  clientId: string;
   call(name: string, args?: Record<string, unknown>): Promise<ToolReply>;
   result<T>(name: string, args?: Record<string, unknown>): Promise<T>;
   tools(): ReturnType<Client["listTools"]>;
@@ -67,7 +69,7 @@ export async function connectAgent(known?: Grant): Promise<Agent> {
   const form = { grant_type: "authorization_code", code: outcome.get("code") ?? "", redirect_uri: AGENT_REDIRECT, client_id: clientId, code_verifier: verifier, resource: MCP_URL };
   const tokens = await send("/token", { method: "POST", body: new URLSearchParams(form) });
   expect(tokens.status).toBe(200);
-  const { access_token: accessToken } = await tokens.json<{ access_token: string }>();
+  const { access_token: accessToken, refresh_token: refreshToken } = await tokens.json<{ access_token: string; refresh_token: string }>();
   const transport = new StreamableHTTPClientTransport(new URL(MCP_URL), {
     fetch: (url, init) => exports.default.fetch(new Request(url, init)),
     requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
@@ -81,6 +83,8 @@ export async function connectAgent(known?: Grant): Promise<Agent> {
   };
   return {
     accessToken,
+    refreshToken,
+    clientId,
     call,
     async result<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
       const reply = await call(name, args);
