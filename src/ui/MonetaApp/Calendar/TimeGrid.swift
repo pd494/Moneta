@@ -69,7 +69,7 @@ struct TimeGrid: View {
 
     static func gutter(_ step: Int) -> CGFloat { step == 1 ? 58 : 67 }
     static func inset(_ step: Int) -> CGFloat { step == 1 ? 6 : 2 }
-    static func trail(_ step: Int) -> CGFloat { step == 1 ? 8 : 0 }
+    static func trail(_ step: Int) -> CGFloat { step == 1 ? 14 : 0 }
 
     @Binding var selected: Date
     let step: Int
@@ -147,9 +147,8 @@ struct TimeGrid: View {
         let folds = AllDayRow.laneCount(bars) > AllDayRow.collapsedLanes
         let toggle = { withAnimation(.change) { allDayOpen.toggle() } }
         let lane: CGFloat = single ? 28 : 26
-        let start: CGFloat = single ? 14 : gutter
-        let end: CGFloat = single ? 14 : Self.trail(step)
-        let width = (viewport.width - start - end) / CGFloat(dates.count)
+        let start = single ? gutter + Self.inset(step) - 2 : gutter
+        let width = (viewport.width - start - Self.trail(step)) / CGFloat(dates.count)
         let collapsed = folds && !allDayOpen
         return HStack(alignment: .top, spacing: 0) {
             Color.clear.frame(width: start, height: lane).overlay(alignment: .trailing) {
