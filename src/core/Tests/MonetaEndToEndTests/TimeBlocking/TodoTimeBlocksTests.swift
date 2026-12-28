@@ -63,7 +63,7 @@ struct TimeBlockTests {
     }
 
     func block(_ undo: Undo, _ todo: Todo, _ configure: (inout EventEdit) -> Void) async throws -> Event {
-        let event = try await moneta.timeBlocking.block(todo, in: testCalendar, edit(configure))
+        let event = try await moneta.timeBlocking.block(todo, in: testCalendar, google.withoutGuests(edit(configure)))
         await track(undo, event.id)
         return event
     }
@@ -139,7 +139,7 @@ struct TimeBlockTests {
             let google = google
             await undo.add { _ = try? await google.call("DELETE", google.eventPath(event.id, in: other) + "?sendUpdates=none") }
 
-            _ = try await moneta.events.edit(event.id, in: testCalendar, edit { $0.calendar = other })
+            _ = try await google.editEvent(event.id, in: testCalendar, edit { $0.calendar = other })
             #expect(try await properties(event.id, in: other) == ["monetaTodo": todo.id, "monetaBlock": "1"])
             #expect(try await moneta.timeBlocking.blocks(of: [todo]).map(\.calendar) == [other])
 

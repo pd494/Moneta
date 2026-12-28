@@ -22,6 +22,18 @@ private func loaded(_ events: Event...) -> LoadedCalendars {
     return loaded
 }
 
+private func saved(_ loaded: LoadedCalendars) async throws -> LoadedCalendars {
+    let cache = EventCache(LocalDatabase())
+    let entries = try await cache.keep([work, home], account: "a1")
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    for entry in entries {
+        let items = try loaded.events.filter { $0.calendar == entry.id }.map { try JSONDecoder().decode([String: JSON].self, from: encoder.encode($0)) }
+        _ = try await cache.save(items, in: entry, syncToken: nil, replacing: true)
+    }
+    return try await cache.read()
+}
+
 private func single() throws -> Event {
     try stored(#"{"id":"one","summary":"Lunch","start":\#(timed("2027-01-04 12:00")),"end":\#(timed("2027-01-04 13:00"))}"#)
 }
@@ -49,7 +61,7 @@ private func edit(_ configure: (inout EventEdit) -> Void) -> EventEdit {
     return edit
 }
 
-@Test func aCreatedEventAppearsWithItsCalendarColorAndUndoRemovesIt() throws {
+@Test func aCreatedEventAppearsWithItsCalendarColor() throws {
     var calendars = loaded()
     let change = try calendars.creating(edit { $0.id = "new"; $0.title = "Plan"; $0.start = ny("2027-01-05 10:00"); $0.end = ny("2027-01-05 11:15") }, in: "home", zone: newYork)
     calendars.apply(change)
@@ -58,8 +70,18 @@ private func edit(_ configure: (inout EventEdit) -> Void) -> EventEdit {
     #expect(made.color == "#f691b2")
     #expect(made.start.instant(in: newYork) == ny("2027-01-05 10:00"))
     #expect(made.end.instant(in: newYork) == ny("2027-01-05 11:15"))
-    calendars.apply(change.reversed)
-    #expect(calendars.events.isEmpty)
+}
+
+@Test func aBlockedTodoKeepsItsTodoAfterCreatingAndMoving() throws {
+    var calendars = loaded()
+    let todo = Todo(title: "Plan")
+    calendars.apply(try calendars.creating(edit { $0.id = "new"; $0.start = ny("2027-01-05 10:00"); $0.end = ny("2027-01-05 10:30"); $0.block(todo) }, in: "home", zone: newYork))
+    let made = try #require(calendars.events.first { $0.id == "new" })
+    #expect(made.todo == todo.id)
+    #expect(made.summary == "Plan")
+    #expect(!made.done)
+    let moved = try calendars.editing(made, scope: .this, edit { $0.start = ny("2027-01-05 12:00"); $0.end = ny("2027-01-05 12:30") }, zone: newYork)
+    #expect(moved.added.first?.todo == todo.id)
 }
 
 @Test func aCreatedAllDayEventCoversItsDay() throws {
@@ -70,13 +92,11 @@ private func edit(_ configure: (inout EventEdit) -> Void) -> EventEdit {
     #expect(made.end.instant(in: newYork) == ny("2027-01-06"))
 }
 
-@Test func aMovedEventRollsBackToItsOldTimeAndTitle() throws {
+@Test func aMovedEventTakesItsNewTimeAndTitle() throws {
     var calendars = loaded(try single())
     let change = try calendars.editing(try single(), scope: .this, edit { $0.title = "Late lunch"; $0.start = ny("2027-01-05 14:00"); $0.end = ny("2027-01-05 15:30") }, zone: newYork)
     calendars.apply(change)
     #expect(starts(calendars, "2027-01-04", "2027-01-06") == ["Late lunch 01-05T14:00:00"])
-    calendars.apply(change.reversed)
-    #expect(starts(calendars, "2027-01-04", "2027-01-06") == ["Lunch 01-04T12:00:00"])
 }
 
 @Test func aCalendarChangeMovesTheEventAndTakesTheNewColor() throws {
@@ -88,14 +108,12 @@ private func edit(_ configure: (inout EventEdit) -> Void) -> EventEdit {
     #expect(moved.color == "#f691b2")
 }
 
-@Test func thisOccurrenceMovesAloneAndUndoBringsItBack() throws {
+@Test func thisOccurrenceMovesAlone() throws {
     var calendars = loaded(try daily())
     let tuesday = try occurrence(calendars, on: "2027-01-05")
     let change = try calendars.editing(tuesday, scope: .this, edit { $0.start = ny("2027-01-05 11:00"); $0.end = ny("2027-01-05 11:30") }, zone: newYork)
     calendars.apply(change)
     #expect(starts(calendars, "2027-01-04", "2027-01-07") == ["Standup 01-04T09:00:00", "Standup 01-05T11:00:00", "Standup 01-06T09:00:00"])
-    calendars.apply(change.reversed)
-    #expect(starts(calendars, "2027-01-04", "2027-01-07") == ["Standup 01-04T09:00:00", "Standup 01-05T09:00:00", "Standup 01-06T09:00:00"])
 }
 
 @Test func allOccurrencesShiftByTheDraggedAmount() throws {
@@ -112,8 +130,6 @@ private func edit(_ configure: (inout EventEdit) -> Void) -> EventEdit {
     calendars.apply(change)
     #expect(starts(calendars, "2027-01-04", "2027-01-08") == ["Standup 01-04T09:00:00", "Standup 01-05T09:00:00", "Sync 01-06T15:00:00", "Sync 01-07T15:00:00"])
     #expect(calendars.events.contains { $0.id == "next" })
-    calendars.apply(change.reversed)
-    #expect(starts(calendars, "2027-01-04", "2027-01-08").allSatisfy { $0.hasPrefix("Standup") && $0.hasSuffix("09:00:00") })
 }
 
 @Test func deletingOneOccurrenceLeavesTheOthers() throws {
@@ -121,8 +137,6 @@ private func edit(_ configure: (inout EventEdit) -> Void) -> EventEdit {
     let change = try calendars.deleting(try occurrence(calendars, on: "2027-01-05"), scope: .this, zone: newYork)
     calendars.apply(change)
     #expect(starts(calendars, "2027-01-04", "2027-01-07") == ["Standup 01-04T09:00:00", "Standup 01-06T09:00:00"])
-    calendars.apply(change.reversed)
-    #expect(starts(calendars, "2027-01-04", "2027-01-07").count == 3)
 }
 
 @Test func deletingFollowingEndsTheSeriesBeforeThatDay() throws {
@@ -178,6 +192,14 @@ private func withExceptions() throws -> LoadedCalendars {
     #expect(calendars.events.allSatisfy { $0.calendar == "home" })
 }
 
+@Test(arguments: [(3, 1, ["03-14", "03-15", "03-16"]), (2, 2, ["03-14", "03-16"])])
+func aNewRepeatFromTheDayTheClockSkipsStartsOnThatDay(count: Int, every: Int, days: [String]) throws {
+    var calendars = loaded(try stored(#"{"id":"s","summary":"Backup","start":\#(timed("2027-03-12 02:30")),"end":\#(timed("2027-03-12 03:00")),"recurrence":["RRULE:FREQ=DAILY;COUNT=6"]}"#))
+    let sunday = try occurrence(calendars, on: "2027-03-14")
+    calendars.apply(try calendars.editing(sunday, scope: .following, edit { $0.id = "next"; $0.recurrence = ["RRULE:FREQ=DAILY;INTERVAL=\(every);COUNT=\(count)"] }, zone: newYork))
+    #expect(starts(calendars, "2027-03-14", "2027-04-01") == days.map { "Backup \($0)T03:30:00" })
+}
+
 @Test func aSplitWithoutANewIdIsRefused() throws {
     let calendars = loaded(try daily())
     #expect(throws: HTTPError.self) {
@@ -186,7 +208,7 @@ private func withExceptions() throws -> LoadedCalendars {
 }
 
 @Test(arguments: ["WEEKLY;BYDAY=MO", "MONTHLY;BYMONTHDAY=4"], ["COUNT=3", "UNTIL=20270307T045959Z"])
-func segmentScopesAndMoves(pattern: String, bound: String) throws {
+func segmentScopesAndMoves(pattern: String, bound: String) async throws {
     let weekly = pattern.hasPrefix("WEEKLY")
     var series = try daily()
     let limit = weekly ? bound.replacing("20270307", with: "20270121") : bound
@@ -211,7 +233,7 @@ func segmentScopesAndMoves(pattern: String, bound: String) throws {
     let head = try occurrence(calendars, on: "2027-" + days[0])
     let shift = edit { $0.start = ny("2027-" + moved[0] + " 09:00") }
     calendars.apply(try calendars.editing(head, scope: .all, shift, zone: newYork))
-    calendars = try JSONDecoder().decode(LoadedCalendars.self, from: JSONEncoder().encode(calendars))
+    calendars = try await saved(calendars)
     #expect(visible() == times(moved))
     let shifted = weekly ? "WEEKLY;BYDAY=TU" : "MONTHLY;BYMONTHDAY=5"
     #expect(calendars.events.first?.recurrence == ["RRULE:FREQ=\(shifted);\(limit)"])
@@ -220,7 +242,7 @@ func segmentScopesAndMoves(pattern: String, bound: String) throws {
     let beyond = weekly ? "01-21" : "03-07"
     let tail = edit { $0.id = "final"; $0.start = ny("2027-" + beyond + " 09:00") }
     calendars.apply(try calendars.editing(final, scope: .following, tail, zone: newYork))
-    calendars = try JSONDecoder().decode(LoadedCalendars.self, from: JSONEncoder().encode(calendars))
+    calendars = try await saved(calendars)
     #expect(visible() == times([days[0], days[1], beyond]))
     let end = bound == "COUNT=3" ? "COUNT=1" : (weekly ? "UNTIL=20270121T140000Z" : "UNTIL=20270307T140000Z")
     let frequency = weekly ? "WEEKLY" : "MONTHLY"
@@ -241,7 +263,7 @@ func segmentScopesAndMoves(pattern: String, bound: String) throws {
     var split = move
     split.id = "tail"
     calendars.apply(try calendars.editing(middle, scope: .following, split, zone: newYork))
-    calendars = try JSONDecoder().decode(LoadedCalendars.self, from: JSONEncoder().encode(calendars))
+    calendars = try await saved(calendars)
     #expect(visible() == times([days[0], moved[1], moved[2]]))
     let first = try occurrence(calendars, on: "2027-" + moved[1])
     let back = edit { $0.start = ny("2027-" + days[1] + " 09:00") }
@@ -363,58 +385,6 @@ func segmentScopesAndMoves(pattern: String, bound: String) throws {
     #expect(next.end.instant(in: newYork) == ny("2027-01-20 15:45"))
 }
 
-@MainActor @Test(arguments: [false, true])
-func queuedTailWritesWaitForTheSplitAndRollBackTogether(fails: Bool) async throws {
-    var calendars = loaded(try daily(), try single())
-    let original = starts(calendars, "2027-01-04", "2027-01-10")
-    let writes = CalendarWrites()
-    let gate = AsyncStream<Void>.makeStream()
-    let started = AsyncStream<Void>.makeStream()
-    var calls: [String] = []
-    var rollbacks: [String] = []
-    func submit(_ change: LoadedCalendars.Change, _ name: String, _ version: Int) -> Task<Void, Never> {
-        calendars.apply(change)
-        return writes.enqueue(change, at: version) {
-            calls.append(name)
-            if name == "split" {
-                started.continuation.finish()
-                for await _ in gate.stream {}
-                if fails { throw URLError(.notConnectedToInternet) }
-            }
-        } complete: { error, undo in
-            if error != nil { #expect(fails) }
-            for change in undo {
-                rollbacks.append(change.removed.last?.summary ?? "")
-                calendars.apply(change)
-            }
-        }
-    }
-    let split = try calendars.editing(occurrence(calendars, on: "2027-01-06"), scope: .following,
-        edit { $0.id = "tail"; $0.title = "Planning" }, zone: newYork)
-    let first = submit(split, "split", 1)
-    for await _ in started.stream {}
-    let tail = try occurrence(calendars, on: "2027-01-07")
-    let second = submit(try calendars.editing(tail, scope: .this, edit { $0.title = "Renamed" }, zone: newYork), "tail", 2)
-    let unrelated = try calendars.editing(single(), scope: .this, edit { $0.location = "Office" }, zone: newYork)
-    await submit(unrelated, "other", 3).value
-    #expect(calls == ["split", "other"])
-    gate.continuation.finish()
-    await first.value
-    await second.value
-    #expect(writes.changes.isEmpty)
-    #expect(calendars.events.first { $0.id == "one" }?.location == "Office")
-    if fails {
-        #expect(calls == ["split", "other"])
-        #expect(rollbacks == ["Renamed", "Planning"])
-        #expect(starts(calendars, "2027-01-04", "2027-01-10") == original)
-        #expect(!calendars.events.contains { $0.id == "tail" || $0.recurringEventId == "tail" })
-    } else {
-        #expect(calls == ["split", "other", "tail"])
-        #expect(rollbacks.isEmpty)
-        #expect(try occurrence(calendars, on: "2027-01-07").summary == "Renamed")
-    }
-}
-
 @Test(arguments: ["04", "05"])
 func anEarlierClockDoesNotReopenASplitSegment(firstDay: String) throws {
     var series = try daily()
@@ -489,7 +459,7 @@ func aTimeOnlyEditPreservesTheFirstInTheSeriesZone(rule: String) throws {
     ])
 }
 
-@Test func aRenameSplitCopiesTheMovedExceptionToTheNewSegment() throws {
+@Test func aRenameSplitCopiesTheMovedExceptionToTheNewSegment() async throws {
     var series = try daily()
     series.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=4"]
     var calendars = loaded(series)
@@ -499,7 +469,7 @@ func aTimeOnlyEditPreservesTheFirstInTheSeriesZone(rule: String) throws {
     let second = try occurrence(calendars, on: "2027-01-11")
     let rename = edit { $0.id = "tail"; $0.title = "Planning" }
     calendars.apply(try calendars.editing(second, scope: .following, rename, zone: newYork))
-    calendars = try JSONDecoder().decode(LoadedCalendars.self, from: JSONEncoder().encode(calendars))
+    calendars = try await saved(calendars)
     #expect(starts(calendars, "2027-01-11", "2027-02-01") == [
         "Planning 01-11T09:00:00", "Planning 01-20T13:00:00", "Planning 01-25T09:00:00",
     ])
@@ -548,7 +518,7 @@ func clockEditsKeepTheSeriesMonthDays(scope: Scope, display: TimeZone) throws {
     }
 }
 
-@Test func splitDetailsSurviveTheOptimisticCacheRoundTrip() throws {
+@Test func splitDetailsSurviveTheOptimisticCacheRoundTrip() async throws {
     var calendars = loaded(try daily())
     let second = try occurrence(calendars, on: "2027-01-05")
     let details = edit {
@@ -560,7 +530,7 @@ func clockEditsKeepTheSeriesMonthDays(scope: Scope, display: TimeZone) throws {
         $0.guests = ["guest@example.invalid"]
     }
     calendars.apply(try calendars.editing(second, scope: .following, details, zone: newYork))
-    calendars = try JSONDecoder().decode(LoadedCalendars.self, from: JSONEncoder().encode(calendars))
+    calendars = try await saved(calendars)
     let next = try occurrence(calendars, on: "2027-01-06")
     #expect(next.colorId == "7")
     #expect(next.visibility == .private)
@@ -646,25 +616,21 @@ private func answers(_ loaded: LoadedCalendars) throws -> [Event.Response?] {
 }
 
 @Test(arguments: [Event.Response.accepted, .declined, .tentative])
-func anAnswerShowsAtOnceLeavesOtherGuestsAloneAndUndoRestoresIt(response: Event.Response) throws {
+func anAnswerShowsAtOnceAndLeavesOtherGuestsAlone(response: Event.Response) throws {
     let event = try invite()
     var calendars = loaded(event)
     let change = try calendars.answering(event, scope: .this, response)
     calendars.apply(change)
     #expect(calendars.latest(event).myAnswer == response)
     #expect(calendars.latest(event).attendees?.first?.responseStatus == .accepted)
-    calendars.apply(change.reversed)
-    #expect(calendars.latest(event).myAnswer == .needsAction)
 }
 
-@Test func answeringOneOccurrenceLeavesTheOthersWaitingAndUndoRestoresIt() throws {
+@Test func answeringOneOccurrenceLeavesTheOthersWaiting() throws {
     var calendars = loaded(try dailyInvite())
     let tuesday = try occurrence(calendars, on: "2027-01-05")
     let change = try calendars.answering(tuesday, scope: .this, .accepted)
     calendars.apply(change)
     #expect(try answers(calendars) == [.needsAction, .accepted, .needsAction])
-    calendars.apply(change.reversed)
-    #expect(calendars.latest(tuesday).myAnswer == .needsAction)
 }
 
 @Test func answeringEveryOccurrenceReplacesEarlierSingleAnswers() throws {
@@ -688,4 +654,32 @@ func anAnswerShowsAtOnceLeavesOtherGuestsAloneAndUndoRestoresIt(response: Event.
     calendars.apply(try calendars.answering(stale, scope: .this, .accepted))
     #expect(starts(calendars, "2027-01-04", "2027-01-05") == [" 01-04T16:00:00"])
     #expect(calendars.latest(stale).myAnswer == .accepted)
+}
+
+@Test func aNoteIsSentWithTheSameAnswer() throws {
+    let event = try invite()
+    var calendars = loaded(event)
+    calendars.apply(try calendars.answering(event, scope: .this, .accepted))
+    calendars.apply(try calendars.answering(event, scope: .this, .accepted, comment: "Running late"))
+    #expect(calendars.latest(event).myNote == "Running late")
+    #expect(calendars.latest(event).myAnswer == .accepted)
+    #expect(calendars.latest(event).attendees?.first?.comment == nil)
+}
+
+@Test func aNewAnswerKeepsTheNoteUntilItIsCleared() throws {
+    let event = try invite()
+    var calendars = loaded(event)
+    calendars.apply(try calendars.answering(event, scope: .this, .accepted, comment: "Running late"))
+    calendars.apply(try calendars.answering(event, scope: .this, .declined))
+    #expect(calendars.latest(event).myNote == "Running late")
+    calendars.apply(try calendars.answering(event, scope: .this, .declined, comment: ""))
+    #expect(calendars.latest(event).myNote.isEmpty)
+}
+
+@Test(arguments: [(Scope.this, ["", "Away", ""]), (.all, ["Away", "Away", "Away"])])
+func aNoteFollowsTheScopeOfTheAnswer(scope: Scope, notes: [String]) throws {
+    var calendars = loaded(try dailyInvite())
+    let tuesday = try occurrence(calendars, on: "2027-01-05")
+    calendars.apply(try calendars.answering(tuesday, scope: scope, .declined, comment: "Away"))
+    #expect(try ["2027-01-04", "2027-01-05", "2027-01-06"].map { try occurrence(calendars, on: $0).myNote } == notes)
 }

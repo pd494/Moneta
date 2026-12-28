@@ -1,11 +1,19 @@
 import Foundation
 
 extension Todo {
-    var blockMinutes: Int { estimateMinutes ?? 30 }
+    public var blockMinutes: Int { estimateMinutes ?? 30 }
+}
+
+extension EventEdit {
+    public mutating func block(_ todo: Todo) {
+        title = todo.title
+        properties = ["monetaTodo": todo.id, "monetaBlock": "1", "monetaDone": todo.completedAt == nil ? "" : "true"]
+    }
 }
 
 extension Event {
     package var done: Bool { extendedProperties?["shared"]?["monetaDone"] != nil }
+    public var todo: String? { extendedProperties?["shared"]?["monetaTodo"] }
 }
 
 package struct TimeBlocking: Sendable {
@@ -15,8 +23,7 @@ package struct TimeBlocking: Sendable {
     package func block(_ todo: Todo, in calendar: String?, _ edit: EventEdit) async throws -> Event {
         let existing = try await blocks(of: [todo]).first
         var edit = edit
-        edit.title = todo.title
-        edit.properties = ["monetaTodo": todo.id, "monetaBlock": "1", "monetaDone": todo.completedAt == nil ? "" : "true"]
+        edit.block(todo)
         if edit.allDay == true {
             edit.end = edit.start
         } else if existing?.start.isDay ?? true {
@@ -33,7 +40,7 @@ package struct TimeBlocking: Sendable {
         guard !writable.isEmpty else { return [] }
         let ids = Set(todos.map(\.id))
         let filter = todos.count == 1 ? "monetaTodo=\(todos[0].id)" : "monetaBlock=1"
-        return try await events.list(in: writable, shared: filter).filter { ids.contains($0.extendedProperties?["shared"]?["monetaTodo"] ?? "") }
+        return try await events.list(in: writable, shared: filter).filter { ids.contains($0.todo ?? "") }
     }
 
     package func unblock(_ todos: [Todo]) async throws {
@@ -51,7 +58,6 @@ package struct TimeBlocking: Sendable {
     }
 
     func updateBlocks(_ todo: Todo, from old: Todo) async throws {
-        guard todo.title != old.title || todo.estimateMinutes != old.estimateMinutes else { return }
         for block in try await blocks(of: [todo]) {
             var edit = EventEdit()
             edit.title = todo.title

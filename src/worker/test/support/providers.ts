@@ -5,6 +5,13 @@ export type ProviderReplies = Record<string, ProviderReply>;
 const replies = new Map<string, ProviderReply>();
 const unexpected: string[] = [];
 
+function abortOf(signal: AbortSignal | null | undefined): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    if (signal?.aborted) reject(signal.reason);
+    signal?.addEventListener("abort", () => reject(signal.reason));
+  });
+}
+
 export async function answerProviderCall(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const request = new Request(input, init);
   const url = new URL(request.url);
@@ -14,7 +21,8 @@ export async function answerProviderCall(input: RequestInfo | URL, init?: Reques
     unexpected.push(key);
     throw new Error(`unexpected provider call: ${key}`);
   }
-  return reply({ key, url, headers: request.headers, body: await request.text() });
+  const answer = reply({ key, url, headers: request.headers, body: await request.text() });
+  return Promise.race([answer, abortOf(init?.signal)]);
 }
 
 export function fakeProviders(handlers: ProviderReplies): ProviderCall[] {

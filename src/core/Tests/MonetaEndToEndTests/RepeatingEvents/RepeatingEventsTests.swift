@@ -80,13 +80,13 @@ struct RecurringTests {
         edit.recurrence = [rule]
         edit.allDay = allDay ? true : nil
         configure(&edit)
-        return try await google.moneta.events.create(in: testCalendar, edit)
+        return try await google.createEvent(in: testCalendar, edit)
     }
 
     let popupInThreeMinutes: NSDictionary = ["useDefault": false, "overrides": [["method": "popup", "minutes": 3]]]
 
     func change(_ id: String, _ scope: Scope, _ edit: EventEdit) async throws -> Event {
-        try await google.moneta.events.edit(id, in: testCalendar, scope: scope, edit)
+        try await google.editEvent(id, in: testCalendar, scope: scope, edit)
     }
 
     @Test func everyFriendlyRepeatFormIsStoredAsGoogleStoresIt() async throws {
@@ -488,7 +488,7 @@ struct RecurringTests {
             #expect(try await rules(event.id) == [])
             #expect(value(try await google.event(event.id), "start", "dateTime") == "2031-01-07T09:00:00-08:00")
 
-            let plain = try await google.moneta.events.create(
+            let plain = try await google.createEvent(
                 in: testCalendar, edit { $0.title = "Moneta e2e plain"; $0.start = at("2031-02-05 09:00", la); $0.startZone = zone })
             let daily = RepeatPreset.daily.rule(starting: at("2031-02-05 09:00", la), in: zone)
             _ = try await change(plain.id, .this, edit { $0.recurrence = [daily]; $0.count = 3 })
@@ -550,6 +550,22 @@ struct RecurringTests {
             _ = try await change(try await ids(zoneOnly.id)[1], .all, edit { $0.startZone = zone; $0.endZone = zone })
             #expect(try await rules(zoneOnly.id) == ["RRULE:FREQ=WEEKLY;COUNT=4;BYDAY=TU"])
             #expect(try await starts(zoneOnly.id, zone: la) == mondays)
+        }
+    }
+
+    @Test func followingOnTheDayTheClockSkipsKeepsTheWallClockOnLaterDays() async throws {
+        try await scoped {
+            let event = try await series("Moneta e2e gap", start: "2031-03-07 02:30", rule: "RRULE:FREQ=DAILY;COUNT=6")
+            let gapDay = try await ids(event.id)[2]
+            let tail = try await change(gapDay, .following, EventEdit()).id
+            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;COUNT=2"])
+            #expect(
+                try await starts(tail, zone: la)
+                    == ["2031-03-09T03:30:00-07:00", "2031-03-10T02:30:00-07:00", "2031-03-11T02:30:00-07:00", "2031-03-12T02:30:00-07:00"])
+            _ = try await change(try await ids(tail)[1], .all, edit { $0.start = at("2031-03-10 09:00", la) })
+            #expect(
+                try await starts(tail, zone: la)
+                    == ["2031-03-09T09:00:00-07:00", "2031-03-10T09:00:00-07:00", "2031-03-11T09:00:00-07:00", "2031-03-12T09:00:00-07:00"])
         }
     }
 
@@ -681,6 +697,14 @@ struct RecurringTests {
             #expect(try await dates(replaced) == ["2031-01-08", "2031-01-09", "2031-01-10", "2031-01-11", "2031-01-13", "2031-01-14"])
             let weekly = try await tail("RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10", deleting: 4) { $0.days = ["MO", "TH"] }
             #expect(try await dates(weekly) == ["2031-01-13", "2031-01-16", "2031-01-23", "2031-01-27", "2031-01-30", "2031-02-03", "2031-02-06"])
+        }
+    }
+
+    @Test func followingOnTheGapDayWithACountCoversThreeDays() async throws {
+        try await scoped {
+            let event = try await series("Moneta e2e gap count", start: "2031-03-07 02:30", rule: "RRULE:FREQ=DAILY;COUNT=6")
+            let tail = try await change(try await ids(event.id)[2], .following, edit { $0.count = 3 }).id
+            #expect(try await dates(tail) == ["2031-03-09", "2031-03-10", "2031-03-11"])
         }
     }
 
@@ -871,6 +895,18 @@ struct RecurringTests {
             let tail = try await change(try await ids(event.id)[1], .following, edit { $0.start = at("2039-05-06 10:00", la); $0.meet = false }).id
             #expect(try await google.event(tail)["hangoutLink"] == nil)
             #expect(try await google.event(tail)["conferenceData"] == nil)
+        }
+    }
+
+    @Test func followingFromTheGapDayWithAStartUsesTheGivenStart() async throws {
+        try await scoped {
+            let event = try await series("Moneta e2e gap start", start: "2039-03-11 02:30", rule: "RRULE:FREQ=DAILY;COUNT=6")
+            let gapDay = try await ids(event.id)[2]
+            let tail = try await change(gapDay, .following, edit { $0.start = at("2039-03-13 05:30", la) }).id
+            #expect(try await rules(event.id) == ["RRULE:FREQ=DAILY;COUNT=2"])
+            #expect(
+                try await starts(tail, zone: la)
+                    == ["2039-03-13T05:30:00-07:00", "2039-03-14T05:30:00-07:00", "2039-03-15T05:30:00-07:00", "2039-03-16T05:30:00-07:00"])
         }
     }
 
@@ -1129,7 +1165,7 @@ struct RecurringTests {
     @Test func followingDeleteOnRdateOnlySeries() async throws {
         try await scoped {
             let zone = TimeZone(identifier: la)!
-            let first = try await google.moneta.events.create(
+            let first = try await google.createEvent(
                 in: testCalendar, edit { $0.title = "Moneta e2e rdate"; $0.start = at("2056-06-01 09:00", la); $0.startZone = zone })
             try await google.moneta.events.repeating.setRecurrence(
                 ["RDATE;TZID=America/Los_Angeles:20560605T090000,20560610T090000"], of: first, in: testCalendar)
@@ -1137,7 +1173,7 @@ struct RecurringTests {
             try await google.moneta.events.delete(slot0, in: testCalendar, scope: .following)
             #expect(try await !exists(first.id))
 
-            let second = try await google.moneta.events.create(
+            let second = try await google.createEvent(
                 in: testCalendar, edit { $0.title = "Moneta e2e rdate cut"; $0.start = at("2056-06-01 11:00", la); $0.startZone = zone })
             try await google.moneta.events.repeating.setRecurrence(
                 ["RDATE;TZID=America/Los_Angeles:20560605T110000,20560610T110000"], of: second, in: testCalendar)
@@ -1165,7 +1201,7 @@ struct RecurringTests {
     @Test func followingFromOffClockRdateKeepsItsClockAndSlot() async throws {
         try await scoped {
             let zone = TimeZone(identifier: la)!
-            let only = try await google.moneta.events.create(
+            let only = try await google.createEvent(
                 in: testCalendar, edit { $0.title = "Moneta e2e rdate clock"; $0.start = at("2061-04-01 09:00", la); $0.startZone = zone })
             try await google.moneta.events.repeating.setRecurrence(
                 ["RDATE;TZID=America/Los_Angeles:20610405T140000,20610410T110000"], of: only, in: testCalendar)

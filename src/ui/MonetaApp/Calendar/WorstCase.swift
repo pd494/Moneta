@@ -4,6 +4,7 @@ import Moneta
 
 func fixtureCalendars(_ data: String) -> LoadedCalendars {
     if data == "card" { return loadedCalendars(CardFixture.calendars, CardFixture.events) }
+    if data == "week" { return loadedCalendars(CardFixture.calendars, CardFixture.week) }
     let sunday = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 4))!
     let (timed, allDay): ([Int: [(String, Double, Double, String)]], [[String: Any]]) = switch data {
     case "empty": ([:], [])
@@ -41,8 +42,16 @@ func fixtureCalendars(_ data: String) -> LoadedCalendars {
 }
 
 private func loadedCalendars(_ calendars: [[String: Any]], _ events: [[String: Any]]) -> LoadedCalendars {
-    let items = Dictionary(grouping: events) { $0["calendar"] as! String }
-    return try! JSONDecoder().decode(LoadedCalendars.self, from: JSONSerialization.data(withJSONObject: ["calendars": calendars, "items": items]))
+    var loaded = LoadedCalendars()
+    loaded.add(.calendars(decoded(calendars)))
+    for (calendar, events) in Dictionary(grouping: decoded(events) as [Event], by: { $0.calendar ?? "" }) {
+        loaded.add(.events(events, calendar: calendar))
+    }
+    return loaded
+}
+
+private func decoded<Item: Decodable>(_ items: [[String: Any]]) -> [Item] {
+    try! JSONDecoder().decode([Item].self, from: JSONSerialization.data(withJSONObject: items))
 }
 
 private let blue = "#5496EE"

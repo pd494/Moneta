@@ -24,7 +24,7 @@ struct NewEventBlock: View {
         let still = reduceMotion
         HStack(alignment: chip ? .center : .top, spacing: 0) {
             Capsule()
-                .fill(saved ? color : tone.onFaint.opacity(0.7))
+                .fill(saved ? color : .white.opacity(0.7))
                 .frame(width: 2.5)
                 .padding(.vertical, 4)
                 .padding(.leading, 4)
@@ -32,7 +32,7 @@ struct NewEventBlock: View {
                 ForEach(Array(rows.enumerated()), id: \.offset) { Text($1).lineLimit(1) }
             }
             .font(.allo(points, weight: 650))
-            .foregroundStyle(saved ? tone.ink : tone.onFaint)
+            .foregroundStyle(saved ? tone.ink : .white)
             .padding(.vertical, chip ? 0 : 4)
             .padding(.leading, chip ? 5 : 4)
             .padding(.trailing, chip ? 0 : EventPill.narrowTrail)
@@ -42,7 +42,7 @@ struct NewEventBlock: View {
         .background(saved ? tone.block : color, in: .rect(cornerRadius: chip ? 6 : 9, style: .continuous))
         .overlay(alignment: .bottom) {
             if !saved && !chip {
-                Capsule().fill(tone.onFaint.opacity(0.9)).frame(width: 18, height: 4).padding(.bottom, 4)
+                Capsule().fill(.white.opacity(0.9)).frame(width: 18, height: 4).padding(.bottom, 4)
             }
         }
         .clipShape(.rect(cornerRadius: chip ? 6 : 9, style: .continuous))

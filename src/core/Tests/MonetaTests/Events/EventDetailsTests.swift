@@ -34,12 +34,14 @@ func text(_ json: JSON?) throws -> String {
     #expect(try text(home.details(current: nil)["workingLocationProperties"]) == #"{"customLocation":null,"homeOffice":null,"officeLocation":{"label":"HQ"},"type":"officeLocation"}"#)
 }
 
-func attachments(_ json: String, _ configure: (inout EventEdit) -> Void) throws -> [Event.Attachment] {
-    let current = try decode(Event.self, #"{"id":"x","start":{"date":"2034-01-01"},"end":{"date":"2034-01-02"},"attachments":\#(json)}"#)
+func current(_ fields: String = "") throws -> Event {
+    try decode(Event.self, #"{"id":"x","start":{"date":"2034-01-01"},"end":{"date":"2034-01-02"}\#(fields)}"#)
+}
+
+func saved<T: Decodable>(_ field: String, on event: Event, _ configure: (inout EventEdit) -> Void) throws -> [T] {
     var edit = EventEdit()
     configure(&edit)
-    let stored = try edit.details(current: current)["attachments"]
-    return try JSONDecoder().decode([Event.Attachment].self, from: JSONEncoder().encode(stored))
+    return try JSONDecoder().decode([T].self, from: JSONEncoder().encode(edit.details(current: event)[field]))
 }
 
 let stored =
@@ -47,37 +49,30 @@ let stored =
     + #"{"fileUrl":"https://drive.google.com/file/d/BBB/view?usp=drivesdk","title":"Notes","mimeType":"text/plain","iconLink":"https://icon/b","fileId":"BBB"}]"#
 
 @Test func attachmentsMatchByDriveFileIdAndKeepEveryStoredField() throws {
-    let added = try attachments(stored) { $0.attachments = ["https://drive.google.com/open?id=CCC", "https://drive.google.com/file/d/AAA/edit"] }
+    let event = try current(#","attachments":\#(stored)"#)
+    let added: [Event.Attachment] = try saved("attachments", on: event) { $0.attachments = ["https://drive.google.com/open?id=CCC", "https://drive.google.com/file/d/AAA/edit"] }
     #expect(added.map(\.fileId) == ["AAA", "BBB", nil])
     #expect(added[0].mimeType == "application/pdf" && added[0].iconLink == "https://icon/a" && added[0].title == "Plan")
-    let removed = try attachments(stored) { $0.removeAttachments = ["https://drive.google.com/open?id=AAA", "https://drive.google.com/open?id=ZZZ"] }
+    let removed: [Event.Attachment] = try saved("attachments", on: event) { $0.removeAttachments = ["https://drive.google.com/open?id=AAA", "https://drive.google.com/open?id=ZZZ"] }
     #expect(removed.count == 1 && removed[0].fileId == "BBB" && removed[0].title == "Notes")
 }
 
-func savedGuests(on current: Event?, _ configure: (inout EventEdit) -> Void) throws -> [Event.Attendee] {
-    var edit = EventEdit()
-    configure(&edit)
-    return try JSONDecoder().decode([Event.Attendee].self, from: JSONEncoder().encode(edit.details(current: current)["attendees"]))
-}
-
 @Test func guestsAreAddedOnceInAnyCaseAndRemovedLeavingOthersAlone() throws {
-    let current = try decode(
-        Event.self,
-        #"{"id":"x","start":{"date":"2034-01-01"},"end":{"date":"2034-01-02"},"attendees":[{"email":"alice@example.com","responseStatus":"accepted"},{"email":"bob@example.com","optional":true}]}"#)
-    let added = try savedGuests(on: current) { $0.guests = ["ALICE@EXAMPLE.COM", "bob@example.com"]; $0.optionalGuests = ["cat@example.com"] }
+    let event = try current(#","attendees":[{"email":"alice@example.com","responseStatus":"accepted"},{"email":"bob@example.com","optional":true}]"#)
+    let added: [Event.Attendee] = try saved("attendees", on: event) { $0.guests = ["ALICE@EXAMPLE.COM", "bob@example.com"]; $0.optionalGuests = ["cat@example.com"] }
     #expect(added.map(\.email) == ["alice@example.com", "bob@example.com", "cat@example.com"])
     #expect(added.map { $0.optional == true } == [false, false, true])
     #expect(added[0].responseStatus == .accepted)
-    #expect(try savedGuests(on: current) { $0.removeGuests = ["ALICE@Example.com", "nobody@example.com"] }.map(\.email) == ["bob@example.com"])
+    let kept: [Event.Attendee] = try saved("attendees", on: event) { $0.removeGuests = ["ALICE@Example.com", "nobody@example.com"] }
+    #expect(kept.map(\.email) == ["bob@example.com"])
 }
 
 @Test func theFirstGuestAddsAMeetLinkOnlyWhenTheAccountAddsOneAutomatically() throws {
     func conference(_ fields: String = "", autoMeet: Bool, meet: Bool? = nil) throws -> JSON? {
-        let current = try decode(Event.self, #"{"id":"x","start":{"date":"2034-01-01"},"end":{"date":"2034-01-02"}\#(fields)}"#)
         var edit = EventEdit()
         edit.guests = ["alice@example.com"]
         edit.meet = meet
-        return try edit.details(current: current, autoMeet: autoMeet)["conferenceData"]
+        return try edit.details(current: current(fields), autoMeet: autoMeet)["conferenceData"]
     }
     #expect(try conference(autoMeet: true)?["createRequest"] != nil)
     #expect(try conference(autoMeet: false) == nil)
@@ -181,4 +176,18 @@ func onRefusesAnEntryThatIsNotADayCode(text: String, bad: String) async throws {
     #expect(instance.line(in: newYork).hasSuffix("Plan (cancelled series s)"))
     let single = try decode(Event.self, #"{"id":"x","status":"cancelled","summary":"Plan","start":{"date":"2034-01-01"},"end":{"date":"2034-01-02"}}"#)
     #expect(single.line(in: newYork).hasSuffix("Plan (cancelled)"))
+}
+
+@Test func notesReadAsPlainText() throws {
+    let cases = [
+        ("<p>One</p><b>Two</b> &amp; three<br>four<BR />five", "One\nTwo & three\nfour\nfive"), ("a < b <> c", "a < b <> c"),
+        ("  plain  ", "plain"), ("<ul><li>one</li><li>two</li></ul>", "one\ntwo"), ("&lt;b&gt;", "<b>"), ("", ""),
+        ("Ask <Jo> about <b>it</b>", "Ask <Jo> about it"), (#"<a href="https://x.com/doc?a=1&amp;b=2" target="_blank">Agenda</a> first"#, "Agenda (https://x.com/doc?a=1&b=2) first"),
+        (#"See <a href="https://x.com/">https://x.com/</a>, <a href='https://y.com/'>y.com</a>"#, "See https://x.com/, y.com"),
+        (#"<A HREF="mailto:sam@example.com"><span>sam@example.com</span></A>"#, "sam@example.com"),
+    ]
+    for (html, text) in cases {
+        let event = try Event(["id": .string("x"), "description": .string(html), "start": ["date": .string("2027-01-01")], "end": ["date": .string("2027-01-02")]])
+        #expect(event.notes == text)
+    }
 }

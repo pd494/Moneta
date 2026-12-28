@@ -98,7 +98,7 @@ async function revokeAgentGrants(c: Context<App>): Promise<void> {
 
 const authed = createMiddleware<App>(async (c, next) => {
   const token = tokenOf(c);
-  const session = await c.env.USER.getByName(token.userKey).authenticate(token.secret);
+  using session = await c.env.USER.getByName(token.userKey).authenticate(token.secret);
   if (session === null) throw refuse(401, "invalid session");
   c.set("session", session);
   await next();

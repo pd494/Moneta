@@ -1,12 +1,12 @@
 import Foundation
 
-public enum Notify: String, Sendable {
+public enum Notify: String, Codable, Sendable {
     case all, external, none
 
     var updates: String { self == .external ? "externalOnly" : rawValue }
 }
 
-public struct EventEdit: Sendable {
+public struct EventEdit: Codable, Sendable {
     public var id: String?
     public var title: String?
     public var description: String?
@@ -21,6 +21,7 @@ public struct EventEdit: Sendable {
     public var endZone: TimeZone?
     public var calendar: String?
     public var recurrence: [String]?
+    public var ends: RepeatEnd?
     package var every: Int?
     package var days: [String]?
     package var until: Date?
@@ -72,12 +73,16 @@ public struct EventEdit: Sendable {
         if !addresses.isEmpty { notify = .all }
     }
 
-    public var repeats: Bool { recurrence != nil || every != nil || days != nil || until != nil || count != nil }
+    public var repeats: Bool { recurrence != nil || ends != nil || every != nil || days != nil || until != nil || count != nil }
 
     func changesDay(of event: Event, in zone: TimeZone) -> Bool {
         guard let start else { return false }
         let display = displayZone ?? zone
-        return !Calendar.gregorian(display).isDate(event.start.instant(in: display), inSameDayAs: start)
+        let old = event.start.instant(in: display)
+        guard allDay == nil, let startZone, let eventZone = event.start.zone else {
+            return !Calendar.gregorian(display).isDate(old, inSameDayAs: start)
+        }
+        return !Calendar.gregorian(eventZone).isDate(old, inSameDayAs: start.keepingWallTime(from: startZone, to: eventZone))
     }
 
     var movesTime: Bool { start != nil || end != nil || length != nil || allDay != nil || startZone != nil || endZone != nil }

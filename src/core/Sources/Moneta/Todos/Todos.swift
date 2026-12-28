@@ -1,26 +1,14 @@
 import Foundation
+import os
 
-private struct Changes: Decodable {
-    let seq: Int
-    let records: [Stored]
-    let more: Bool
-}
-
-private struct Stored: Decodable {
-    let kind: String
-    let id: String
-    let body: JSON
-    let seq: Int
-    let deletedAt: Double?
-}
-
-private let patchesPerRequest = 200
+private let log = Logger(subsystem: "app.moneta", category: "todos")
 private let gap = 1 << 32
 
-package struct Todos: Sendable {
+public struct Todos: Sendable {
     let backend: Backend
     let issues: Issues
     let timeBlocking: TimeBlocking
+    let cache: TodoCache?
 
     package func lists() async throws -> [TodoList] {
         var lists = try await records("list", as: TodoList.self)
@@ -31,6 +19,12 @@ package struct Todos: Sendable {
         return lists
     }
 
+    public func everything() async throws -> (lists: [TodoList], todos: [Todo]) {
+        async let lists = self.lists()
+        async let todos = records("todo", as: Todo.self)
+        return try await (lists, todos.sorted(by: inListOrder))
+    }
+
     package func list(_ nameOrID: String) async throws -> TodoList {
         for list in try await lists() where list.id == nameOrID || list.name.lowercased() == nameOrID.lowercased() {
             return list
@@ -38,9 +32,9 @@ package struct Todos: Sendable {
         throw HTTPError(404, "no list named \(nameOrID)")
     }
 
-    package func addList(name: String) async throws -> TodoList {
+    @discardableResult public func addList(name: String, id: String = Todo.newID()) async throws -> TodoList {
         try check(listName: name)
-        var list = TodoList(id: Todo.newID(), name: name, orderKey: "")
+        var list = TodoList(id: id, name: name, orderKey: "")
         let siblings = try await lists().filter { $0.id != "inbox" }.map { ($0.id, $0.orderKey) }
         var keys = try appendedKeys([list.id], to: siblings)
         list.orderKey = keys.removeValue(forKey: list.id)!
@@ -48,7 +42,7 @@ package struct Todos: Sendable {
         return list
     }
 
-    package func renameList(_ id: String, to name: String) async throws -> TodoList {
+    @discardableResult public func renameList(_ id: String, to name: String) async throws -> TodoList {
         var list = try await list(id)
         guard list.id != "inbox" else { throw HTTPError(400, "Inbox is built in and cannot be renamed") }
         try check(listName: name)
@@ -57,7 +51,7 @@ package struct Todos: Sendable {
         return list
     }
 
-    package func reorderList(_ id: String, after previous: String?) async throws {
+    public func reorderList(_ id: String, after previous: String?) async throws {
         let lists = try await lists().filter { $0.id != "inbox" }
         guard lists.contains(where: { $0.id == id }) else { throw HTTPError(404, "no list \(id)") }
         let keys = try Self.orderKeys(placing: [id], after: previous, among: lists.map { ($0.id, $0.orderKey) })
@@ -68,8 +62,15 @@ package struct Todos: Sendable {
         let list = try await list(id)
         guard list.id != "inbox" else { throw HTTPError(400, "Inbox cannot be deleted") }
         let todos = try await records("todo", as: Todo.self).filter { $0.listId == list.id }
-        try await write(todos.map { remove("todo", $0.id) } + [remove("list", list.id)])
-        try await timeBlocking.unblock(todos)
+        try await write(todos.map { remove("todo", $0.id) } + [remove("list", list.id)], then: [.unblock(todos)])
+    }
+
+    public func dissolveList(_ id: String) async throws {
+        let list = try await list(id)
+        guard list.id != "inbox" else { throw HTTPError(400, "Inbox cannot be deleted") }
+        let all = try await records("todo", as: Todo.self)
+        let moves = all.filter { $0.listId == list.id }.map { set("todo", $0.id, ["listId": .string("inbox")]) }
+        try await write(moves + [remove("list", list.id)])
     }
 
     package func todo(_ id: String) async throws -> Todo {
@@ -115,26 +116,40 @@ package struct Todos: Sendable {
         return try await add(todo)
     }
 
-    package func add(_ todo: Todo) async throws -> Todo {
+    @discardableResult public func add(_ todo: Todo) async throws -> Todo {
         var todo = todo
         try todo.validate()
         let all = try await records("todo", as: Todo.self)
-        var keys = try appendedKeys([todo.id], to: all.filter { $0.listId == todo.listId }.map { ($0.id, $0.orderKey) })
+        var keys = try appendedKeys([todo.id], to: all.map { ($0.id, $0.orderKey) })
         todo.orderKey = keys.removeValue(forKey: todo.id)!
         try await write([set("todo", todo.id, try fields(todo))] + keyPatches("todo", keys))
         return todo
     }
 
-    package func edit(_ id: String, change: (inout Todo) async throws -> Void) async throws -> Todo {
+    @discardableResult public func move(_ id: String, to list: String) async throws -> Todo {
+        try await edit(id) { $0.move(to: list) }
+    }
+
+    @discardableResult public func edit(_ id: String, change: (inout Todo) async throws -> Void) async throws -> Todo {
+        try await edit(id, then: { _ in [] }, change: change)
+    }
+
+    private func edit(_ id: String, then extra: (Todo) -> [TodoWrite.Effect], change: (inout Todo) async throws -> Void) async throws -> Todo {
         let all = try await records("todo", as: Todo.self)
         let old = try find(id, in: all)
         let (todo, patches) = try await changed(old, in: all, change: change)
-        try await write(patches)
-        try await applySideEffects(of: todo, from: old)
+        try await write(patches, then: effects(of: todo, from: old) + extra(todo))
         return todo
     }
 
-    package func complete(_ id: String, in zone: TimeZone) async throws -> Todo {
+    @discardableResult public func reopen(_ old: Todo) async throws -> Todo {
+        try await edit(old.id, then: { $0.repeat == nil ? [] : [.markBlocks($0, done: false)] }) { todo in
+            todo.completedAt = nil
+            if todo.repeat != nil { todo.due = old.due }
+        }
+    }
+
+    @discardableResult public func complete(_ id: String, in zone: TimeZone) async throws -> Todo {
         let all = try await records("todo", as: Todo.self)
         let old = try find(id, in: all)
         var (todo, patches) = try await changed(old, in: all) { todo in
@@ -150,9 +165,7 @@ package struct Todos: Sendable {
                 patches.append(set("todo", child.id, ["completedAt": .null]))
             }
         }
-        try await write(patches)
-        try await applySideEffects(of: todo, from: old)
-        if repeated { try await timeBlocking.markBlocks(todo, done: true) }
+        try await write(patches, then: effects(of: todo, from: old) + (repeated ? [.markBlocks(todo, done: true)] : []))
         return todo
     }
 
@@ -172,7 +185,7 @@ package struct Todos: Sendable {
             copies.append(copy)
         }
         let flat = family.sorted(by: inListOrder)
-        let siblings = all.filter { $0.listId == original.listId }.map { ($0.id, $0.orderKey) }
+        let siblings = all.map { ($0.id, $0.orderKey) }
         var keys = try Self.orderKeys(placing: flat.map { newIDs[$0.id]! }, after: flat.last!.id, among: siblings)
         var patches: [JSON] = []
         for index in copies.indices {
@@ -183,22 +196,21 @@ package struct Todos: Sendable {
         return copies[0]
     }
 
-    package func reorder(_ id: String, after previous: String?) async throws {
+    public func reorder(_ id: String, after previous: String?) async throws {
         let all = try await records("todo", as: Todo.self)
         let todo = try find(id, in: all)
         let family = ([todo] + subtodos(of: id, in: all)).sorted(by: inListOrder)
         if let previous, family.contains(where: { $0.id == previous }) {
             throw HTTPError(400, "a todo cannot be placed after itself or its subtodos")
         }
-        let siblings = all.filter { $0.listId == todo.listId }.map { ($0.id, $0.orderKey) }
+        let siblings = all.map { ($0.id, $0.orderKey) }
         try await write(keyPatches("todo", try Self.orderKeys(placing: family.map(\.id), after: previous, among: siblings)))
     }
 
-    package func delete(_ id: String) async throws {
+    public func delete(_ id: String) async throws {
         let all = try await records("todo", as: Todo.self)
         let todos = [try find(id, in: all)] + subtodos(of: id, in: all)
-        try await write(todos.map { remove("todo", $0.id) })
-        try await timeBlocking.unblock(todos)
+        try await write(todos.map { remove("todo", $0.id) }, then: [.unblock(todos)])
     }
 
     private func changed(_ old: Todo, in all: [Todo], change: (inout Todo) async throws -> Void) async throws -> (Todo, [JSON]) {
@@ -216,72 +228,70 @@ package struct Todos: Sendable {
         var patches: [JSON] = []
         if todo.listId != old.listId {
             let children = subtodos(of: id, in: all)
-            var keys = try appendedKeys([id] + children.map(\.id), to: all.filter { $0.listId == todo.listId }.map { ($0.id, $0.orderKey) })
-            todo.orderKey = keys.removeValue(forKey: id)!
-            for child in children {
-                patches.append(set("todo", child.id, ["listId": .string(todo.listId), "orderKey": .string(keys.removeValue(forKey: child.id)!)]))
-            }
-            patches += keyPatches("todo", keys)
+            patches = children.map { set("todo", $0.id, ["listId": .string(todo.listId)]) }
         }
         let before = try fields(old)
         let after = try fields(todo)
         var changes = after.filter { before[$0.key] != $0.value }
         for key in before.keys where after[key] == nil {
-            changes[key] = .null
+            changes[key] = key == "notes" ? .string("") : .null
         }
         if !changes.isEmpty { patches.append(set("todo", id, changes)) }
         return (todo, patches)
     }
 
-    private func applySideEffects(of todo: Todo, from old: Todo) async throws {
+    private func effects(of todo: Todo, from old: Todo) -> [TodoWrite.Effect] {
+        var effects: [TodoWrite.Effect] = []
         let done = todo.completedAt != nil
         if done != (old.completedAt != nil) {
-            if let source = todo.source, source.isIssue { try await setSource(source, open: !done) }
-            try await timeBlocking.markBlocks(todo, done: done)
+            if let source = todo.source, source.isIssue { effects.append(.setIssue(source, open: !done)) }
+            effects.append(.markBlocks(todo, done: done))
         }
-        try await timeBlocking.updateBlocks(todo, from: old)
-    }
-
-    private func setSource(_ source: IssueSource, open: Bool) async throws {
-        guard let reference = Issue.Reference(argument: source.url) else { throw HTTPError(400, "cannot read the issue link \(source.url)") }
-        do {
-            _ = try await issues.issue(reference, open: open)
-        } catch let error as HTTPError where error.status == 404 || error.status == 410 {
-            return
-        }
+        if todo.title != old.title || todo.estimateMinutes != old.estimateMinutes { effects.append(.updateBlocks(todo, from: old)) }
+        return effects
     }
 
     private func records<T: Decodable>(_ kind: String, as type: T.Type) async throws -> [T] {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .millisecondsSince1970
-        let encoder = JSONEncoder()
-        var items: [T] = []
-        var latest: [String: Stored] = [:]
+        if let cache {
+            return try await cache.bodies(kind).compactMap { id, body in
+                do {
+                    return try Self.decoded(body, kind: kind, id: id)
+                } catch {
+                    log.error("\(error.localizedDescription)")
+                    return nil
+                }
+            }
+        }
+        var latest: [String: TodoRecord] = [:]
         var since = 0
         var more = true
         while more {
-            let page = try await backend.request("GET", "v1/records", query: ["since": String(since), "live": "1"], as: Changes.self)
-            for stored in page.records { latest[stored.kind + "/" + stored.id] = stored }
+            let page = try await changes(since: since)
+            for record in page.records where record.kind == kind { latest[record.id] = record }
             since = page.seq
             more = page.more
         }
-        for stored in latest.values.sorted(by: { $0.seq < $1.seq }) where stored.kind == kind && stored.deletedAt == nil {
-            guard case .object(var body) = stored.body else { throw HTTPError(502, "the \(kind) \(stored.id) is not an object") }
-            body["id"] = .string(stored.id)
-            do {
-                items.append(try decoder.decode(T.self, from: encoder.encode(body)))
-            } catch {
-                throw HTTPError(502, "cannot read the \(kind) \(stored.id): \(error)")
-            }
+        return try latest.values.sorted { $0.seq < $1.seq }.filter { $0.deletedAt == nil }.map { record in
+            guard case .object(let body) = record.body else { throw HTTPError(502, "the \(kind) \(record.id) is not an object") }
+            return try Self.decoded(body, kind: kind, id: record.id)
         }
-        return items
     }
 
-    private func write(_ patches: [JSON]) async throws {
-        for start in stride(from: 0, to: patches.count, by: patchesPerRequest) {
-            let batch = Array(patches[start..<min(start + patchesPerRequest, patches.count)])
-            _ = try await backend.request("POST", "v1/records/patches", body: ["patches": .array(batch)], as: JSON.self)
+    private static func decoded<T: Decodable>(_ body: [String: JSON], kind: String, id: String) throws -> T {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        do {
+            return try decoder.decode(T.self, from: JSONEncoder().encode(body.merging(["id": .string(id)]) { _, new in new }))
+        } catch {
+            throw HTTPError(502, "cannot read the \(kind) \(id): \(error)")
         }
+    }
+
+    private func write(_ patches: [JSON], then effects: [TodoWrite.Effect] = []) async throws {
+        if patches.isEmpty && effects.isEmpty { return }
+        if let cache { return try await cache.add(TodoWrite(patches: patches, effects: effects)) }
+        try await send(patches)
+        for effect in effects { try await perform(effect) }
     }
 
     private func set(_ kind: String, _ id: String, _ fields: [String: JSON]) -> JSON {
