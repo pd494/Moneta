@@ -91,15 +91,18 @@ struct TabBar: View {
 
     private var next: some View {
         TimelineView(.everyMinute) { now in
-            if let event = eventStore.events(on: now.date).first(where: { !$0.inAllDayRow && !$0.declined && $0.end > now.date }) {
-                HStack(spacing: 5) {
+            let event = eventStore.events(on: now.date).first { !$0.inAllDayRow && !$0.declined && $0.end > now.date }
+            HStack(spacing: 5) {
+                if let event {
                     Text(event.start > now.date ? event.start.formatted(.dateTime.hour().minute()) : "Now").foregroundStyle(.white.opacity(0.7)).fixedSize()
                     Text(event.label).foregroundStyle(.white)
+                } else {
+                    Text("Nothing left today").foregroundStyle(.white.opacity(0.7))
                 }
-                .font(.allo(12, weight: 600))
-                .lineLimit(1)
-                .accessibilityElement(children: .combine)
             }
+            .font(.allo(12, weight: 600))
+            .lineLimit(1)
+            .accessibilityElement(children: .combine)
         }
         .frame(width: 130, alignment: .leading)
         .padding(.leading, TodoList.side)
