@@ -60,6 +60,7 @@ extension WebAuthenticationSession {
     func load() async {
         guard EventStore.fixture == nil else { return }
         let started = session
+        accounts.forEach(contactBook.load)
         do {
             let loaded = try await moneta.backend.accounts()
             guard session == started else { return }
