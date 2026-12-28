@@ -68,8 +68,8 @@ struct CalendarLine: View {
             NavigationLink { CalendarDetails(calendar) } label: {
                 HStack(spacing: 8) {
                     CalendarName(calendar: calendar)
-                    Image(systemName: "chevron.right").font(.symbol(10, weight: .bold)).foregroundStyle(Color.soft)
                     Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
                 }
                 .frame(minHeight: 34)
                 .contentShape(.rect)

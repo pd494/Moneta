@@ -70,14 +70,13 @@ struct SettingSwitch: View {
 
 struct SettingMenu<Option: Hashable>: View {
     let title: String
-    var note: String?
     let options: [Option]
     @Binding var picked: Option
     let name: (Option) -> String
 
     var body: some View {
         PopupMenu(groups: { [options.map { option in PopupChoice(title: name(option), on: option == picked) { picked = option } }] }) {
-            SettingLine(title: title, note: note) {
+            SettingLine(title: title) {
                 Text(name(picked)).font(.row).foregroundStyle(Color.muted).lineLimit(1).contentTransition(.numericText())
                 Image(systemName: "chevron.up.chevron.down").font(.symbol(10, weight: .bold)).foregroundStyle(Color.soft)
             }

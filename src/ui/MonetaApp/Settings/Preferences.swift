@@ -49,6 +49,8 @@ import SwiftUI
         return TimeInterval((minutes - early) * 60)
     }
 
+    var secondZone: TimeZone? { saved.secondZone.flatMap(TimeZone.init(identifier:)) }
+
     func clear() { saved = Saved() }
 
     func useZone() { TimeZone.use(saved.zone) }
@@ -68,16 +70,7 @@ import SwiftUI
 enum OtherCalendar: String, Codable, CaseIterable {
     case none, chinese, hebrew, islamic, indian, persian
 
-    var name: String {
-        switch self {
-        case .none: "None"
-        case .chinese: "Chinese"
-        case .hebrew: "Hebrew"
-        case .islamic: "Islamic"
-        case .indian: "Indian"
-        case .persian: "Persian"
-        }
-    }
+    var name: String { rawValue.capitalized }
 
     private var calendar: Calendar? {
         switch self {

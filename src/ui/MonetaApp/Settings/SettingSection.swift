@@ -6,14 +6,7 @@ enum SettingSection: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
-    var title: String {
-        switch self {
-        case .general: "General"
-        case .appearance: "Appearance"
-        case .events: "Events"
-        case .alerts: "Alerts"
-        }
-    }
+    var title: String { rawValue.capitalized }
 }
 
 struct SettingRows: View {
@@ -40,8 +33,8 @@ struct SettingRows: View {
 
     @ViewBuilder private func general(_ saved: Binding<Preferences.Saved>) -> some View {
         SettingGroup {
-            SettingLink(title: "Time zone", value: saved.zone.wrappedValue.map(Self.city) ?? "Automatic") { show(.zone) }
-            SettingLink(title: "Second time zone", value: saved.secondZone.wrappedValue.map(Self.city) ?? "None") { show(.secondZone) }
+            SettingLink(title: "Time zone", value: saved.zone.wrappedValue.map(ZoneSearch.city) ?? "Automatic") { show(.zone) }
+            SettingLink(title: "Second time zone", value: saved.secondZone.wrappedValue.map(ZoneSearch.city) ?? "None") { show(.secondZone) }
         }
         SettingGroup {
             SettingMenu(title: "Week starts on", options: WeekStart.allCases, picked: Binding { eventStore.weekStart } set: { eventStore.setWeekStart($0) }, name: \.name)
@@ -98,6 +91,4 @@ struct SettingRows: View {
             }
         }
     }
-
-    private static func city(_ zone: String) -> String { TimeZone(identifier: zone).map { ZoneSearch.Place($0).city } ?? zone }
 }

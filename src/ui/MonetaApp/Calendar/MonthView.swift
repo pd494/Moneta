@@ -163,7 +163,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     private var zooms: ClosedRange<CGFloat> { min(1, shortest / expanded)...1 }
     private var expanded: CGFloat { max(full.height / Self.weeksShown, shortest) }
     private var months: MonthRows { MonthRows(height: expanded * zoom) }
-    private var columnCount: Int { columns(of: 0, step: 7).count }
+    private lazy var columnCount = columns(of: 0, step: 7).count
     private var column: CGFloat { bounds.width / CGFloat(columnCount) }
 
     func update(_ parent: MonthGrid) {

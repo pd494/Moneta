@@ -113,7 +113,7 @@ struct CalendarDetails: View {
     private var alerts: String { minutes.isEmpty ? "None" : EventForm.alertText(minutes) }
 
     private var zone: String? {
-        calendar.timeZone.map { TimeZone(identifier: $0).map { ZoneSearch.Place($0).city } ?? $0 }
+        calendar.timeZone.map(ZoneSearch.city)
     }
 
     private var sharing: String {

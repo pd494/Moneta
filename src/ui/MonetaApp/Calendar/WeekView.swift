@@ -17,7 +17,7 @@ struct WeekView: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(TimeZone.current.abbreviation(for: selected) ?? "").foregroundStyle(Color.muted)
-                if let second = preferences.saved.secondZone.flatMap(TimeZone.init(identifier:)) { Text(second.abbreviation(for: selected) ?? "").foregroundStyle(Color.hint) }
+                if let second = preferences.secondZone { Text(second.abbreviation(for: selected) ?? "").foregroundStyle(Color.hint) }
                 if preferences.saved.weekNumbers { Text("W\(eventStore.weekStart.number(of: selected))").foregroundStyle(Color.hint) }
             }
                 .font(.allo(10, weight: 600))

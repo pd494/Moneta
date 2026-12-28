@@ -65,8 +65,9 @@ struct SettingChoices: View {
         ForEach(accountStore.google.filter { account in eventStore.writable.contains { $0.account == account.id } }) { account in
             VStack(alignment: .leading, spacing: 0) {
                 SectionTitle(account.email).padding(.horizontal, 6).padding(.bottom, 4)
-                ForEach(eventStore.writable.filter { $0.account == account.id }, id: \.id) { calendar in
-                    Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, on: calendar.id == eventStore.home?.id, accent: .violetInk) {
+                let calendars = eventStore.writable.filter { $0.account == account.id }
+                ForEach(calendars, id: \.id) { calendar in
+                    Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, last: calendar.id == calendars.last?.id, on: calendar.id == eventStore.home?.id, accent: .violetInk) {
                         eventStore.setHome(calendar)
                         done()
                     }
