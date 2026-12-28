@@ -71,13 +71,9 @@ export class UserDO extends DurableObject<Env> {
     socket.close(POLICY_VIOLATION, "clients send only pings");
   }
 
-  async enroll({ userKey, identity, grant }: { userKey: UserKey; identity: string; grant: Grant }): Promise<void> {
+  async signInCode({ userKey, identity, grant, challenge }: { userKey: UserKey; identity: string; grant: Grant; challenge: string }): Promise<string> {
     await this.register(userKey, identity);
     await this.vault.store(grant);
-  }
-
-  async signInCode({ userKey, identity, grant, challenge }: { userKey: UserKey; identity: string; grant: Grant; challenge: string }): Promise<string> {
-    await this.enroll({ userKey, identity, grant });
     return formatTicket(userKey, await this.tickets.issueSignInCode(challenge));
   }
 
