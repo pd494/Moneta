@@ -199,12 +199,13 @@ struct CategoryTabs: View {
         let moving = held?.id == category.id
         let lifted = moving && held?.lifted == true
         let lit = selected || target || moving
+        let ink = target ? category.tone.onBlock : category.tone.ink
         return HStack(spacing: 6) {
             CategoryIcon(category: category, size: 13)
-                .foregroundStyle(lit ? category.tone.faint : Color.soft)
-            Text(category.short).foregroundStyle(lit ? category.tone.ink : Color.muted)
+                .foregroundStyle(target ? category.tone.edge(.accepted) : lit ? category.tone.faint : Color.soft)
+            Text(category.short).foregroundStyle(lit ? ink : Color.muted)
             if count > 0 {
-                Text(count, format: .number).foregroundStyle(lit ? category.tone.ink.opacity(0.6) : Color.muted)
+                Text(count, format: .number).foregroundStyle(lit ? ink.opacity(0.6) : Color.muted)
             }
         }
         .font(.text(14, weight: 600))

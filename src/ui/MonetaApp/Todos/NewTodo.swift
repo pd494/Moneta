@@ -24,7 +24,7 @@ struct BlankTodo: View {
                     TodoField(prompt: prompt, title: $title) {
                         if title.isEmpty { panes.adding = false } else { add() }
                     }
-                    .tints(read?.understood, in: $title, color: .violet.opacity(0.14), plain: $plain)
+                    .tints(read?.understood, in: $title, color: .violetInk.opacity(0.14), plain: $plain)
                     .focused($typing)
                     .allowsHitTesting(typing)
                     .id(closed)
