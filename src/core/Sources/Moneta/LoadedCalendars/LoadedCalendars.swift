@@ -1,6 +1,11 @@
 import Foundation
 
-public struct LoadedCalendars: Codable, Sendable {
+public struct LoadedCalendars: Sendable {
+    private struct Source: Hashable {
+        let account: String?
+        let calendar: String?
+    }
+
     public struct Change: Sendable {
         public let removed: [Event]
         public let added: [Event]
@@ -17,29 +22,40 @@ public struct LoadedCalendars: Codable, Sendable {
     private static let defaultLength = 60
 
     public private(set) var calendars: [CalendarListEntry] = []
-    private var items: [String: [Event]] = [:]
+    private var items: [Source: [Event]] = [:]
 
     public init() {}
 
     public var events: [Event] { items.values.flatMap(\.self) }
 
-    public mutating func add(_ arrival: Events.Arrival) {
+    @discardableResult public mutating func add(_ arrival: Events.Arrival) -> Bool {
         switch arrival {
-        case .calendars(let listed):
-            calendars = listed
-            let ids = Set(listed.map(\.id))
-            items = items.filter { ids.contains($0.key) }
-        case .events(let events, let calendar):
-            items[calendar] = events
+        case .calendars(let listed, let account):
+            let listed = listed.map { $0.owned(by: account) }
+            guard listed != calendars.filter({ $0.account == account }) else { return false }
+            calendars = calendars.filter { $0.account != account } + listed
+            let colors = Dictionary(listed.map { ($0.id, $0.backgroundColor) }) { $1 }
+            items = items.filter { $0.key.account != account || colors[$0.key.calendar ?? ""] != nil }
+            for source in items.keys where source.account == account {
+                items[source] = items[source]?.map { $0.colored(byCalendar: colors[source.calendar ?? ""] ?? nil) }
+            }
+        case .events(let events, let calendar, let account):
+            items[Source(account: account, calendar: calendar)] = events
+        case .changes(let events, let deleted, let calendar, let account):
+            let source = Source(account: account, calendar: calendar)
+            let replaced = deleted.union(events.map(\.id))
+            items[source, default: []].removeAll { replaced.contains($0.id) || deleted.contains($0.recurringEventId ?? "") }
+            items[source, default: []] += events
         }
+        return true
     }
 
     public mutating func apply(_ change: Change) {
         for event in change.removed + change.added {
-            items[event.calendar ?? ""]?.removeAll { $0.id == event.id }
+            items[source(of: event)]?.removeAll { $0.id == event.id }
         }
         for event in change.added {
-            items[event.calendar ?? "", default: []].append(event)
+            items[source(of: event), default: []].append(event)
         }
     }
 
@@ -47,13 +63,15 @@ public struct LoadedCalendars: Codable, Sendable {
         guard let id = edit.id else { throw HTTPError(400, "a new event needs an id") }
         let times = try edit.times(current: nil, userZone: zone, defaultLength: Self.defaultLength)
         var event = try edited(Event(["id": .string(id), "start": times.start.wire, "end": times.end.wire]), edit, current: nil, zone: zone)
+        let entry = calendars.first { $0.id == calendar }
         event.calendar = calendar
-        if event.colorId == nil { event.color = calendars.first { $0.id == calendar }?.backgroundColor }
+        event.account = entry?.account
+        if event.colorId == nil { event.color = entry?.backgroundColor }
         return Change(removed: [], added: [event])
     }
 
     public func scopes(for event: Event, edit: EventEdit?, zone: TimeZone) -> [Scope] {
-        guard let id = event.recurringEventId, let series = stored(id, in: event.calendar) else { return [.this] }
+        guard let id = event.recurringEventId, let series = stored(id, near: event) else { return [.this] }
         let local = series.start.zone ?? zone
         let slot = (event.originalStartTime ?? event.start).instant(in: local)
         let first = slot == series.start.instant(in: local)
@@ -66,14 +84,14 @@ public struct LoadedCalendars: Codable, Sendable {
     }
 
     public func editing(_ event: Event, scope: Scope, _ edit: EventEdit, zone: TimeZone) throws -> Change {
-        guard let seriesID = event.recurringEventId, scope != .this, let series = stored(seriesID, in: event.calendar) else {
-            let old = stored(event.id, in: event.calendar)
+        guard let seriesID = event.recurringEventId, scope != .this, let series = stored(seriesID, near: event) else {
+            let old = stored(event.id, near: event)
             return Change(removed: old.map { [$0] } ?? [], added: [try edited(event, edit, current: event, zone: zone)])
         }
         var edit = edit
         edit.displayZone = edit.displayZone ?? zone
         let seriesZone = series.start.zone ?? zone
-        let exceptions = exceptions(of: seriesID, in: event.calendar)
+        let exceptions = exceptions(of: seriesID, near: event)
         let later = exceptions.filter(following(event, in: seriesZone))
         let split = scope == .following ? try split(series, at: event, later: later, edit: edit, zone: seriesZone) : nil
         guard let split, let earlier = split.earlier else {
@@ -113,14 +131,14 @@ public struct LoadedCalendars: Codable, Sendable {
 
     public func deleting(_ event: Event, scope: Scope, zone: TimeZone) throws -> Change {
         guard let seriesID = event.recurringEventId else { return Change(removed: [event], added: []) }
-        let old = stored(event.id, in: event.calendar).map { [$0] } ?? []
-        guard scope != .this, let series = stored(seriesID, in: event.calendar) else {
+        let old = stored(event.id, near: event).map { [$0] } ?? []
+        guard scope != .this, let series = stored(seriesID, near: event) else {
             var cancelled = event
             cancelled.status = "cancelled"
             return Change(removed: old, added: [cancelled])
         }
         let seriesZone = series.start.zone ?? zone
-        let exceptions = exceptions(of: seriesID, in: event.calendar)
+        let exceptions = exceptions(of: seriesID, near: event)
         guard scope == .following, let earlier = try split(series, at: event, later: [], edit: nil, zone: seriesZone)?.earlier else {
             return Change(removed: [series] + exceptions, added: [])
         }
@@ -129,31 +147,31 @@ public struct LoadedCalendars: Codable, Sendable {
 
     public func answering(_ event: Event, scope: Scope, _ response: Event.Response) throws -> Change {
         if scope == .following { throw HTTPError(400, "an answer applies to one event or to the whole series", reason: "invalid") }
-        guard scope == .all, let seriesID = event.recurringEventId, let series = stored(seriesID, in: event.calendar) else {
-            let old = stored(event.id, in: event.calendar)
+        guard scope == .all, let seriesID = event.recurringEventId, let series = stored(seriesID, near: event) else {
+            let old = stored(event.id, near: event)
             return Change(removed: old.map { [$0] } ?? [], added: [latest(event).answered(response)])
         }
-        let invites = ([series] + exceptions(of: seriesID, in: event.calendar)).filter { $0.myAnswer != nil }
+        let invites = ([series] + exceptions(of: seriesID, near: event)).filter { $0.myAnswer != nil }
         return Change(removed: invites, added: invites.map { $0.answered(response) })
     }
 
     public func latest(_ event: Event) -> Event {
-        if let stored = stored(event.id, in: event.calendar) { return stored }
+        if let stored = stored(event.id, near: event) { return stored }
         var event = event
-        if let seriesID = event.recurringEventId, let series = stored(seriesID, in: event.calendar) { event.attendees = series.attendees }
+        if let seriesID = event.recurringEventId, let series = stored(seriesID, near: event) { event.attendees = series.attendees }
         return event
     }
 
-    private func events(in calendar: String?) -> [Event] {
-        items[calendar ?? "", default: []]
+    private func source(of event: Event) -> Source {
+        Source(account: event.account, calendar: event.calendar)
     }
 
-    private func stored(_ id: String, in calendar: String?) -> Event? {
-        events(in: calendar).first { $0.id == id }
+    private func stored(_ id: String, near event: Event) -> Event? {
+        items[source(of: event)]?.first { $0.id == id }
     }
 
-    private func exceptions(of seriesID: String, in calendar: String?) -> [Event] {
-        events(in: calendar).filter { $0.recurringEventId == seriesID }
+    private func exceptions(of seriesID: String, near event: Event) -> [Event] {
+        items[source(of: event), default: []].filter { $0.recurringEventId == seriesID }
     }
 
     private func split(_ series: Event, at event: Event, later: [Event], edit: EventEdit?, zone: TimeZone) throws -> SeriesSplit? {
@@ -164,9 +182,7 @@ public struct LoadedCalendars: Codable, Sendable {
     }
 
     private func fields(of event: Event) throws -> [String: JSON] {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        return try JSONDecoder().decode([String: JSON].self, from: encoder.encode(event))
+        try JSONDecoder().decode([String: JSON].self, from: event.stored)
     }
 
     private func projectedExceptions(_ split: SeriesSplit, on tail: Event, zone: TimeZone) throws -> [Event] {
@@ -202,7 +218,7 @@ public struct LoadedCalendars: Codable, Sendable {
         }
         if let calendar = edit.calendar { event.calendar = calendar }
         if edit.colorId != nil || edit.calendar != nil {
-            event.color = event.colorId == nil ? calendars.first { $0.id == event.calendar }?.backgroundColor : nil
+            event.color = event.colorId == nil ? calendars.first { $0.id == event.calendar && $0.account == event.account }?.backgroundColor : nil
         }
         return event
     }
