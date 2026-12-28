@@ -36,7 +36,21 @@ import os
 
     func open(_ row: CalendarEvent) { opened = entries.first { $0.id == row.id } }
 
+    var settings: [String: String] { shown.isEmpty ? [:] : [Self.shownKey: encoded] }
+
+    private var encoded: String { String(decoding: try! JSONEncoder().encode(HealthEntry.Kind.allCases.filter(shown.contains)), as: UTF8.self) }
+
     func show(_ kind: HealthEntry.Kind, _ on: Bool) {
+        turn(kind, on)
+        todoStore.saveSetting(Self.shownKey, encoded) { [self] in turn(kind, !on) }
+    }
+
+    func follow(_ settings: [String: String]) {
+        guard available, let value = settings[Self.shownKey], let chosen = try? JSONDecoder().decode(Set<HealthEntry.Kind>.self, from: Data(value.utf8)) else { return }
+        for kind in shown.symmetricDifference(chosen) { turn(kind, chosen.contains(kind)) }
+    }
+
+    private func turn(_ kind: HealthEntry.Kind, _ on: Bool) {
         if on { shown.insert(kind) } else { shown.remove(kind) }
         UserDefaults.standard.set(shown.map(\.rawValue), forKey: Self.shownKey)
         if on {

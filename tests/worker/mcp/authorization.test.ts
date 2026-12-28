@@ -7,7 +7,7 @@ import { ORIGIN } from "../support/endpoints";
 import { authed, locationOf, postPatches, send, todo } from "../support/http";
 import { fakeProviders } from "../support/providers";
 
-const TOOLS = ["list_calendars", "list_events", "find_free_time", "create_event", "update_event", "delete_event", "list_todos", "add_todo", "update_todo", "complete_todo", "delete_todo", "schedule_todo", "list_categories", "create_category", "update_category", "delete_category", "reorder_todo", "duplicate_todo", "unschedule_todo", "restore_event", "duplicate_event", "answer_invitation", "create_calendar", "update_calendar", "delete_calendar", "subscribe_calendar", "unsubscribe_calendar", "list_calendar_sharing", "share_calendar", "find_contacts", "list_settings", "update_settings", "list_issues"];
+const TOOLS = ["list_calendars", "list_events", "find_free_time", "create_event", "update_event", "delete_event", "list_todos", "add_todo", "update_todo", "complete_todo", "delete_todo", "schedule_todo", "list_categories", "create_category", "update_category", "delete_category", "reorder_todo", "duplicate_todo", "unschedule_todo", "restore_event", "duplicate_event", "answer_invitation", "create_calendar", "update_calendar", "delete_calendar", "subscribe_calendar", "unsubscribe_calendar", "list_calendar_sharing", "share_calendar", "find_contacts", "list_settings", "update_settings", "list_issues", "list_accounts", "remove_account"];
 
 async function consentFor(clientName = "test agent"): Promise<Consent> {
   const clientId = await registerClient(AGENT_REDIRECT, clientName);

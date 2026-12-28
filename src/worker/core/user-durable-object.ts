@@ -5,6 +5,7 @@ import { LinkTickets, type SignInRefusal } from "../auth/account-link-tickets";
 import { Vault } from "../auth/token-vault";
 import { GoogleChannels } from "../push/google-channels";
 import { GraphSubscriptions } from "../push/graph-subscriptions";
+import { Accounts } from "../mcp/accounts";
 import { Calendars } from "../mcp/calendars";
 import { Categories } from "../mcp/categories";
 import { Contacts } from "../mcp/contacts";
@@ -41,6 +42,7 @@ export class UserDO extends DurableObject<Env> {
   readonly subscriptions = new GraphSubscriptions(this);
   readonly push = new Push(this);
   readonly google = new Google(this);
+  readonly accounts = new Accounts(this);
   readonly calendars = new Calendars(this);
   readonly contacts = new Contacts(this);
   readonly settings = new Settings(this);

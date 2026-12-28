@@ -28,7 +28,7 @@ final class Pushes: NSObject, UIApplicationDelegate {
     func application(
         _ application: UIApplication, didReceiveRemoteNotification push: [AnyHashable: Any], fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void
     ) {
-        guard push["type"] as? String == "calendarsDirty", application.applicationState != .active else { return done(.noData) }
+        guard ["calendarsDirty", "records"].contains(push["type"] as? String), application.applicationState != .active else { return done(.noData) }
         Task {
             await eventAlerts.refresh()
             done(.newData)
