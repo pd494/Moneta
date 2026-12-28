@@ -5,8 +5,9 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
 
 public struct Events: Sendable {
     public enum Arrival: Sendable {
-        case calendars([CalendarListEntry])
-        case events([Event], calendar: String)
+        case calendars([CalendarListEntry], account: String? = nil)
+        case events([Event], calendar: String, account: String? = nil)
+        case changes([Event], deleted: Set<String>, calendar: String, account: String?)
     }
 
     let google: Google
@@ -43,19 +44,19 @@ public struct Events: Sendable {
         return found
     }
 
-    public func everyCalendar() -> AsyncThrowingStream<Arrival, any Error> {
+    public func everyCalendar(cachedIn cache: EventCache) -> AsyncThrowingStream<Arrival, any Error> {
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: Arrival.self)
         let task = Task {
             do {
-                async let palette = try? calendars.colors()
-                let entries = try await calendars.list()
-                continuation.yield(.calendars(entries))
-                let colors = await palette?.event ?? [:]
+                let account = try await google.backend.account(for: .google).id
+                async let recolored = loadPalette(into: cache)
+                let entries = try await cache.keep(calendars.list(), account: account)
+                continuation.yield(.calendars(entries, account: account))
+                let everything = await recolored
                 await withDiscardingTaskGroup { group in
                     for entry in entries {
                         group.addTask {
-                            guard let items = await allItems(of: entry) else { return }
-                            continuation.yield(.events(items.compactMap { Self.parsed($0, in: entry, colors: colors) }, calendar: entry.id))
+                            if let arrival = await sync(entry, into: cache, everything: everything) { continuation.yield(arrival) }
                         }
                     }
                 }
@@ -68,28 +69,32 @@ public struct Events: Sendable {
         return stream
     }
 
-    private func allItems(of entry: CalendarListEntry) async -> [[String: JSON]]? {
+    private func loadPalette(into cache: EventCache) async -> Bool {
+        do {
+            guard try await cache.palette().isEmpty else { return false }
+            try await cache.keep(palette: calendars.colors().event)
+            return true
+        } catch {
+            log.error("Loading event colors failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    private func sync(_ entry: CalendarListEntry, into cache: EventCache, everything: Bool) async -> Arrival? {
+        var token = everything ? nil : try? await cache.syncToken(of: entry)
         for _ in 0..<2 {
             do {
-                return try await google.list("calendars/\(segment(entry.id))/events", query: ["maxResults": "2500"], as: [String: JSON].self)
+                var query = ["maxResults": "2500"]
+                query["syncToken"] = token
+                let listed = try await google.listing("calendars/\(segment(entry.id))/events", query: query, as: [String: JSON].self)
+                return try await cache.save(listed.items, in: entry, syncToken: listed.syncToken, replacing: token == nil)
+            } catch let error as HTTPError where token != nil && [400, 410].contains(error.status) {
+                token = nil
             } catch {
-                log.error("Loading calendar \(entry.id) failed: \(error.localizedDescription)")
+                log.error("Syncing calendar \(entry.id) failed: \(error.localizedDescription)")
             }
         }
         return nil
-    }
-
-    static func parsed(_ item: [String: JSON], in entry: CalendarListEntry, colors: [String: Palette.Swatch]) -> Event? {
-        var event: Event
-        do {
-            event = try Event(item)
-        } catch {
-            log.error("Skipped event \(item["id"]?.string ?? "-") in \(entry.id): \(error.localizedDescription)")
-            return nil
-        }
-        event.calendar = entry.id
-        event.color = event.colorId.flatMap { colors[$0]?.background } ?? entry.backgroundColor
-        return event
     }
 
     package func event(_ id: String, in calendar: String) async throws -> Event {
