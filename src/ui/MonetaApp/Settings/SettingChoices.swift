@@ -83,18 +83,17 @@ struct SettingChoices: View {
     }
 
     private var weekStart: some View {
-        ForEach(WeekStart.allCases, id: \.self) { day in
-            Choice(title: day.name, on: day == eventStore.weekStart, accent: .violet) {
-                eventStore.setWeekStart(day)
-                done()
-            }
-        }
+        options(WeekStart.allCases, picked: eventStore.weekStart, name: \.name, pick: eventStore.setWeekStart)
     }
 
     private var looks: some View {
-        ForEach(Appearance.allCases, id: \.self) { look in
-            Choice(title: look.name, on: look == appearance, accent: .violet) {
-                appearance = look
+        options(Appearance.allCases, picked: appearance, name: \.name) { appearance = $0 }
+    }
+
+    private func options<Option: Hashable>(_ all: [Option], picked: Option, name: KeyPath<Option, String>, pick: @escaping (Option) -> Void) -> some View {
+        ForEach(all, id: \.self) { option in
+            Choice(title: option[keyPath: name], on: option == picked, accent: .violet) {
+                pick(option)
                 done()
             }
         }
