@@ -3,10 +3,10 @@ import SwiftUI
 
 struct EventEditor: View {
     enum Panel: Hashable {
-        case start, end, calendar, color, repeats, alerts, guests, place
+        case start, end, zone, calendar, color, repeats, alerts, guests, place
     }
 
-    enum Field: Hashable { case title, guests, place, notes, step(String) }
+    enum Field: Hashable { case title, zone, guests, place, notes, step(String) }
 
     private enum Pull { case lift, slide }
 
@@ -17,6 +17,7 @@ struct EventEditor: View {
     private static let side: CGFloat = 8
     private static let titleSize: CGFloat = 22
     private static let shortest: CGFloat = 420
+    private static let zonePage: CGFloat = 560
 
     let opened: EventStore.Opened
     private let rules: [String]
@@ -143,11 +144,12 @@ struct EventEditor: View {
     private var guestRoom: CGFloat { max(132, room - headerHeight - closedRowsHeight - actionsHeight) }
     private var footer: CGFloat { keyboard > 0 ? 10 : 22 }
     private var content: CGFloat { headerHeight + rowsHeight + actionsHeight }
-    private var page: Panel? { open == .alerts || open == .repeats ? open : nil }
+    private var page: Panel? { open == .alerts || open == .repeats || open == .zone ? open : nil }
 
     private var height: CGFloat {
+        if page == .zone { return min(max(content, Self.zonePage), room) }
         guard page == .repeats, choicesHeight > 0 else { return min(content, room) }
-        let choices = SlidingPage<EmptyView>.header + choicesHeight + footer
+        let choices = SlidingPage<EmptyView, EmptyView>.header + choicesHeight + footer
         return min(customRepeat ? choices : max(choices, content), room)
     }
 
@@ -158,7 +160,8 @@ struct EventEditor: View {
                 .accessibilityHidden(page != nil)
             if let page {
                 ChoicesPage(form: $form, customRepeat: $customRepeat, moreBelow: $choicesBelow, height: $choicesHeight, panel: page,
-                            start: times.wrappedValue.start, zone: form.zone(of: times.wrappedValue), footer: footer, accent: accent, keepTyping: keepTyping, back: { back(from: page) }, picked: { toggle(.repeats) })
+                            times: times, ownZone: initial.zone, footer: footer, accent: accent, focus: $focus, keepTyping: keepTyping,
+                            back: { back(from: page) }, picked: { toggle(page) })
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                     .zIndex(1)
             }
@@ -277,7 +280,7 @@ struct EventEditor: View {
     }
 
     @ViewBuilder private var rows: some View {
-        TimeRow(times: times, open: open, editable: editable, accent: accent, repeats: repeatDetail, toggle: toggle)
+        TimeRow(times: times, zones: (form.zone, form.endZone), open: open, editable: editable, accent: accent, repeats: repeatDetail, toggle: toggle)
         CalendarRow(form: $form, entry: entry, open: open, editable: editable, new: opened.new, accent: accent, toggle: toggle)
             .geometryGroup()
         guestRow.geometryGroup()

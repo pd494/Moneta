@@ -78,7 +78,11 @@ public struct EventEdit: Codable, Sendable {
     func changesDay(of event: Event, in zone: TimeZone) -> Bool {
         guard let start else { return false }
         let display = displayZone ?? zone
-        return !Calendar.gregorian(display).isDate(event.start.instant(in: display), inSameDayAs: start)
+        let old = event.start.instant(in: display)
+        guard allDay == nil, let startZone, let eventZone = event.start.zone else {
+            return !Calendar.gregorian(display).isDate(old, inSameDayAs: start)
+        }
+        return !Calendar.gregorian(eventZone).isDate(old, inSameDayAs: start.keepingWallTime(from: startZone, to: eventZone))
     }
 
     var movesTime: Bool { start != nil || end != nil || length != nil || allDay != nil || startZone != nil || endZone != nil }

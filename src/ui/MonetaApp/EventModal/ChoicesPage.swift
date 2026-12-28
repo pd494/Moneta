@@ -1,48 +1,98 @@
+import Moneta
 import SwiftUI
 
 struct ChoicesPage: View {
-    private static let bottom = "bottom"
+    private static let list = "list"
 
     @Binding var form: EventForm
     @Binding var customRepeat: Bool
     @Binding var moreBelow: Bool
     @Binding var height: CGFloat
     let panel: EventEditor.Panel
-    let start: Date
-    let zone: TimeZone
+    @Binding var times: EventStore.Sketch
+    let ownZone: TimeZone
     let footer: CGFloat
     let accent: Color
+    var focus: FocusState<EventEditor.Field?>.Binding
     let keepTyping: () -> Void
     let back: () -> Void
     let picked: () -> Void
     @State private var choosingEnd = false
+    @State private var zoneQuery = ""
+    @State private var zones: ZoneSearch?
 
     var body: some View {
         ScrollViewReader { proxy in
-            SlidingPage(title: title, footer: footer, moreBelow: $moreBelow, height: $height, back: back) { choices.id(Self.bottom) }
+            SlidingPage(title: title, footer: footer, moreBelow: $moreBelow, height: $height, back: back) {
+                if panel == .zone { zoneField }
+            } content: {
+                choices.id(Self.list)
+            }
+                .onChange(of: zoneQuery) { proxy.scrollTo(Self.list, anchor: .top) }
                 .onChange(of: endRows) {
                     Task {
                         try? await Task.sleep(for: EventEditor.panelSettle)
-                        if choosingEnd { withAnimation(.snappy(duration: 0.22)) { proxy.scrollTo(Self.bottom, anchor: .bottom) } }
+                        if choosingEnd { withAnimation(.snappy(duration: 0.22)) { proxy.scrollTo(Self.list, anchor: .bottom) } }
                     }
                 }
         }
+        .task { if panel == .zone { zones = await ZoneSearch.load() } }
         .hotReload()
     }
 
     private var title: String {
-        if panel == .alerts { return "Remind me" }
-        return customRepeat ? "Custom repeat" : "Repeat"
+        switch panel {
+        case .alerts: "Remind me"
+        case .zone: "Time zone"
+        default: customRepeat ? "Custom repeat" : "Repeat"
+        }
+    }
+
+    private var start: Date { times.start }
+
+    private var zoneField: some View {
+        Line(symbol: "magnifyingglass", tint: accent) {
+            HStack(spacing: 10) {
+                InlineField(text: $zoneQuery, prompt: "Search city or country", accent: accent, focus: focus, field: .zone)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .onReturn(in: $zoneQuery) { text in
+                        if !text.trimmingCharacters(in: .whitespaces).isEmpty, let first = zones?.places(matching: text).first { pick(first.zone) }
+                    }
+                if !zoneQuery.isEmpty {
+                    Button { zoneQuery = "" } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 16, weight: .bold)).foregroundStyle(Color.hint)
+                            .frame(width: 32, height: 32)
+                            .contentShape(.rect)
+                    }
+                    .frame(width: 24, height: 24)
+                    .accessibilityLabel("Clear search")
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+    }
+
+    private func pick(_ zone: TimeZone) {
+        ZonePicker.remember(zone)
+        times.keepWallTime(from: (form.zone, form.endZone), to: zone)
+        (form.zone, form.endZone) = (zone, zone)
+        picked()
     }
 
     private var choices: some View {
         Group {
-            if panel == .alerts { alerts } else { repeats }
+            switch panel {
+            case .alerts: alerts
+            case .zone: ZonePicker(query: zoneQuery, search: zones, picked: form.zone, own: ownZone, accent: accent, pick: pick)
+            default: repeats
+            }
         }
     }
 
     private var repeats: some View {
-        VStack(spacing: 0) {
+        let zone = form.zone(of: times)
+        return VStack(spacing: 0) {
             RepeatPicker(repeats: $form.repeats, customizing: $customRepeat, start: start, zone: zone, weekdaysOfMonth: true, accent: accent, picked: picked)
             if form.repeats != .never {
                 Hairline(inset: 6)

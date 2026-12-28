@@ -1,9 +1,11 @@
+import Moneta
 import SwiftUI
 
 struct TimeRow: View {
     private static let morning = 9
 
     @Binding var times: EventStore.Sketch
+    let zones: (start: TimeZone, end: TimeZone)
     let open: EventEditor.Panel?
     let editable: Bool
     let accent: Color
@@ -28,8 +30,15 @@ struct TimeRow: View {
                         .font(.allo(13, weight: 600))
                         .foregroundStyle(Color.soft)
                         .fixedSize(horizontal: false, vertical: true)
+                    if away {
+                        Text(yourTime)
+                            .font(.allo(13, weight: 400, digits: true))
+                            .foregroundStyle(Color.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
+            if editable, !times.allDay, away || open == .start { zoneButton.transition(.opacity) }
             if let panel { wheel(panel) }
         }
         .clipped()
@@ -38,10 +47,10 @@ struct TimeRow: View {
 
     private func range(size: CGFloat) -> some View {
         HStack(spacing: 8) {
-            timeButton(.start, times.allDay ? EventForm.day(times.start) : EventForm.clock(times.start), size: size)
+            timeButton(.start, times.allDay ? EventForm.day(times.start) : EventForm.clock(times.start, in: zones.start), size: size)
             if editable || !times.allDay || !oneDay {
                 Image(systemName: "arrow.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.hint)
-                timeButton(.end, times.allDay ? EventForm.day(times.lastDay) : EventForm.clock(times.end), size: size)
+                timeButton(.end, times.allDay ? EventForm.day(times.lastDay) : EventForm.clock(times.end, in: zones.end), size: size)
             }
         }
     }
@@ -70,12 +79,29 @@ struct TimeRow: View {
         .sensoryFeedback(.selection, trigger: times.allDay)
     }
 
+    private var zoneButton: some View {
+        Button { toggle(.zone) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "globe").font(.system(size: 12, weight: .bold))
+                Text(zoneName)
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
+            }
+            .pill(Color.muted, fill: Color.chipFill)
+        }
+        .buttonStyle(PressStyle())
+        .padding(.leading, 42)
+        .padding(.bottom, 10)
+        .accessibilityLabel("Time zone")
+        .accessibilityValue(zoneName)
+    }
+
     private func wheel(_ panel: EventEditor.Panel) -> some View {
         DatePicker("", selection: date(panel),
                    in: panel == .end ? times.start... : Date.distantPast...,
                    displayedComponents: times.allDay ? .date : [.date, .hourAndMinute])
             .datePickerStyle(.wheel)
             .labelsHidden()
+            .environment(\.timeZone, times.allDay ? .current : panel == .start ? zones.start : zones.end)
             .frame(maxWidth: .infinity)
             .frame(height: 180)
             .clipped()
@@ -87,15 +113,39 @@ struct TimeRow: View {
         }
     }
 
-    private var oneDay: Bool { Calendar.current.isDate(times.start, inSameDayAs: times.lastDay) }
+    private var oneDay: Bool {
+        times.allDay ? Calendar.current.isDate(times.start, inSameDayAs: times.lastDay) : startDay == endDay
+    }
+
+    private var startDay: String { EventForm.day(times.start, in: zones.start) }
+
+    private var endDay: String { EventForm.day(times.end, in: zones.end) }
+
+    private var away: Bool {
+        !times.allDay && [(zones.start, times.start), (zones.end, times.end)].contains { zone, date in
+            zone.secondsFromGMT(for: date) != TimeZone.current.secondsFromGMT(for: date)
+        }
+    }
+
+    private var zoneName: String {
+        let start = ZoneSearch.Place(zones.start).city, end = ZoneSearch.Place(zones.end).city
+        return start == end ? start : "\(start) \u{2192} \(end)"
+    }
+
+    private var yourTime: String {
+        let start = EventForm.day(times.start), end = EventForm.day(times.end)
+        return (start == startDay ? "" : start + ", ") + EventForm.clock(times.start) + " \u{2013} "
+            + (end == start ? "" : end + ", ") + EventForm.clock(times.end) + " your time"
+    }
 
     private var detail: String {
         if times.allDay {
             let count = Calendar.current.dateComponents([.day], from: times.start, to: times.end).day ?? 1
             return count == 1 ? "All day" : "\(count) days"
         }
-        let days = oneDay ? EventForm.day(times.start) : EventForm.day(times.start) + " \u{2013} " + EventForm.day(times.end)
-        return days + " \u{00B7} " + EventForm.length(times.start, times.end)
+        let days = oneDay ? startDay : startDay + " \u{2013} " + endDay
+        let zone = away && !editable ? [zoneName + " time"] : []
+        return ([days, EventForm.length(times.start, times.end)] + zone).joined(separator: " \u{00B7} ")
     }
 
     private func setAllDay(_ on: Bool) {
@@ -104,12 +154,12 @@ struct TimeRow: View {
         changed.allDay = on
         if on {
             timedRange = (times.start, times.end)
-            changed.start = calendar.startOfDay(for: times.start)
-            changed.finish(at: times.end - 1)
-        } else if let timedRange, calendar.isDate(timedRange.start, inSameDayAs: times.start) {
+            changed.start = calendar.startOfDay(for: times.start.keepingWallTime(from: zones.start, to: .current))
+            changed.finish(at: (times.end - 1).keepingWallTime(from: zones.end, to: .current))
+        } else if let timedRange, calendar.isDate(timedRange.start.keepingWallTime(from: zones.start, to: .current), inSameDayAs: times.start) {
             (changed.start, changed.end) = timedRange
         } else {
-            changed.start = calendar.date(bySettingHour: Self.morning, minute: 0, second: 0, of: times.start)!
+            changed.start = calendar.date(bySettingHour: Self.morning, minute: 0, second: 0, of: times.start)!.keepingWallTime(from: .current, to: zones.start)
             changed.end = changed.start + 3600
         }
         times = changed

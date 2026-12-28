@@ -177,7 +177,8 @@ struct EventForm: Equatable {
     var title: String
     var repeats: Repeat
     var ends: RepeatEnd
-    let zone: TimeZone
+    var zone: TimeZone
+    var endZone: TimeZone
     var calendar: String
     var location: String
     var notes: String
@@ -192,6 +193,7 @@ struct EventForm: Equatable {
     init(_ event: Event, rules: [String], start: Date, defaults: [Reminder]) {
         title = event.summary ?? ""
         zone = event.start.zone ?? .current
+        endZone = event.end.zone ?? zone
         ends = RepeatEnd(rules: rules, in: zone)
         repeats = Self.repeating(Self.repeatLines(rules).map(RepeatEnd.removed), start: start, in: zone)
         calendar = event.calendar ?? ""
@@ -215,8 +217,9 @@ struct EventForm: Equatable {
         if notes != initial.notes { edit.description = notes }
         edit.setTimes(
             start: times.start, end: times.end, allDay: times.allDay,
-            from: new ? nil : (initialTimes.start, initialTimes.end, initialTimes.allDay), zone: .current)
-        if new { edit.startZone = .current }
+            from: new ? nil : (initialTimes.start, initialTimes.end, initialTimes.allDay), zone: zone(of: times))
+        if new || !times.allDay && (zone != initial.zone || edit.start != nil && zone != .current) { edit.startZone = zone(of: times) }
+        if !times.allDay, new || endZone != initial.endZone { edit.endZone = endZone }
         let current = Self.repeatLines(rules).map(RepeatEnd.removed)
         let lines = switch repeats {
         case .custom: current
@@ -298,8 +301,8 @@ struct EventForm: Equatable {
         reminderName(minutes) + (minutes > 0 ? " before" : "")
     }
 
-    static func clock(_ date: Date) -> String {
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+    static func clock(_ date: Date, in zone: TimeZone = .current) -> String {
+        let parts = Calendar.current(in: zone).dateComponents([.hour, .minute], from: date)
         let hour = parts.hour!
         return String(format: "%d:%02d %@", (hour + 11) % 12 + 1, parts.minute!, hour < 12 ? "am" : "pm")
     }
@@ -310,8 +313,8 @@ struct EventForm: Equatable {
         return minutes % 60 == 0 ? "\(minutes / 60) hr" : "\(minutes / 60) hr \(minutes % 60) min"
     }
 
-    static func day(_ date: Date) -> String {
-        date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    static func day(_ date: Date, in zone: TimeZone = .current) -> String {
+        date.formatted(Date.FormatStyle(timeZone: zone).weekday(.abbreviated).month(.abbreviated).day())
     }
 
     private static func plain(_ html: String) -> String {

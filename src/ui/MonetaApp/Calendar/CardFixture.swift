@@ -37,6 +37,8 @@ enum CardFixture {
             ]),
             event("ending", "Physio", day: 25, hours: 1, ["recurrence": ["RRULE:FREQ=WEEKLY;UNTIL=20270320T045959Z;BYDAY=FR"]]),
             event("monthly", "Book club", day: 25, ["recurrence": ["RRULE:FREQ=MONTHLY;COUNT=10;BYDAY=-1FR"]]),
+            event("tokyo", "Call with the Tokyo office", day: 24, hours: 1, from: "Asia/Tokyo", ["recurrence": ["RRULE:FREQ=WEEKLY"]]),
+            event("flight", "Flight to Buenos Aires", day: 26, hours: 10, from: "America/New_York", to: "America/Argentina/Buenos_Aires", [:]),
             event("address", "bartholomew.fitzgerald@northwind-industries-holdings.example.com", day: 33, hours: 26, [
                 "location": "bartholomew.fitzgerald.meeting.room@northwind-industries-holdings.example.com", "description": "first.last+billing-notifications@example.com",
             ]),
@@ -85,12 +87,12 @@ enum CardFixture {
         return person
     }
 
-    private static func event(_ id: String, _ title: String, day: Int, hours: Double = 2, _ details: [String: Any]) -> [String: Any] {
+    private static func event(_ id: String, _ title: String, day: Int, hours: Double = 2, from zone: String = TimeZone.current.identifier, to endZone: String? = nil, _ details: [String: Any]) -> [String: Any] {
         let start = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: day, hour: 9))!
         let event: [String: Any] = [
             "id": id, "summary": title, "calendar": "fixture", "organizer": me,
-            "start": ["dateTime": start.timeIntervalSinceReferenceDate, "timeZone": TimeZone.current.identifier],
-            "end": ["dateTime": (start + hours * 3600).timeIntervalSinceReferenceDate, "timeZone": TimeZone.current.identifier],
+            "start": ["dateTime": start.timeIntervalSinceReferenceDate, "timeZone": zone],
+            "end": ["dateTime": (start + hours * 3600).timeIntervalSinceReferenceDate, "timeZone": endZone ?? zone],
         ]
         return event.merging(details) { $1 }
     }

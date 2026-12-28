@@ -53,7 +53,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     private var room: CGFloat { space.height > 0 ? space.height - lift - Self.side : .infinity }
     private var footer: CGFloat { keyboard > 0 ? 10 : 22 }
     private var content: CGFloat { headerHeight + rowsHeight + actionsHeight }
-    private var height: CGFloat { min(paged && pageHeight > 0 ? SlidingPage<EmptyView>.header + pageHeight + footer : content, room) }
+    private var height: CGFloat { min(paged && pageHeight > 0 ? SlidingPage<EmptyView, EmptyView>.header + pageHeight + footer : content, room) }
 
     private var sheet: some View {
         ZStack(alignment: .top) {
