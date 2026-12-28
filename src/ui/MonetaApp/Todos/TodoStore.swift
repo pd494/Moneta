@@ -222,6 +222,7 @@ extension Todo {
         }
         if let byDate = settings[Self.byDateKey] { groupsByDate = byDate == "true" }
         preferences.follow(settings)
+        liveDesign.follow(settings)
         eventStore.follow(settings)
         healthStore.follow(settings)
         var mine = preferences.settings.merging(eventStore.settings) { $1 }.merging(healthStore.settings) { $1 }
@@ -448,6 +449,7 @@ extension Todo {
     }
 
     func clear() {
+        liveDesign.clear()
         session += 1
         last?.cancel()
         last = nil
