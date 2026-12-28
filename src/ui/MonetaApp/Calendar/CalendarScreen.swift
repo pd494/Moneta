@@ -46,7 +46,7 @@ struct CalendarScreen: View {
             .offers(Divider.design, when: panes.isSplit)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
-            .task(id: phase) { if phase == .active { await accountStore.load() } }
+            .task(id: phase) { if phase == .active { await accountStore.load(); await issueStore.load() } }
             .task {
                 for await _ in NotificationCenter.default.notifications(named: .NSSystemTimeZoneDidChange) {
                     let day = Calendar.current.dateComponents(in: eventStore.drawn.zone, from: selected)

@@ -25,6 +25,7 @@ struct ContentView: View {
                 todoStore.clear()
                 contactBook.clear()
                 accountStore.clear()
+                issueStore.clear()
             }
         }
         .hotReload()

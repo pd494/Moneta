@@ -1,7 +1,7 @@
 import Foundation
 
-package struct Issue: Encodable {
-    package enum Kind: String, Encodable {
+public struct Issue: Encodable, Equatable, Identifiable, Sendable {
+    public enum Kind: String, Encodable, Sendable {
         case githubIssue, githubPullRequest, linearIssue
     }
 
@@ -35,16 +35,28 @@ package struct Issue: Encodable {
         }
     }
 
-    package let kind: Kind
-    package let id: String
-    package let title: String
-    package let state: String
+    public let kind: Kind
+    public let id: String
+    public let title: String
+    public let state: String
     package let isOpen: Bool
     package let assignee: String?
-    package let url: URL
+    public let url: URL
+
+    public var provider: AccountKind { kind == .linearIssue ? .linear : .github }
+
+    public init(kind: Kind, id: String, title: String, state: String, isOpen: Bool = true, assignee: String? = nil, url: URL) {
+        self.kind = kind
+        self.id = id
+        self.title = title
+        self.state = state
+        self.isOpen = isOpen
+        self.assignee = assignee
+        self.url = url
+    }
 }
 
-package struct Issues: Sendable {
+public struct Issues: Sendable {
     let backend: Backend
     let github: GitHub
     let linear: Linear
@@ -58,14 +70,22 @@ package struct Issues: Sendable {
     package func search(_ text: String, state: Issue.Filter) async throws -> [Issue] {
         let linked = Set(try await backend.accounts().map(\.kind))
         var found: [Issue] = []
-        if linked.contains(.github) {
-            let mine = try await github.search("\(text) assignee:@me", state: state)
-                + github.search("\(text) is:pr review-requested:@me", state: state)
-            var seen = Set<URL>()
-            found = mine.filter { seen.insert($0.url).inserted }
+        for provider in [AccountKind.github, .linear] where linked.contains(provider) {
+            found += try await search(text, in: provider, state: state)
         }
-        if linked.contains(.linear) { found += try await linear.search(text, state: state) }
         return found
+    }
+
+    public func assigned(in provider: AccountKind) async throws -> [Issue] {
+        try await search("", in: provider, state: .open)
+    }
+
+    private func search(_ text: String, in provider: AccountKind, state: Issue.Filter) async throws -> [Issue] {
+        guard provider == .github else { return try await linear.search(text, state: state) }
+        let mine = try await github.search("\(text) assignee:@me", state: state)
+            + github.search("\(text) is:pr review-requested:@me", state: state)
+        var seen = Set<URL>()
+        return mine.filter { seen.insert($0.url).inserted }
     }
 
     package func issue(_ reference: Issue.Reference) async throws -> Issue {

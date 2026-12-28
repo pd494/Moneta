@@ -18,6 +18,7 @@ struct SettingsList: View {
             ActionRow(symbol: "plus", title: accountStore.linking == .google ? "Adding account…" : "Add Google account", busy: accountStore.linking != nil) {
                 Task { await accountStore.link(.google, with: browser) }
             }
+            Connections(show: show)
             if let home = eventStore.home {
                 SettingRow("New events", symbol: "calendar.badge.plus", value: EventStore.label(home), dot: Tone(hex: home.backgroundColor).faint) { show(.home) }
             }

@@ -68,7 +68,7 @@ extension AccountKind {
             }
             guard session == started else { return }
             if let old = accounts.firstIndex(where: { $0.id == linked.id }) { accounts[old] = linked } else { accounts.append(linked) }
-            if kind == .google { eventStore.accountsChanged() }
+            if kind == .google { eventStore.accountsChanged() } else { Task { await issueStore.load(kind) } }
         } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {
         } catch {
             Self.log.error("Linking \(kind.rawValue) failed: \(error.localizedDescription)")

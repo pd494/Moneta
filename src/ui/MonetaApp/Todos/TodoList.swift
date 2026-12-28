@@ -39,6 +39,7 @@ struct TodoList: View {
         .animation(.easeOut(duration: 0.2), value: panes.adding)
         .offers(Self.adding, when: panes.shows(.todos))
         .offers(TodoLook.design, when: panes.shows(.todos))
+        .offers(IssueLook.design, when: panes.shows(.todos) && waiting != nil)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
         .modifier(CarryHaptics())
         .onChange(of: todoStore.category.id) { position = ScrollPosition(edge: .top) }
@@ -54,22 +55,25 @@ struct TodoList: View {
             .scrollDismissesKeyboard(.interactively)
             .id(todoStore.category.id)
             .overlay {
-                if entries.isEmpty, todoStore.past.isEmpty {
+                if entries.isEmpty, todoStore.past.isEmpty, waiting == nil {
                     empty
                 }
             }
-            .gesture(Swipe(begins: { !panes.isSplit && panes.tab == .todos && todoStore.carried == nil }) { swipe($0, moved: $1, speed: $2) })
+            .gesture(Swipe(begins: { !panes.isSplit && panes.tab == .todos && todoStore.carried == nil && !issueStore.strip.contains($0) }) { swipe($0, moved: $1, speed: $2) })
     }
 
     private func rows(_ entries: [TodoStore.Entry]) -> some View {
         let look = TodoLook.current, lead = todoStore.lead(of: entries)
+        let provider = provider, issues = IssueLook.current
         return LazyVStack(spacing: 0) {
+            if let provider, issues != .list { IssuePicker(provider: provider, look: issues) }
             ForEach(entries) { entry in
                 Group {
                     if let todo = entry.todo { TodoRow(todo: todo, look: look, leads: todo.id == lead, open: open) } else { TodoHeader(section: entry.section) }
                 }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.measured(entry.id, $0) }
             }
+            if let provider, issues == .list { IssuePicker(provider: provider, look: issues) }
             FinishedTodos(todos: todoStore.past, open: open)
         }
         .coordinateSpace(.named(TodoStore.Layout.space))
@@ -78,12 +82,20 @@ struct TodoList: View {
         .padding(.bottom, TabBar.clearance)
     }
 
+    private var provider: AccountKind? { todoStore.category.provider.flatMap(AccountKind.init) }
+
+    private var waiting: IssueStore.Status? {
+        guard let status = provider.flatMap(issueStore.status) else { return nil }
+        if case .loaded(let issues) = status, issues.isEmpty { return nil }
+        return status
+    }
+
     @ViewBuilder private var empty: some View {
         switch todoStore.status {
         case .loading:
             EmptyView()
         case .loaded:
-            Text(todoStore.category.list == nil ? "No to-dos yet." : "Hold a to-do and drop it on \(todoStore.category.name), or add one above.")
+            Text(hint)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 40)
                 .font(.row)
@@ -95,6 +107,12 @@ struct TodoList: View {
             }
             .font(.row)
         }
+    }
+
+    private var hint: String {
+        let category = todoStore.category
+        if category.provider != nil { return "Nothing assigned to you in \(category.name)." }
+        return category.list == nil ? "No to-dos yet." : "Hold a to-do and drop it on \(category.name), or add one above."
     }
 
     private var header: some View {
@@ -161,7 +179,7 @@ struct TodoList: View {
     private func carry(_ state: UIGestureRecognizer.State, to point: CGPoint) {
         switch state {
         case .began:
-            guard let todo = todoStore.todo(at: point), !todoStore.isDone(todo) else { return }
+            guard let todo = todoStore.todo(at: point) ?? issueStore.todo(at: point), !todoStore.isDone(todo) else { return }
             panes.adding = false
             eventStore.sketch = nil
             if todoStore.dropped != nil { (eventStore.lifted, todoStore.dropped) = (nil, nil) }
@@ -213,6 +231,8 @@ struct TodoList: View {
         guard let carried = todoStore.carried, let finger = todoStore.finger else { return }
         todoStore.carried = nil
         let todo = carried.todo
+        let placed = carried.start != nil || carried.category != nil || carried.spot != nil
+        if placed, !todoStore.todos.contains(where: { $0.id == todo.id }) { todoStore.add(todo) }
         if let start = carried.start {
             let event = CalendarEvent(id: todo.id, title: todo.title, start: start, end: start + eventStore.length(of: todo), tone: eventStore.homeTone)
             eventStore.block(todo, at: start)
@@ -244,8 +264,8 @@ private struct CarryHaptics: ViewModifier {
     }
 }
 
-private struct Swipe: UIGestureRecognizerRepresentable {
-    let begins: () -> Bool
+struct Swipe: UIGestureRecognizerRepresentable {
+    let begins: (CGPoint) -> Bool
     let changed: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Sideways { Sideways(begins: begins) }
@@ -266,16 +286,16 @@ private struct Swipe: UIGestureRecognizerRepresentable {
     }
 }
 
-private final class Sideways: NSObject, UIGestureRecognizerDelegate {
-    var begins: () -> Bool
+final class Sideways: NSObject, UIGestureRecognizerDelegate {
+    var begins: (CGPoint) -> Bool
 
-    init(begins: @escaping () -> Bool) {
+    init(begins: @escaping (CGPoint) -> Bool) {
         self.begins = begins
     }
 
     func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
         let velocity = pan.velocity(in: nil)
-        return begins() && abs(velocity.x) > 1.5 * abs(velocity.y)
+        return begins(pan.location(in: nil)) && abs(velocity.x) > 1.5 * abs(velocity.y)
     }
 }
