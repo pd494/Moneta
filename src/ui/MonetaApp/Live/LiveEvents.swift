@@ -147,6 +147,7 @@ import os
         guard canStart, !Task.isCancelled else { return }
         if !sampling { for activity in Activity<EventActivity>.activities where activity.content.state.event.isSample { await Self.end(activity.id) } }
         let live = Set(Self.current.map(\.content.state.event.id))
+        let front = choices.front(of: picked, at: now)
         var failure: Status?
         for event in picked where !live.contains(event.id) && (asked[event.id] == nil || choices.appears(event) > now || !LiveDrawing.happened(event)) {
             do {
@@ -154,10 +155,10 @@ import os
                 asked[event.id] = event.end
             } catch {
                 Self.log.error("Starting a live event failed: \(error.localizedDescription)")
-                if event == picked.first { failure = .failed(error.localizedDescription) }
+                if event == front { failure = .failed(error.localizedDescription) }
             }
         }
-        status = sampled ?? failure ?? status(of: picked.first, choices, at: now)
+        status = sampled ?? failure ?? status(of: front, choices, at: now)
     }
 
     private func status(of event: LiveEvent?, _ choices: LiveChoices, at now: Date) -> Status {
@@ -215,7 +216,7 @@ import os
     }
 
     private nonisolated static func content(_ state: EventActivity.ContentState) -> ActivityContent<EventActivity.ContentState> {
-        ActivityContent(state: state, staleDate: state.started ? state.event.end : state.event.start, relevanceScore: state.event.start.timeIntervalSinceReferenceDate)
+        ActivityContent(state: state, staleDate: state.started ? state.event.end : state.event.start, relevanceScore: state.event.isSample ? .greatestFiniteMagnitude : state.event.priority)
     }
 
     @concurrent private static func end(_ id: String) async {
