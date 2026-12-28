@@ -50,10 +50,16 @@ public struct SearchIndex: Sendable, Identifiable {
     }
 
     public func results(for typed: SearchQuery) -> SearchResults? {
-        var query = corrected(typed)
-        guard !query.isEmpty, let exact = found(query) else { return query.isEmpty ? SearchResults(query: query) : nil }
+        guard !typed.isEmpty else { return SearchResults(query: typed) }
+        var query = corrected(typed, knownWords: false)
+        guard var exact = found(query) else { return nil }
         for index in query.words.indices { query.words[index].similar = known(Meanings.similar(to: query.words[index].text)) }
         guard var similar = found(query, besides: exact) else { return nil }
+        if exact.isEmpty, similar.isEmpty {
+            query = corrected(query, knownWords: true)
+            guard let respelled = found(query) else { return nil }
+            exact = respelled
+        }
         if exact.isEmpty, similar.isEmpty {
             for index in query.words.indices { query.words[index].similar.formUnion(known(meanings.near(query.words[index].text))) }
             guard let near = found(query) else { return nil }
@@ -71,14 +77,14 @@ public struct SearchIndex: Sendable, Identifiable {
         Set(Set(words.map(Meanings.singular)).flatMap { forms[$0] ?? [] })
     }
 
-    private func corrected(_ query: SearchQuery) -> SearchQuery {
+    private func corrected(_ query: SearchQuery, knownWords: Bool) -> SearchQuery {
         var query = query
         for index in query.words.indices {
             let typed = query.words[index].text
             if isSpelledRight(typed) {
                 guard typed.count > 4, meanings.knows(typed) else { continue }
                 query.words[index].misspelled = vocabulary.filter { $0 != typed && Spelling.edits(from: typed, to: $0) != nil && !meanings.knows($0) }
-            } else {
+            } else if knownWords || !meanings.knows(typed) {
                 let edits = Dictionary(uniqueKeysWithValues: vocabulary.compactMap { word in
                     Spelling.edits(from: typed, to: word, unfinished: typed.count > 4).map { (word, $0) }
                 })

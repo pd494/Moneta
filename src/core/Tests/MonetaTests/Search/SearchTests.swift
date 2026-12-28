@@ -141,6 +141,15 @@ private func ids(_ days: [SearchResults.Day]) -> [[String]] { days.map { $0.hits
     #expect(try results("workout", [], todos: [Todo(title: "Gym bag")]).similar.todos.map(\.title) == ["Gym bag"])
 }
 
+@Test func aRealWordIsOnlyCorrectedWhenNothingMeansTheSame() throws {
+    let flight = try day("flight", "Flight to Oslo", "2027-01-05"), plan = try day("plan", "Launch plan", "2027-01-06")
+    let found = try results("plane", [flight, plan])
+    #expect(found.exact.isEmpty)
+    #expect(ids(found.similar.upcoming) == [["flight"]])
+    #expect(try ids(results("plane", [plan]).exact.upcoming) == [["plan"]])
+    #expect(try ids(results("diner", [day("dinner", "Dinner", "2027-01-05")]).exact.upcoming) == [["dinner"]])
+}
+
 @Test func theDeviceSuggestsWordsOnlyWhenNothingElseIsFound() throws {
     let meanings = Meanings { _ in true } near: { $0 == "violin" ? ["cello"] : [] }
     let cello = try day("cello", "Cello", "2016-01-05")
