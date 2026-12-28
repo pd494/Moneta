@@ -51,7 +51,7 @@ extension EventsTests {
             let ids = try await weekly(made, "Moneta e2e split meet", start: "2034-05-02 09:00", meet: true)
             let (master, instances) = (ids[0], Array(ids[1...]))
             let link = try #require(try await google.event(master)["hangoutLink"] as? String)
-            let renamed = try await google.moneta.events.edit(instances[1], in: testCalendar, scope: .following, edit { $0.title = "Moneta e2e split renamed" })
+            let renamed = try await google.editEvent(instances[1], in: testCalendar, scope: .following, edit { $0.title = "Moneta e2e split renamed" })
             await made.add(renamed.id)
             #expect(renamed.id != master)
             let stored = try await google.event(renamed.id)

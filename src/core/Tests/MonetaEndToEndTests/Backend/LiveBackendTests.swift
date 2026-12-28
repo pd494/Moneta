@@ -13,6 +13,12 @@ private let unknownAccount = String(repeating: "0", count: 32)
 private let wrongSessionSecret = String(repeating: "A", count: 43)
 private let primaryEvent = #"{"summary":"Moneta e2e hook","start":{"dateTime":"2027-03-03T09:00:00Z"},"end":{"dateTime":"2027-03-03T09:30:00Z"}}"#
 
+private func accountID(_ kind: String, backend: URL, session: String) async throws -> String {
+    let me = try await request("GET", backend.appending(path: "v1/me"), bearer: session).object
+    let account = (me["accounts"] as? [Object] ?? []).first { $0["kind"] as? String == kind }
+    return try #require(account?["id"] as? String)
+}
+
 @Suite(.enabled(if: hasSession), .serialized)
 struct LiveBackendTests {
     let google: Google
