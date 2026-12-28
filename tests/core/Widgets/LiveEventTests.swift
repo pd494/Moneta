@@ -40,6 +40,15 @@ private func picked(_ events: [LiveEvent], _ limit: Int = 5, _ change: (inout Li
     #expect(choices.appears(event("review", 45, 90)) == now + 15 * 60)
 }
 
+@Test func theOneThatEndsFirstIsInFront() {
+    let choices = LiveChoices()
+    let (block, standup, review) = (event("block", -120, 300), event("standup", -5, 10), event("review", 12, 40))
+    #expect(choices.front(of: [block, standup, review], at: now) == standup)
+    #expect(choices.front(of: [block, review], at: now) == review)
+    #expect(choices.front(of: [event("dinner", 180, 240), event("late", 200, 210)], at: now)?.spot.event == "dinner")
+    #expect(standup.priority > review.priority && review.priority > block.priority)
+}
+
 @Test func aShortMoveKeepsTheSameLiveEvent() {
     let old = event("review", 10, 40)
     let later = event("review", 40, 70)
@@ -59,7 +68,7 @@ private func picked(_ events: [LiveEvent], _ limit: Int = 5, _ change: (inout Li
 
 @Test(arguments: ["👩🏽‍💻", "會議", "a", "\""]) func longTextFitsInALiveActivity(_ letter: String) throws {
     let long = String(repeating: letter, count: 3000)
-    let call = URL(string: "https://zoom.us/j/" + String(repeating: "1", count: 1900))
+    let call = URL(string: "https://zoom.us/j/" + String(repeating: "a/", count: 735))
     let event = LiveEvent(spot: EventSpot(event: "x", calendar: "me", account: nil, start: now), title: long, end: now + 60, place: long, call: call)
     #expect(event.call != nil)
     #expect(try JSONEncoder().encode(event).count < 3700)
