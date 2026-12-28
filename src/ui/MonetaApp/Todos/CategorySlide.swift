@@ -10,7 +10,7 @@ extension TodoStore {
         let lead: CGFloat
         var finger: CGFloat
         var slot: Int
-        var scrolled = false
+        var settled = false
 
         var shift: CGFloat {
             let rows = min(max((finger - start) / TodoHeader.height, -0.5 - CGFloat(from)), CGFloat(last - from) + 0.5)
@@ -34,6 +34,17 @@ extension TodoStore {
         sliding?.finger = y
         let slot = min(max(held.from + Int(((y - held.start) / TodoHeader.height).rounded()), 0), lists.count - 1)
         if slot != held.slot { withAnimation(animation) { sliding?.slot = slot } }
+    }
+
+    func settleSlide(animation: Animation?) {
+        sliding?.settled = true
+        withAnimation(animation) { followSlide(animation: animation) }
+    }
+
+    func followSlide(animation: Animation?) {
+        guard let held = sliding, held.settled else { return }
+        sliding?.start = layout.content.minY + (CGFloat(held.from) + 0.5) * TodoHeader.height
+        slide(to: held.finger, animation: animation)
     }
 
     func endSlide(keep: Bool) {

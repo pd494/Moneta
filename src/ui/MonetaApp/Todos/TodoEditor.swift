@@ -114,8 +114,8 @@ struct TodoEditor: View {
                 save
             } else {
                 HStack(spacing: 8) {
-                    copy
-                    pencil
+                    button("plus.square.on.square", "Duplicate", action: duplicate)
+                    button("pencil", "Edit to-do") { edit {} }
                 }
             }
         }
@@ -125,20 +125,10 @@ struct TodoEditor: View {
         ReadyButton(title: "Save", ready: changed, tone: tone) { close(save: true) }
     }
 
-    private var copy: some View {
-        Button(action: duplicate) {
-            Image(systemName: "plus.square.on.square").pill(accent)
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel("Duplicate")
-    }
-
-    private var pencil: some View {
-        Button { edit {} } label: {
-            Image(systemName: "pencil").pill(accent)
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel("Edit to-do")
+    private func button(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).pill(accent) }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel(name)
     }
 
     private var pageTitle: String {
