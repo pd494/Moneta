@@ -273,7 +273,7 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         try await seed("old", syncToken: nil)
         var cached = LoadedCalendars()
         do {
-            try await CalendarRefresh().watch(moneta.events) {
+            try await CalendarRefresh().watch(moneta.events, todos: {}) {
                 cached = try await self.load()
                 throw CancellationError()
             }

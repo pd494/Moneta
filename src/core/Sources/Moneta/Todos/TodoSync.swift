@@ -1,0 +1,120 @@
+import Foundation
+
+private let patchesPerRequest = 200
+private let effectTries = 5
+
+struct TodoChanges: Decodable {
+    let seq: Int
+    let records: [TodoRecord]
+    let more: Bool
+}
+
+extension Todos {
+    public struct Synced: Sendable {
+        public var changed = false
+        public var refused: [any Error] = []
+    }
+
+    public var saved: Bool {
+        get async throws { try await cache?.seq() != nil }
+    }
+
+    public func sync() async throws -> Synced {
+        guard let cache else { return Synced() }
+        var synced = Synced()
+        for (id, write) in try await cache.unsent() where !write.patches.isEmpty {
+            do {
+                try await sendPatches(of: write, id, in: cache)
+            } catch let error as HTTPError where [400, 413, 422].contains(error.status) {
+                try await cache.drop(id)
+                synced.refused.append(error)
+            }
+        }
+        synced.changed = try await pull(into: cache) || !synced.refused.isEmpty
+        for (id, write) in try await cache.unsent() where write.patches.isEmpty {
+            if let error = try await performEffects(of: write, id, in: cache) { synced.refused.append(error) }
+        }
+        return synced
+    }
+
+    public func clear() throws {
+        try cache?.clear()
+    }
+
+    private func sendPatches(of write: TodoWrite, _ id: Int, in cache: TodoCache) async throws {
+        var write = write
+        while !write.patches.isEmpty {
+            let batch = Array(write.patches.prefix(patchesPerRequest))
+            try await send(batch)
+            write.patches.removeFirst(batch.count)
+            try await cache.update(id, to: write, saved: batch)
+        }
+    }
+
+    private func performEffects(of write: TodoWrite, _ id: Int, in cache: TodoCache) async throws -> (any Error)? {
+        var write = write
+        while let effect = write.effects.first {
+            do {
+                try await perform(effect)
+            } catch where Events.gone(error) {
+            } catch let error as HTTPError where error.status != 429 {
+                write.failures += 1
+                if error.status >= 500, write.failures < effectTries {
+                    try await cache.update(id, to: write)
+                    return nil
+                }
+                try await cache.drop(id)
+                return error
+            }
+            write.effects.removeFirst()
+            try await cache.update(id, to: write)
+        }
+        return nil
+    }
+
+    private func pull(into cache: TodoCache) async throws -> Bool {
+        var since = try await cache.seq() ?? 0
+        var changed = false
+        while true {
+            let page = try await changes(since: since)
+            if page.seq < since {
+                try await cache.forgetRecords()
+                since = 0
+                changed = true
+                continue
+            }
+            if try await cache.save(page.records, seq: page.seq) { changed = true }
+            since = page.seq
+            if !page.more { return changed }
+        }
+    }
+
+    func changes(since: Int) async throws -> TodoChanges {
+        try await backend.request("GET", "v1/records", query: ["since": String(since)], as: TodoChanges.self)
+    }
+
+    func send(_ patches: [JSON]) async throws {
+        for start in stride(from: 0, to: patches.count, by: patchesPerRequest) {
+            let batch = Array(patches[start..<min(start + patchesPerRequest, patches.count)])
+            _ = try await backend.request("POST", "v1/records/patches", body: ["patches": .array(batch)], as: JSON.self)
+        }
+    }
+
+    func perform(_ effect: TodoWrite.Effect) async throws {
+        switch effect {
+        case .setIssue(let source, let open): try await setSource(source, open: open)
+        case .markBlocks(let todo, let done): try await timeBlocking.markBlocks(todo, done: done)
+        case .updateBlocks(let todo, let old): try await timeBlocking.updateBlocks(todo, from: old)
+        case .unblock(let todos): try await timeBlocking.unblock(todos)
+        }
+    }
+
+    private func setSource(_ source: IssueSource, open: Bool) async throws {
+        guard let reference = Issue.Reference(argument: source.url) else { throw HTTPError(400, "cannot read the issue link \(source.url)") }
+        do {
+            _ = try await issues.issue(reference, open: open)
+        } catch let error as HTTPError where error.status == 404 || error.status == 410 {
+            return
+        }
+    }
+}
