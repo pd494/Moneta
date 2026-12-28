@@ -49,6 +49,7 @@ import os
     }
 
     private(set) var loaded = LoadedCalendars()
+    @ObservationIgnored private var synced = LoadedCalendars()
     private(set) var shown = UserDefaults.standard.dictionary(forKey: shownKey) as? [String: Bool] ?? [:]
     private(set) var weekStart = WeekStart(rawValue: UserDefaults.standard.integer(forKey: weekStartKey)) ?? .monday
     private var chosenHome = UserDefaults.standard.string(forKey: homeKey)
@@ -306,13 +307,10 @@ import os
         }
     }
 
-    @discardableResult private func apply(_ change: LoadedCalendars.Change) -> Int {
-        loaded.apply(change)
-        redrawLoaded()
-        return version
-    }
-
     private func redrawLoaded() {
+        var latest = synced
+        for change in writes.changes { latest.apply(change) }
+        loaded = latest
         if let event = opened?.event { opened?.event = loaded.latest(event) }
         version += 1
         draw()
@@ -332,30 +330,18 @@ import os
             draw()
             return nil
         }
-        let drawnAt = apply(change)
-        let series = change.removed.contains { $0.recurrence != nil }
-        writes.enqueue(change, at: drawnAt) {
+        writes.enqueue(change, at: version + 1) {
             if Self.fixture == nil { try await call() }
-        } complete: { [self] error, undo in
+        } complete: { [self] error in
             if let error {
                 Self.log.error("Saving a change failed: \(error.localizedDescription)")
                 failure = message
-                for reversal in undo { apply(reversal) }
-            } else {
-                await keep(change)
+                redrawLoaded()
             }
-            if series || writes.changes.contains(where: change.overlaps) || filling != nil { refresh() }
+            refresh()
         }
-        return drawnAt
-    }
-
-    private func keep(_ change: LoadedCalendars.Change) async {
-        guard Self.fixture == nil else { return }
-        do {
-            try await cache.apply(change)
-        } catch {
-            Self.log.error("Saving events failed: \(error.localizedDescription)")
-        }
+        redrawLoaded()
+        return version
     }
 
     func look(at interval: DateInterval) {
@@ -367,14 +353,11 @@ import os
     func load() async {
         let task = Task {
             if let fixture = Self.fixture {
-                loaded = fixture
-                return draw()
+                synced = fixture
+                return redrawLoaded()
             }
-            if loaded.calendars.isEmpty, let cached = try? await cache.read() {
-                guard !Task.isCancelled else { return }
-                loaded = cached
-                draw()
-            }
+            if synced.calendars.isEmpty { await readCache() }
+            guard !Task.isCancelled else { return }
             do {
                 try await updates.watch(moneta.events) { self.refresh() }
             } catch where Task.isCancelled {
@@ -398,6 +381,27 @@ import os
         }
     }
 
+    private func readCache() async {
+        try? FileManager.default.removeItem(at: .cachesDirectory.appending(path: "events.json"))
+        do {
+            let cached = try await cache.read()
+            guard !Task.isCancelled else { return }
+            synced = cached
+            redrawLoaded()
+        } catch {
+            Self.log.error("Reading the saved events failed: \(error.localizedDescription)")
+            clearCache()
+        }
+    }
+
+    private func clearCache() {
+        do {
+            try cache.clear()
+        } catch {
+            Self.log.error("Clearing the saved events failed: \(error.localizedDescription)")
+        }
+    }
+
     private func refresh() {
         refill = true
         guard filling == nil, Self.fixture == nil else { return }
@@ -405,12 +409,13 @@ import os
         filling = Task {
             while refill, session == started {
                 refill = false
+                let sent = writes.sent
                 do {
                     for try await arrival in moneta.events.everyCalendar(cachedIn: cache) {
                         guard session == started else { return }
-                        guard loaded.add(arrival) else { continue }
-                        for change in writes.changes { loaded.apply(change) }
-                        redrawLoaded()
+                        let changed = synced.add(arrival)
+                        let confirmed = writes.confirm(sent, by: arrival)
+                        if changed || confirmed { redrawLoaded() }
                     }
                 } catch {
                     Self.log.error("Loading events failed: \(error.localizedDescription)")
@@ -433,7 +438,8 @@ import os
         filling = nil
         refill = false
         writes.cancelAll()
-        loaded = LoadedCalendars()
+        synced = LoadedCalendars()
+        loaded = synced
         shown = [:]
         UserDefaults.standard.removeObject(forKey: Self.shownKey)
         chosenHome = nil
@@ -446,11 +452,7 @@ import os
         asking = nil
         lifted = nil
         sketch = nil
-        do {
-            try cache.clear()
-        } catch {
-            Self.log.error("Clearing the saved events failed: \(error.localizedDescription)")
-        }
+        clearCache()
     }
 
     private func draw() {
