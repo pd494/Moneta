@@ -66,7 +66,8 @@ extension TodoStore {
             above = entry
         }
         guard let section = above?.section ?? others.first?.section, accepts(todo, in: section) else { return nil }
-        let rows = others.filter { $0.section == section }.compactMap(\.todo)
+        let hidden = headed && folded.contains(section) ? sections(of: todos).first { $0.id == section }?.todos.filter { $0.id != todo.id } : nil
+        let rows = hidden ?? others.filter { $0.section == section }.compactMap(\.todo)
         let row = above?.todo.flatMap { above in rows.firstIndex { $0.id == above.id } }.map { $0 + 1 } ?? 0
         let spot = spot(for: todo, in: section, among: rows, at: row)
         return spot == home(of: todo) ? nil : spot

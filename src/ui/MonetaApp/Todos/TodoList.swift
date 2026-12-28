@@ -83,13 +83,13 @@ struct TodoList: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.measured(entry.id, $0) }
             }
             if let provider, issues == .list { IssuePicker(provider: provider, look: issues) }
-            FinishedTodos(todos: todoStore.past, first: entries.isEmpty, open: open)
+            FinishedTodos(todos: todoStore.past, first: entries.isEmpty || !headed, open: open)
         }
         .scrollTargetLayout()
         .coordinateSpace(.named(TodoStore.Layout.space))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { todoStore.layout.content = $0 }
         .gesture(LongPress(enabled: eventStore.opened == nil && todoStore.opened == nil, inWindow: true) { carry($0, to: $1) })
-        .padding(.top, todoStore.sliding?.lead ?? 0)
+        .padding(.top, max(todoStore.sliding?.lead ?? 0, 0))
         .padding(.bottom, covered)
     }
 
@@ -219,7 +219,10 @@ struct TodoList: View {
             todoStore.finger = point
             withAnimation(.easeOut(duration: 0.15)) { todoStore.carried = TodoStore.Carried(todo: todo, origin: point) }
         case .changed:
-            guard let carried = todoStore.carried else { return todoStore.slide(to: point.y, animation: quick) }
+            guard let carried = todoStore.carried else {
+                pace = edgePace(at: point)
+                return todoStore.slide(to: point.y, animation: quick)
+            }
             let category = todoStore.category(at: point, for: carried.todo)
             if category != carried.category { todoStore.carried?.category = category }
             todoStore.finger = point
@@ -243,7 +246,7 @@ struct TodoList: View {
         withAnimation(quick) {
             guard todoStore.slide(from: point) else { return }
             panes.adding = false
-            position.scrollTo(y: 0)
+            position.scrollTo(y: max(-(todoStore.sliding?.lead ?? 0), 0))
         }
     }
 
@@ -256,9 +259,9 @@ struct TodoList: View {
 
     private func edgePace(at point: CGPoint) -> CGFloat {
         let viewport = todoStore.layout.viewport
-        guard viewport.contains(point), let origin = todoStore.carried?.origin else { return 0 }
-        if point.y < min(viewport.minY + Self.edge, origin.y - Self.nudge) { return -1 }
-        return point.y > max(viewport.maxY - TabBar.clearance, origin.y + Self.nudge) ? 1 : 0
+        guard viewport.contains(point), let origin = todoStore.carried?.origin.y ?? todoStore.sliding?.origin else { return 0 }
+        if point.y < min(viewport.minY + Self.edge, origin - Self.nudge) { return -1 }
+        return point.y > max(viewport.maxY - TabBar.clearance, origin + Self.nudge) ? 1 : 0
     }
 
     private var covered: CGFloat {
@@ -284,9 +287,12 @@ struct TodoList: View {
             let layout = todoStore.layout
             let offset = layout.viewport.minY - layout.content.minY, end = max(layout.content.height + TabBar.clearance - layout.viewport.height, 0)
             let next = min(max(offset + pace * Self.scrollStep, 0), end)
-            if next != offset { position.scrollTo(y: next) }
+            if next != offset {
+                position.scrollTo(y: next)
+                todoStore.sliding?.start -= next - offset
+            }
             try? await Task.sleep(for: .milliseconds(16))
-            aim()
+            if let held = todoStore.sliding { todoStore.slide(to: held.finger, animation: quick) } else { aim() }
         }
     }
 

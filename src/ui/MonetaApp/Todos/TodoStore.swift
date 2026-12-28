@@ -288,7 +288,10 @@ extension Todo {
             finishes += 1
             leave(todo.id, after: toggle)
         } else {
-            withAnimation(.snappy(duration: 0.25)) { finished[todo.id] = false }
+            withAnimation(.snappy(duration: 0.25)) {
+                finished[todo.id] = false
+                leaving.remove(todo.id)
+            }
         }
         if done, let next = try? todo.repeat?.next(after: todo.due, in: .current) { roll(todo, to: next) }
         save(failure: "Couldn't save the to-do.") {
@@ -444,6 +447,7 @@ extension Todo {
         finished = [:]
         carried = nil
         sliding = nil
+        leaving = []
         dropped = nil
         do {
             try moneta.todos.clear()
