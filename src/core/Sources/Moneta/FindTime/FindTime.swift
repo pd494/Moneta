@@ -78,9 +78,9 @@ extension Date {
 public struct FindTime: Sendable {
     private static let mostCalendars = 50
 
-    let google: Google
+    let service: any CalendarService
 
-    public func on(_ account: String?) -> FindTime { FindTime(google: google.on(account)) }
+    public func on(_ account: String?) -> FindTime { FindTime(service: service.on(account)) }
 
     public func availability(of guests: [String], in range: DateInterval) async throws -> GuestAvailability {
         var replies: [FreeBusy] = []
@@ -93,7 +93,7 @@ public struct FindTime: Sendable {
     package func freeBusy(of calendars: [String], from start: Date, to end: Date) async throws -> FreeBusy {
         let items = calendars.map { JSON.object(["id": .string($0)]) }
         let body: JSON = ["timeMin": .string(start.formatted(.iso8601)), "timeMax": .string(end.formatted(.iso8601)), "items": .array(items)]
-        return try await google.request("POST", "freeBusy", body: body, as: FreeBusy.self)
+        return try await service.request("POST", "freeBusy", body: body, as: FreeBusy.self)
     }
 
     package func slots(

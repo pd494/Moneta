@@ -10,6 +10,12 @@ extension View {
                 PopupChoice(title: "Don't send") { eventStore.answerGuests(Notify.none) },
             ]) { eventStore.answerGuests(nil) })
         }
+        .onChange(of: eventStore.mailing != nil) { _, mailing in
+            guard mailing, let write = eventStore.mailing else { return }
+            popups.ask(PopupQuestion(title: "Outlook will email the guests", message: "It always does for this change. Nothing is saved yet.", choices: [
+                PopupChoice(title: "Save and email") { eventStore.saveAndMail(write) }
+            ]) { eventStore.mailing = nil })
+        }
     }
 }
 

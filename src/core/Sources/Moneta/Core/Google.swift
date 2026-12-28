@@ -1,25 +1,34 @@
 import Foundation
 
 struct Google: Sendable {
+    static let calendarBase = "https://www.googleapis.com/calendar/v3/"
     let backend: Backend
     var account: String?
-
-    func on(_ account: String?) -> Google { Google(backend: backend, account: account) }
 
     @discardableResult
     func request<T: Decodable>(
         _ method: String, _ path: String, query: [String: String] = [:], body: JSON? = nil,
-        base: String = "https://www.googleapis.com/calendar/v3/", as type: T.Type = JSON.self
+        base: String = calendarBase, as type: T.Type = JSON.self
     ) async throws -> T {
         guard let url = URL(string: base + path) else { throw HTTPError(400, "cannot build a Google URL from \(path)") }
-        let token = try await backend.accessToken(for: .google, account: account)
-        do {
-            return try await send(method, url, query: query, bearer: token, provider: "Google", body: body, as: type)
-        } catch let error as HTTPError where error.status == 401 {
-            return try await send(method, url, query: query, bearer: backend.accessToken(for: .google, account: account, replacing: token), provider: "Google", body: body, as: type)
+        return try await backend.authorized(.google, account: account) { token in
+            try await send(method, url, query: query, bearer: token, provider: "Google", body: body, as: type)
         }
     }
+}
 
+extension Backend {
+    nonisolated func authorized<T>(_ kind: AccountKind, account: String?, _ attempt: (String) async throws -> T) async throws -> T {
+        let token = try await accessToken(for: kind, account: account)
+        do {
+            return try await attempt(token)
+        } catch let error as HTTPError where error.status == 401 {
+            return try await attempt(accessToken(for: kind, account: account, replacing: token))
+        }
+    }
+}
+
+extension CalendarService {
     func list<T: Decodable>(_ path: String, query: [String: String] = [:], as type: T.Type) async throws -> [T] {
         try await listing(path, query: query, as: type).items
     }

@@ -2,48 +2,47 @@ import Moneta
 import SwiftUI
 
 struct SettingsList: View {
+    let signingOut: Bool
     let show: (SettingChoices.Page) -> Void
-    @AppStorage(Appearance.key) private var appearance = Appearance.system
+    let leave: () -> Void
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            section("Accounts") {
-                ForEach(accountStore.google) { account in
-                    SettingRow(title: contactBook.names[account.email] ?? account.email, detail: detail(account), urgent: account.status == .needsReauth) {
-                        show(.account(account))
-                    } leading: {
-                        Face(guest: account.guest, size: 36)
-                    }
-                }
-                ActionRow(symbol: "plus", title: accountStore.linking == .google ? "Adding account…" : "Add Google account", busy: accountStore.linking != nil) {
-                    Task { await accountStore.link(.google, with: browser) }
-                }
-            }
-            section("Connections") { Connections(show: show) }
-            section("Calendar") {
-                if let home = eventStore.home {
-                    SettingRow("New events", symbol: "calendar.badge.plus", value: EventStore.label(home), dot: Tone(hex: home.backgroundColor).faint) { show(.home) }
-                }
-                SettingRow("Week starts on", symbol: "calendar", value: eventStore.weekStart.name) { show(.weekStart) }
-            }
-            section("App") {
-                SettingRow("Appearance", symbol: appearance.symbol, value: appearance.name) { show(.appearance) }
-            }
-        }
-        .padding(.bottom, 14)
-        .hotReload()
+        rows.hotReload()
     }
 
-    private func section(_ title: String, @ViewBuilder rows: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.text(13, weight: 600)).foregroundStyle(Color.muted).padding(.horizontal, 6).accessibilityAddTraits(.isHeader)
-            rows()
+    @ViewBuilder private var rows: some View {
+        SettingGroup("Accounts") {
+            ForEach(accountStore.calendarAccounts) { account in
+                let expired = account.status == .needsReauth
+                SettingLink(title: account.email, value: expired ? "Sign in" : nil, urgent: expired) { show(.account(account)) }
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            ForEach(AccountKind.withCalendars, id: \.self) { kind in
+                SettingAction(title: accountStore.linking == kind ? "Adding account…" : "Add \(kind.name) account", busy: accountStore.linking != nil) {
+                    Task { await accountStore.link(kind, with: browser) }
+                }
+            }
+        }
+        SettingGroup("Connections") { ForEach(IssueStore.providers, id: \.self, content: connection) }
+        SettingGroup("Calendar") {
+            ForEach(SettingSection.allCases) { section in SettingLink(title: section.title) { show(.section(section)) } }
+            SettingLink(title: "Calendars") { show(.calendars) }
+        }
+        SettingGroup("Moneta") {
+            SettingAction(title: signingOut ? "Signing out…" : "Sign out", busy: signingOut, run: leave)
+            SettingLink(title: "Delete account") { show(.deletion) }
         }
     }
 
-    private func detail(_ account: Account) -> String? {
-        if account.status == .needsReauth { return "Needs a new sign-in" }
-        return contactBook.names[account.email] == nil ? nil : account.email
+    private func connection(_ provider: AccountKind) -> some View {
+        let account = accountStore.account(provider)
+        let expired = account?.status == .needsReauth
+        let invite = accountStore.linking == provider ? "Connecting…" : "Connect"
+        return SettingLink(title: provider.name, value: expired ? "Sign in" : account?.email ?? invite, urgent: expired) {
+            if let account { show(.account(account)) } else { Task { await accountStore.link(provider, with: browser) } }
+        }
+        .disabled(accountStore.linking != nil)
     }
 }

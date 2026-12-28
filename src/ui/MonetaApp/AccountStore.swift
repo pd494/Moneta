@@ -16,6 +16,14 @@ extension AccountKind {
     }
 }
 
+extension WebAuthenticationSession {
+    static let returnURL = "moneta://auth"
+
+    func moneta(_ start: URL) async throws -> URL {
+        try await authenticate(using: start, callback: .customScheme("moneta"), additionalHeaderFields: [:])
+    }
+}
+
 @MainActor @Observable final class AccountStore {
     private static let log = Logger(subsystem: "app.moneta.ios", category: "accounts")
 
@@ -37,9 +45,9 @@ extension AccountKind {
     private static let fixture: [Account]? = nil
     #endif
 
-    var google: [Account] { accounts.filter { $0.kind == .google } }
+    var calendarAccounts: [Account] { accounts.filter(\.kind.hasCalendars) }
 
-    func removable(_ account: Account) -> Bool { account.id != google.first?.id }
+    func removable(_ account: Account) -> Bool { account.id != calendarAccounts.first?.id }
 
     func account(_ kind: AccountKind) -> Account? { accounts.first { $0.kind == kind } }
 
@@ -52,8 +60,8 @@ extension AccountKind {
             let changed = !accounts.isEmpty && Set(loaded.map(\.id)) != Set(accounts.map(\.id))
             let removed = accounts.filter { old in !loaded.contains { $0.id == old.id } }
             accounts = loaded
-            removed.filter { $0.kind != .google }.forEach(issueStore.forget)
-            google.forEach(contactBook.load)
+            removed.filter { !$0.kind.hasCalendars }.forEach(issueStore.forget)
+            accounts.forEach(contactBook.load)
             if changed { eventStore.accountsChanged() }
         } catch {
             Self.log.error("Loading accounts failed: \(error.localizedDescription)")
@@ -66,24 +74,20 @@ extension AccountKind {
         defer { linking = nil }
         let started = session
         do {
-            let linked = try await moneta.backend.link(kind, email: email, returnURL: "moneta://auth") { start in
-                try await browser.authenticate(using: start, callback: .customScheme("moneta"), additionalHeaderFields: [:])
+            let linked = try await moneta.backend.link(kind, email: email, returnURL: WebAuthenticationSession.returnURL) { start in
+                try await browser.moneta(start)
             }
             guard session == started else { return }
             if let old = accounts.firstIndex(where: { $0.id == linked.id }) { accounts[old] = linked } else { accounts.append(linked) }
-            if kind == .google {
-                contactBook.load(linked)
-                eventStore.accountsChanged()
-            } else {
-                Task { await issueStore.load(kind) }
-            }
+            contactBook.load(linked)
+            if kind.hasCalendars { eventStore.accountsChanged() } else { Task { await issueStore.load(kind) } }
         } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {
         } catch {
             Self.log.error("Linking \(kind.rawValue) failed: \(error.localizedDescription)")
             let known = accounts
             await load()
             guard session == started, accounts == known else { return }
-            eventStore.failure = "Couldn't connect \(kind.name)."
+            eventStore.failure = Backend.unavailable(error) ? "\(kind.name) isn't available yet." : "Couldn't connect \(kind.name)."
         }
     }
 
@@ -93,7 +97,7 @@ extension AccountKind {
             if EventStore.fixture == nil { try await moneta.backend.unlink(account.id) }
             guard session == started else { return }
             accounts.removeAll { $0.id == account.id }
-            if account.kind == .google { eventStore.accountsChanged() } else { issueStore.forget(account) }
+            if account.kind.hasCalendars { eventStore.accountsChanged() } else { issueStore.forget(account) }
         } catch {
             Self.log.error("Unlinking \(account.kind.rawValue) failed: \(error.localizedDescription)")
             guard session == started else { return }

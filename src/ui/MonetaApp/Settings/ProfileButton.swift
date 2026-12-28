@@ -27,7 +27,7 @@ struct ProfileButton: View {
     }
 
     @ViewBuilder private var picture: some View {
-        if let account = accountStore.google.first {
+        if let account = accountStore.calendarAccounts.first {
             Face(guest: account.guest, size: 30)
         } else {
             Image(systemName: "person.fill")

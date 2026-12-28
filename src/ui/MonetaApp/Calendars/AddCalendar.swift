@@ -11,18 +11,15 @@ struct NewCalendar: View {
 
     var body: some View {
         let tone = Tone(hex: color)
-        ScrollView {
+        SettingPage(title: "New calendar", headed: false) {
             VStack(alignment: .leading, spacing: 10) {
                 CalendarNameField(name: $name, tone: tone, focused: $naming, submit: create) {
                     ReadyButton(title: "Create", ready: !typed.isEmpty, tone: tone, action: create)
                 }
                 CalendarColors(chosen: color) { color = $0 }
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.never)
-        .calendarPage("New calendar")
         .onAppear { naming = true }
         .hotReload()
     }
@@ -43,7 +40,7 @@ struct AddCalendar: View {
 
     var body: some View {
         let holidays = typed.isEmpty ? HolidayCalendar.all : HolidayCalendar.all.filter { $0.name.localizedStandardContains(typed) }
-        ScrollView {
+        SettingPage(title: "Add a calendar") {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
                     AddressField(symbol: "link", prompt: "Email or calendar address", text: $address, typing: $typing, submit: add).lineLimit(1...3)
@@ -55,11 +52,8 @@ struct AddCalendar: View {
                     ForEach(holidays, content: holiday)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.never)
-        .calendarPage("Add a calendar")
         .hotReload()
     }
 

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import Moneta
@@ -72,4 +73,14 @@ private func calendar(_ fields: String, id: String = "c") throws -> CalendarList
     #expect(pending.shown.name == "Second" && pending.shown.timeZone == "Asia/Tokyo")
     pending.finishFirst(kept: true)
     #expect(pending.saved.name == "Second")
+}
+
+@Test func editingACalendarShowsItsNewDetails() {
+    let calendar = CalendarListEntry(id: "work", name: "Work", color: "#4986e7", role: .owner)
+    let edited = calendar.applying(CalendarEdit(description: "Office hours", timeZone: TimeZone(identifier: "Asia/Tokyo"), emails: [.agenda, .eventChange]))
+    #expect(edited.description == "Office hours")
+    #expect(edited.timeZone == "Asia/Tokyo")
+    #expect(edited.emails == [.agenda, .eventChange])
+    #expect(edited.applying(CalendarEdit(description: "", emails: [])).description == nil)
+    #expect(edited.applying(CalendarEdit(name: "Job")).emails == [.agenda, .eventChange])
 }
