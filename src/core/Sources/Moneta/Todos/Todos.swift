@@ -334,8 +334,9 @@ public struct Todos: Sendable {
     private func orderPatches(_ keys: [String: String], for lists: [TodoList]) -> [JSON] {
         lists.compactMap { list in
             keys[list.id].map { key in
-                let name: [String: JSON] = list.id == Todo.inbox ? ["name": .string(list.name)] : [:]
-                return set("list", list.id, name.merging(["orderKey": .string(key)]) { $1 })
+                var fields: [String: JSON] = ["orderKey": .string(key)]
+                if list.id == Todo.inbox { fields["name"] = .string(list.name) }
+                return set("list", list.id, fields)
             }
         }
     }

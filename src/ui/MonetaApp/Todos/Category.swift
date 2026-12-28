@@ -240,7 +240,7 @@ struct CategoryTabs: View {
     }
 
     private func move(_ category: Category, to index: Int) {
-        withAnimation(quick) { todoStore.reorder(category, to: index) }
+        withAnimation(quick) { todoStore.reorder(category.id, to: index) }
     }
 
     private func drag(_ category: Category, _ state: UIGestureRecognizer.State, to x: CGFloat) {
@@ -284,8 +284,7 @@ struct CategoryTabs: View {
     private func commit() {
         guard let landed = held else { return }
         held = nil
-        guard let category = todoStore.lists.first(where: { $0.id == landed.id }) else { return }
-        todoStore.reorder(category, to: landed.slot)
+        todoStore.reorder(landed.id, to: landed.slot)
     }
 
     private func shift(of category: Category) -> CGFloat {

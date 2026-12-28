@@ -121,7 +121,7 @@ struct TodoHeader: View {
     let first: Bool
 
     var body: some View {
-        let open = !todoStore.isFolded(category), sliding = todoStore.sliding, held = sliding?.id == category.id
+        let open = !todoStore.isFolded(category), sliding = todoStore.sliding, held = sliding?.id == category.id, divided = !first && sliding == nil
         HStack(spacing: 6) {
             CategoryIcon(category: category, size: 13).foregroundStyle(Color.muted)
             Text(category.name).foregroundStyle(Color.cardInk)
@@ -136,8 +136,8 @@ struct TodoHeader: View {
         .background {
             if held { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.card).shadow(color: .black.opacity(0.14), radius: 6, y: 2).padding(.horizontal, 6) }
         }
-        .padding(.top, first || sliding != nil ? 0 : 10)
-        .overlay(alignment: .top) { if !first, sliding == nil { Color.gridLine.frame(height: 1).padding(.top, 5) } }
+        .padding(.top, divided ? 10 : 0)
+        .overlay(alignment: .top) { if divided { Color.gridLine.frame(height: 1).padding(.top, 5) } }
         .offset(y: held ? sliding?.shift ?? 0 : 0)
         .contentShape(.rect)
         .onTapGesture { fold() }
@@ -162,7 +162,7 @@ struct TodoHeader: View {
     }
 
     private func move(to index: Int) {
-        withAnimation(.snappy(duration: 0.25)) { todoStore.reorder(category, to: index) }
+        withAnimation(.snappy(duration: 0.25)) { todoStore.reorder(category.id, to: index) }
     }
 }
 

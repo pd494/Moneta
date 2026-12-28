@@ -388,23 +388,25 @@ extension Todo {
         lists[index] = .list(id: category.id, name: name, look: look(of: category))
     }
 
-    func reorder(_ category: Category, to index: Int) {
-        guard let old = lists.firstIndex(where: { $0.id == category.id }), lists.indices.contains(index), index != old else { return }
-        place(category.id, at: index)
+    func reorder(_ id: String, to index: Int) {
+        guard let old = lists.firstIndex(where: { $0.id == id }), lists.indices.contains(index), index != old else { return }
+        place(id, at: index)
         let previous = index > 0 ? lists[index - 1].id : nil
         save(failure: "Couldn't move the category.") {
-            try await moneta.todos.reorderList(category.id, after: previous)
+            try await moneta.todos.reorderList(id, after: previous)
         } undo: { [self] in
-            place(category.id, at: old)
+            place(id, at: old)
         }
     }
 
-    private func place(_ id: String, at index: Int) {
-        guard let old = lists.firstIndex(where: { $0.id == id }) else { return }
+    func ordered(moving id: String, to index: Int) -> [Category] {
+        guard let old = lists.firstIndex(where: { $0.id == id }) else { return lists }
         var moved = lists
         moved.insert(moved.remove(at: old), at: min(index, lists.count - 1))
-        lists = moved
+        return moved
     }
+
+    private func place(_ id: String, at index: Int) { lists = ordered(moving: id, to: index) }
 
     func remove(_ category: Category) {
         guard category.id != Todo.inbox, let position = lists.firstIndex(where: { $0.id == category.id }) else { return }

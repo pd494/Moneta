@@ -20,8 +20,7 @@ extension TodoStore {
     }
 
     var past: [Todo] {
-        let all = category.id == Category.completed.id
-        return top(of: todos, in: all ? .all : category).filter(isPast).sorted { ($0.completedAt ?? .distantFuture) > ($1.completedAt ?? .distantFuture) }
+        top(of: todos, in: selected == Category.completed.id ? .all : category).filter(isPast).sorted { ($0.completedAt ?? .distantFuture) > ($1.completedAt ?? .distantFuture) }
     }
 
     var headed: Bool { category.id == Category.all.id && (lists.count > 1 || !past.isEmpty || sections.count > 1) }

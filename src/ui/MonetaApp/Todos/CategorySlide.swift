@@ -13,12 +13,7 @@ extension TodoStore {
         var shift: CGFloat { finger - start - CGFloat(slot - from) * TodoHeader.height }
     }
 
-    var slid: [Category] {
-        guard let sliding, let from = lists.firstIndex(where: { $0.id == sliding.id }) else { return lists }
-        var moved = lists
-        moved.insert(moved.remove(at: from), at: min(sliding.slot, moved.count))
-        return moved
-    }
+    var slid: [Category] { sliding.map { ordered(moving: $0.id, to: $0.slot) } ?? lists }
 
     func slide(from point: CGPoint) -> Bool {
         guard headed, lists.count > 1,
@@ -39,7 +34,7 @@ extension TodoStore {
     func endSlide(keep: Bool) {
         guard let held = sliding else { return }
         sliding = nil
-        if keep, let category = lists.first(where: { $0.id == held.id }) { reorder(category, to: held.slot) }
+        if keep { reorder(held.id, to: held.slot) }
     }
 
     func isFolded(_ category: Category) -> Bool { folded.contains(category.id) }
