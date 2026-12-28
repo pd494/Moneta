@@ -66,8 +66,9 @@ struct TabBar: View {
 
     private var seam: some View {
         Color.clear
-            .frame(height: Seam.current == .sheet ? 44 : Seam.current.gap)
+            .frame(height: Seam.current == .sheet ? 44 : 22 + Seam.current.gap / 2)
             .contentShape(.rect)
+            .frame(height: 44, alignment: .top)
             .overlay(alignment: .leading) { if Seam.current != .sheet { plus } }
             .overlay(alignment: .trailing) { if Seam.current == .next { next } }
     }
