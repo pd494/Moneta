@@ -16,7 +16,7 @@ struct NewCalendar: View {
                 CalendarNameField(name: $name, tone: tone, focused: $naming, submit: create) {
                     ReadyButton(title: "Create", ready: !typed.isEmpty, tone: tone, action: create)
                 }
-                CalendarColors(chosen: color) { color = $0 }.padding(.top, 10)
+                CalendarColors(chosen: color) { color = $0 }.padding(.vertical, 4)
             }
         }
         .scrollDismissesKeyboard(.never)

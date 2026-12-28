@@ -25,7 +25,7 @@ struct CalendarDetails: View {
         SettingPage(title: "Calendar") {
             SettingChoiceCard(footer: calendar.owned || outlook ? nil : "Only you see this name and color.") {
                 CalendarNameField(name: $name, tone: Tone(hex: calendar.backgroundColor), focused: $naming) { naming = false } trailing: {}.disabled(outlook && !calendar.owned)
-                if !outlook { CalendarColors(chosen: calendar.backgroundColor) { calendarStore.edit(calendar, CalendarEdit(color: $0)) }.padding(.top, 10) }
+                if !outlook { CalendarColors(chosen: calendar.backgroundColor) { calendarStore.edit(calendar, CalendarEdit(color: $0)) }.padding(.vertical, 4) }
             }
             SettingGroup("Alerts") {
                 if !outlook { link("Events", alerts) { CalendarAlerts(opened: calendar) } }
@@ -175,6 +175,7 @@ struct CalendarNameField<Trailing: View>: View {
             trailing
         }
         .padding(.horizontal, 6)
+        .padding(.vertical, 6)
         .hotReload()
     }
 }
