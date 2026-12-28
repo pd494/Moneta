@@ -136,7 +136,7 @@ public struct Event: Codable, Sendable, Identifiable {
     public internal(set) var recurringEventId: String?
     public internal(set) var originalStartTime: Time?
     package let iCalUID: String?
-    package let htmlLink: String?
+    public let htmlLink: String?
     public let organizer: Attendee?
     public internal(set) var attendees: [Attendee]?
     package let guestsCanModify: Bool?

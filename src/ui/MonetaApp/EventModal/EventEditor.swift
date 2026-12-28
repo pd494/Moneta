@@ -48,10 +48,11 @@ struct EventEditor: View {
 
     init(opened: EventStore.Opened) {
         self.opened = opened
-        rules = eventStore.rules(of: opened.event)
-        let form = Self.form(for: opened, rules: rules)
+        let rules = eventStore.rules(of: opened.copied ?? opened.event)
+        self.rules = rules
+        let form = Self.form(for: opened, rules: opened.new ? [] : rules)
         _initial = State(initialValue: form)
-        _form = State(initialValue: form)
+        _form = State(initialValue: opened.copied.map { form.copying($0, rules: rules, start: opened.times.start) } ?? form)
         _editing = State(initialValue: opened.new)
     }
 
@@ -253,8 +254,13 @@ struct EventEditor: View {
             .foregroundStyle(Color.cardInk)
             .tint(accent)
             .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-            if owned {
-                if editing { save } else { pencil }
+            if editable {
+                save
+            } else {
+                HStack(spacing: 8) {
+                    EventMenu(event: opened.event, times: times.wrappedValue, accent: accent, duplicate: duplicate)
+                    if owned { pencil }
+                }
             }
         }
     }
@@ -385,13 +391,18 @@ struct EventEditor: View {
         eventStore.delete(opened.event, done: landed)
     }
 
+    private func duplicate() {
+        eventStore.sketch = nil
+        dismiss { eventStore.duplicate(opened.event, at: opened.times) }
+    }
+
     private func landed(_ version: Int?) {
         guard version != nil else { return }
         eventStore.sketch = nil
         dismiss()
     }
 
-    private func dismiss() {
+    private func dismiss(then next: @escaping () -> Void = { eventStore.opened = nil }) {
         let motion = keyboard > 0 ? Self.typing : Self.rise
         finished = true
         dropKeyboard()
@@ -399,7 +410,7 @@ struct EventEditor: View {
             shown = false
             if drag.width < 0 { drag.width = -space.width - 40 }
         } completion: {
-            if finished, eventStore.opened?.id == opened.id { eventStore.opened = nil }
+            if finished, eventStore.opened?.id == opened.id { next() }
         }
     }
 

@@ -21,6 +21,7 @@ import os
         var event: Event
         let times: Sketch
         var new = false
+        var copied: Event?
         var reveals = false
 
         var id: String { event.id }
@@ -180,8 +181,20 @@ import os
         return true
     }
 
-    func draft() -> Bool {
-        guard let sketch, let calendar = home else { return false }
+    func duplicate(_ event: Event, at times: Sketch) {
+        let own = calendar(of: event).flatMap { $0.writable ? $0 : nil } ?? home
+        sketch = times
+        sketch?.tone = Tone(hex: EventForm.hex(event.colorId) ?? own?.backgroundColor)
+        guard draft(in: own) else {
+            (sketch, opened, failure) = (nil, nil, "There's no calendar to add events to.")
+            return
+        }
+        opened?.copied = event
+        opened?.reveals = true
+    }
+
+    func draft(in calendar: CalendarListEntry? = nil) -> Bool {
+        guard let sketch, let calendar = calendar ?? home else { return false }
         var edit = EventEdit()
         edit.id = Self.newID
         edit.title = ""

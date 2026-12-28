@@ -209,6 +209,13 @@ struct EventForm: Equatable {
     }
 
     func zone(of times: EventStore.Sketch) -> TimeZone { times.allDay ? .current : zone }
+    func copying(_ event: Event, rules: [String], start: Date) -> EventForm {
+        var copy = EventForm(event, rules: rules, start: start, defaults: savedReminders)
+        copy.calendar = calendar
+        copy.guests = []
+        copy.savedReminders = savedReminders
+        return copy
+    }
 
     func edit(from initial: EventForm, rules: [String], times: EventStore.Sketch, initialTimes: EventStore.Sketch, new: Bool) -> EventEdit {
         var edit = EventEdit()
@@ -225,7 +232,7 @@ struct EventForm: Equatable {
         case .custom: current
         default: repeats.rule(start: times.start, in: zone(of: times)).map { [$0] } ?? []
         }
-        if repeats != initial.repeats && lines != current { edit.recurrence = lines }
+        if repeats != initial.repeats && (new || lines != current) { edit.recurrence = lines }
         if repeats != .never, edit.recurrence != nil || ends != initial.ends { edit.ends = ends }
         if new || calendar != initial.calendar { edit.calendar = calendar }
         let before = Set(initial.guests.map(\.email)), after = Set(guests.map(\.email))
