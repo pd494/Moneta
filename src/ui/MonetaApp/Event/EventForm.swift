@@ -339,13 +339,10 @@ struct EventForm: Equatable {
     }
 
     static func day(_ date: Date, in zone: TimeZone = .current) -> String {
+        var calendar = Calendar.current
+        calendar.timeZone = zone
         let style = Date.FormatStyle(timeZone: zone).weekday(.abbreviated).month(.abbreviated).day()
-        return date.formatted(isInAnotherYear(date) ? style.year() : style)
-    }
-
-    private static func isInAnotherYear(_ date: Date) -> Bool {
-        let halfYear: TimeInterval = 182 * 24 * 60 * 60
-        return abs(date.timeIntervalSinceNow) > halfYear && !Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
+        return date.formatted(calendar.isDate(date, equalTo: .now, toGranularity: .year) ? style : style.year())
     }
 }
 
