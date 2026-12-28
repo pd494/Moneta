@@ -6,9 +6,13 @@ public enum AccountKind: String, Codable, Sendable {
     case google, microsoft, github, linear
 }
 
-public struct Account: Codable, Identifiable, Sendable {
+public struct Account: Codable, Equatable, Identifiable, Sendable {
     public enum Status: String, Codable, Sendable {
         case active, needsReauth
+
+        public init(from decoder: any Decoder) throws {
+            self = Status(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .active
+        }
     }
 
     public let id: String
@@ -201,7 +205,9 @@ public actor Backend {
             try endSession(sent)
             throw Self.signedOut
         }
-        if session == sent { tokens[account.id] = (minted.accessToken, Date(timeIntervalSince1970: minted.expiresAt / 1000)) }
+        if session == sent, linked?.contains(where: { $0.id == account.id }) == true {
+            tokens[account.id] = (minted.accessToken, Date(timeIntervalSince1970: minted.expiresAt / 1000))
+        }
         return minted.accessToken
     }
 

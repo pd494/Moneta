@@ -44,6 +44,11 @@ import Testing
     #expect { try Backend.linked(from: URL(string: "moneta://auth?account=a1")!) } throws: { ($0 as? HTTPError)?.message == "link failed: no account returned" }
 }
 
+@Test func anUnknownAccountStatusStillReads() throws {
+    let account = try JSONDecoder().decode(Account.self, from: Data(#"{"id":"a1","kind":"github","email":"a@example.com","status":"paused"}"#.utf8))
+    #expect(account.status == .active)
+}
+
 @Test func theWatcherSeesTheSignedInStateAndANewWatcherReplacesIt() async throws {
     let backend = backend(temporaryPath())
     var first = await backend.signedInChanges().makeAsyncIterator()
