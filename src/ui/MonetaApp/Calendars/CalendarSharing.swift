@@ -29,6 +29,7 @@ extension AclRule {
 
 struct CalendarSharing: View {
     private static let limit = 4
+    private static let face: CGFloat = 36
 
     let calendar: CalendarListEntry
     @State private var query = ""
@@ -37,17 +38,15 @@ struct CalendarSharing: View {
 
     var body: some View {
         SettingPage(title: "Shared with") {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 26) {
                 if let people = calendarStore.people(on: calendar) {
-                    field
-                    if !query.isEmpty { matches(people) }
-                    Caption("No email is sent, so tell them yourself.")
-                    ForEach(people, content: row)
-                } else if calendarStore.unreachable.contains(calendar.id) {
-                    Button { Task { await calendarStore.loadSharing(of: calendar) } } label: {
-                        Line(symbol: "arrow.clockwise") { RowText("Couldn't load this. Try again") }.contentShape(.rect)
+                    SettingChoiceCard(footer: "No email is sent, so tell them yourself.") {
+                        field
+                        if !query.isEmpty { matches(people) }
                     }
-                    .buttonStyle(PressStyle())
+                    if !people.isEmpty { SettingGroup(inset: 30 + Self.face) { ForEach(people, content: row) } }
+                } else if calendarStore.unreachable.contains(calendar.id) {
+                    SettingGroup { SettingAction(title: "Couldn't load this. Try again") { Task { await calendarStore.loadSharing(of: calendar) } } }
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 88)
                 }
@@ -63,7 +62,14 @@ struct CalendarSharing: View {
         HStack(spacing: 8) {
             AddressField(symbol: "person.badge.plus", prompt: "Add someone by email", text: $query, typing: $typing, submit: submit).lineLimit(1)
             if !query.isEmpty {
-                RoleMenu(role: role, choices: Role.shared, pick: { role = $0 }).transition(.opacity)
+                RoleMenu(role: role, choices: Role.shared, pick: { role = $0 }) {
+                    HStack(spacing: 4) {
+                        Text(role.title)
+                        Image(systemName: "chevron.down").font(.symbol(10, weight: .bold))
+                    }
+                    .pill(Color.chipInk, fill: Color.chipFill)
+                }
+                .transition(.opacity)
             }
         }
         .animation(.fade, value: query.isEmpty)
@@ -86,28 +92,21 @@ struct CalendarSharing: View {
 
     private func row(_ rule: AclRule) -> some View {
         let open = rule.scope.type == .default || rule.scope.type == .domain
-        return HStack(spacing: 10) {
-            if open {
-                Image(systemName: "globe").font(.symbol(16, weight: .bold)).foregroundStyle(Color.soft).frame(width: 28, height: 28)
-            } else {
-                Face(guest: rule.guest, size: 28)
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(rule.name).font(.rowValue).foregroundStyle(Color.cardInk)
-                if let email = rule.scope.value, !open, rule.name != email {
-                    Text(email).font(.text(13, weight: 400)).foregroundStyle(Color.muted)
+        return RoleMenu(role: rule.role, choices: open ? [.freeBusyReader, .reader] : Role.shared, remove: { change(rule, to: .none) }, pick: { change(rule, to: $0) }) {
+            HStack(spacing: 14) {
+                if open {
+                    Image(systemName: "globe").font(.symbol(18, weight: .bold)).foregroundStyle(Color.soft).frame(width: Self.face, height: Self.face).background(Color.chipFill, in: .circle)
+                } else {
+                    Face(guest: rule.guest, size: Self.face)
                 }
+                SettingWords(title: rule.name, note: rule.role.title).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.up.chevron.down").font(.symbol(10, weight: .bold)).foregroundStyle(Color.soft)
             }
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            RoleMenu(role: rule.role, choices: open ? [.freeBusyReader, .reader] : Role.shared, remove: { change(rule, to: .none) }, pick: { change(rule, to: $0) })
-                .accessibilityLabel("Access for \(rule.name)")
-                .accessibilityValue(rule.role.title)
+            .settingRow()
+            .contentShape(.rect)
         }
-        .padding(.leading, 3)
-        .padding(.vertical, 4)
-        .frame(minHeight: 48)
+        .accessibilityLabel("Access for \(rule.name)")
+        .accessibilityValue(rule.role.title)
     }
 
     private func change(_ rule: AclRule, to role: Role) {
@@ -125,21 +124,15 @@ struct CalendarSharing: View {
     }
 }
 
-private struct RoleMenu: View {
+private struct RoleMenu<Label: View>: View {
     let role: Role
     let choices: [Role]
     var remove: (() -> Void)?
     let pick: (Role) -> Void
+    @ViewBuilder let label: Label
 
     var body: some View {
-        PopupMenu(groups: { groups }) {
-            HStack(spacing: 4) {
-                Text(role.title)
-                Image(systemName: "chevron.down").font(.symbol(10, weight: .bold))
-            }
-            .pill(Color.chipInk, fill: Color.chipFill)
-        }
-        .hotReload()
+        PopupMenu(groups: { groups }) { label }.hotReload()
     }
 
     private var groups: [[PopupChoice]] {

@@ -2,47 +2,49 @@ import Moneta
 import SwiftUI
 
 struct SettingsList: View {
+    private static let iconInset = 30 + SettingIcon.size
+
     let signingOut: Bool
     let show: (SettingChoices.Page) -> Void
     let leave: () -> Void
-    @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
-        rows.hotReload()
+        Group {
+            if let account = accountStore.calendarAccounts.first { ProfileCard(account: account) }
+            SettingGroup("You", inset: Self.iconInset) {
+                link(.accounts, .accounts, accountStore.calendarAccounts)
+                link(.connections, .connections, accountStore.accounts.filter { IssueStore.providers.contains($0.kind) })
+            }
+            SettingGroup("Calendar", inset: Self.iconInset) {
+                link(.section(.appearance), .appearance)
+                link(.calendars, .calendars)
+                link(.section(.events), .events)
+                link(.section(.alerts), .alerts)
+                link(.section(.time), .time)
+            }
+            SettingGroup { SettingAction(title: signingOut ? "Signing out…" : "Sign out", icon: .leave, busy: signingOut, run: leave) }
+            farewell
+        }
+        .hotReload()
     }
 
-    @ViewBuilder private var rows: some View {
-        SettingGroup("Accounts") {
-            ForEach(accountStore.calendarAccounts) { account in
-                let expired = account.status == .needsReauth
-                SettingLink(title: account.email, value: expired ? "Sign in" : nil, urgent: expired) { show(.account(account)) }
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            ForEach(AccountKind.withCalendars, id: \.self) { kind in
-                SettingAction(title: accountStore.linking == kind ? "Adding account…" : "Add \(kind.name) account", busy: accountStore.linking != nil) {
-                    Task { await accountStore.link(kind, with: browser) }
-                }
-            }
-        }
-        SettingGroup("Connections") { ForEach(IssueStore.providers, id: \.self, content: connection) }
-        SettingGroup("Calendar") {
-            ForEach(SettingSection.allCases) { section in SettingLink(title: section.title) { show(.section(section)) } }
-            SettingLink(title: "Calendars") { show(.calendars) }
-        }
-        SettingGroup("Moneta") {
-            SettingAction(title: signingOut ? "Signing out…" : "Sign out", busy: signingOut, run: leave)
-            SettingLink(title: "Delete account") { show(.deletion) }
-        }
+    private func link(_ page: SettingChoices.Page, _ icon: SettingIcon, _ accounts: [Account]) -> some View {
+        let expired = accounts.contains { $0.status == .needsReauth }
+        return SettingLink(title: page.title, icon: icon, value: expired ? "Sign in" : accounts.isEmpty ? nil : "\(accounts.count)", urgent: expired) { show(page) }
     }
 
-    private func connection(_ provider: AccountKind) -> some View {
-        let account = accountStore.account(provider)
-        let expired = account?.status == .needsReauth
-        let invite = accountStore.linking == provider ? "Connecting…" : "Connect"
-        return SettingLink(title: provider.name, value: expired ? "Sign in" : account?.email ?? invite, urgent: expired) {
-            if let account { show(.account(account)) } else { Task { await accountStore.link(provider, with: browser) } }
+    private func link(_ page: SettingChoices.Page, _ icon: SettingIcon) -> some View {
+        SettingLink(title: page.title, icon: icon) { show(page) }
+    }
+
+    private var farewell: some View {
+        let app = Bundle.main.infoDictionary ?? [:]
+        return VStack(spacing: 4) {
+            Text("Have a good \(Date.now.formatted(.dateTime.weekday(.wide)))").font(.text(14, weight: 600))
+            Text("Moneta \(app["CFBundleShortVersionString"] as? String ?? "") (\(app["CFBundleVersion"] as? String ?? ""))").font(.text(13, weight: 400, digits: true))
         }
-        .disabled(accountStore.linking != nil)
+        .foregroundStyle(Color.muted)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 }
