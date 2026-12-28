@@ -1,5 +1,5 @@
 import { and, eq, gt, isNull, lt, max } from "drizzle-orm";
-import type { Patch, SessionId, StoredRecord } from "../core/protocol";
+import type { Patch, RecordKind, SessionId, StoredRecord } from "../core/protocol";
 import { appliedPatches, records } from "../core/schema";
 import type { UserDO } from "../core/user-durable-object";
 
@@ -11,7 +11,7 @@ type Changes = { seq: number; records: StoredRecord[]; more: boolean };
 export class Records {
   constructor(private readonly user: UserDO) {}
 
-  apply(patches: readonly Patch[], now: number, writerSession: SessionId): { patchId: string; seq: number }[] {
+  apply(patches: readonly Patch[], now: number, writerSession: SessionId | null): { patchId: string; seq: number }[] {
     const before = this.currentSeq();
     const acks = this.user.storage.transactionSync(() => patches.map((patch) => ({ patchId: patch.patchId, seq: this.applyOne(patch, now) })));
     const changed = this.rowsAfter(before).all();
@@ -29,6 +29,10 @@ export class Records {
     const last = changed.at(-1);
     if (page.length > PAGE_SIZE && last !== undefined) return { seq: last.seq, records: changed, more: true };
     return { seq: this.currentSeq(), records: changed, more: false };
+  }
+
+  live(kind: RecordKind) {
+    return this.user.db.select({ id: records.id, body: records.body }).from(records).where(and(eq(records.kind, kind), isNull(records.deletedAt))).all();
   }
 
   forgetAppliedPatches(now: number): void {
