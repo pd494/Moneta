@@ -79,7 +79,7 @@ struct CalendarSharing: View {
         let known = GuestSearch.matches(typed, without: taken, limit: Self.limit)
         if EventForm.Guest.isEmail(typed), !taken.contains(typed), !known.contains(where: { $0.email == typed }) {
             OptionRow(title: "Add \(typed)") {
-                Image(systemName: "plus.circle.fill").font(.system(size: 20 * textSize.scale)).foregroundStyle(Color.soft)
+                Image(systemName: "plus.circle.fill").font(.symbol(20, weight: .regular)).foregroundStyle(Color.soft)
             } action: { add(typed) }
         }
         ForEach(known, id: \.email) { guest in

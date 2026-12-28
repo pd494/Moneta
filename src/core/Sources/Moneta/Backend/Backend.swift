@@ -6,7 +6,7 @@ public enum AccountKind: String, Codable, Sendable {
     case google, microsoft, github, linear
 }
 
-public struct Account: Codable, Identifiable, Sendable {
+public struct Account: Codable, Equatable, Identifiable, Sendable {
     public enum Status: String, Codable, Sendable {
         case active, needsReauth
     }
@@ -141,20 +141,16 @@ public actor Backend {
     }
 
     public func signOut(everywhere: Bool = false) async throws {
-        try await endSession(deleting: everywhere ? "v1/sessions" : "v1/session")
+        let sent = try bearer()
+        do {
+            _ = try await send("DELETE", url.appending(path: everywhere ? "v1/sessions" : "v1/session"), bearer: sent, as: JSON?.self)
+        } catch let error as HTTPError where error.status == 401 {}
+        try endSession(sent)
     }
 
     public func deleteAccount() async throws {
         _ = try await request("DELETE", "v1/me", as: JSON?.self)
         try store(nil)
-    }
-
-    private func endSession(deleting path: String) async throws {
-        let sent = try bearer()
-        do {
-            _ = try await send("DELETE", url.appending(path: path), bearer: sent, as: JSON?.self)
-        } catch let error as HTTPError where error.status == 401 {}
-        try endSession(sent)
     }
 
     nonisolated func request<T: Decodable>(

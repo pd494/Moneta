@@ -51,10 +51,8 @@ import os
         if hasEvents {
             let calendar = Calendar.current
             let today = calendar.startOfDay(for: .now)
-            let days = (0..<Self.days).map { calendar.date(byAdding: .day, value: $0, to: today)! }
-            var seen: Set<String> = []
-            next.events = days.flatMap { eventStore.events(on: $0) }.filter { !$0.declined }.compactMap(event).filter { seen.insert($0.id).inserted }
             next.eventsEnd = calendar.date(byAdding: .day, value: Self.days, to: today)!
+            next.events = eventStore.rows(in: DateInterval(start: today, end: next.eventsEnd)).filter { !$0.declined }.compactMap(event)
         }
         if hasTodos {
             let times = hasEvents ? drawn.blocks : Dictionary(next.todos.compactMap { todo in todo.time.map { (todo.id, $0) } }) { $1 }

@@ -36,7 +36,6 @@ struct WidgetPaint {
 
 extension Color {
     static let accent = Color(light: 0x6F63D9, dark: 0x9D93F5)
-    static let surface = Color(light: 0xFFFFFF, dark: 0x1C1C1E)
 }
 
 extension Date {

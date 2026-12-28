@@ -15,7 +15,6 @@ struct SettingChoices: View {
             }
         }
 
-        static func == (one: Page, other: Page) -> Bool { one.title == other.title }
     }
 
     let page: Page

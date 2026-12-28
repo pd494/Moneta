@@ -32,7 +32,7 @@ struct TodayView: View {
                 OpenPrompt(text: "Open Moneta to see your day")
             }
         }
-        .containerBackground(Color.surface, for: .widget)
+        .containerBackground(Color.card, for: .widget)
         .widgetURL(WidgetLink.day(entry.date).url())
     }
 

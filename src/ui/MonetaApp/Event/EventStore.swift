@@ -112,9 +112,13 @@ import os
     #endif
 
     func events(on day: Date) -> [CalendarEvent] {
+        rows(in: Calendar.current(in: drawn.zone).dateInterval(of: .day, for: day)!)
+    }
+
+    func rows(in interval: DateInterval) -> [CalendarEvent] {
         let drawn = drawn
         let calendar = Calendar.current(in: drawn.zone)
-        return drawn.occurrences.occurrences(in: calendar.dateInterval(of: .day, for: day)!).map { occurrence in
+        return drawn.occurrences.occurrences(in: interval).map { occurrence in
             var row = drawn.rows[occurrence.item]
             row.occurrence = occurrence
             row.start = occurrence.start

@@ -186,7 +186,7 @@ struct GuestSearch: View {
             if let invite {
                 let guest = EventForm.Guest(email: invite, name: invite)
                 OptionRow(title: "Add \(invite)") {
-                    Image(systemName: "plus.circle.fill").font(.system(size: 20 * textSize.scale)).foregroundStyle(Color.soft)
+                    Image(systemName: "plus.circle.fill").font(.symbol(20, weight: .regular)).foregroundStyle(Color.soft)
                 } action: { add(guest) }
             }
             ForEach(matches, id: \.email) { guest in

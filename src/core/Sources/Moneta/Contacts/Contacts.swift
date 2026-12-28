@@ -68,12 +68,16 @@ public actor Contacts {
         let active = accounts.filter { $0.status == .active }
         var found: [Person] = []
         var failure: (any Error)?
-        for account in active.isEmpty ? accounts : active {
-            do {
-                found += try await search(text, on: account.id)
-            } catch {
-                failure = error
+        let searches = (active.isEmpty ? accounts : active).map { account in Task { try await search(text, on: account.id) } }
+        await withTaskCancellationHandler {
+            for search in searches {
+                switch await search.result {
+                case .success(let people): found += people
+                case .failure(let error): failure = error
+                }
             }
+        } onCancel: {
+            searches.forEach { $0.cancel() }
         }
         if found.isEmpty, let failure { throw failure }
         return Self.contacts(in: found, photoSize: photoSize)

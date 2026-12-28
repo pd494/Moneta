@@ -13,6 +13,7 @@ struct TodosWidget: Widget {
 
 struct TodosView: View {
     private static let rows = 4
+    private static let prompt = "Open Moneta to see your to-dos"
 
     let entry: DayEntry
     @Environment(\.widgetFamily) private var family
@@ -25,7 +26,7 @@ struct TodosView: View {
             default: list
             }
         }
-        .containerBackground(Color.surface, for: .widget)
+        .containerBackground(Color.card, for: .widget)
         .widgetURL(WidgetLink.todos.url())
     }
 
@@ -47,7 +48,7 @@ struct TodosView: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(entry.listed.map { $0.todos.isEmpty ? empty($0) : "\($0.todos.count) open to-dos" } ?? "Open Moneta to see your to-dos")
+        .accessibilityLabel(entry.listed.map { $0.todos.isEmpty ? empty($0) : "\($0.todos.count) open to-dos" } ?? Self.prompt)
     }
 
     @ViewBuilder private var rectangular: some View {
@@ -68,7 +69,7 @@ struct TodosView: View {
             .lineLimit(1)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         } else {
-            OpenPrompt(text: "Open Moneta to see your to-dos")
+            OpenPrompt(text: Self.prompt)
         }
     }
 
@@ -96,7 +97,7 @@ struct TodosView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
-            OpenPrompt(text: "Open Moneta to see your to-dos")
+            OpenPrompt(text: Self.prompt)
         }
     }
 }
