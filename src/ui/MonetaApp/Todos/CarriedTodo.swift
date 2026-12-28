@@ -177,7 +177,6 @@ private struct TodoBlock: View, Animatable {
         .opacity(moving.past ? 1 - 0.3 * tint : 1)
         .background(Color.canvas.opacity(tint), in: shape)
         .opacity(moving.fades ? 1 - travel : 1)
-        .overlay(alignment: .topLeading) { if moving.carrying, !moving.monthly, target.width < 80 { time } }
     }
 
     @ViewBuilder private var face: some View {
@@ -186,18 +185,6 @@ private struct TodoBlock: View, Animatable {
         } else {
             EventPill(title: moving.event.label, tone: moving.event.tone, detail: moving.detail, size: target.size)
         }
-    }
-
-    private var time: some View {
-        Text(moving.detail)
-            .font(.allo(10.5, weight: 700, digits: true))
-            .foregroundStyle(moving.event.tone.onFaint)
-            .padding(.horizontal, 5)
-            .frame(height: 16)
-            .background(moving.event.tone.faint, in: .capsule)
-            .fixedSize()
-            .offset(y: -19)
-            .opacity(tint)
     }
 
     private func mix(_ from: CGRect, _ to: CGRect) -> CGRect {

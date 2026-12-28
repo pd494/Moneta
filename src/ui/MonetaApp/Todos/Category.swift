@@ -83,6 +83,7 @@ struct CategoryTabs: View {
     }
 
     static let height: CGFloat = 34
+    static let row: CGFloat = 44
     private static let fade: CGFloat = 18
     private static let gap: CGFloat = 2
     private static let give: CGFloat = 12

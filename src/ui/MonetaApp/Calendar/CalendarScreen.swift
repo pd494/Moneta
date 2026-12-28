@@ -127,7 +127,7 @@ struct CalendarScreen: View {
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         let keyboard = max(0, height - end.minY)
         withAnimation(.timingCurve(0.38, 0.7, 0.125, 1, duration: duration)) {
-            if keyboard > 0, panes.adding {
+            if keyboard > 0, panes.adding || panes.naming {
                 panes.lift(to: PaneLayout.split(showing: keyboard + TodoList.typingHeight, of: height, insets: insets))
             } else {
                 panes.lower()

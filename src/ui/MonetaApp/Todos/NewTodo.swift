@@ -1,12 +1,9 @@
-import Moneta
 import SwiftUI
 
 struct BlankTodo: View {
     let panes: Panes
     @State private var title = ""
     @State private var added = 0
-    @State private var timing = false
-    @State private var time: Date?
     @FocusState private var typing: Bool
 
     private var prompt: String { todoStore.category.list == nil ? "New to-do" : "New to-do in \(todoStore.category.name)" }
@@ -25,14 +22,9 @@ struct BlankTodo: View {
                 .focused($typing)
                 .allowsHitTesting(typing)
                 .padding(.vertical, 12)
-                if panes.adding { TimeButton(open: timing || time != nil) { withAnimation(.snappy(duration: 0.25)) { timing.toggle() } } }
             }
             .padding(.horizontal, TodoList.side)
             .frame(minHeight: TodoList.row)
-            if panes.adding, timing {
-                MiniDay(title: title, length: Todo(title: title).blockLength, placed: time) { time = time == $0 ? nil : $0 }
-                    .transition(.opacity)
-            }
         }
         .overlay(alignment: .bottom) { Color.gridLine.frame(height: 1).padding(.leading, TodoList.side + TodoList.box + 12) }
         .contentShape(.rect)
@@ -43,10 +35,7 @@ struct BlankTodo: View {
         .onChange(of: panes.adding) { _, adding in if adding { start() } else { stop() } }
         .onChange(of: typing) { _, typing in
             panes.adding = typing
-            if !typing {
-                add()
-                (timing, time) = (false, nil)
-            }
+            if !typing { add() }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: added)
         .hotReload()
@@ -65,9 +54,8 @@ struct BlankTodo: View {
 
     private func add() {
         guard !title.isEmpty else { return }
-        if let todo = todoStore.add(title), let time { eventStore.block(todo, at: time) }
+        todoStore.add(title)
         title = ""
-        time = nil
         added += 1
     }
 }

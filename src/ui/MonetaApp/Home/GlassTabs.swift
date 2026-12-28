@@ -15,7 +15,7 @@ struct GlassTabs: UIViewRepresentable {
     }
 
     func updateUIView(_ host: TabHost, context: Context) {
-        host.show(selected: panes.opened > 0.5 ? nil : panes.tab, day: day)
+        host.show(selected: panes.tab, day: day)
         host.isUserInteractionEnabled = enabled
     }
 
@@ -31,44 +31,36 @@ struct GlassTabs: UIViewRepresentable {
         }
 
         func tabBar(_ bar: UITabBar, didSelect item: UITabBarItem) {
-            if panes.isSplit {
-                bar.selectedItem = nil
-            } else if let tab = Panes.Tab(rawValue: CGFloat(item.tag)) {
-                panes.go(to: tab)
-            }
+            if let tab = Panes.Tab(rawValue: CGFloat(item.tag)) { panes.go(to: tab) }
         }
     }
 }
 
 final class TabHost: UIView {
     let bar = UITabBar()
-    private var drawn: (split: Bool, day: Int)?
+    private var drawn: Int?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         bar.tintColor = UIColor(Color.violet)
         bar.items = Panes.Tab.allCases.map { tab in
-            let item = UITabBarItem(title: nil, image: nil, tag: Int(tab.rawValue))
-            item.accessibilityLabel = tab.title
-            return item
+            UITabBarItem(title: tab.title, image: nil, tag: Int(tab.rawValue))
         }
         addSubview(bar)
     }
 
     required init?(coder: NSCoder) { nil }
 
-    func show(selected: Panes.Tab?, day: Int) {
-        let split = selected == nil
-        if drawn?.split != split || drawn?.day != day {
-            drawn = (split, day)
+    func show(selected: Panes.Tab, day: Int) {
+        if drawn != day {
+            drawn = day
             for (item, tab) in zip(bar.items ?? [], Panes.Tab.allCases) {
-                item.title = split ? nil : tab.title
-                item.image = TabIcon.image(tab, on: split, day: day)
+                item.image = TabIcon.image(tab, on: false, day: day)
                 item.selectedImage = TabIcon.image(tab, on: true, day: day)
             }
             setNeedsLayout()
         }
-        let item = selected.flatMap { bar.items?[Int($0.rawValue)] }
+        let item = bar.items?[Int(selected.rawValue)]
         if bar.selectedItem !== item { bar.selectedItem = item }
     }
 

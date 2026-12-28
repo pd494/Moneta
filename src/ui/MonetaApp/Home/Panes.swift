@@ -11,7 +11,7 @@ import SwiftUI
 
     static let settle = Animation.spring(duration: 0.36, bounce: 0.08)
     static let underBar: CGFloat = 28
-    static let lowest: CGFloat = 1 / 3
+    static let lowest: CGFloat = 0.22
 
     var page: CGFloat = 0
     var split: CGFloat = 0
@@ -58,7 +58,7 @@ import SwiftUI
     }
 
     func lift(to height: CGFloat) {
-        guard isSplit, adding, upper == .calendar, height > split else { return }
+        guard isSplit, adding || naming, upper == .calendar, height > split else { return }
         resting = resting ?? split
         split = height
     }
