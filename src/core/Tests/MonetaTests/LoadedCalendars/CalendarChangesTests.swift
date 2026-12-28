@@ -16,7 +16,7 @@ private let news = try! decode(CalendarListEntry.self, #"{"id":"news","summary":
     init() { restart() }
 
     func restart() {
-        changes = CalendarChanges(database) { [unowned self] _ in
+        changes = CalendarChanges(database, retryDelay: .milliseconds(5)) { [unowned self] _ in
             sent += 1
             if let error { throw error }
         } done: { [unowned self] _, error in
@@ -45,8 +45,8 @@ private let news = try! decode(CalendarListEntry.self, #"{"id":"news","summary":
         await phone.changes.finishSending()
         #expect(phone.names == ["Office"] && phone.changes.hasUnsent && phone.failed == 0)
         phone.error = nil
-        phone.changes.resume()
-        await phone.changes.finishSending()
+        for _ in 0..<200 where phone.changes.hasUnsent { try await Task.sleep(for: .milliseconds(10)) }
+        phone.restart()
         #expect(!phone.changes.hasUnsent && phone.names == ["Office"])
         #expect(phone.changes.confirm(phone.changes.sent, by: .calendars([])))
         #expect(phone.names == ["Work", "News"])
@@ -69,11 +69,20 @@ private let news = try! decode(CalendarListEntry.self, #"{"id":"news","summary":
         let phone = Phone()
         phone.error = HTTPError(500, "down")
         phone.rename("Office")
-        for _ in 0..<6 {
-            await phone.changes.finishSending()
-            phone.changes.resume()
-        }
+        for _ in 0..<200 where phone.changes.hasUnsent { try? await Task.sleep(for: .milliseconds(10)) }
         #expect(phone.sent == 5 && phone.failed == 1 && !phone.changes.hasUnsent)
+    }
+
+    @Test func aRemovalLeavesTheOtherAccountsCopyAndEndsWithItsAccount() async {
+        let phone = Phone()
+        phone.changes.add(CalendarChange(news.owned(by: "a"), .remove(.unsubscribe)))
+        await phone.changes.finishSending()
+        var loaded = LoadedCalendars()
+        for account in ["a", "b"] { loaded.add(.calendars([news], account: account)) }
+        phone.changes.apply(to: &loaded)
+        #expect(loaded.calendars.map(\.account) == ["b"])
+        #expect(!phone.changes.confirm(phone.changes.sent, by: .accounts(["a", "b"])))
+        #expect(phone.changes.confirm(phone.changes.sent, by: .accounts(["b"])))
     }
 
     @Test func aRemovalThatWasNotSentCanBeWithdrawn() async {

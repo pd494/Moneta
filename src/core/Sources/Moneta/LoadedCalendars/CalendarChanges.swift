@@ -52,22 +52,27 @@ public struct CalendarChange: Codable, Sendable {
     private var last = 0
     private var sending: Task<Void, Never>?
     private var current: Int?
+    private var retry: Task<Void, Never>?
+    private var resting = false
     private let queue: DatabaseQueue
+    private let retryDelay: Duration
     private let send: @MainActor (CalendarChange) async throws -> Void
     private let done: @MainActor (CalendarChange, (any Error)?) -> Void
 
     public init(
-        _ database: LocalDatabase, send: @escaping @MainActor (CalendarChange) async throws -> Void,
+        _ database: LocalDatabase, retryDelay: Duration = .seconds(30),
+        send: @escaping @MainActor (CalendarChange) async throws -> Void,
         done: @escaping @MainActor (CalendarChange, (any Error)?) -> Void
     ) {
         queue = database.queue
+        self.retryDelay = retryDelay
         self.send = send
         self.done = done
         reload()
     }
 
     nonisolated static func createTable(_ db: Database) throws {
-        try db.execute(sql: "CREATE TABLE calendarChange (id INTEGER PRIMARY KEY, data BLOB NOT NULL)")
+        try db.execute(sql: "CREATE TABLE calendarChange (id INTEGER PRIMARY KEY, data BLOB NOT NULL, sent BOOLEAN NOT NULL DEFAULT FALSE)")
     }
 
     public var hasUnsent: Bool { entries.contains { !$0.sent } }
@@ -88,13 +93,13 @@ public struct CalendarChange: Codable, Sendable {
             case .edit(let edit):
                 guard let calendar = loaded.calendars.first(where: { $0.id == change.calendar && $0.account == change.account }) else { continue }
                 loaded.replace(calendar.applying(edit))
-            case .remove: loaded.drop([change.calendar])
+            case .remove: loaded.drop(change.calendar, of: change.account)
             }
         }
     }
 
     public func resume() {
-        guard sending == nil, hasUnsent else { return }
+        guard sending == nil, !resting, hasUnsent else { return }
         sending = Task {
             while !Task.isCancelled, let entry = entries.first(where: { !$0.sent }), await attempt(entry) {}
             if !Task.isCancelled { sending = nil }
@@ -102,10 +107,9 @@ public struct CalendarChange: Codable, Sendable {
     }
 
     public func confirm(_ sent: Set<Int>, by arrival: Events.Arrival) -> Bool {
-        guard case .calendars(_, let account) = arrival else { return false }
-        let before = entries.count
-        entries.removeAll { sent.contains($0.id) && $0.change.account == account }
-        return entries.count < before
+        let confirmed = entries.filter { sent.contains($0.id) && arrival.settles($0.change) }
+        for entry in confirmed { remove(entry.id) }
+        return !confirmed.isEmpty
     }
 
     public func withdrawRemoval(of calendar: String) -> Bool {
@@ -128,18 +132,21 @@ public struct CalendarChange: Codable, Sendable {
     public func stop() {
         sending?.cancel()
         sending = nil
+        retry?.cancel()
+        retry = nil
+        resting = false
         current = nil
         entries = []
     }
 
     public func reload() {
         do {
-            for row in try queue.read({ try Row.fetchAll($0, sql: "SELECT id, data FROM calendarChange ORDER BY id") }) {
+            for row in try queue.read({ try Row.fetchAll($0, sql: "SELECT id, data, sent FROM calendarChange ORDER BY id") }) {
                 let id: Int = row["id"]
                 last = max(last, id)
                 guard !entries.contains(where: { $0.id == id }) else { continue }
                 do {
-                    entries.append(Entry(id: id, change: try JSONDecoder().decode(CalendarChange.self, from: row["data"])))
+                    entries.append(Entry(id: id, change: try JSONDecoder().decode(CalendarChange.self, from: row["data"]), sent: row["sent"]))
                 } catch {
                     log.error("Dropped an unreadable calendar change: \(error.localizedDescription)")
                     remove(id)
@@ -158,7 +165,7 @@ public struct CalendarChange: Codable, Sendable {
             guard !Task.isCancelled else { return false }
             current = nil
             if let index = entries.firstIndex(where: { $0.id == entry.id }) { entries[index].sent = true }
-            deleteRow(entry.id)
+            save { try $0.execute(sql: "UPDATE calendarChange SET sent = TRUE WHERE id = ?", arguments: [entry.id]) }
             done(entry.change, nil)
             return true
         } catch {
@@ -166,6 +173,7 @@ public struct CalendarChange: Codable, Sendable {
             current = nil
             if keeps(entry.id, after: error) {
                 log.info("Keeping a calendar change to send later: \(error.localizedDescription)")
+                retryLater()
                 return false
             }
             remove(entry.id)
@@ -180,21 +188,39 @@ public struct CalendarChange: Codable, Sendable {
             let index = entries.firstIndex(where: { $0.id == id })
         else { return false }
         entries[index].failures += 1
-        return entries[index].failures < Self.failureLimit
+        resting = entries[index].failures < Self.failureLimit
+        return resting
+    }
+
+    private func retryLater() {
+        guard retry == nil else { return }
+        retry = Task {
+            try? await Task.sleep(for: retryDelay)
+            guard !Task.isCancelled else { return }
+            retry = nil
+            resting = false
+            resume()
+        }
     }
 
     private func remove(_ id: Int) {
         entries.removeAll { $0.id == id }
-        deleteRow(id)
-    }
-
-    private func deleteRow(_ id: Int) {
         save { try $0.execute(sql: "DELETE FROM calendarChange WHERE id = ?", arguments: [id]) }
     }
 
     private func save(_ update: @escaping @Sendable (Database) throws -> Void) {
         queue.asyncWrite(update) { _, result in
             if case .failure(let error) = result { log.error("Saving a calendar change failed: \(error.localizedDescription)") }
+        }
+    }
+}
+
+extension Events.Arrival {
+    fileprivate func settles(_ change: CalendarChange) -> Bool {
+        switch self {
+        case .accounts(let ids): !ids.contains { $0 == change.account }
+        case .calendars(_, let account): account == change.account
+        case .unavailable, .events, .changes: false
         }
     }
 }
