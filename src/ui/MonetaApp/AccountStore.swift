@@ -49,6 +49,8 @@ extension WebAuthenticationSession {
 
     func removable(_ account: Account) -> Bool { account.id != calendarAccounts.first?.id }
 
+    func account(_ kind: AccountKind) -> Account? { accounts.first { $0.kind == kind } }
+
     func load() async {
         guard EventStore.fixture == nil else { return }
         let started = session
