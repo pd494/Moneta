@@ -15,7 +15,6 @@ struct TodoEditor: View {
     @State private var customRepeat = false
     @State private var nextStep = TodoForm.Step(title: "")
     @State private var titleHint = "To-do"
-    @State private var confirmingDelete = false
     @State private var closing = false
     @State private var pageBelow = false
     @State private var pageHeight: CGFloat = 0
@@ -62,16 +61,15 @@ struct TodoEditor: View {
         } rows: {
             rows
         } actions: {
-            TodoActions(form: $form, tone: tone, toggle: toggle, edit: edit, delete: delete) { confirmingDelete = true }
+            TodoActions(form: $form, tone: tone, toggle: toggle, edit: edit, delete: delete) {
+                popups.ask(PopupQuestion(title: "Delete this to-do?", choices: [PopupChoice(title: "Delete", destructive: true, run: delete)]))
+            }
         } page: { footer in
             SlidingPage(title: pageTitle, footer: footer, moreBelow: $pageBelow, height: $pageHeight, back: back) { choices }
         }
         .onChange(of: form.repeats) { form.startRepeating() }
         .onOpenURL { if WidgetLink($0) != nil { close(save: true) } }
         .sensoryFeedback(.selection, trigger: open)
-        .confirmationDialog("Delete to-do?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete To-do", role: .destructive, action: delete)
-        }
         .hotReload()
     }
 
