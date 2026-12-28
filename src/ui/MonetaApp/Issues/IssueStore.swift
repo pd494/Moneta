@@ -31,6 +31,8 @@ import os
     private static let fixture: [AccountKind: [Issue]] = [:]
     #endif
 
+    func grouping(for provider: AccountKind) -> IssueGrouping { IssueGrouping.choices(for: provider).contains(grouping) ? grouping : .place }
+
     func status(of provider: AccountKind) -> Status? {
         guard let account = accountStore.account(provider) else { return nil }
         if account.status == .needsReauth { return .signedOut }

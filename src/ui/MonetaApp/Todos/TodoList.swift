@@ -161,10 +161,9 @@ struct TodoList: View {
     }
 
     private func issueGrouping(_ provider: AccountKind) -> some View {
-        let choices = IssueGrouping.choices(for: provider)
-        let picked = choices.contains(issueStore.grouping) ? issueStore.grouping : .place
+        let picked = issueStore.grouping(for: provider)
         return PopupMenu(groups: {
-            [choices.map { choice in
+            [IssueGrouping.choices(for: provider).map { choice in
                 PopupChoice(title: choice.title(for: provider), on: choice == picked) { withAnimation(.change) { issueStore.grouping = choice } }
             }]
         }) { groupingMark }

@@ -5,7 +5,7 @@ struct IssueList: View {
     let issues: [Issue]
 
     var body: some View {
-        let grouping = issueStore.grouping
+        let grouping = issues.first.map { issueStore.grouping(for: $0.provider) } ?? .place
         ForEach(grouping.groups(of: issues)) { group in
             IssueHeader(title: group.id, count: group.issues.count)
             ForEach(group.issues) { IssueRow(issue: $0, detail: grouping == .place ? $0.shortDetail : $0.detail) }
