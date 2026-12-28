@@ -1,7 +1,7 @@
 import Foundation
 
 public struct LoadedCalendars: Sendable {
-    private struct Source: Hashable {
+    struct Source: Hashable {
         let account: String?
         let calendar: String?
     }
@@ -12,11 +12,11 @@ public struct LoadedCalendars: Sendable {
 
         private var seriesIDs: Set<String> { Set((removed + added).map { $0.recurringEventId ?? $0.id }) }
 
+        var sources: Set<Source> { Set((removed + added).map(\.source)) }
+
         public func overlaps(_ other: Change) -> Bool {
             !seriesIDs.isDisjoint(with: other.seriesIDs)
         }
-
-        public var reversed: Change { Change(removed: added, added: removed) }
     }
 
     private static let defaultLength = 60
@@ -67,6 +67,7 @@ public struct LoadedCalendars: Sendable {
         case .events(let events, let calendar, let account):
             items[Source(account: account, calendar: calendar)] = events
         case .changes(let events, let deleted, let calendar, let account):
+            guard !events.isEmpty || !deleted.isEmpty else { return false }
             let source = Source(account: account, calendar: calendar)
             let replaced = deleted.union(events.map(\.id))
             items[source, default: []].removeAll { replaced.contains($0.id) || deleted.contains($0.recurringEventId ?? "") }
@@ -83,10 +84,10 @@ public struct LoadedCalendars: Sendable {
 
     public mutating func apply(_ change: Change) {
         for event in change.removed + change.added {
-            items[source(of: event)]?.removeAll { $0.id == event.id }
+            items[event.source]?.removeAll { $0.id == event.id }
         }
         for event in change.added {
-            items[source(of: event), default: []].append(event)
+            items[event.source, default: []].append(event)
         }
     }
 
@@ -193,16 +194,12 @@ public struct LoadedCalendars: Sendable {
         return event
     }
 
-    private func source(of event: Event) -> Source {
-        Source(account: event.account, calendar: event.calendar)
-    }
-
     private func stored(_ id: String, near event: Event) -> Event? {
-        items[source(of: event)]?.first { $0.id == id }
+        items[event.source]?.first { $0.id == id }
     }
 
     private func exceptions(of seriesID: String, near event: Event) -> [Event] {
-        items[source(of: event), default: []].filter { $0.recurringEventId == seriesID }
+        items[event.source, default: []].filter { $0.recurringEventId == seriesID }
     }
 
     private func split(_ series: Event, at event: Event, later: [Event], edit: EventEdit?, zone: TimeZone) throws -> SeriesSplit? {
@@ -213,7 +210,9 @@ public struct LoadedCalendars: Sendable {
     }
 
     private func fields(of event: Event) throws -> [String: JSON] {
-        try JSONDecoder().decode([String: JSON].self, from: event.stored)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return try JSONDecoder().decode([String: JSON].self, from: encoder.encode(event))
     }
 
     private func projectedExceptions(_ split: SeriesSplit, on tail: Event, zone: TimeZone) throws -> [Event] {
@@ -253,4 +252,8 @@ public struct LoadedCalendars: Sendable {
         }
         return event
     }
+}
+
+extension Event {
+    fileprivate var source: LoadedCalendars.Source { LoadedCalendars.Source(account: account, calendar: calendar) }
 }
