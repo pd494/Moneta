@@ -225,7 +225,7 @@ import Testing
         #expect(try await cache.unsent().isEmpty)
     }
 
-    @Test func theInboxCanBeRenamedAndStaysFirst() async throws {
+    @Test func theInboxStartsFirstAndCanBeRenamedAndMoved() async throws {
         let todos = try await phone()
         try await todos.addList(name: "Home", id: "home")
         try await todos.renameList(Todo.inbox, to: "Someday")
@@ -235,7 +235,13 @@ import Testing
         await #expect(throws: HTTPError.self) { try await todos.dissolveList(Todo.inbox) }
         #expect(try await todos.everything().todos.map(\.listId) == [Todo.inbox])
         #expect(try await online { try await todos.sync() }.refused.isEmpty)
-        #expect(RecordServer.bodies["list/inbox"] == ["name": .string("Someday"), "orderKey": .string("0")])
+        try await todos.reorderList(Todo.inbox, after: "home")
+        #expect(try await todos.everything().lists.map(\.name) == ["Home", "Someday"])
+        try await todos.reorderList(Todo.inbox, after: nil)
+        try await todos.addList(name: "Work", id: "work")
+        #expect(try await todos.everything().lists.map(\.name) == ["Someday", "Home", "Work"])
+        try await todos.reorderList("work", after: Todo.inbox)
+        #expect(try await todos.everything().lists.map(\.name) == ["Someday", "Work", "Home"])
     }
 
     @Test func aTodoWhoseListIsGoneShowsInTheInbox() async throws {

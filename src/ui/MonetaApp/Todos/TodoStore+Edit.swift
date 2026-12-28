@@ -12,18 +12,23 @@ extension TodoStore {
     var sections: [Section] { sections(of: todos) }
 
     func sections(of todos: [Todo]) -> [Section] {
-        let groups = Dictionary(grouping: top(of: todos).filter { !isPast($0) }, by: section)
+        let groups = Dictionary(grouping: top(of: todos, in: category).filter { !isPast($0) }, by: section)
         let shown = category.id == Category.all.id ? Array(categories.dropFirst()) : [category]
         return shown.compactMap { category in
             groups[category.id].map { todos in Section(category: category, todos: dated ? todos.sorted { rank($0) < rank($1) } : todos) }
         }
     }
 
-    var past: [Todo] { top(of: todos).filter(isPast).sorted { $0.completedAt! > $1.completedAt! } }
+    var past: [Todo] {
+        let all = category.id == Category.completed.id
+        return top(of: todos, in: all ? .all : category).filter(isPast).sorted { ($0.completedAt ?? .distantFuture) > ($1.completedAt ?? .distantFuture) }
+    }
+
+    var headed: Bool { category.id == Category.all.id && (lists.count > 1 || !past.isEmpty || sections.count > 1) }
 
     func steps(of todo: Todo) -> [Todo] { todos.reversed().filter { $0.parentId == todo.id } }
 
-    var dated: Bool { byDate || category.id != Category.all.id }
+    var dated: Bool { byDate && category.id == Category.all.id }
 
     func section(of todo: Todo) -> String {
         category.id == Category.all.id ? category(of: todo).id : category.id
@@ -40,15 +45,12 @@ extension TodoStore {
         return eventStore.drawn.blocks[todo.id].map { $0 < today } ?? true
     }
 
-    private func top(of todos: [Todo]) -> [Todo] {
-        let ids = Set(todos.map(\.id)), category = category
+    private func top(of todos: [Todo], in category: Category) -> [Todo] {
+        let ids = Set(todos.map(\.id))
         return todos.filter { category.holds($0) && $0.parentId.map(ids.contains) != true }
     }
 
-    private func isPast(_ todo: Todo) -> Bool {
-        guard isDone(todo), let completed = todo.completedAt else { return false }
-        return completed < Calendar.current.startOfDay(for: .now)
-    }
+    private func isPast(_ todo: Todo) -> Bool { isDone(todo) && !leaving.contains(todo.id) }
 
     private func day(_ todo: Todo) -> Date? {
         if let due = todo.due { return due.start }

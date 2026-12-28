@@ -29,13 +29,15 @@ extension TodoStore {
     }
 
     var entries: [Entry] {
+        if sliding != nil { return slid.map { Entry(section: $0.id, category: $0) } }
         let moved = carried.flatMap { carried in carried.spot.map { arranged(carried.todo, at: $0) } }
         let sections = sections(of: moved ?? todos)
-        let headed = category.id == Category.all.id && (lists.count > 1 || sections.count > 1)
+        let headed = headed
         return sections.flatMap { section in
             let header = headed ? [Entry(section: section.id, category: section.category)] : []
             let undated = dated ? section.todos.firstIndex { rank($0) == .distantFuture } : nil
-            return header + section.todos.enumerated().map { index, todo in
+            let shown = headed && isFolded(section.category) ? section.todos.filter { $0.id == carried?.todo.id } : section.todos
+            return header + shown.enumerated().map { index, todo in
                 Entry(section: section.id, todo: todo, spaced: index > 0 && index == undated)
             }
         }

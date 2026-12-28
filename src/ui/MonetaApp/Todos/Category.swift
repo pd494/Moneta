@@ -10,6 +10,7 @@ struct Category: Identifiable {
 
     static let plain = Look(tone: "#6F63D9")
     static let all = Category(id: "all", name: "All", icon: .emoji("🗂️"), tone: Tone(hex: plain.tone))
+    static let completed = Category(id: "completed", name: "Completed", icon: .emoji("✅"), tone: Tone(hex: "#42B780"))
     static let tones = EventForm.colors.map { (hex: String(format: "#%06X", $0.hex), name: $0.name) }
     static let emoji = ["💼", "🏠", "🛒", "❤️", "🎓", "✈️", "💰", "💡", "🏋️", "📚", "🎨"]
     static let inbox = Category.list(id: Todo.inbox, name: "Inbox", look: plain)
@@ -49,7 +50,8 @@ struct Category: Identifiable {
 
     func holds(_ todo: Todo) -> Bool {
         if let list { return todo.listId == list && (list != Todo.inbox || todo.provider == nil) }
-        return provider == nil || todo.provider == provider
+        if let provider { return todo.provider == provider }
+        return id == Self.all.id
     }
 }
 
@@ -169,7 +171,7 @@ struct CategoryTabs: View {
         let count = open(in: category)
         return face(category, selected: selected, count: count)
             .onTapGesture { press(category) }
-            .gesture(LongPress(enabled: todoStore.movable.contains { $0.id == category.id } && todoStore.movable.count > 1 && !panes.naming, inWindow: true) { state, point in drag(category, state, to: point.x) })
+            .gesture(LongPress(enabled: category.list != nil && todoStore.lists.count > 1 && !panes.naming, inWindow: true) { state, point in drag(category, state, to: point.x) })
             .popover(isPresented: Binding(get: { editing == category.id }, set: { if !$0, editing == category.id { editing = nil } })) {
                 EditCategory(category: category) {
                     editing = nil
@@ -224,8 +226,8 @@ struct CategoryTabs: View {
     @ViewBuilder private func actions(_ category: Category) -> some View {
         if let index = todoStore.lists.firstIndex(where: { $0.id == category.id }) {
             Button("Edit") { editing = category.id }
-            if index > 1 { Button("Move left") { move(category, to: index - 1) } }
-            if index > 0, index < todoStore.lists.count - 1 { Button("Move right") { move(category, to: index + 1) } }
+            if index > 0 { Button("Move left") { move(category, to: index - 1) } }
+            if index < todoStore.lists.count - 1 { Button("Move right") { move(category, to: index + 1) } }
         }
     }
 
@@ -260,7 +262,7 @@ struct CategoryTabs: View {
 
     private func follow() {
         guard var moved = held, moved.lifted else { return }
-        let slots = todoStore.movable.indices
+        let slots = todoStore.lists.indices
         let low = rest(at: slots.lowerBound, from: moved.from) - Self.give, high = rest(at: slots.upperBound - 1, from: moved.from) + Self.give
         moved.shift = min(max(moved.finger + strip.x - moved.start, low), high)
         held = moved
@@ -415,7 +417,7 @@ private struct EditCategory: View {
             .contentShape(.rect)
         }
         .buttonStyle(PressStyle())
-        .accessibilityHint("Its to-dos move to \(todoStore.lists[0].name)")
+        .accessibilityHint("Its to-dos move to \(todoStore.inbox.name)")
     }
 
     private func rename() {
