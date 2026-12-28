@@ -11,9 +11,7 @@ struct InlineField: View {
     var body: some View {
         TextField("", text: $text, prompt: Text(prompt).font(.row).foregroundStyle(Color.muted), axis: .vertical)
             .focused(focus, equals: field)
-            .font(.rowValue)
-            .foregroundStyle(Color.cardInk)
-            .tint(accent)
+            .typed(in: .rowValue, tint: accent)
             .frame(minHeight: 24)
             .onAppear { if autofocus { focus.wrappedValue = field } }
             .hotReload()
@@ -21,6 +19,8 @@ struct InlineField: View {
 }
 
 extension View {
+    func typed(in font: Font, tint: Color) -> some View { self.font(font).foregroundStyle(Color.cardInk).tint(tint) }
+
     func onReturn(in text: Binding<String>, perform: @escaping (String) -> Void) -> some View {
         onChange(of: text.wrappedValue) { _, typed in
             guard typed.contains("\n") else { return }

@@ -64,15 +64,8 @@ struct YourWeek: View {
     }
 
     private func arrow(_ symbol: String, _ label: String, by weeks: Int) -> some View {
-        Button { withAnimation(reduceMotion ? nil : .change) { shown = week + weeks } } label: {
-            Image(systemName: symbol)
-                .font(.symbol(15, weight: .bold))
-                .foregroundStyle(Color.chipInk)
-                .frame(width: 44, height: 44)
-                .contentShape(.rect)
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel(label)
+        IconButton(symbol: symbol, label: label, size: 15, ink: .chipInk) { withAnimation(reduceMotion ? nil : .change) { shown = week + weeks } }
+            .buttonStyle(PressStyle())
     }
 }
 

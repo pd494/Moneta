@@ -65,7 +65,7 @@ struct TodoList: View {
                     empty
                 }
             }
-            .gesture(Swipe(begins: { !panes.isSplit && panes.tab == .todos && todoStore.carried == nil && todoStore.sliding == nil && !issueStore.strip.contains($0) }) { swipe($0, moved: $1, speed: $2) })
+            .gesture(Pan(axis: .horizontal, begins: { !panes.isSplit && panes.tab == .todos && todoStore.carried == nil && todoStore.sliding == nil && !issueStore.strip.contains($0) }) { swipe($0, moved: $1, speed: $2) })
     }
 
     private func rows(_ entries: [TodoStore.Entry]) -> some View {
@@ -331,41 +331,5 @@ private struct CarryHaptics: ViewModifier {
             .sensoryFeedback(.selection, trigger: todoStore.sliding?.slot) { old, new in old != nil && new != nil }
             .sensoryFeedback(.selection, trigger: todoStore.carried?.start)
             .sensoryFeedback(.selection, trigger: todoStore.carried?.spot) { _, _ in todoStore.carried != nil }
-    }
-}
-
-struct Swipe: UIGestureRecognizerRepresentable {
-    let begins: (CGPoint) -> Bool
-    let changed: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Sideways { Sideways(begins: begins) }
-
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pan = UIPanGestureRecognizer()
-        pan.maximumNumberOfTouches = 1
-        pan.delegate = context.coordinator
-        return pan
-    }
-
-    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        context.coordinator.begins = begins
-    }
-
-    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        changed(recognizer.state, recognizer.translation(in: nil).x, recognizer.velocity(in: nil).x)
-    }
-}
-
-final class Sideways: NSObject, UIGestureRecognizerDelegate {
-    var begins: (CGPoint) -> Bool
-
-    init(begins: @escaping (CGPoint) -> Bool) {
-        self.begins = begins
-    }
-
-    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-        guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
-        let velocity = pan.velocity(in: nil)
-        return begins(pan.location(in: nil)) && abs(velocity.x) > 1.5 * abs(velocity.y)
     }
 }

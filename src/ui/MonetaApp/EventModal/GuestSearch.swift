@@ -37,7 +37,7 @@ struct GuestSearch: View {
             if listed {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        if editable { results }
+                        if editable { GuestMatches(typed: invite, known: matches, pick: add).padding(.leading, 36).transition(.opacity) }
                         ForEach(guests, id: \.email) { guest in
                             row(guest)
                                 .padding(.leading, 42)
@@ -181,22 +181,6 @@ struct GuestSearch: View {
         .accessibilityHidden(!(expanded && editable))
     }
 
-    @ViewBuilder private var results: some View {
-        Group {
-            if let invite {
-                let guest = EventForm.Guest(email: invite, name: invite)
-                OptionRow(title: "Add \(invite)") {
-                    Image(systemName: "plus.circle.fill").font(.symbol(20, weight: .regular)).foregroundStyle(Color.soft)
-                } action: { add(guest) }
-            }
-            ForEach(matches, id: \.email) { guest in
-                OptionRow(title: guest.name, detail: guest.name == guest.email ? nil : guest.email) { Face(guest: guest, size: 24) } action: { add(guest) }
-            }
-        }
-        .padding(.leading, 36)
-        .transition(.opacity)
-    }
-
     private func row(_ guest: EventForm.Guest) -> some View {
         let name = contactBook.name(of: guest)
         let reply = replies[guest.email]
@@ -226,15 +210,8 @@ struct GuestSearch: View {
             }
             .accessibilityElement(children: .combine)
             if editable {
-                Button { guests.removeAll { $0.email == guest.email } } label: {
-                    Image(systemName: "xmark")
-                        .font(.symbol(11, weight: .bold))
-                        .foregroundStyle(Color.soft)
-                        .frame(width: 32, height: 44)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityLabel("Remove \(name)")
+                IconButton(symbol: "xmark", label: "Remove \(name)", width: 32) { guests.removeAll { $0.email == guest.email } }
+                    .buttonStyle(PressStyle())
             }
         }
         .frame(minHeight: 44)
@@ -306,5 +283,22 @@ struct GuestSearch: View {
             }
         }
         return seen.values.sorted { ($1.count, $0.guest.email) < ($0.count, $1.guest.email) }.map(\.guest)
+    }
+}
+
+struct GuestMatches: View {
+    let typed: String?
+    let known: [EventForm.Guest]
+    let pick: (EventForm.Guest) -> Void
+
+    var body: some View {
+        if let typed {
+            OptionRow(title: "Add \(typed)") {
+                Image(systemName: "plus.circle.fill").font(.symbol(20, weight: .regular)).foregroundStyle(Color.soft)
+            } action: { pick(EventForm.Guest(email: typed, name: typed)) }
+        }
+        ForEach(known, id: \.email) { guest in
+            OptionRow(title: guest.name, detail: guest.name == guest.email ? nil : guest.email) { Face(guest: guest, size: 24) } action: { pick(guest) }
+        }
     }
 }

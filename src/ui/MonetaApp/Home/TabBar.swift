@@ -51,7 +51,7 @@ struct TabBar: View {
         .frame(maxWidth: .infinity)
         .frame(height: Self.height)
         .animation(reduceMotion ? nil : .change, value: choosing)
-        .gesture(Pull(changed: pull))
+        .gesture(Pan(axis: .vertical, changed: pull))
         .sensoryFeedback(.selection, trigger: panes.tab)
         .sensoryFeedback(.selection, trigger: notch)
         .sensoryFeedback(.impact(weight: .medium), trigger: closing) { _, _ in start != nil }
@@ -183,31 +183,4 @@ struct TabBar: View {
             }
         }
     }
-}
-
-private struct Pull: UIGestureRecognizerRepresentable {
-    let changed: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Upright { Upright() }
-
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pan = UIPanGestureRecognizer()
-        pan.maximumNumberOfTouches = 1
-        pan.delegate = context.coordinator
-        return pan
-    }
-
-    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        changed(recognizer.state, recognizer.translation(in: nil).y, recognizer.velocity(in: nil).y)
-    }
-}
-
-private final class Upright: NSObject, UIGestureRecognizerDelegate {
-    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-        guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
-        let velocity = pan.velocity(in: nil)
-        return abs(velocity.y) > abs(velocity.x)
-    }
-
-    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 }

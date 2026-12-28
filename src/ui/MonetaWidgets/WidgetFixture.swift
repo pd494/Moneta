@@ -3,17 +3,25 @@ import Moneta
 import SwiftUI
 import WidgetKit
 
-@MainActor private enum WidgetFixture {
+private struct FixtureTimeline: TimelineProvider {
     private static let long = "Quarterly business review with Northwind Industries Holdings leadership team (Q4 FY26)"
 
-    static let wordy = entry(9, 5, events: [event(long, 9, 10, "#E8AA25"), event("👩🏽‍💻🎂🎉 Jo's birthday 🥳", 10, 11, "#D9468A")],
+    private static let wordy = entry(9, 5, events: [event(long, 9, 10, "#E8AA25"), event("👩🏽‍💻🎂🎉 Jo's birthday 🥳", 10, 11, "#D9468A")],
                              todos: [todo(long, "💼"), todo("🥛🍞🧀", "🛒")])
-    static let crowded = entry(8, 0, events: (9...18).map { event("Meeting \($0)", $0, $0 + 1, "#5496EE") } + [holiday], todos: (1...14).map { todo("To-do \($0)", "🏠") })
-    static let allDay = entry(12, 0, events: [holiday], todos: [todo("Renew passport", nil)])
-    static let evening = entry(20, 0, events: [event("Standup", 33, 34, "#42B780")],
+    private static let crowded = entry(8, 0, events: (9...18).map { event("Meeting \($0)", $0, $0 + 1, "#5496EE") } + [holiday], todos: (1...14).map { todo("To-do \($0)", "🏠") })
+    private static let allDay = entry(12, 0, events: [holiday], todos: [todo("Renew passport", nil)])
+    private static let evening = entry(20, 0, events: [event("Standup", 33, 34, "#42B780")],
                                todos: [WidgetSnapshot.Todo(id: "late", title: "Send Q4 numbers to Sam", emoji: "💼", due: at(-48))])
-    static let finished = entry(20, 0, events: [], todos: [], lastDone: at(0))
-    static let signedOut = DayEntry(date: at(12), snapshot: nil)
+    private static let finished = entry(20, 1, events: [], todos: [], lastDone: at(0))
+    private static let signedOut = DayEntry(date: at(12, 1), snapshot: nil)
+
+    func placeholder(in context: Context) -> DayEntry { .sample }
+
+    func getSnapshot(in context: Context, completion: @escaping (DayEntry) -> Void) { completion(.sample) }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<DayEntry>) -> Void) {
+        completion(Timeline(entries: [Self.crowded, Self.wordy, .sample, Self.allDay, Self.signedOut, Self.evening, Self.finished], policy: .never))
+    }
 
     private static let holiday = WidgetSnapshot.Event(id: "holiday", title: "Company holiday", start: at(0), end: at(24), allDay: true, color: "#E07A2F")
 
@@ -34,111 +42,13 @@ import WidgetKit
     }
 }
 
-#Preview("Next event", as: .systemSmall) {
-    NextEventWidget()
-} timeline: {
-    DayEntry.sample
-    WidgetFixture.wordy
-    WidgetFixture.crowded
-    WidgetFixture.allDay
-    WidgetFixture.evening
-    WidgetFixture.finished
-    WidgetFixture.signedOut
-}
-
-#Preview("Next event, Lock Screen", as: .accessoryRectangular) {
-    NextEventWidget()
-} timeline: {
-    DayEntry.sample
-    WidgetFixture.wordy
-    WidgetFixture.crowded
-    WidgetFixture.allDay
-    WidgetFixture.evening
-    WidgetFixture.finished
-    WidgetFixture.signedOut
-}
-
-#Preview("Next event, inline", as: .accessoryInline) {
-    NextEventWidget()
-} timeline: {
-    DayEntry.sample
-    WidgetFixture.wordy
-    WidgetFixture.crowded
-    WidgetFixture.allDay
-    WidgetFixture.evening
-    WidgetFixture.finished
-    WidgetFixture.signedOut
-}
-
-#Preview("Today", as: .systemMedium) {
-    TodayWidget()
-} timeline: {
-    DayEntry.sample
-    WidgetFixture.wordy
-    WidgetFixture.crowded
-    WidgetFixture.allDay
-    WidgetFixture.evening
-    WidgetFixture.finished
-    WidgetFixture.signedOut
-}
-
-#Preview("Today, large", as: .systemLarge) {
-    TodayWidget()
-} timeline: {
-    DayEntry.sample
-    WidgetFixture.wordy
-    WidgetFixture.crowded
-    WidgetFixture.allDay
-    WidgetFixture.evening
-    WidgetFixture.finished
-    WidgetFixture.signedOut
-}
-
-#Preview("To-dos", as: .systemSmall) {
-    TodosWidget()
-} timeline: {
-    DayEntry.sample
-    WidgetFixture.wordy
-    WidgetFixture.crowded
-    WidgetFixture.allDay
-    WidgetFixture.evening
-    WidgetFixture.finished
-    WidgetFixture.signedOut
-}
-
-#Preview("To-dos, medium", as: .systemMedium) {
-    TodosWidget()
-} timeline: {
-    DayEntry.sample
-    WidgetFixture.wordy
-    WidgetFixture.crowded
-    WidgetFixture.allDay
-    WidgetFixture.evening
-    WidgetFixture.finished
-    WidgetFixture.signedOut
-}
-
-#Preview("To-dos, Lock Screen", as: .accessoryRectangular) {
-    TodosWidget()
-} timeline: {
-    DayEntry.sample
-    WidgetFixture.wordy
-    WidgetFixture.crowded
-    WidgetFixture.allDay
-    WidgetFixture.evening
-    WidgetFixture.finished
-    WidgetFixture.signedOut
-}
-
-#Preview("To-dos, circular", as: .accessoryCircular) {
-    TodosWidget()
-} timeline: {
-    DayEntry.sample
-    WidgetFixture.wordy
-    WidgetFixture.crowded
-    WidgetFixture.allDay
-    WidgetFixture.evening
-    WidgetFixture.finished
-    WidgetFixture.signedOut
-}
+#Preview("Next event", as: .systemSmall, widget: { NextEventWidget() }, timelineProvider: { FixtureTimeline() })
+#Preview("Next event, Lock Screen", as: .accessoryRectangular, widget: { NextEventWidget() }, timelineProvider: { FixtureTimeline() })
+#Preview("Next event, inline", as: .accessoryInline, widget: { NextEventWidget() }, timelineProvider: { FixtureTimeline() })
+#Preview("Today", as: .systemMedium, widget: { TodayWidget() }, timelineProvider: { FixtureTimeline() })
+#Preview("Today, large", as: .systemLarge, widget: { TodayWidget() }, timelineProvider: { FixtureTimeline() })
+#Preview("To-dos", as: .systemSmall, widget: { TodosWidget() }, timelineProvider: { FixtureTimeline() })
+#Preview("To-dos, medium", as: .systemMedium, widget: { TodosWidget() }, timelineProvider: { FixtureTimeline() })
+#Preview("To-dos, Lock Screen", as: .accessoryRectangular, widget: { TodosWidget() }, timelineProvider: { FixtureTimeline() })
+#Preview("To-dos, circular", as: .accessoryCircular, widget: { TodosWidget() }, timelineProvider: { FixtureTimeline() })
 #endif

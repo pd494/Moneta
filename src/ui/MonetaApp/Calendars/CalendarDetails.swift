@@ -76,9 +76,7 @@ struct CalendarDetails: View {
 
     private var description: some View {
         TextField("", text: $about, prompt: Text("Add a description").font(.row).foregroundStyle(Color.muted), axis: .vertical)
-            .font(.row)
-            .foregroundStyle(Color.cardInk)
-            .tint(.violet)
+            .typed(in: .row, tint: .violet)
             .lineLimit(1...6)
             .focused($describing)
             .settingRow()
@@ -164,9 +162,7 @@ struct CalendarNameField<Trailing: View>: View {
         HStack(spacing: 10) {
             ColorDot(tone: tone, size: 12, checked: false)
             TextField("", text: $name, prompt: Text("Calendar name").font(.text(22, weight: 400)).foregroundStyle(Color.muted), axis: .vertical)
-                .font(.text(22, weight: 600))
-                .foregroundStyle(Color.cardInk)
-                .tint(tone.faint)
+                .typed(in: .text(22, weight: 600), tint: tone.faint)
                 .focused(focused)
                 .submitLabel(.done)
                 .onReturn(in: $name) { _ in submit() }

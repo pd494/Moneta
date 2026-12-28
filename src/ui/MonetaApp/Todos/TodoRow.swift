@@ -207,14 +207,7 @@ private struct FinishedTodo: View {
     }
 
     private func button(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.symbol(14, weight: .semibold))
-                .foregroundStyle(Color.soft)
-                .frame(width: 44, height: 44)
-                .contentShape(.rect)
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel("\(name) \(todo.title)")
+        IconButton(symbol: symbol, label: "\(name) \(todo.title)", size: 14, weight: .semibold, action: action)
+            .buttonStyle(PressStyle())
     }
 }

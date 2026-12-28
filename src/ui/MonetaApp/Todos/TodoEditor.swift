@@ -108,9 +108,7 @@ struct TodoEditor: View {
                         .alignmentGuide(.firstTextBaseline) { _ in UIFont.text(Self.titleSize, weight: 600).ascender }
                 }
             }
-            .font(.text(Self.titleSize, weight: 600))
-            .foregroundStyle(Color.cardInk)
-            .tint(accent)
+            .typed(in: .text(Self.titleSize, weight: 600), tint: accent)
             .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
             if editing {
                 save
@@ -124,14 +122,7 @@ struct TodoEditor: View {
     }
 
     private var save: some View {
-        Button { close(save: true) } label: {
-            Text("Save")
-                .pill(changed ? tone.onFaint : Color.muted, fill: changed ? accent : .clear)
-                .overlay { Capsule().strokeBorder(Color.rowOff, lineWidth: changed ? 0 : 1.5) }
-        }
-        .buttonStyle(PressStyle())
-        .disabled(!changed)
-        .animation(.fade, value: changed)
+        ReadyButton(title: "Save", ready: changed, tone: tone) { close(save: true) }
     }
 
     private var menu: some View {
