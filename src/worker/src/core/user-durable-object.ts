@@ -65,6 +65,10 @@ export class UserDO extends DurableObject<Env> {
     socket.close(POLICY_VIOLATION, "clients send only pings");
   }
 
+  override webSocketClose(socket: WebSocket): void {
+    socket.close();
+  }
+
   async signInCode({ userKey, identity, grant, challenge }: { userKey: UserKey; identity: string; grant: Grant; challenge: string }): Promise<string> {
     await this.register(userKey, identity);
     await this.vault.store(grant);
@@ -105,7 +109,7 @@ export class UserDO extends DurableObject<Env> {
   }
 
   broadcast(message: SocketMessage, writerSession: SessionId | null): void {
-    const sockets = this.ctx.getWebSockets();
+    const sockets = this.ctx.getWebSockets().filter((socket) => socket.readyState === WebSocket.OPEN);
     const quietSessions = new Set(sockets.flatMap((socket) => this.ctx.getTags(socket)));
     if (writerSession !== null) quietSessions.add(writerSession);
     this.push.notify(message.type, quietSessions).catch((error: unknown) => logError("scheduling pushes failed", { type: message.type }, error));
