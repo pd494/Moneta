@@ -34,10 +34,11 @@ extension View {
 }
 
 struct DesignSwitch: View {
+    var only: Design?
     @State private var turn = 0
 
     var body: some View {
-        let shown = designBoard.shown
+        let shown = only.map { [$0] } ?? designBoard.shown
         ZStack {
             if !shown.isEmpty { control(shown[turn % shown.count], of: shown.count) }
         }
