@@ -39,6 +39,7 @@
 /* Begin PBXFileReference section */
 		A10000000000000000000003 /* MonetaApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MonetaApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A20000000000000000000001 /* MonetaWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MonetaWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A30000000000000000000001 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -93,6 +94,7 @@
 		A10000000000000000000006 = {
 			isa = PBXGroup;
 			children = (
+				A30000000000000000000001 /* Signing.xcconfig */,
 				A10000000000000000000004 /* MonetaApp */,
 				A20000000000000000000002 /* MonetaWidgets */,
 				A10000000000000000000007 /* Products */,
@@ -237,6 +239,7 @@
 /* Begin XCBuildConfiguration section */
 		A1000000000000000000000F /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A30000000000000000000001 /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -254,6 +257,7 @@
 		};
 		A10000000000000000000010 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A30000000000000000000001 /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CURRENT_PROJECT_VERSION = 1;
