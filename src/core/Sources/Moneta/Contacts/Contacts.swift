@@ -66,18 +66,25 @@ public actor Contacts {
     public func search(_ text: String, photoSize: Int? = nil) async throws -> [Contact] {
         let accounts = try await google.backend.googleAccounts()
         let active = accounts.filter { $0.status == .active }
-        var found: [Person] = []
-        var failure: (any Error)?
-        let searches = (active.isEmpty ? accounts : active).map { account in Task { try await search(text, on: account.id) } }
-        await withTaskCancellationHandler {
-            for search in searches {
-                switch await search.result {
-                case .success(let people): found += people
-                case .failure(let error): failure = error
+        let asked = active.isEmpty ? accounts : active
+        let replies = await withTaskGroup(of: (Int, Result<[Person], any Error>).self) { group in
+            for (place, account) in asked.enumerated() {
+                group.addTask {
+                    do { return (place, .success(try await self.search(text, on: account.id))) } catch { return (place, .failure(error)) }
                 }
             }
-        } onCancel: {
-            searches.forEach { $0.cancel() }
+            var replies: [Int: Result<[Person], any Error>] = [:]
+            for await (place, reply) in group { replies[place] = reply }
+            return replies
+        }
+        var found: [Person] = []
+        var failure: (any Error)?
+        for place in asked.indices {
+            switch replies[place] {
+            case .success(let people): found += people
+            case .failure(let error): failure = error
+            case nil: break
+            }
         }
         if found.isEmpty, let failure { throw failure }
         return Self.contacts(in: found, photoSize: photoSize)
