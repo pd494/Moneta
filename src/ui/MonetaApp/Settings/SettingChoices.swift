@@ -20,7 +20,6 @@ struct SettingChoices: View {
     let page: Page
     let done: () -> Void
     @AppStorage(Appearance.key) private var appearance = Appearance.system
-    @State private var askingRemoval = false
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
@@ -57,11 +56,10 @@ struct SettingChoices: View {
                 .padding(.horizontal, 6)
         }
         if accountStore.removable(account) {
-            HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: { askingRemoval = true })
+            HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: {
+                popups.ask(PopupQuestion(title: "Remove this account?", choices: [PopupChoice(title: "Remove", destructive: true) { remove(account) }]))
+            })
                 .padding(.top, 20)
-                .confirmationDialog("Remove this account?", isPresented: $askingRemoval, titleVisibility: .visible) {
-                    Button("Remove account", role: .destructive) { remove(account) }
-                }
         }
     }
 

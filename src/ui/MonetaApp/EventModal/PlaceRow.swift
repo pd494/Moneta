@@ -12,6 +12,7 @@ struct PlaceRow: View {
     var focus: FocusState<EventEditor.Field?>.Binding
     let toggle: (EventEditor.Panel) -> Void
     let edit: (() -> Void) -> Void
+    @State private var frame = CGRect.zero
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -35,17 +36,22 @@ struct PlaceRow: View {
     private var field: some View {
         Line(symbol: "mappin.and.ellipse") {
             HStack(alignment: .top, spacing: 12) {
-                Button { toggle(.place) } label: { address.contentShape(.rect) }
-                    .buttonStyle(PressStyle())
+                address
+                    .contentShape(.rect)
                     .multilineTextAlignment(.leading)
-                    .contextMenu {
-                        if !form.location.isEmpty {
-                            Button("Copy address", systemImage: "doc.on.doc") { UIPasteboard.general.string = form.location }
-                        }
-                    }
+                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame = $0 }
+                    .onTapGesture { toggle(.place) }
+                    .onLongPressGesture { if !form.location.isEmpty { popups.open([[copy]], from: frame) } }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(named: "Copy address", copy.run)
                 meet
             }
         }
+    }
+
+    private var copy: PopupChoice {
+        PopupChoice(title: "Copy address", symbol: "doc.on.doc") { UIPasteboard.general.string = form.location }
     }
 
     private var address: some View {

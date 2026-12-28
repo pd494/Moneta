@@ -50,6 +50,7 @@ struct SettingRow<Leading: View>: View {
                 }
             }
         }
+        .padding(.vertical, detail == nil ? 0 : 7)
         .frame(minHeight: detail == nil ? 48 : 56)
     }
 
