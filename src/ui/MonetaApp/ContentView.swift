@@ -22,6 +22,7 @@ struct ContentView: View {
                 eventAlerts.clear()
                 todoStore.clear()
                 contactBook.clear()
+                UserDefaults.standard.removeObject(forKey: SearchScreen.recentKey)
             }
         }
         .hotReload()

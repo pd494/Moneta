@@ -198,7 +198,7 @@ struct EventForm: Equatable {
         repeats = Self.repeating(Self.repeatLines(rules).map(RepeatEnd.removed), start: start, in: zone)
         calendar = event.calendar ?? ""
         location = event.location ?? ""
-        notes = event.description.map(Self.plain) ?? ""
+        notes = event.notes
         guests = (event.attendees ?? []).map { Guest(email: $0.email, name: $0.displayName ?? $0.email) }
         meet = event.videoLink != nil
         savedReminders = event.reminders?.useDefault == false ? event.reminders?.overrides ?? [] : defaults
@@ -321,14 +321,6 @@ struct EventForm: Equatable {
 
     static func day(_ date: Date, in zone: TimeZone = .current) -> String {
         date.formatted(Date.FormatStyle(timeZone: zone).weekday(.abbreviated).month(.abbreviated).day())
-    }
-
-    private static func plain(_ html: String) -> String {
-        html.replacing(/<br\s*\/?>|<\/p>|<\/li>/.ignoresCase(), with: "\n")
-            .replacing(/<[^>]+>/, with: "")
-            .replacing("&nbsp;", with: " ").replacing("&lt;", with: "<").replacing("&gt;", with: ">")
-            .replacing("&quot;", with: "\"").replacing("&#39;", with: "'").replacing("&amp;", with: "&")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

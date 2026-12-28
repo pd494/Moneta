@@ -185,6 +185,26 @@ public struct Event: Codable, Sendable, Identifiable {
         attendees?.isEmpty != false || organizer?.me == true || guestsCanModify == true
     }
 
+    public var notes: String {
+        guard let description else { return "" }
+        var parts = description.split(separator: "<", omittingEmptySubsequences: false)
+        var text = String(parts.removeFirst())
+        for part in parts {
+            guard let close = part.firstIndex(of: ">"), close != part.startIndex else {
+                text += "<" + part
+                continue
+            }
+            let tag = part[..<close].lowercased()
+            if ["/p", "/li"].contains(tag) || tag.wholeMatch(of: /br\s*\/?/) != nil { text += "\n" }
+            text += part[part.index(after: close)...]
+        }
+        if text.contains("&") {
+            text = text.replacing("&nbsp;", with: " ").replacing("&lt;", with: "<").replacing("&gt;", with: ">")
+                .replacing("&quot;", with: "\"").replacing("&#39;", with: "'").replacing("&amp;", with: "&")
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     public var myAnswer: Response? {
         attendees?.first { $0.me == true }.map { $0.responseStatus ?? .needsAction }
     }

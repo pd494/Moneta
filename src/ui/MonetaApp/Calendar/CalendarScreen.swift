@@ -15,14 +15,14 @@ struct CalendarScreen: View {
     @State private var shown = Date.now
     @State private var signOutFailed = false
     @State private var signingOut = false
+    @State private var searching = false
     @State private var jumps = 0
     @State private var panes = Panes()
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        screen
-            .overlay { cards }
+        dialogs
             .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
             .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
             .modifier(AlertedEvents())
@@ -34,6 +34,13 @@ struct CalendarScreen: View {
             .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.deleted)
             .background(Color.canvas)
             .environment(\.colorScheme, .light)
+            .hotReload()
+    }
+
+    private var dialogs: some View {
+        screen
+            .overlay { cards }
+            .animation(.easeOut(duration: 0.18), value: searching)
             .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
             .alert("Sign out of Moneta?", isPresented: $signingOut) {
                 Button("Sign out", role: .destructive) {
@@ -44,7 +51,6 @@ struct CalendarScreen: View {
                 }
                 Button("Cancel", role: .cancel) {}
             }
-            .hotReload()
     }
 
     private var screen: some View {
@@ -107,6 +113,10 @@ struct CalendarScreen: View {
     }
 
     @ViewBuilder private var cards: some View {
+        if searching {
+            SearchScreen(showTodos: showTodos) { searching = false }
+                .transition(.opacity)
+        }
         if let opened = eventStore.opened { EventEditor(opened: opened).id(opened.id) }
         if let opened = todoStore.opened { TodoEditor(todo: opened).id(opened.id) }
     }
@@ -160,6 +170,12 @@ struct CalendarScreen: View {
         mode = .day
     }
 
+    private func showTodos() {
+        todoStore.selected = Category.all.id
+        searching = false
+        panes.go(to: .todos)
+    }
+
     private func newEvent() {
         let calendar = Calendar.current
         var day = selected
@@ -188,22 +204,28 @@ struct CalendarScreen: View {
     private var header: some View {
         let title = mode == .month ? shown : selected
         return HStack(spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(title.formatted(.dateTime.month(.wide)))
-                    .foregroundStyle(Color.cardInk)
-                Text(title.formatted(.dateTime.year()))
-                    .foregroundStyle(Color.muted)
+            ViewThatFits(in: .horizontal) {
+                monthTitle(title, .wide)
+                monthTitle(title, .abbreviated)
             }
-            .font(.allo(24, weight: 700))
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
             .keyframeAnimator(initialValue: 1.0, trigger: title.formatted(.dateTime.month().year())) { content, progress in
                 content.opacity(progress).offset(y: reduceMotion ? 0 : 6 * (1 - progress))
             } keyframes: { _ in
                 MoveKeyframe(0)
                 LinearKeyframe(1, duration: 0.2, timingCurve: .easeOut)
             }
-            Spacer()
+            Spacer(minLength: 0)
+            Button { searching = true } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Color.cardInk)
+                    .frame(width: 30, height: 30)
+                    .background(Color.cardInk.opacity(0.06), in: .circle)
+                    .padding(.vertical, 7)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel("Search")
             Button("Today") {
                 let today = Calendar.current.startOfDay(for: .now)
                 let pages = abs(selected.timeIntervalSince(today)) / 86400 / (mode == .day ? 1 : 7)
@@ -248,6 +270,18 @@ struct CalendarScreen: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 1)
+    }
+
+    private func monthTitle(_ date: Date, _ month: Date.FormatStyle.Symbol.Month) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(date.formatted(.dateTime.month(month)))
+                .foregroundStyle(Color.cardInk)
+            Text(date.formatted(.dateTime.year()))
+                .foregroundStyle(Color.muted)
+        }
+        .font(.allo(24, weight: 700))
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
     }
 
     private func calendarToggle(_ calendar: CalendarListEntry) -> some View {

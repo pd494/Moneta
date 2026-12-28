@@ -20,6 +20,7 @@ public final class Occurrences: Sendable {
     }
 
     private static let chunkLength: TimeInterval = 2_419_200
+    private static let searchReach = [40, 400, 4_000]
     private let zone: TimeZone
     private let items: [Event]
     private let singles: [Int: [Occurrence]]
@@ -71,6 +72,32 @@ public final class Occurrences: Sendable {
             }
         }
         return result
+    }
+
+    func nearest(to now: Date) -> [Occurrence] {
+        let calendar = Calendar.gregorian(zone)
+        var found = Dictionary(singles.values.joined().map { ($0.item, $0) }) { first, _ in first }.map(\.value)
+        for series in series {
+            if Task.isCancelled { return [] }
+            guard let slot = Self.nearest(in: series, to: now) else { continue }
+            let end = series.days.map { calendar.adding(days: $0, to: slot) } ?? slot + series.length
+            found.append(Occurrence(start: slot, end: end, item: series.item))
+        }
+        return found
+    }
+
+    private static func nearest(in series: Series, to now: Date) -> Date? {
+        func slots(_ from: Date, _ through: Date) -> [Date] { series.slots(from, through).filter { !series.skipped.contains($0) }.sorted() }
+        let ongoing = now - series.length
+        let last = min(series.end, now)
+        for days in searchReach {
+            let reach = TimeInterval(days) * 86_400
+            if let next = slots(max(ongoing, series.first), max(now, series.first) + reach).first(where: { $0 > ongoing }) { return next }
+        }
+        for days in searchReach {
+            if let latest = slots(last - TimeInterval(days) * 86_400, last).last { return latest }
+        }
+        return slots(series.first, last).last
     }
 
     public func event(_ occurrence: Occurrence, id: String, calendar: String) -> Event? {

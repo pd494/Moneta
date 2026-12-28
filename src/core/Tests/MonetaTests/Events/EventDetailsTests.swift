@@ -149,3 +149,14 @@ func onRefusesAnEntryThatIsNotADayCode(text: String, bad: String) async throws {
     let single = try decode(Event.self, #"{"id":"x","status":"cancelled","summary":"Plan","start":{"date":"2034-01-01"},"end":{"date":"2034-01-02"}}"#)
     #expect(single.line(in: newYork).hasSuffix("Plan (cancelled)"))
 }
+
+@Test func notesReadAsPlainText() throws {
+    let cases = [
+        ("<p>One</p><b>Two</b> &amp; three<br>four<BR />five", "One\nTwo & three\nfour\nfive"), ("a < b <> c", "a < b <> c"),
+        ("  plain  ", "plain"), ("<ul><li>one</li><li>two</li></ul>", "one\ntwo"), ("&lt;b&gt;", "<b>"), ("", ""),
+    ]
+    for (html, text) in cases {
+        let event = try Event(["id": .string("x"), "description": .string(html), "start": ["date": .string("2027-01-01")], "end": ["date": .string("2027-01-02")]])
+        #expect(event.notes == text)
+    }
+}
