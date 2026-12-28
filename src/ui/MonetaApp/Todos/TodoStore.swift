@@ -74,6 +74,7 @@ extension Todo {
         didSet { UserDefaults.standard.set(byDate, forKey: Self.byDateKey) }
     }
     private(set) var added: String?
+    private(set) var finishes = 0
     @ObservationIgnored var tabs: [String: CGRect] = [:]
     @ObservationIgnored var layout = Layout()
     private(set) var lists: [Category] = []
@@ -199,6 +200,7 @@ extension Todo {
     func toggle(_ todo: Todo) {
         let done = !isDone(todo)
         finished[todo.id] = done
+        if done { finishes += 1 }
         toggles[todo.id, default: 0] += 1
         let toggle = toggles[todo.id]
         if done, let next = try? todo.repeat?.next(after: todo.due, in: .current) { roll(todo, to: next) }

@@ -189,7 +189,12 @@ struct StepRows: View {
             Line(symbol: "checklist", tint: open ? accent : .soft) {
                 HStack(spacing: 8) {
                     RowText("Subtasks")
-                    Text("\(done)/\(steps.count)").font(.row).foregroundStyle(Color.muted)
+                    Text(done == steps.count ? "All done" : "\(done)/\(steps.count)")
+                        .font(.row)
+                        .foregroundStyle(Color.muted)
+                        .contentTransition(.numericText(value: Double(done)))
+                        .animation(.snappy(duration: 0.25), value: done)
+                        .fixedSize()
                     Chevron(open: open, accent: accent).frame(width: 24, height: 24)
                 }
             }
