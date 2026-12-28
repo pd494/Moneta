@@ -178,10 +178,10 @@ describe("sign-in callbacks", () => {
     expect(profile.accounts).toMatchObject([{ kind: "google", email: grant.email, status: "active" }]);
   });
 
-  it("sign in a Microsoft user by the oid claim", async () => {
+  it("sign in a Microsoft user by the tenant and object ids", async () => {
     const subject = crypto.randomUUID();
     const session = await signIn({ kind: "microsoft", subject });
-    expect((await me(session)).identity).toBe(`microsoft:${subject}`);
+    expect((await me(session)).identity).toBe(`microsoft:tenant:${subject}`);
   });
 
   it.each([
