@@ -31,6 +31,8 @@ import {
   SIGN_IN_KINDS,
   Since,
   Start,
+  TodoKeyChoice,
+  TodoKeyId,
   WatchRequest,
   sessionToken,
   type AccountKind,
@@ -123,14 +125,15 @@ async function body<Schema extends z.ZodType>(c: Context, schema: Schema) {
 }
 
 const REFUSALS = {
+  locked: [409, { error: "to-dos are locked with another key", reason: "locked" }],
   notFound: [404, { error: "account not found" }],
   signsIn: [400, { error: "an Apple account goes only with the whole user" }],
   notCalendar: [400, { error: "only google and microsoft accounts have calendar notifications" }],
   needsReauth: [409, { reason: "needsReauth" }],
   providerUnavailable: [502, { error: "provider unavailable" }],
-} as const satisfies Record<Refusal, [ContentfulStatusCode, object]>;
+} as const satisfies Record<Refusal | "locked", [ContentfulStatusCode, object]>;
 
-function refused(c: Context, reason: Refusal) {
+function refused(c: Context, reason: keyof typeof REFUSALS) {
   const [status, reply] = REFUSALS[reason];
   return c.json(reply, status);
 }
@@ -197,11 +200,25 @@ app.delete("/v1/sessions", authed, async (c) => {
 });
 
 app.post("/v1/records/patches", authed, limit(MAX_PATCH_BODY_BYTES), async (c) => {
-  const { patches } = await body(c, Patches);
-  return c.json({ acks: await c.var.session.applyPatches(patches) });
+  const { patches, key } = await body(c, Patches);
+  const acks = await c.var.session.applyPatches(patches, key);
+  return acks === "locked" ? refused(c, acks) : c.json({ acks });
 });
 
-app.get("/v1/records", authed, async (c) => c.json(await c.var.session.changesSince(valid(Since, c.req.query("since")))));
+app.get("/v1/records", authed, async (c) => {
+  const since = valid(Since, c.req.query("since"));
+  const changes = await c.var.session.changesSince(since, valid(TodoKeyId.nullable(), c.req.query("key") ?? null));
+  return changes === "locked" ? refused(c, changes) : c.json(changes);
+});
+
+app.get("/v1/todo-key", authed, async (c) => c.json(await c.var.session.todoKey()));
+
+app.post("/v1/todo-key", authed, limit(MAX_JSON_BYTES), async (c) => c.json(await c.var.session.lockTodos((await body(c, TodoKeyChoice)).id)));
+
+app.delete("/v1/todo-key/:id", authed, async (c) => {
+  if (!(await c.var.session.startTodosOver(valid(TodoKeyId, c.req.param("id"))))) return refused(c, "locked");
+  return c.body(null, 204);
+});
 
 app.post("/v1/accounts/:id/token", authed, limit(MAX_JSON_BYTES), async (c) => {
   const { rejected } = valid(MintRequest, await c.req.json().catch(() => ({})));

@@ -19,6 +19,8 @@ const MAX_WATCHED_CALENDARS = 200;
 const MAX_APPLE_CODE_LENGTH = 1024;
 const MAX_CALENDAR_ID_LENGTH = 1024;
 const MINUTES_PER_DAY = 1440;
+const MAX_LOCKED_LENGTH = 8192;
+const MAX_LOCKED_NOTES_LENGTH = 163_840;
 
 export type OAuthKind = (typeof OAUTH_KINDS)[number];
 export type AccountKind = (typeof ACCOUNT_KINDS)[number];
@@ -140,16 +142,33 @@ const look = z.strictObject({ tone: z.string().regex(/^#[0-9A-Fa-f]{6}$/), emoji
 const LIST_FIELDS = { name: z.string().max(200), orderKey, look: look.optional() };
 const SETTING_FIELDS = { value: z.string().max(4000) };
 
+const locked = (longest: number) => z.strictObject({ locked: z.base64().min(1).max(longest) });
+const lockable = <Plain extends z.ZodType>(plain: Plain, longest = MAX_LOCKED_LENGTH) => z.union([plain, locked(longest)]);
+const LOCKABLE_TODO_FIELDS = {
+  title: lockable(TODO_FIELDS.title),
+  notes: lockable(TODO_FIELDS.notes, MAX_LOCKED_NOTES_LENGTH),
+  due: lockable(TODO_FIELDS.due),
+  deadline: lockable(TODO_FIELDS.deadline),
+  estimateMinutes: lockable(TODO_FIELDS.estimateMinutes),
+  priority: lockable(TODO_FIELDS.priority),
+  completedAt: lockable(TODO_FIELDS.completedAt),
+  repeat: lockable(TODO_FIELDS.repeat),
+  source: lockable(TODO_FIELDS.source),
+};
+const LOCKABLE_LIST_FIELDS = { name: lockable(LIST_FIELDS.name), look: lockable(look).optional() };
+export const LOCKABLE: Record<RecordKind, readonly string[]> = { todo: Object.keys(LOCKABLE_TODO_FIELDS), list: Object.keys(LOCKABLE_LIST_FIELDS), setting: [] };
+export const isLocked = (value: unknown): boolean => typeof value === "object" && value !== null && "locked" in value;
+
 function patchOf<const Kind extends string, Fields extends z.ZodRawShape>(kind: Kind, fields: Fields) {
   const envelope = { patchId: reference, kind: z.literal(kind), id: reference };
   const set = z
     .strictObject(fields)
     .partial()
     .refine((value) => Object.keys(value).length > 0, "set must hold at least one field");
-  return z.discriminatedUnion("delete", [z.object({ ...envelope, set, delete: z.undefined().optional() }), z.object({ ...envelope, delete: z.literal(true), set: z.never().optional() })]);
+  return z.discriminatedUnion("delete", [z.object({ ...envelope, set, convert: z.literal(true).optional(), delete: z.undefined().optional() }), z.object({ ...envelope, delete: z.literal(true), set: z.never().optional() })]);
 }
 
-const Patch = z.discriminatedUnion("kind", [patchOf("todo", TODO_FIELDS), patchOf("list", LIST_FIELDS), patchOf("setting", SETTING_FIELDS)]);
+const Patch = z.discriminatedUnion("kind", [patchOf("todo", { ...TODO_FIELDS, ...LOCKABLE_TODO_FIELDS }), patchOf("list", { ...LIST_FIELDS, ...LOCKABLE_LIST_FIELDS }), patchOf("setting", SETTING_FIELDS)]);
 export const TodoBody = z.strictObject(TODO_FIELDS).partial().required({ title: true, listId: true, orderKey: true });
 export const ListBody = z.strictObject(LIST_FIELDS);
 export const LocalTime = z
@@ -159,7 +178,10 @@ export const LocalTime = z
   .brand<"LocalTime">();
 export const McpProps = z.object({ userKey: UserKey });
 export const McpAuthRequest = z.custom<AuthRequest>((value) => typeof value === "object" && value !== null);
+export const TodoKeyId = z.string().regex(/^[0-9a-f]{32}$/, "malformed key id").brand<"TodoKeyId">();
+export const TodoKeyChoice = z.object({ id: TodoKeyId });
 export const Patches = z.object({
+  key: TodoKeyId.nullable().default(null),
   patches: z
     .array(Patch.refine((patch) => !(patch.kind === "list" && patch.delete && patch.id === DEFAULT_LIST), "the default list cannot be deleted"))
     .min(1)
@@ -172,6 +194,7 @@ export type RecordBody = Exclude<Patch, { delete: true }>["set"];
 export type Due = NonNullable<z.infer<typeof due>>;
 export type LocalTime = z.infer<typeof LocalTime>;
 export type Ticket = z.infer<typeof Ticket>;
+export type TodoKeyId = z.infer<typeof TodoKeyId>;
 export type UserKey = z.infer<typeof UserKey>;
 export type SessionId = z.infer<typeof SessionId>;
 export type AccountId = z.infer<typeof AccountId>;

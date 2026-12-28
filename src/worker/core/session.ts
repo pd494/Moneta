@@ -1,7 +1,7 @@
 import { RpcTarget } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { sha256 } from "./crypto";
-import { formatTicket, type AccountId, type OAuthKind, type Device, type DeviceToken, type Patch, type Refusal, type SessionId } from "./protocol";
+import { formatTicket, type AccountId, type OAuthKind, type Device, type DeviceToken, type Patch, type Refusal, type SessionId, type TodoKeyId } from "./protocol";
 import { sessions } from "./schema";
 import type { UserDO } from "./user-durable-object";
 
@@ -67,11 +67,25 @@ export class Session extends RpcTarget {
     }
   }
 
-  applyPatches(patches: Patch[]) {
-    return this.user.records.apply(patches, Date.now(), this.id);
+  applyPatches(patches: Patch[], key: TodoKeyId | null) {
+    return this.user.records.apply(patches, Date.now(), this.id, key);
   }
 
-  changesSince(since: number) {
+  todoKey() {
+    return this.user.records.lockStatus();
+  }
+
+  lockTodos(id: TodoKeyId) {
+    this.user.records.lock(id);
+    return this.user.records.lockStatus();
+  }
+
+  startTodosOver(id: TodoKeyId): boolean {
+    return this.user.records.startOver(id, Date.now(), this.id);
+  }
+
+  changesSince(since: number, key: TodoKeyId | null) {
+    if (key !== this.user.records.key()) return "locked";
     return this.user.records.since(since);
   }
 

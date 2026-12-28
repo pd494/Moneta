@@ -31,7 +31,7 @@ const Fields = z
 const Id = z.object({ id: z.string() });
 
 type Todo = z.infer<typeof TodoBody> & { id: string };
-type TodoSet = Exclude<Extract<Patch, { kind: "todo" }>, { delete: true }>["set"];
+type TodoSet = Partial<z.infer<typeof TodoBody>>;
 type Block = { account: string; calendar: string; id: string; recurrence?: string[] | undefined };
 
 const setTodo = (id: string, set: TodoSet): Patch => ({ patchId: crypto.randomUUID(), kind: "todo", id, set });
@@ -261,7 +261,7 @@ export class Todos {
   }
 
   private write(patches: Patch[]): void {
-    this.user.records.apply(Patches.parse({ patches }).patches, Date.now(), null);
+    if (this.user.records.apply(Patches.parse({ patches }).patches, Date.now(), null, null) === "locked") throw new Error("the to-dos are encrypted on the user's devices");
   }
 
   private fieldsOf(input: z.output<typeof Fields>, zone: Zone): TodoSet {
