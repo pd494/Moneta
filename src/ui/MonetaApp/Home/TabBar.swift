@@ -42,6 +42,7 @@ struct TabBar: View {
                     }
                 }
             }
+            .offset(x: -(Self.height + Self.gap) / 2)
             .opacity(resting)
             .allowsHitTesting(!panes.isSplit)
             .accessibilityHidden(panes.isSplit)
