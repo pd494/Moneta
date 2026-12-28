@@ -8,7 +8,7 @@ struct SignInButton<Icon: View>: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                icon.frame(width: 16, height: 16)
+                icon.frame(width: 16, height: 16).accessibilityHidden(true)
                 Text(title)
                     .font(.allo(17, weight: 600))
             }
