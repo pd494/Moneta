@@ -76,3 +76,21 @@ func linearStateShowsArchivedAndDeleted(fields: String, state: String, isOpen: B
     #expect(HTTPError(404, "Not Found", reason: "notFound", provider: "Google").errorDescription == "Google: 404 notFound: Not Found")
     #expect(HTTPError(401, "signed out").errorDescription == "401 signed out")
 }
+
+@Test(arguments: [(82, "issues", "", true), (97, "pull", #","pull_request":{"merged_at":null}"#, false)])
+func aGitHubIssueBecomesATodoThatLinksBack(number: Int, path: String, fields: String, isIssue: Bool) throws {
+    let link = "https://github.com/example/app/\(path)/\(number)"
+    let json = #"{"number":\#(number),"title":"Fix sync","state":"open","html_url":"\#(link)","repository_url":"https://api.github.com/repos/example/app"\#(fields)}"#
+    let todo = Todo(try JSONDecoder().decode(GitHubIssue.self, from: Data(json.utf8)).issue)
+    #expect(todo.title == "Fix sync")
+    #expect(todo.listId == "inbox")
+    #expect(todo.provider == "github")
+    let issue = try #require(todo.issue)
+    #expect(issue.kind == (isIssue ? .githubIssue : .githubPullRequest))
+    #expect(issue.id == "example/app#\(number)")
+    #expect(issue.url.absoluteString == link)
+}
+
+@Test func aPlainTodoHasNoIssue() {
+    #expect(Todo(title: "Water the plants").issue == nil)
+}

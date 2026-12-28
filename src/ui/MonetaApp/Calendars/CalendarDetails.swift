@@ -20,21 +20,24 @@ struct CalendarDetails: View {
     private var calendar: CalendarListEntry { current ?? opened }
 
     var body: some View {
-        let removal = calendar.removal(for: calendarStore.me(on: calendar))
+        let outlook = eventStore.isOutlook(calendar.id)
+        let removal = outlook ? nil : calendar.removal(for: calendarStore.me(on: calendar))
         SettingPage(title: "Calendar", headed: false) {
             VStack(alignment: .leading, spacing: 0) {
-                CalendarNameField(name: $name, tone: Tone(hex: calendar.backgroundColor), focused: $naming) { naming = false } trailing: {}
-                if !calendar.owned { Caption("Only you see this name and color.") }
-                CalendarColors(chosen: calendar.backgroundColor) { calendarStore.edit(calendar, CalendarEdit(color: $0)) }.padding(.top, 10)
+                CalendarNameField(name: $name, tone: Tone(hex: calendar.backgroundColor), focused: $naming) { naming = false } trailing: {}.disabled(outlook && !calendar.owned)
+                if !outlook {
+                    if !calendar.owned { Caption("Only you see this name and color.") }
+                    CalendarColors(chosen: calendar.backgroundColor) { calendarStore.edit(calendar, CalendarEdit(color: $0)) }.padding(.top, 10)
+                }
             }
             SettingGroup("Alerts") {
-                link("Events", alerts) { CalendarAlerts(opened: calendar) }
+                if !outlook { link("Events", alerts) { CalendarAlerts(opened: calendar) } }
                 link("All-day events", allDayAlerts) { AllDayAlerts(calendar: calendar) }
-                link("Emails", emails) { CalendarEmails(opened: calendar) }
+                if !outlook { link("Emails", emails) { CalendarEmails(opened: calendar) } }
             }
             SettingGroup("Details") {
                 if calendar.owned {
-                    description
+                    if !outlook { description }
                     link("Shared with", sharing) { CalendarSharing(calendar: calendar) }
                 } else {
                     fact("You can", access)

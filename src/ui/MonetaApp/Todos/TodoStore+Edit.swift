@@ -2,21 +2,20 @@ import Moneta
 import SwiftUI
 
 extension TodoStore {
-    static let loose = "inbox"
-
     struct Section: Identifiable {
-        let id: String
-        let category: Category?
+        let category: Category
         let todos: [Todo]
+
+        var id: String { category.id }
     }
 
     var sections: [Section] { sections(of: todos) }
 
     func sections(of todos: [Todo]) -> [Section] {
         let groups = Dictionary(grouping: top(of: todos).filter { !isPast($0) }, by: section)
-        let order = category.id == Category.all.id ? categories.dropFirst().map(\.id) + [Self.loose] : [category.id]
-        return order.compactMap { id in
-            groups[id].map { todos in Section(id: id, category: categories.first { $0.id == id }, todos: dated ? todos.sorted { rank($0) < rank($1) } : todos) }
+        let shown = category.id == Category.all.id ? Array(categories.dropFirst()) : [category]
+        return shown.compactMap { category in
+            groups[category.id].map { todos in Section(category: category, todos: dated ? todos.sorted { rank($0) < rank($1) } : todos) }
         }
     }
 
@@ -27,7 +26,7 @@ extension TodoStore {
     var dated: Bool { byDate || category.id != Category.all.id }
 
     func section(of todo: Todo) -> String {
-        category.id == Category.all.id ? category(of: todo)?.id ?? Self.loose : category.id
+        category.id == Category.all.id ? category(of: todo).id : category.id
     }
 
     func rank(_ todo: Todo) -> Date {
@@ -66,12 +65,24 @@ extension TodoStore {
         }
     }
 
+    func duplicate(_ todo: Todo) {
+        let steps = steps(of: todo)
+        var copy = Todo(title: todo.title, listId: todo.listId)
+        copy.take(todo, over: copy)
+        add(copy)
+        for step in steps {
+            var fresh = Todo(title: step.title, listId: todo.listId)
+            fresh.parentId = copy.id
+            add(fresh)
+        }
+    }
+
     func read(_ text: String, plain: [String]) async -> TodoSentence? {
         let list = home(category)
         let named = lists.map { (id: $0.id, name: $0.name) }
         guard var sentence = try? await TodoSentence(text, plain: plain, lists: named, in: .current), !sentence.phrases.isEmpty else { return nil }
         if let minutes = sentence.todo.estimateMinutes, !(1...1440).contains(minutes) { sentence.todo.estimateMinutes = nil }
-        if sentence.todo.listId == "inbox" { sentence.todo.move(to: list) }
+        if !sentence.namesList { sentence.todo.move(to: list) }
         return sentence
     }
 

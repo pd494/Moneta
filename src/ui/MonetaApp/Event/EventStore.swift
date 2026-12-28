@@ -68,6 +68,7 @@ import os
     var asking: Question?
     var askingGuests: GuestQuestion?
     var failure: String?
+    var mailing: EventWrite?
     var deleted: Int?
     var lifted: CalendarEvent?
     var sketch: Sketch?
@@ -82,7 +83,7 @@ import os
     } done: { [unowned self] write, error in
         if let error {
             Self.log.error("Saving a change failed: \(error.localizedDescription)")
-            failure = write.call.failure
+            if Events.wouldMailGuests(error), mailing == nil { mailing = write.mailingGuests } else { failure = write.call.failure }
             redrawLoaded()
         }
         refresh()
@@ -163,11 +164,16 @@ import os
     }
 
     static func label(_ calendar: CalendarListEntry) -> String {
-        calendar.primary == true && calendar.name.contains("@") && accountStore.google.count < 2 ? "Personal" : calendar.name
+        calendar.primary == true && calendar.name.contains("@") && accountStore.calendarAccounts.count < 2 ? "Personal" : calendar.name
     }
 
     func calendar(of event: Event) -> CalendarListEntry? {
         loaded.calendars.first { $0.id == event.calendar }
+    }
+
+    func isOutlook(_ calendar: String?) -> Bool {
+        let account = loaded.calendars.first { $0.id == calendar }?.account
+        return accountStore.accounts.contains { $0.id == account && $0.kind == .microsoft }
     }
 
     func rules(of event: Event) -> [String] {
@@ -245,7 +251,8 @@ import os
         edit.id = draft.id
         guard let calendar = edit.calendar ?? draft.calendar else { return }
         let allowed = preferences.saved
-        (edit.guestsCanModify, edit.guestsCanInviteOthers, edit.guestsCanSeeOtherGuests) = (allowed.guestsCanChange, allowed.guestsCanInvite, allowed.guestsCanSeeOthers)
+        edit.guestsCanSeeOtherGuests = allowed.guestsCanSeeOthers
+        if !isOutlook(calendar) { (edit.guestsCanModify, edit.guestsCanInviteOthers) = (allowed.guestsCanChange, allowed.guestsCanInvite) }
         create(edit, in: calendar)
     }
 
@@ -373,6 +380,12 @@ import os
                 try loaded.answering(event, scope: scope, response, comment: comment)
             }
         }
+    }
+
+    func saveAndMail(_ write: EventWrite) {
+        mailing = nil
+        writes.add(write)
+        redrawLoaded()
     }
 
     func undoDelete() {
@@ -529,6 +542,7 @@ import os
 
     func clear() {
         session += 1
+        mailing = nil
         loading?.cancel()
         loading = nil
         filling?.cancel()

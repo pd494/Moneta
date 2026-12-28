@@ -7,7 +7,7 @@ struct SettingChoices: View {
 
         var title: String {
             switch self {
-            case .account: "Account"
+            case .account(let account): account.kind.hasCalendars ? "Account" : account.kind.name
             case .section(let section): section.title
             case .calendars: "Calendars"
             case .home: "New events"
@@ -46,12 +46,15 @@ struct SettingChoices: View {
 
     @ViewBuilder private func account(_ account: Account) -> some View {
         SettingGroup(account.email) {
-            if accountStore.google.first(where: { $0.id == account.id })?.status == .needsReauth {
-                SettingAction(title: accountStore.linking == .google ? "Signing in…" : "Sign in again", busy: accountStore.linking != nil) {
-                    Task { await accountStore.link(.google, email: account.email, with: browser) }
+            if accountStore.accounts.first(where: { $0.id == account.id })?.status == .needsReauth {
+                SettingAction(title: accountStore.linking == account.kind ? "Signing in…" : "Sign in again", busy: accountStore.linking != nil) {
+                    Task { await accountStore.link(account.kind, email: account.kind.hasCalendars ? account.email : nil, with: browser) }
                 }
             }
             ForEach(eventStore.calendars(of: account), id: \.id) { CalendarLine(calendar: $0) }
+        }
+        if IssueStore.providers.contains(account.kind) {
+            Caption("If you remove \(account.kind.name), your to-dos stay, but ticking one off won't close its issue.")
         }
         if accountStore.removable(account) {
             HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: {
@@ -62,7 +65,7 @@ struct SettingChoices: View {
     }
 
     private var home: some View {
-        ForEach(accountStore.google.filter { account in eventStore.writable.contains { $0.account == account.id } }) { account in
+        ForEach(accountStore.calendarAccounts.filter { account in eventStore.writable.contains { $0.account == account.id } }) { account in
             VStack(alignment: .leading, spacing: 0) {
                 SectionTitle(account.email).padding(.horizontal, 6).padding(.bottom, 4)
                 let calendars = eventStore.writable.filter { $0.account == account.id }

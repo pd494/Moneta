@@ -27,9 +27,11 @@ struct CalendarsView: View {
         SettingPage(title: "Calendars") {
             section("My calendars", listed.filter { $0.primary == true } + listed.filter { $0.owned && $0.primary != true }, arriving.filter(\.owned))
             section("Other calendars", listed.filter { !$0.owned && $0.primary != true }, arriving.filter { !$0.owned })
-            SettingGroup {
-                NavigationLink { NewCalendar() } label: { SettingLinkLine(title: "New calendar") }.buttonStyle(RowPress())
-                NavigationLink { AddCalendar(address: $address) } label: { SettingLinkLine(title: "Add a calendar") }.buttonStyle(RowPress())
+            if calendarStore.canAdd {
+                SettingGroup {
+                    NavigationLink { NewCalendar() } label: { SettingLinkLine(title: "New calendar") }.buttonStyle(RowPress())
+                    NavigationLink { AddCalendar(address: $address) } label: { SettingLinkLine(title: "Add a calendar") }.buttonStyle(RowPress())
+                }
             }
         }
         .animation(.snappy(duration: 0.25), value: listed.map(\.id) + arriving.map(\.id))

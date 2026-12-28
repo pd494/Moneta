@@ -6,7 +6,7 @@ struct ProfileButton: View {
 
     let open: () -> Void
 
-    private var expired: Bool { accountStore.google.contains { $0.status == .needsReauth } }
+    private var expired: Bool { accountStore.accounts.contains { $0.status == .needsReauth } }
 
     var body: some View {
         Button(action: open) {
@@ -27,7 +27,7 @@ struct ProfileButton: View {
     }
 
     @ViewBuilder private var picture: some View {
-        if let account = accountStore.google.first {
+        if let account = accountStore.calendarAccounts.first {
             Face(guest: account.guest, size: 30)
         } else {
             Image(systemName: "person.fill")
