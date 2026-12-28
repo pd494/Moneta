@@ -443,6 +443,13 @@ import os
         }
     }
 
+    func refreshInBackground() async {
+        if synced.calendars.isEmpty { await readCache() }
+        refresh()
+        let task = filling
+        await withTaskCancellationHandler { await task?.value } onCancel: { task?.cancel() }
+    }
+
     private func refresh() {
         writes.resume()
         refill = true

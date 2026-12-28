@@ -16,5 +16,6 @@ struct MonetaApp: App {
         WindowGroup {
             ContentView()
         }
+        .backgroundTask(.appRefresh(EventAlerts.refreshID)) { await eventAlerts.refresh() }
     }
 }

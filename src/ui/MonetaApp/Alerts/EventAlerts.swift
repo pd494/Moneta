@@ -1,10 +1,16 @@
+import BackgroundTasks
 import Moneta
 import SwiftUI
 import UserNotifications
+import os
 
 @MainActor let eventAlerts = EventAlerts()
 
 @MainActor @Observable final class EventAlerts: NSObject {
+    nonisolated static let refreshID = "app.moneta.ios.alerts"
+    private static let refreshDelay: TimeInterval = 900
+    private static let log = Logger(subsystem: "app.moneta", category: "alerts")
+
     private enum Action: String { case join, snooze }
 
     private nonisolated static let most = 60
@@ -52,6 +58,24 @@ import UserNotifications
             await Self.schedule(alerts, in: loaded, calendars)
             demonstrated = fixture && !Task.isCancelled
         }
+    }
+
+    func askForRefresh() {
+        guard EventStore.fixture == nil else { return }
+        let request = BGAppRefreshTaskRequest(identifier: Self.refreshID)
+        request.earliestBeginDate = .now + Self.refreshDelay
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            Self.log.error("Asking for a background refresh failed: \(error.localizedDescription)")
+        }
+    }
+
+    func refresh() async {
+        askForRefresh()
+        await eventStore.refreshInBackground()
+        plan()
+        await planning?.value
     }
 
     func clear() {
