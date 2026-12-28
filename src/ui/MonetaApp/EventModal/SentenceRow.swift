@@ -45,8 +45,8 @@ import SwiftUI
         known += 1
     }
 
-    func ask(_ title: String, at now: EventStore.Sketch) -> Ask {
-        Ask(title: title, plain: plain, times: times.before ?? EventSentence.Times(now), known: known)
+    func ask(_ title: String, at now: EventStore.Sketch, in zone: TimeZone) -> Ask {
+        Ask(title: title, plain: plain, times: times.before ?? EventSentence.Times(now, in: zone), known: known)
     }
 
     func read(_ ask: Ask, waiting: Bool = true) async {
@@ -62,9 +62,14 @@ import SwiftUI
     }
 
     func fill(_ form: inout EventForm, _ sketch: inout EventStore.Sketch) {
-        var now = EventSentence.Times(sketch)
+        var now = EventSentence.Times(sketch, in: form.zone)
+        let old = now
         times.fill(&now, with: offer?.times)
-        (sketch.start, sketch.end, sketch.allDay) = (now.start, now.end, now.allDay)
+        if now != old {
+            sketch.allDay = now.allDay
+            sketch.start = now.allDay ? now.start : now.start.keepingWallTime(from: .current, to: form.zone)
+            sketch.end = now.allDay ? now.end : sketch.start + now.end.timeIntervalSince(now.start)
+        }
         sketch.title = title(of: form.title)
         place.fill(&form.location, with: offer?.place)
         repeats.fill(&form.repeats, with: offer?.rule.map { EventForm.repeating([$0], start: now.start) })
@@ -98,7 +103,7 @@ struct SentenceRow: View {
     @Binding var times: EventStore.Sketch
 
     var body: some View {
-        let people = people, ask = typed.ask(form.title, at: times)
+        let people = people, ask = typed.ask(form.title, at: times, in: form.zone)
         VStack(alignment: .leading, spacing: 0) {
             if !people.isEmpty {
                 guests(people)
@@ -147,7 +152,10 @@ extension EventSentence {
 }
 
 extension EventSentence.Times {
-    fileprivate init(_ sketch: EventStore.Sketch) { self.init(start: sketch.start, end: sketch.end, allDay: sketch.allDay) }
+    fileprivate init(_ sketch: EventStore.Sketch, in zone: TimeZone) {
+        let start = sketch.allDay ? sketch.start : sketch.start.keepingWallTime(from: zone, to: .current)
+        self.init(start: start, end: start + sketch.end.timeIntervalSince(sketch.start), allDay: sketch.allDay)
+    }
 
     @MainActor fileprivate var text: String {
         let last = allDay ? end - 1 : end

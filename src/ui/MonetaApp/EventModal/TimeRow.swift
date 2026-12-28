@@ -38,7 +38,7 @@ struct TimeRow: View {
                     }
                 }
             }
-            if editable, !times.allDay, away || open == .start { zoneButton.transition(.opacity) }
+            if editable, !times.allDay, away || panel != nil { zoneButton.transition(.opacity) }
             if let panel { wheel(panel) }
         }
         .clipped()
@@ -82,10 +82,15 @@ struct TimeRow: View {
     }
 
     private var zoneButton: some View {
-        Button { toggle(.zone) } label: {
+        let name = switch open {
+        case .start: ZoneSearch.Place(zones.start).city
+        case .end: ZoneSearch.Place(zones.end).city
+        default: zoneName
+        }
+        return Button { toggle(open == .end ? .endZone : .zone) } label: {
             HStack(spacing: 6) {
                 Image(systemName: "globe").font(.system(size: 12, weight: .bold))
-                Text(zoneName)
+                Text(name)
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
             }
             .pill(Color.muted, fill: Color.chipFill)
@@ -93,8 +98,8 @@ struct TimeRow: View {
         .buttonStyle(PressStyle())
         .padding(.leading, 42)
         .padding(.bottom, 10)
-        .accessibilityLabel("Time zone")
-        .accessibilityValue(zoneName)
+        .accessibilityLabel(open == .end ? "End time zone" : "Time zone")
+        .accessibilityValue(name)
     }
 
     private func wheel(_ panel: EventEditor.Panel) -> some View {
