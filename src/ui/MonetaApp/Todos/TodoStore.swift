@@ -22,6 +22,7 @@ extension Todo {
         var clip: CGRect?
         var monthly = false
         var category: String?
+        var spot: Spot?
     }
 
     struct Dropped: Identifiable {
@@ -63,6 +64,7 @@ extension Todo {
     var dropped: Dropped?
     var selected = Category.all.id
     @ObservationIgnored var tabs: [String: CGRect] = [:]
+    @ObservationIgnored var layout = Layout()
     private(set) var lists: [Category] = []
     private var looks: [String: Category.Look] = UserDefaults.standard.data(forKey: TodoStore.looksKey).flatMap { try? JSONDecoder().decode([String: Category.Look].self, from: $0) } ?? [:] {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(looks), forKey: Self.looksKey) }

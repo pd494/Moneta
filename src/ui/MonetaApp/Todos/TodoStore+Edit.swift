@@ -89,13 +89,7 @@ extension TodoStore {
     }
 
     func delete(_ todo: Todo) {
-        let before = todos
-        var family: Set = [todo.id], grew = true
-        while grew {
-            let more = todos.filter { $0.parentId.map(family.contains) == true }.map(\.id)
-            grew = !family.isSuperset(of: more)
-            family.formUnion(more)
-        }
+        let before = todos, family = family(of: todo)
         withAnimation(.spring(duration: 0.3)) { todos.removeAll { family.contains($0.id) } }
         save(failure: "Couldn't delete the to-do.") {
             try await moneta.todos.delete(todo.id)
@@ -103,5 +97,15 @@ extension TodoStore {
         } undo: { [self] in
             todos = before
         }
+    }
+
+    func family(of todo: Todo) -> Set<String> {
+        var family: Set = [todo.id], grew = true
+        while grew {
+            let more = todos.filter { $0.parentId.map(family.contains) == true }.map(\.id)
+            grew = !family.isSuperset(of: more)
+            family.formUnion(more)
+        }
+        return family
     }
 }
