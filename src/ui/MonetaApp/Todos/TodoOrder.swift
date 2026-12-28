@@ -17,6 +17,7 @@ extension TodoStore {
     struct Layout {
         nonisolated static let space = "todos"
 
+        var category = ""
         var rows: [String: CGRect] = [:]
         var content = CGRect.zero
         var viewport = CGRect.zero
@@ -40,6 +41,11 @@ extension TodoStore {
     func lead(of entries: [Entry]) -> String? {
         let open = entries.filter { $0.todo.map { !isDone($0) } == true }
         return (open.first { $0.section == .today } ?? open.first { $0.section == .undated } ?? open.first)?.id
+    }
+
+    func measured(_ id: String, _ frame: CGRect) {
+        if layout.category != category.id { (layout.category, layout.rows) = (category.id, [:]) }
+        layout.rows[id] = frame
     }
 
     func todo(at point: CGPoint) -> Todo? {
@@ -79,18 +85,16 @@ extension TodoStore {
         save(failure: "Couldn't move the to-do.") {
             if due != todo.due { try await moneta.todos.edit(todo.id) { $0.due = due } }
             try await moneta.todos.reorder(todo.id, after: below)
-        } saved: { _ in
         } undo: { [self] in
-            todos = before
+            restore([todo.id], from: before)
         }
     }
 
     private func accepts(_ todo: Todo, in section: Section) -> Bool {
-        switch section {
-        case .today: true
-        case .undated: self.section(of: todo) == .undated || todo.repeat == nil && eventStore.drawn.blocks[todo.id] == nil
-        case .overdue, .later: false
-        }
+        guard section == .today || section == .undated else { return false }
+        if self.section(of: todo) == section { return true }
+        let block = eventStore.drawn.blocks[todo.id]
+        return section == .today ? block.map(Calendar.current.isDateInToday) ?? true : todo.repeat == nil && block == nil
     }
 
     private func home(of todo: Todo) -> Spot? {

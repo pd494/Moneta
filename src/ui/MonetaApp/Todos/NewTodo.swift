@@ -25,7 +25,7 @@ struct BlankTodo: View {
                     }
                     .focused($typing)
                     .allowsHitTesting(typing)
-                    if let read, !plain { understood(read).transition(.opacity) }
+                    if let read, !plain, !read.said.isEmpty { understood(read).transition(.opacity) }
                 }
                 .padding(.vertical, 12)
             }
@@ -36,7 +36,7 @@ struct BlankTodo: View {
         .animation(.easeOut(duration: 0.15), value: read?.said)
         .animation(.easeOut(duration: 0.15), value: plain)
         .task(id: title) {
-            guard !title.isEmpty else { return read = nil }
+            guard !title.isEmpty else { return (read, plain) = (nil, false) }
             let found = await todoStore.read(title)
             if !Task.isCancelled { read = found }
         }
@@ -84,10 +84,10 @@ struct BlankTodo: View {
     }
 
     private func add() {
-        guard !title.isEmpty else { return }
-        todoStore.add(title, plain: plain)
-        title = ""
-        plain = false
+        let typed = title.trimmingCharacters(in: .whitespacesAndNewlines), kept = plain
+        (title, plain) = ("", false)
+        guard !typed.isEmpty else { return }
+        todoStore.add(typed, plain: kept)
         added += 1
     }
 }
