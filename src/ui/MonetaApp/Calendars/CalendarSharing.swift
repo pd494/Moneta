@@ -135,14 +135,7 @@ private struct RoleMenu: View {
     let pick: (Role) -> Void
 
     var body: some View {
-        Menu {
-            Picker("Access", selection: Binding { role } set: { if $0 != role { pick($0) } }) {
-                ForEach(choices, id: \.self) { Text($0.title) }
-            }
-            if let remove {
-                Button("Remove", systemImage: "trash", role: .destructive, action: remove)
-            }
-        } label: {
+        PopupMenu(groups: { groups }) {
             HStack(spacing: 4) {
                 Text(role.title)
                 Image(systemName: "chevron.down").font(.symbol(10, weight: .bold))
@@ -150,5 +143,11 @@ private struct RoleMenu: View {
             .pill(Color.chipInk, fill: Color.chipFill)
         }
         .hotReload()
+    }
+
+    private var groups: [[PopupChoice]] {
+        let roles = choices.map { choice in PopupChoice(title: choice.title, on: choice == role) { if choice != role { pick(choice) } } }
+        guard let remove else { return [roles] }
+        return [roles, [PopupChoice(title: "Remove", symbol: "trash", destructive: true, run: remove)]]
     }
 }

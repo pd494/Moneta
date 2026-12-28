@@ -1,27 +1,10 @@
+import Moneta
 import SwiftUI
 
 extension View {
     func scopeQuestion() -> some View {
-        let (title, role): (String, ButtonRole?) = switch eventStore.asking?.action {
-        case .delete: ("Delete a repeating event", .destructive)
-        case .respond: ("Answer a repeating event", nil)
-        case .edit, nil: ("Change a repeating event", nil)
-        }
-        return alert(
-            title,
-            isPresented: Binding { eventStore.asking != nil } set: { if !$0 { eventStore.answer(nil) } }
-        ) {
-            let scopes = eventStore.asking?.scopes ?? []
-            if scopes.contains(.this) {
-                Button("This event", role: role) { eventStore.answer(.this) }
-            }
-            if scopes.contains(.following) {
-                Button("This and following events", role: role) { eventStore.answer(.following) }
-            }
-            if scopes.contains(.all) {
-                Button("All events", role: role) { eventStore.answer(.all) }
-            }
-            Button("Cancel", role: .cancel) { eventStore.answer(nil) }
+        onChange(of: eventStore.asking != nil) { _, asking in
+            if asking, let question = eventStore.asking { popups.ask(question.popup) }
         }
         .alert("Email the guests?", isPresented: Binding { eventStore.mailing != nil } set: { if !$0 { eventStore.mailing = nil } }, presenting: eventStore.mailing) { write in
             Button("Save and email") { eventStore.saveAndMail(write) }
@@ -29,5 +12,20 @@ extension View {
         } message: { _ in
             Text("Outlook always emails guests about this change. Nothing is saved yet.")
         }
+    }
+}
+
+@MainActor private extension EventStore.Question {
+    var popup: PopupQuestion {
+        let (title, destructive) = switch action {
+        case .delete: ("Delete a repeating event", true)
+        case .respond: ("Answer a repeating event", false)
+        case .edit: ("Change a repeating event", false)
+        }
+        let names: [(Scope, String)] = [(.this, "This event"), (.following, "This and following events"), (.all, "All events")]
+        let choices = names.filter { scopes.contains($0.0) }.map { scope, name in
+            PopupChoice(title: name, destructive: destructive) { eventStore.answer(scope) }
+        }
+        return PopupQuestion(title: title, choices: choices) { eventStore.answer(nil) }
     }
 }
