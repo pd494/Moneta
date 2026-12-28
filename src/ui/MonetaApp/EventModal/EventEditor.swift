@@ -51,11 +51,11 @@ struct EventEditor: View {
 
     init(opened: EventStore.Opened) {
         self.opened = opened
-        let rules = eventStore.rules(of: opened.copied ?? opened.event)
+        let rules = eventStore.rules(of: opened.event)
         self.rules = rules
-        let form = Self.form(for: opened, rules: opened.new ? [] : rules)
+        let form = Self.form(for: opened, rules: rules)
         _initial = State(initialValue: form)
-        _form = State(initialValue: opened.copied.map { form.copying($0, rules: rules, start: opened.times.start) } ?? form)
+        _form = State(initialValue: opened.copied.map { form.copying($0, start: opened.times.start) } ?? form)
         _guestTimes = State(initialValue: GuestTimes(opened))
         _editing = State(initialValue: opened.new)
     }
@@ -147,7 +147,7 @@ struct EventEditor: View {
         .onOpenURL { if WidgetLink($0) != nil { leave() } }
         .onChange(of: form.title) { _, title in eventStore.sketch?.title = title }
         .onChange(of: firstDay) { old, new in form.follow(from: old, to: new, initial: initial) }
-        .onChange(of: times.wrappedValue.allDay) { _, allDay in if opened.new { form.busy = !allDay } }
+        .onChange(of: times.wrappedValue.allDay) { _, allDay in if opened.new { form.follow(allDay: allDay) } }
         .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }
     }
 
@@ -254,6 +254,7 @@ struct EventEditor: View {
         .background { Color.clear.contentShape(.rect).onTapGesture { dropKeyboard() } }
         .contentShape(.rect)
         .gesture(dismissDrag)
+        .accessibilityElement(children: .contain)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { header in
             withAnimation(headerHeight > 0 ? .snappy(duration: 0.22) : nil) { headerHeight = header }
         }

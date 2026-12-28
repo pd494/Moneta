@@ -264,31 +264,27 @@ struct GuestSearch: View {
         Dictionary(attendees.map { ($0.email.lowercased(), $0.responseStatus ?? .needsAction) }) { first, _ in first }
     }
 
-    private var people: [EventForm.Guest] {
+    private static var people: [EventForm.Guest] {
         var seen = Set<String>()
-        return (Self.known() + contactBook.people).filter { seen.insert($0.email).inserted }
+        return (known() + contactBook.people).filter { seen.insert($0.email).inserted }
     }
 
     private var typed: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
 
     private var invite: String? {
-        EventForm.Guest.isEmail(typed) && !people.contains { $0.email == typed } && !guests.contains { $0.email == typed } ? typed : nil
+        EventForm.Guest.isEmail(typed) && !Self.people.contains { $0.email == typed } && !guests.contains { $0.email == typed } ? typed : nil
     }
 
     private var matches: [EventForm.Guest] { Self.matches(typed, without: Set(guests.map(\.email)), limit: Self.limit) }
 
     static func matches(_ typed: String, without taken: Set<String>, limit: Int) -> [EventForm.Guest] {
         guard !typed.isEmpty else { return [] }
-        var seen = taken
-        let found = (known() + contactBook.people).filter {
-            ($0.name.lowercased().contains(typed) || $0.email.contains(typed)) && seen.insert($0.email).inserted
-        }
-        return Array(found.prefix(limit))
+        return Array(people.filter { !taken.contains($0.email) && ($0.name.lowercased().contains(typed) || $0.email.contains(typed)) }.prefix(limit))
     }
 
     private func submit() {
         if EventForm.Guest.isEmail(typed), !guests.contains(where: { $0.email == typed }) {
-            add(people.first { $0.email == typed } ?? EventForm.Guest(email: typed, name: typed))
+            add(Self.people.first { $0.email == typed } ?? EventForm.Guest(email: typed, name: typed))
         }
         Task { focus.wrappedValue = .guests }
     }

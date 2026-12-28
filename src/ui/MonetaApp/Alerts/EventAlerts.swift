@@ -49,7 +49,7 @@ import UserNotifications
             asks = false
             denied = allowed == false
             guard allowed == true, !fixture || !alerts.isEmpty else { return }
-            await Self.schedule(alerts)
+            await Self.schedule(alerts, in: loaded, calendars)
             demonstrated = fixture && !Task.isCancelled
         }
     }
@@ -89,12 +89,18 @@ import UserNotifications
         }
     }
 
-    @concurrent private static func schedule(_ alerts: [EventAlert]) async {
+    @concurrent private static func schedule(_ alerts: [EventAlert], in loaded: LoadedCalendars, _ calendars: [CalendarListEntry]) async {
         let center = UNUserNotificationCenter.current()
         let pending = await center.pendingNotificationRequests()
         guard !Task.isCancelled else { return }
         let planned = Set(alerts.map(\.id))
-        let stale = pending.filter { !planned.contains($0.identifier) && $0.content.alert?.snoozed != true }
+        let stale = pending.filter { request in
+            guard !planned.contains(request.identifier) else { return false }
+            guard let alert = request.content.alert, alert.snoozed else { return true }
+            guard calendars.contains(where: { $0.id == alert.calendar && $0.account == alert.account }),
+                let event = loaded.event(alert, zone: .current) else { return true }
+            return event.declined || event.start.instant(in: .current) != alert.start
+        }
         center.removePendingNotificationRequests(withIdentifiers: stale.map(\.identifier))
         let kept = pending.compactMap(\.content.alert)
         for alert in alerts where !kept.contains(alert) && !Task.isCancelled {

@@ -77,8 +77,9 @@ struct ChoicesPage: View {
 
     private func pick(_ zone: TimeZone) {
         ZonePicker.remember(zone)
-        times.keepWallTime(from: (form.zone, form.endZone), to: zone)
-        (form.zone, form.endZone) = (zone, zone)
+        let end = form.endZone == form.zone ? zone : form.endZone
+        times.keepWallTime(from: (form.zone, form.endZone), to: (zone, end))
+        (form.zone, form.endZone) = (zone, end)
         picked()
     }
 
