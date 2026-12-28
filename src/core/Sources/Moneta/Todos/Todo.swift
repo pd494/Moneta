@@ -230,10 +230,21 @@ package struct IssueSource: Codable {
     }
 }
 
+public struct CategoryLook: Codable, Equatable, Sendable {
+    public var tone: String
+    public var emoji: String?
+
+    public init(tone: String, emoji: String? = nil) {
+        self.tone = tone
+        self.emoji = emoji
+    }
+}
+
 public struct TodoList: Codable, Sendable {
     public package(set) var id: String
     public package(set) var name: String
     package var orderKey: String
+    public package(set) var look: CategoryLook?
 
     static func take(from text: inout String, in lists: [TodoList]) -> TodoList? {
         let longestFirst = lists.sorted { $0.name.count > $1.name.count }

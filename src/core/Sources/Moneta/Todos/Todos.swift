@@ -4,6 +4,11 @@ import os
 private let log = Logger(subsystem: "app.moneta", category: "todos")
 private let gap = 1 << 32
 
+private struct SavedSetting: Decodable {
+    let id: String
+    let value: String
+}
+
 public struct Todos: Sendable {
     let backend: Backend
     let issues: Issues
@@ -36,9 +41,9 @@ public struct Todos: Sendable {
         throw HTTPError(404, "no list named \(nameOrID)")
     }
 
-    @discardableResult public func addList(name: String, id: String = Todo.newID()) async throws -> TodoList {
+    @discardableResult public func addList(name: String, id: String = Todo.newID(), look: CategoryLook? = nil) async throws -> TodoList {
         try check(listName: name)
-        var list = TodoList(id: id, name: name, orderKey: "")
+        var list = TodoList(id: id, name: name, orderKey: "", look: look)
         let siblings = try await lists().dropFirst().map { ($0.id, $0.orderKey) }
         var keys = try appendedKeys([list.id], to: siblings)
         list.orderKey = keys.removeValue(forKey: list.id)!
@@ -52,6 +57,22 @@ public struct Todos: Sendable {
         list.name = name
         try await write([set("list", list.id, ["name": .string(name), "orderKey": .string(list.orderKey.isEmpty ? "0" : list.orderKey)])])
         return list
+    }
+
+    public func styleList(_ id: String, as look: CategoryLook) async throws {
+        let list = try await list(id)
+        var fields = ["look": try JSON(look)]
+        if list.orderKey.isEmpty { fields.merge(["name": .string(list.name), "orderKey": .string("0")]) { $1 } }
+        try await write([set("list", list.id, fields)])
+    }
+
+    public func settings() async throws -> [String: String] {
+        let settings = try await records("setting", as: SavedSetting.self)
+        return Dictionary(settings.map { ($0.id, $0.value) }) { $1 }
+    }
+
+    public func saveSetting(_ id: String, _ value: String) async throws {
+        try await write([set("setting", id, ["value": .string(value)])])
     }
 
     public func reorderList(_ id: String, after previous: String?) async throws {
