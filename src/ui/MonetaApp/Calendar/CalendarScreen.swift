@@ -82,7 +82,7 @@ struct CalendarScreen: View {
                 guard old != nil, eventStore.opened?.new == true, let start, !Calendar.current.isDate(start, inSameDayAs: selected) else { return }
                 show(start)
             }
-            .onChange(of: mode) { old, _ in if !old.pages, let day = browsed { selected = day } }
+            .onChange(of: mode) { old, _ in if !old.pages, panes.shows(.calendar), let day = browsed { selected = day } }
             .onChange(of: eventStore.weekStart) { if !mode.pages, let day = browsed { selected = day } }
             .onChange(of: preferences.saved) { if !mode.pages, let day = browsed { selected = day } }
             .onChange(of: todoStore.finishedCount) { if !preferences.saved.finishedTodos { eventStore.preferencesChanged() } }

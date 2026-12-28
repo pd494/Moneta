@@ -8,21 +8,21 @@ struct PaneSwipe: ViewModifier {
     @Binding var mode: CalendarMode
     let begins: (CGPoint) -> Bool
     @State private var previousMode: CalendarMode?
-    @State private var swiping = false
+    @State private var swipes = 0
     @State private var width: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
-            .gesture(Pan(axis: .horizontal, begins: { !panes.isSplit && panes.tab == from && todoStore.carried == nil && begins($0) }) { swipe($0, moved: $1, speed: $2) })
+            .gesture(Pan(axis: .horizontal, begins: { !panes.isSplit && panes.page == from.rawValue && todoStore.carried == nil && begins($0) }, changed: swipe))
     }
 
     private func swipe(_ state: UIGestureRecognizer.State, moved: CGFloat, speed: CGFloat) {
         switch state {
         case .began:
             panes.begin()
-            swiping = true
+            swipes += 1
             previousMode = previousMode ?? mode
             mode = .month
         case .changed:
@@ -35,10 +35,10 @@ struct PaneSwipe: ViewModifier {
     }
 
     private func land(on tab: Panes.Tab) {
-        swiping = false
+        let landed = swipes
         if tab == .calendar { previousMode = nil }
         withAnimation(reduceMotion ? .fade : .settle) { panes.page = tab.rawValue } completion: {
-            guard !swiping, let previousMode else { return }
+            guard landed == swipes, let previousMode else { return }
             mode = previousMode
             self.previousMode = nil
         }

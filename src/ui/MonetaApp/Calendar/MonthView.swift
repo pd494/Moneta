@@ -159,10 +159,8 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     required init?(coder: NSCoder) { nil }
 
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-        guard recognizer === panGestureRecognizer, PanDelegate.isSideways(panGestureRecognizer.velocity(in: nil)) else {
-            return super.gestureRecognizerShouldBegin(recognizer)
-        }
-        return false
+        let sideways = recognizer === panGestureRecognizer && PanDelegate.isSideways(panGestureRecognizer.velocity(in: nil))
+        return !sideways && super.gestureRecognizerShouldBegin(recognizer)
     }
 
     private var shortest: CGFloat { full.width * Self.compactRow }
