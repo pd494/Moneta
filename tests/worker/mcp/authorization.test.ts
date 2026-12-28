@@ -5,7 +5,7 @@ import { newPkce } from "../support/crypto";
 import { ORIGIN } from "../support/endpoints";
 import { authed, locationOf, postPatches, send, todo } from "../support/http";
 
-const TOOLS = ["list_calendars", "list_events", "find_free_time", "create_event", "update_event", "delete_event", "list_todos", "add_todo", "update_todo", "complete_todo", "delete_todo", "schedule_todo", "list_categories", "create_category", "update_category", "delete_category", "reorder_todo", "duplicate_todo", "unschedule_todo"];
+const TOOLS = ["list_calendars", "list_events", "find_free_time", "create_event", "update_event", "delete_event", "list_todos", "add_todo", "update_todo", "complete_todo", "delete_todo", "schedule_todo", "list_categories", "create_category", "update_category", "delete_category", "reorder_todo", "duplicate_todo", "unschedule_todo", "restore_event", "duplicate_event", "answer_invitation"];
 
 async function consentFor(clientName = "test agent"): Promise<Consent> {
   const clientId = await registerClient(AGENT_REDIRECT, clientName);

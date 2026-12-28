@@ -146,7 +146,7 @@ describe("writing events", () => {
   it("refuses a repeat change to one occurrence", async () => {
     const { agent, calls } = await agentWithSeries();
     const reply = await agent.call("update_event", { id: OCCURRENCE.id, recurrence: ["RRULE:FREQ=DAILY"] });
-    expect(reply).toEqual({ isError: true, text: "a repeat change needs scope all" });
+    expect(reply).toEqual({ isError: true, text: "a repeat change needs scope all or following" });
     expect(calls.filter((call) => call.key.startsWith("PATCH"))).toEqual([]);
   });
 
