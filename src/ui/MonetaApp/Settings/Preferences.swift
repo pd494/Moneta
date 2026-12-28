@@ -49,6 +49,8 @@ import SwiftUI
         return TimeInterval((minutes - early) * 60)
     }
 
+    func clear() { saved = Saved() }
+
     func useZone() { TimeZone.use(saved.zone) }
 
     private static var stored: Saved {

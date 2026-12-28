@@ -24,16 +24,7 @@ struct ContentView: View {
             guard EventStore.fixture == nil else { return }
             for await value in await moneta.backend.signedInChanges() {
                 signedIn = value
-                guard !value else { continue }
-                eventStore.clear()
-                eventAlerts.clear()
-                calendarStore.clear()
-                todoStore.clear()
-                contactBook.clear()
-                accountStore.clear()
-                widgetFeed.clear()
-                popups.dismiss()
-                UserDefaults.standard.removeObject(forKey: SearchScreen.recentKey)
+                if !value { forgetEverything() }
             }
         }
         .hotReload()
