@@ -75,6 +75,9 @@ private let cases = [
     SeriesCase(name: "own title, moved and deleted, repeat off for all", changes: [
         pastTheNext, renamed, dropped, .edit("2031-01-06 09:00", .all) { $0.recurrence = [] },
     ]),
+    SeriesCase(name: "first with its own title, repeat off for all", changes: [
+        .edit("2031-01-06 09:00", .this) { $0.title = "Moneta repeat own" }, .edit("2031-01-13 09:00", .all) { $0.recurrence = [] },
+    ]),
     SeriesCase(name: "own title, moved and deleted, ends after two", changes: [
         pastTheNext, renamed, dropped, .edit("2031-01-06 09:00", .all) { $0.ends = .after(2) },
     ]),
@@ -84,6 +87,20 @@ private let cases = [
     SeriesCase(name: "own title, moved and deleted, retime all", changes: [pastTheNext, renamed, dropped, .move("2031-01-06 09:00", .all, to: "2031-01-06 10:00")]),
     SeriesCase(name: "own title, moved and deleted, another zone for all", changes: [
         pastTheNext, renamed, dropped, .edit("2031-01-06 09:00", .all) { $0.startZone = TimeZone(identifier: "Europe/London"); $0.endZone = $0.startZone },
+    ]),
+    SeriesCase(name: "one longer, one moved, lengthen all", changes: [
+        pastTheNext, .edit("2031-01-20 09:00", .this) { $0.end = local("2031-01-20 11:00") }, .edit("2031-01-06 09:00", .all) { $0.end = local("2031-01-06 10:30") },
+    ]),
+    SeriesCase(name: "every day, one moved and one renamed, move all a day", rule: "RRULE:FREQ=DAILY;COUNT=5", changes: [
+        .move("2031-01-08 09:00", .this, to: "2031-01-09 11:00"), .edit("2031-01-09 09:00", .this) { $0.title = "Moneta repeat own" },
+        .move("2031-01-06 09:00", .all, to: "2031-01-07 09:00"),
+    ]),
+    SeriesCase(name: "every day, one moved earlier and one longer, move all a day", rule: "RRULE:FREQ=DAILY;COUNT=5", changes: [
+        .move("2031-01-08 09:00", .this, to: "2031-01-06 12:00"), .edit("2031-01-09 09:00", .this) { $0.end = local("2031-01-09 11:00") },
+        .move("2031-01-06 09:00", .all, to: "2031-01-07 09:00"),
+    ]),
+    SeriesCase(name: "every day all-day, one moved, move all a day", start: "2031-01-06", end: "2031-01-07", rule: "RRULE:FREQ=DAILY;COUNT=5", allDay: true, changes: [
+        .move("2031-01-08", .this, to: "2031-01-10"), .move("2031-01-06", .all, to: "2031-01-07"),
     ]),
     SeriesCase(name: "last one past the end, split before it", rule: "RRULE:FREQ=WEEKLY;UNTIL=20310204T075959Z;BYDAY=MO", changes: [
         .move("2031-02-03 09:00", .this, to: "2031-02-12 09:00"), .edit("2031-01-20 09:00", .following) { $0.title = "Moneta repeat new" },
@@ -219,7 +236,8 @@ struct SeriesChangesTests {
                 for id in await phone.ids() { await made.add(id) }
                 try await google.moneta.events.send(write)
                 let expected = try await phone.onGoogle()
-                #expect(await phone.lines(planned) == expected, "at once after change \(index + 1)")
+                let atOnce = await phone.lines(planned)
+                #expect(atOnce == expected, "at once after change \(index + 1), Google \(expected), app \(atOnce)")
                 try await phone.sync()
                 #expect(await phone.lines(phone.loaded) == expected, "synced after change \(index + 1)")
             }
@@ -230,8 +248,8 @@ struct SeriesChangesTests {
         try await google.scoped { made in
             let phone = try await phone(for: SeriesCase(name: "elsewhere", changes: []), made)
             let id = try #require(await phone.ids().first)
-            _ = try await google.moneta.events.edit(id + "_20310113T170000Z", in: testCalendar, edit { $0.start = local("2031-01-15 09:00") })
-            _ = try await google.moneta.events.edit(id, in: testCalendar, scope: .all, edit { $0.location = "Room 9" })
+            _ = try await google.editEvent(id + "_20310113T170000Z", in: testCalendar, edit { $0.start = local("2031-01-15 09:00") })
+            _ = try await google.editEvent(id, in: testCalendar, scope: .all, edit { $0.location = "Room 9" })
             let (write, _) = try await phone.write(.edit("2031-01-06 09:00", .all) { $0.title = "Moneta repeat new" })
             try await google.moneta.events.send(write)
             try await phone.sync()
@@ -265,7 +283,7 @@ struct SeriesChangesTests {
         edit.startZone = la
         edit.allDay = item.allDay ? true : nil
         edit.recurrence = [item.rule]
-        let series = try await google.moneta.events.create(in: testCalendar, edit)
+        let series = try await google.createEvent(in: testCalendar, edit)
         await made.add(series.id)
         let phone = Phone(google.moneta.events, series: series.id)
         try await phone.sync()
