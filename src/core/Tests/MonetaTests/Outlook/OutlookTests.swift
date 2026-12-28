@@ -20,7 +20,7 @@ private final class FakeGraph: Sendable {
         return Outlook(backend: Backend(url: URL(string: "https://fake.example.com")!, sessionFile: "/tmp/no-session"), graph: graph)
     }
 
-    var events: Events { Events(google: service, calendars: Calendars(google: service)) }
+    var events: Events { Events(service: service, calendars: Calendars(service: service)) }
 
     var writes: [String] { calls.withLock { $0.map(\.call).filter { !$0.hasPrefix("GET") } } }
 
@@ -95,7 +95,7 @@ private func calls(_ graph: FakeGraph) -> [(call: String, query: [String: String
             {"id":"c","name":"Holidays","color":"lightTeal","hexColor":"","canEdit":false}]}
             """## : nil
     }
-    let entries = try await Calendars(google: graph.service).list()
+    let entries = try await Calendars(service: graph.service).list()
     #expect(entries.map(\.accessRole) == [.owner, .writer, .reader])
     #expect(entries.map(\.primary) == [true, nil, nil])
     #expect(entries.map(\.backgroundColor) == [nil, "#aa0000", "#4ecdc4"])
@@ -104,7 +104,7 @@ private func calls(_ graph: FakeGraph) -> [(call: String, query: [String: String
 
 @Test func aCalendarIsRenamedAndWhatOutlookCannotStoreIsRefused() async throws {
     let graph = FakeGraph { _, _ in #"{"id":"a","name":"New","canEdit":true,"canShare":true}"# }
-    let calendars = Calendars(google: graph.service)
+    let calendars = Calendars(service: graph.service)
     #expect(try await calendars.edit("a", name: "New", colorID: "9").name == "New")
     #expect(graph.body(of: "PATCH me/calendars/a") == ["color": .string("lightRed")])
     await #expect(throws: HTTPError.self) { try await calendars.edit("a", hidden: true) }
@@ -217,7 +217,7 @@ func answeringUsesTheOutlookActionAndKeepsItsOwnNotice(response: Event.Response,
         default: nil
         }
     }
-    let reply = try await FindTime(google: graph.service).freeBusy(of: ["work", "sam@example.com", "gone"], from: at("2027-03-15", newYork), to: at("2027-03-16", newYork))
+    let reply = try await FindTime(service: graph.service).freeBusy(of: ["work", "sam@example.com", "gone"], from: at("2027-03-15", newYork), to: at("2027-03-16", newYork))
     #expect(reply.calendars["work"]?.busy.map(\.start) == [at("2027-03-15 09:00", newYork)])
     #expect(reply.calendars["sam@example.com"]?.busy.map(\.start) == [at("2027-03-15 13:00", newYork)])
     #expect(reply.calendars["gone"]?.errors?.first?.reason == "notFound")
@@ -233,7 +233,7 @@ func answeringUsesTheOutlookActionAndKeepsItsOwnNotice(response: Event.Response,
         default: nil
         }
     }
-    let calendars = Calendars(google: graph.service)
+    let calendars = Calendars(service: graph.service)
     let sam = AclRule.Scope(type: .user, value: "sam@example.com")
     #expect(try await calendars.sharing("work").map(\.role) == [.freeBusyReader, .reader])
     #expect(try await calendars.share("work", with: sam, as: .reader).id == "user:sam@example.com")

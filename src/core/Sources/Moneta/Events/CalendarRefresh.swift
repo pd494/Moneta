@@ -15,7 +15,7 @@ import os
     }
 
     public func watch(_ events: Events, refresh: @escaping () async throws -> Void) async throws {
-        let updates = LiveUpdates(backend: events.google.backend, calendars: events.calendars)
+        let updates = LiveUpdates(backend: events.service.backend, calendars: events.calendars)
         try await watch(subscribe: updates.watch, refresh: refresh)
     }
 

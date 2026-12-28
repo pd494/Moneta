@@ -314,7 +314,7 @@ struct RepeatingEvents {
 
     func split(_ instance: Event, of seriesID: String, in calendar: String, _ edit: EventEdit? = nil) async throws -> SeriesSplit {
         guard let slot = instance.originalStartTime else { throw HTTPError(410, "missing original occurrence") }
-        let rawMaster = try await events.google.request("GET", "calendars/\(segment(calendar))/events/\(segment(seriesID))", as: [String: JSON].self)
+        let rawMaster = try await events.service.request("GET", "calendars/\(segment(calendar))/events/\(segment(seriesID))", as: [String: JSON].self)
         guard rawMaster["status"]?.string != "cancelled" else { throw HTTPError(410, "the series was deleted") }
         var series = try Event(rawMaster)
         series.calendar = calendar
@@ -326,7 +326,7 @@ struct RepeatingEvents {
 
     func exceptions(of series: Event, in calendar: String) async throws -> [(event: Event, raw: [String: JSON])] {
         guard let uid = series.iCalUID else { throw HTTPError(400, "missing series UID") }
-        let items = try await events.google.list(
+        let items = try await events.service.list(
             "calendars/\(segment(calendar))/events",
             query: ["iCalUID": uid, "showDeleted": "true", "maxResults": "2500"],
             as: [String: JSON].self)
@@ -350,7 +350,7 @@ struct RepeatingEvents {
                 "timeMin": cursor.addingTimeInterval(-1).formatted(.iso8601),
                 "timeMax": next.formatted(.iso8601),
             ]
-            for raw in try await events.google.list("calendars/\(segment(calendar))/events/\(segment(id))/instances", query: query, as: [String: JSON].self) {
+            for raw in try await events.service.list("calendars/\(segment(calendar))/events/\(segment(id))/instances", query: query, as: [String: JSON].self) {
                 let item = try Event(raw)
                 if seen.insert(item.id).inserted { result.append(item) }
             }

@@ -76,12 +76,12 @@ extension Date {
 }
 
 package struct FindTime: Sendable {
-    let google: any CalendarService
+    let service: any CalendarService
 
     package func freeBusy(of calendars: [String], from start: Date, to end: Date) async throws -> FreeBusy {
         let items = calendars.map { JSON.object(["id": .string($0)]) }
         let body: JSON = ["timeMin": .string(start.formatted(.iso8601)), "timeMax": .string(end.formatted(.iso8601)), "items": .array(items)]
-        return try await google.request("POST", "freeBusy", body: body, as: FreeBusy.self)
+        return try await service.request("POST", "freeBusy", body: body, as: FreeBusy.self)
     }
 
     package func slots(
