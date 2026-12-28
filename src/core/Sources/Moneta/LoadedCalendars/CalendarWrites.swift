@@ -8,14 +8,17 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
     private struct Entry {
         let write: EventWrite
         var unconfirmed: Set<LoadedCalendars.Source>
+        var unseen: Set<LoadedCalendars.Source> = []
         var call: Task<Void, Never>?
         var sent = false
         var held = false
         var failures = 0
+        var failingSince: Date?
         var resting = false
     }
 
     private static let failureLimit = 5
+    private static let longestOutage: TimeInterval = 3600
 
     private var entries: [Int: Entry] = [:]
     private var last = 0
@@ -89,7 +92,9 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
         var confirmed = false
         for id in sent {
             guard var entry = entries[id] else { continue }
-            entry.unconfirmed = entry.unconfirmed.filter { !arrival.settles($0) }
+            for source in entry.unconfirmed where arrival.settles(source) {
+                if arrival.mentions(entry.write.change) || !entry.unseen.insert(source).inserted { entry.unconfirmed.remove(source) }
+            }
             entries[id] = entry
             if entry.unconfirmed.isEmpty {
                 remove(id)
@@ -97,6 +102,11 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
             }
         }
         return confirmed
+    }
+
+    public func finishSending(within limit: Duration) async {
+        let deadline = ContinuousClock.now + limit
+        while entries.contains(where: { $0.value.call != nil }), .now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
     }
 
     public func cancelAll() {
@@ -134,8 +144,15 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
     }
 
     private func keepsTrying(_ id: Int, after error: any Error) -> Bool {
-        if isOffline(error) { return true }
-        guard let error = error as? HTTPError, error.status >= 500, var entry = entries[id] else { return false }
+        if isUnreachable(error) { return true }
+        guard var entry = entries[id] else { return false }
+        if isOffline(error) {
+            let since = entry.failingSince ?? .now
+            entry.failingSince = since
+            entries[id] = entry
+            return Date.now.timeIntervalSince(since) < Self.longestOutage
+        }
+        guard let error = error as? HTTPError, error.status >= 500 else { return false }
         entry.failures += 1
         entry.resting = true
         entries[id] = entry
@@ -195,6 +212,12 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
 }
 
 extension Events.Arrival {
+    fileprivate func mentions(_ change: LoadedCalendars.Change) -> Bool {
+        guard case .changes(let events, let deleted, _, _) = self else { return true }
+        let ids = deleted.union(events.map(\.id))
+        return (change.removed + change.added).contains { ids.contains($0.id) || ids.contains($0.recurringEventId ?? "") }
+    }
+
     fileprivate func settles(_ source: LoadedCalendars.Source) -> Bool {
         switch self {
         case .calendars(let listed, let account):

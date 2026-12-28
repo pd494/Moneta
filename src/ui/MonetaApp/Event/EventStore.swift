@@ -417,7 +417,7 @@ import os
             if synced.calendars.isEmpty { await readCache() }
             guard !Task.isCancelled else { return }
             do {
-                try await updates.watch(moneta.events) { self.refresh() }
+                try await updates.watch(moneta.events, todos: { Task { await todoStore.load() } }) { self.refresh() }
             } catch where Task.isCancelled {
             } catch {
                 Self.log.error("Calendar updates stopped: \(error.localizedDescription)")
@@ -477,6 +477,8 @@ import os
         NSTimeZone.resetSystemTimeZone()
         draw()
     }
+
+    func finishSending() async { await writes.finishSending(within: .seconds(5)) }
 
     func clear() {
         session += 1
