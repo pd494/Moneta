@@ -135,22 +135,12 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         #expect(try text(sent["attendeesOmitted"]) == "true")
     }
 
-<<<<<<< HEAD
     @Test func anEditThatAlreadyMovedItsEventFinishesOnTheNewCalendar() async throws {
-=======
-    @Test(arguments: [
-        (Scope.this, ["two declined"]),
-        (.following, ["series declined", "one accepted"]),
-        (.all, ["series declined"]),
-    ])
-    func anAnswerToARepeatingInviteChangesOneFollowingOrAllEvents(scope: Scope, saved: [String]) async throws {
->>>>>>> feat/grdb-sync
         URLProtocol.registerClass(FakeServers.self)
         defer {
             URLProtocol.unregisterClass(FakeServers.self)
             try? FileManager.default.removeItem(atPath: file)
         }
-<<<<<<< HEAD
         FakeServers.sent = []
         FakeServers.reply = { request in
             guard request.url!.path() == "/calendar/v3/calendars/home/events/one" else { return FakeServers.backendReply(request) }
@@ -251,7 +241,19 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         #expect(try await splitCalls(cloneExists: true, seriesEnded: false) == ["POST events", "PATCH tail", "PATCH s"])
         try await moneta.backend.store("mt_user")
         #expect(try await splitCalls(cloneExists: true, seriesEnded: true) == [])
-=======
+    }
+
+    @Test(arguments: [
+        (Scope.this, ["two declined"]),
+        (.following, ["series declined", "one accepted"]),
+        (.all, ["series declined"]),
+    ])
+    func anAnswerToARepeatingInviteChangesOneFollowingOrAllEvents(scope: Scope, saved: [String]) async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
         func invite(_ id: String, _ day: String, _ fields: String) -> String {
             #"{"id":"\#(id)","iCalUID":"uid","start":{"date":"\#(day)"},"end":{"date":"\#(day)"},"attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"jo@example.com"}],\#(fields)}"#
         }
@@ -298,7 +300,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         }
         #expect(try await moneta.events.list(in: ["work"], showDeclined: false).map(\.id) == ["kept"])
         #expect(try await moneta.events.list(in: ["work"]).map(\.id) == ["declined", "kept"])
->>>>>>> feat/grdb-sync
     }
 
     @Test func successiveWatchRegistrationsKeepAllAccessibleCalendars() async throws {
