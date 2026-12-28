@@ -12,10 +12,10 @@ extension EventStore.Sketch {
         start = moved
     }
 
-    mutating func keepWallTime(from zones: (start: TimeZone, end: TimeZone), to zone: TimeZone) {
+    mutating func keepWallTime(from zones: (start: TimeZone, end: TimeZone), to new: (start: TimeZone, end: TimeZone)) {
         let length = end.timeIntervalSince(start)
-        start = start.keepingWallTime(from: zones.start, to: zone)
-        end = end.keepingWallTime(from: zones.end, to: zone)
+        start = start.keepingWallTime(from: zones.start, to: new.start)
+        end = end.keepingWallTime(from: zones.end, to: new.end)
         if end <= start { end = start + length }
     }
 

@@ -19,8 +19,8 @@ func scopeArgumentNamesTheGoogleRule(argument: String, ruleID: String) {
     for bad in ["", "popup", "popup:x", "sms:10", "popup:10:5"] { #expect(Reminder(argument: bad) == nil) }
 }
 
-private func calendar(_ fields: String) throws -> CalendarListEntry {
-    try decode(CalendarListEntry.self, ##"{"id":"c","summary":"Team","backgroundColor":"#123456",\##(fields)}"##)
+private func calendar(_ fields: String, id: String = "c") throws -> CalendarListEntry {
+    try decode(CalendarListEntry.self, ##"{"id":"\##(id)","summary":"Team","backgroundColor":"#123456",\##(fields)}"##)
 }
 
 @Test func anOwnerRenamesForEveryoneAndOthersOnlyForThemselves() throws {
@@ -41,7 +41,8 @@ private func calendar(_ fields: String) throws -> CalendarListEntry {
 
 @Test func onlyTheDataOwnerDeletesACalendar() throws {
     #expect(try calendar(#""accessRole":"owner","primary":true"#).removal(for: "me@example.com") == nil)
-    #expect(try calendar(#""accessRole":"owner""#).removal(for: "me@example.com") == .delete)
+    #expect(try calendar(#""accessRole":"owner""#).removal(for: "me@example.com") == .unsubscribe)
+    #expect(try calendar(#""accessRole":"owner""#, id: "team@group.calendar.google.com").removal(for: "me@example.com") == .delete)
     #expect(try calendar(#""accessRole":"owner","dataOwner":"Me@example.com""#).removal(for: "me@example.com") == .delete)
     #expect(try calendar(#""accessRole":"owner","dataOwner":"sam@example.com""#).removal(for: "me@example.com") == .unsubscribe)
     #expect(try calendar(#""accessRole":"writer""#).removal(for: "me@example.com") == .unsubscribe)

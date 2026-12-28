@@ -343,16 +343,16 @@ import os
         question.done(notify.flatMap { save(question.event, question.action, scope: question.scope, notify: $0) })
     }
 
-    private func save(_ event: Event, _ action: Action, scope: Scope, notify: Notify = .none) -> Int? {
+    private func save(_ event: Event, _ action: Action, scope: Scope, notify: Notify? = nil) -> Int? {
         guard let calendar = event.calendar else { return nil }
         switch action {
         case .edit(var edit):
             if scope == .following { edit.id = Self.newID }
-            if notify != .none { edit.notify = notify }
+            if let notify { edit.notify = notify }
             return commit(.edit(event.id, calendar: calendar, scope: scope, edit)) { try $0.editing(event, scope: scope, edit, zone: $1) }
         case .delete:
             writes.releaseHeld()
-            return commit(.delete(event.id, calendar: calendar, scope: scope, notify: notify), heldFor: Self.undoTime) { try $0.deleting(event, scope: scope, zone: $1) }
+            return commit(.delete(event.id, calendar: calendar, scope: scope, notify: notify ?? .none), heldFor: Self.undoTime) { try $0.deleting(event, scope: scope, zone: $1) }
         case .respond(let response, let comment):
             return commit(.respond(event.id, calendar: calendar, scope: scope, response, comment: comment)) { loaded, _ in
                 try loaded.answering(event, scope: scope, response, comment: comment)
@@ -366,16 +366,11 @@ import os
         if writes.withdraw(id) { redrawLoaded() }
     }
 
-    func sendHeldWrites() async {
-        deleted = nil
-        await writes.flush()
-    }
-
     func finishInBackground() {
         endBackground()
         background = UIApplication.shared.beginBackgroundTask { self.endBackground() }
         Task {
-            await sendHeldWrites()
+            await finishSending(within: .seconds(20))
             endBackground()
         }
     }
@@ -496,9 +491,12 @@ import os
         draw()
     }
 
-    func finishSending() async {
+    var hasUnsent: Bool { writes.hasUnsent }
+
+    func finishSending(within limit: Duration = .seconds(5)) async {
         deleted = nil
-        await writes.finishSending(within: .seconds(5))
+        writes.releaseHeld()
+        await writes.finishSending(within: limit)
     }
 
     func clear() {

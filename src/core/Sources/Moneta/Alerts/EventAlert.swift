@@ -29,8 +29,7 @@ public struct EventAlert: Codable, Equatable, Sendable {
         let summary = event.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         title = summary.isEmpty ? "(No title)" : summary
         call = event.callLink
-        let name = event.location?.split(whereSeparator: { $0 == "," || $0.isNewline }).first?.trimmingCharacters(in: .whitespaces) ?? ""
-        place = name.isEmpty || name.contains("://") ? nil : name
+        place = event.placeName
         allDay = event.start.isDay
         body = wording(in: zone)
     }
@@ -71,7 +70,7 @@ public struct EventAlert: Codable, Equatable, Sendable {
 
     private static func leads(of event: Event, defaults: [Reminder]) -> [TimeInterval] {
         if event.declined { return [] }
-        let reminders = event.reminders?.useDefault == false ? event.reminders?.overrides ?? [] : defaults
+        let reminders = event.reminders?.useDefault == false ? event.reminders?.overrides ?? [] : event.start.isDay ? [] : defaults
         return Set(reminders.filter { $0.method == .popup }.map { TimeInterval($0.minutes * 60) }).sorted()
     }
 

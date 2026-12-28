@@ -84,7 +84,7 @@ public struct CalendarListEntry: Codable, Equatable, Sendable, Identifiable {
     public func removal(for me: String?) -> CalendarRemoval? {
         if primary == true { return nil }
         guard owned else { return .unsubscribe }
-        guard let dataOwner else { return .delete }
+        guard let dataOwner else { return id.hasSuffix("@group.calendar.google.com") ? .delete : .unsubscribe }
         return dataOwner.caseInsensitiveCompare(me ?? "") == .orderedSame ? .delete : .unsubscribe
     }
 

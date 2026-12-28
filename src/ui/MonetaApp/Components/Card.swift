@@ -120,9 +120,10 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 10)
+        .background { Color.clear.contentShape(.rect).onTapGesture(perform: dropKeyboard) }
         .contentShape(.rect)
-        .onTapGesture(perform: dropKeyboard)
         .gesture(pull)
+        .accessibilityElement(children: .contain)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
     }
 
