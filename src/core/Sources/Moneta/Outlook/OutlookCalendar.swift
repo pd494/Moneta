@@ -24,7 +24,7 @@ enum OutlookCalendar {
         let index = calendarColors.firstIndex { $0.0 == calendar["color"]?.string }
         let isDefault = calendar["isDefaultCalendar"] == .bool(true)
         let canEdit = calendar["canEdit"] != .bool(false)
-        let role: Role = canEdit ? (isDefault || calendar["canShare"] == .bool(true) ? .owner : .writer) : .reader
+        let role: Role = if !canEdit { .reader } else if isDefault || calendar["canShare"] == .bool(true) { .owner } else { .writer }
         var entry: [String: JSON] = [
             "summary": calendar["name"] ?? .string(""), "accessRole": .string(role.rawValue), "selected": .bool(true),
             "defaultReminders": .array([["method": .string("popup"), "minutes": .number(Double(defaultReminder))]]),

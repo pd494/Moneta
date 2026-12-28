@@ -136,7 +136,7 @@ struct OutlookEventBody {
         var address: [String: JSON] = [:]
         address["address"] = guest["email"]
         address["name"] = guest["displayName"]
-        let type = guest["resource"] == .bool(true) ? "resource" : guest["optional"] == .bool(true) ? "optional" : "required"
+        let type = if guest["resource"] == .bool(true) { "resource" } else if guest["optional"] == .bool(true) { "optional" } else { "required" }
         return ["emailAddress": .object(address), "type": .string(type)]
     }
 

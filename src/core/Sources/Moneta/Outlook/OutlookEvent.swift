@@ -60,7 +60,8 @@ struct OutlookEvent {
             event["iCalUID"] = raw["iCalUId"]
             event["htmlLink"] = raw["webLink"]
             let showAs = raw["showAs"]?.string
-            event["status"] = .string(isCancelled ? "cancelled" : showAs == "tentative" ? "tentative" : "confirmed")
+            let status = if isCancelled { "cancelled" } else if showAs == "tentative" { "tentative" } else { "confirmed" }
+            event["status"] = .string(status)
             event["summary"] = raw["subject"]?.filled.map(JSON.string)
             event["location"] = raw["location"]?["displayName"]?.filled.map(JSON.string)
             event["description"] = description.map(JSON.string)

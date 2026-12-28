@@ -15,9 +15,7 @@ struct Graph: Sendable {
 
     @discardableResult
     func call(_ method: String, _ path: String, query: [String: String] = [:], body: JSON? = nil, bodyFormat: BodyFormat = .text) async throws -> JSON {
-        guard let url = URL(string: path, relativeTo: Self.base)?.absoluteURL, sameOrigin(url, Self.base) else {
-            throw HTTPError(400, "cannot build an Outlook URL from \(path)")
-        }
+        let url = try Self.url(path)
         do {
             return try await transport(method, url, query, body, Self.prefer(bodyFormat))
         } catch let error as HTTPError where error.reason == "ErrorInvalidIdMalformed" {
@@ -41,8 +39,8 @@ struct Graph: Sendable {
         var attempt = 0
         while !waiting.isEmpty {
             let batch = waiting.prefix(Self.batchSize)
-            let requests = batch.map { index in
-                let url = withQuery(URL(string: paths[index], relativeTo: Self.base)!.absoluteURL, query)
+            let requests = try batch.map { index in
+                let url = withQuery(try Self.url(paths[index]), query)
                 return JSON.object([
                     "id": .string(String(index)), "method": .string("GET"), "headers": ["Prefer": .string(Self.prefer(.text))],
                     "url": .string("/" + url.absoluteString.dropFirst(Self.base.absoluteString.count)),
@@ -77,6 +75,13 @@ struct Graph: Sendable {
             attempt += 1
         }
         return replies
+    }
+
+    private static func url(_ path: String) throws -> URL {
+        guard let url = URL(string: path, relativeTo: base)?.absoluteURL, sameOrigin(url, base) else {
+            throw HTTPError(400, "cannot build an Outlook URL from \(path)")
+        }
+        return url
     }
 
     private static func prefer(_ bodyFormat: BodyFormat) -> String {
