@@ -6,14 +6,15 @@ struct SettingsList: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(accountStore.google) { account in
+            ForEach(accountStore.calendarAccounts) { account in
                 SettingRow(title: account.email, detail: detail(account), urgent: account.status == .needsReauth) {
                     show(.account(account))
                 } leading: {
                     Face(guest: EventForm.Guest(email: account.email, name: account.email), size: 26)
                 }
             }
-            AddAccount()
+            AddAccount(kind: .google)
+            AddAccount(kind: .microsoft)
             if let home = eventStore.home {
                 SettingRow("New events", symbol: "calendar.badge.plus", value: EventStore.label(home), dot: Tone(hex: home.backgroundColor).faint) { show(.home) }
             }
@@ -30,14 +31,15 @@ struct SettingsList: View {
 }
 
 private struct AddAccount: View {
+    let kind: AccountKind
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
-        let linking = accountStore.linking == .google
-        Button { Task { await accountStore.link(.google, with: browser) } } label: {
+        let linking = accountStore.linking == kind
+        Button { Task { await accountStore.link(kind, with: browser) } } label: {
             HStack(spacing: 14) {
                 SettingSymbol(name: "plus").frame(width: 26)
-                Text(linking ? "Adding account…" : "Add Google account").font(.row).foregroundStyle(Color.cardInk)
+                Text(linking ? "Adding account…" : "Add \(kind.name) account").font(.row).foregroundStyle(Color.cardInk)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 6)
@@ -45,7 +47,7 @@ private struct AddAccount: View {
             .contentShape(.rect)
         }
         .buttonStyle(RowPress())
-        .disabled(linking)
+        .disabled(accountStore.linking != nil)
         .hotReload()
     }
 }

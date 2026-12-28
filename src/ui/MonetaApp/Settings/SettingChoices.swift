@@ -34,9 +34,9 @@ struct SettingChoices: View {
     }
 
     @ViewBuilder private func account(_ account: Account) -> some View {
-        if accountStore.google.first(where: { $0.id == account.id })?.status == .needsReauth {
-            Button { Task { await accountStore.link(.google, with: browser) } } label: {
-                Text(accountStore.linking == .google ? "Signing in…" : "Sign in again").pill(.white, fill: .violet)
+        if accountStore.accounts.first(where: { $0.id == account.id })?.status == .needsReauth {
+            Button { Task { await accountStore.link(account.kind, with: browser) } } label: {
+                Text(accountStore.linking == account.kind ? "Signing in…" : "Sign in again").pill(.white, fill: .violet)
             }
             .buttonStyle(PressStyle())
             .disabled(accountStore.linking != nil)
@@ -56,7 +56,7 @@ struct SettingChoices: View {
     }
 
     @ViewBuilder private var home: some View {
-        let accounts = accountStore.google.filter { account in eventStore.writable.contains { $0.account == account.id } }
+        let accounts = accountStore.calendarAccounts.filter { account in eventStore.writable.contains { $0.account == account.id } }
         ForEach(accounts) { account in
             if accounts.count > 1 {
                 Text(account.email)

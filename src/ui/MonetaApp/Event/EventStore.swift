@@ -134,11 +134,16 @@ import os
     }
 
     static func label(_ calendar: CalendarListEntry) -> String {
-        calendar.primary == true && accountStore.google.count < 2 ? "Personal" : calendar.name
+        calendar.primary == true && accountStore.calendarAccounts.count < 2 ? "Personal" : calendar.name
     }
 
     func calendar(of event: Event) -> CalendarListEntry? {
         loaded.calendars.first { $0.id == event.calendar }
+    }
+
+    func isOutlook(_ calendar: String?) -> Bool {
+        let account = loaded.calendars.first { $0.id == calendar }?.account
+        return accountStore.accounts.contains { $0.id == account && $0.kind == .microsoft }
     }
 
     func rules(of event: Event) -> [String] {
@@ -339,12 +344,13 @@ import os
         } complete: { [self] error, undo in
             if let error {
                 Self.log.error("Saving a change failed: \(error.localizedDescription)")
-                failure = message
+                failure = Events.wouldMailGuests(error) ? "Nothing was saved. Outlook would email the guests." : message
                 for reversal in undo { apply(reversal) }
             } else {
                 await keep(change)
             }
-            if series || writes.changes.contains(where: change.overlaps) || filling != nil { refresh() }
+            let givesNewID = isOutlook(change.added.first?.calendar)
+            if series || givesNewID || writes.changes.contains(where: change.overlaps) || filling != nil { refresh() }
         }
         return drawnAt
     }

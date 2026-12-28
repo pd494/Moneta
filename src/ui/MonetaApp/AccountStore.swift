@@ -37,9 +37,9 @@ extension AccountKind {
     private static let fixture: [Account]? = nil
     #endif
 
-    var google: [Account] { accounts.filter { $0.kind == .google } }
+    var calendarAccounts: [Account] { accounts.filter(\.kind.hasCalendars) }
 
-    func removable(_ account: Account) -> Bool { account.id != google.first?.id }
+    func removable(_ account: Account) -> Bool { account.id != calendarAccounts.first?.id }
 
     func account(_ kind: AccountKind) -> Account? { accounts.first { $0.kind == kind } }
 
@@ -68,7 +68,7 @@ extension AccountKind {
             }
             guard session == started else { return }
             if let old = accounts.firstIndex(where: { $0.id == linked.id }) { accounts[old] = linked } else { accounts.append(linked) }
-            if kind == .google { eventStore.accountsChanged() }
+            if kind.hasCalendars { eventStore.accountsChanged() }
         } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {
         } catch {
             Self.log.error("Linking \(kind.rawValue) failed: \(error.localizedDescription)")
@@ -82,7 +82,7 @@ extension AccountKind {
             if EventStore.fixture == nil { try await moneta.backend.unlink(account.id) }
             guard session == started else { return }
             accounts.removeAll { $0.id == account.id }
-            if account.kind == .google { eventStore.accountsChanged() }
+            if account.kind.hasCalendars { eventStore.accountsChanged() }
         } catch {
             Self.log.error("Unlinking \(account.kind.rawValue) failed: \(error.localizedDescription)")
             eventStore.failure = "Couldn't remove \(account.kind.name)."

@@ -1,4 +1,5 @@
 import AuthenticationServices
+import Moneta
 import SwiftUI
 
 struct SignInScreen: View {
@@ -21,15 +22,14 @@ struct SignInScreen: View {
                 .padding(.bottom, 14)
             CardBoard().zIndex(1)
             VStack(spacing: 10) {
-                SignInButton(title: "Continue with Google", primary: true, action: signInWithGoogle) {
+                SignInButton(title: "Continue with Google", primary: true, action: { signIn(with: .google) }) {
                     Text("G").font(.allo(16, weight: 800))
                 }
                 .disabled(signingIn)
-                SignInButton(title: "Continue with Outlook", primary: false) {
-                    failure = "Outlook sign-in is coming soon."
-                } icon: {
+                SignInButton(title: "Continue with Outlook", primary: false, action: { signIn(with: .microsoft) }) {
                     Image(systemName: "envelope.fill").font(.system(size: 13.5, weight: .semibold))
                 }
+                .disabled(signingIn)
             }
             .padding(.horizontal, 56)
             .overlay(alignment: .bottom) {
@@ -57,13 +57,13 @@ struct SignInScreen: View {
         .hotReload()
     }
 
-    private func signInWithGoogle() {
+    private func signIn(with kind: AccountKind) {
         signingIn = true
         failure = nil
         Task {
             defer { signingIn = false }
             do {
-                try await moneta.backend.signIn(returnURL: "moneta://auth") { start in
+                try await moneta.backend.signIn(with: kind, returnURL: "moneta://auth") { start in
                     try await webAuthenticationSession.authenticate(using: start, callback: .customScheme("moneta"), additionalHeaderFields: [:])
                 }
             } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {

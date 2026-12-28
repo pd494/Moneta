@@ -30,7 +30,7 @@ struct ChoicesPage: View {
     }
 
     private var alerts: some View {
-        let full = form.reminders.count >= EventForm.mostReminders
+        let full = form.reminders.count >= (eventStore.isOutlook(form.calendar) ? 1 : EventForm.mostReminders)
         return VStack(spacing: 0) {
             ForEach(Set(EventForm.quickReminders + form.reminders).sorted(), id: \.self) { minutes in
                 let on = form.reminders.contains(minutes)
