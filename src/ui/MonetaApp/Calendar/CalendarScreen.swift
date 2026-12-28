@@ -214,6 +214,24 @@ struct CalendarScreen: View {
     }
 
     private var header: some View {
+        bar
+            .padding(.horizontal, 16)
+            .padding(.vertical, 1)
+            .sheet(isPresented: $managingCalendars) { CalendarsSheet() }
+            .sheet(isPresented: $reviewingWeek) { YourWeek(day: mode.pages ? selected : shown) }
+            .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
+            .alert("Sign out of Moneta?", isPresented: $signingOut) {
+                Button("Sign out", role: .destructive) {
+                    Task {
+                        await eventStore.sendHeldWrites()
+                        signOutFailed = (try? await moneta.backend.signOut()) == nil
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+    }
+
+    private var bar: some View {
         let title = mode.pages ? selected : shown
         return HStack(spacing: 8) {
             Button { jumping = true } label: {
@@ -283,20 +301,6 @@ struct CalendarScreen: View {
                 .padding(.vertical, 7)
                 .contentShape(.capsule)
             }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 1)
-        .sheet(isPresented: $managingCalendars) { CalendarsSheet() }
-        .sheet(isPresented: $reviewingWeek) { YourWeek(day: mode.pages ? selected : shown) }
-        .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
-        .alert("Sign out of Moneta?", isPresented: $signingOut) {
-            Button("Sign out", role: .destructive) {
-                Task {
-                    await eventStore.sendHeldWrites()
-                    signOutFailed = (try? await moneta.backend.signOut()) == nil
-                }
-            }
-            Button("Cancel", role: .cancel) {}
         }
     }
 
