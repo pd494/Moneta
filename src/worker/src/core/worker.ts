@@ -99,6 +99,7 @@ async function body<Schema extends z.ZodType>(c: Context, schema: Schema) {
 
 const REFUSALS = {
   notFound: [404, { error: "account not found" }],
+  signsIn: [400, { error: "an Apple account goes only with the whole user" }],
   notCalendar: [400, { error: "only google and microsoft accounts have calendar notifications" }],
   needsReauth: [409, { reason: "needsReauth" }],
   providerUnavailable: [502, { error: "provider unavailable" }],
@@ -192,7 +193,7 @@ app.post("/v1/accounts/:id/watch", authed, limit(MAX_JSON_BYTES), async (c) => {
 
 app.delete("/v1/accounts/:id", authed, async (c) => {
   const removed = await c.var.session.removeAccount(accountIdOf(c));
-  return removed ? c.body(null, 204) : refused(c, "providerUnavailable");
+  return removed === "removed" ? c.body(null, 204) : refused(c, removed);
 });
 
 app.post("/v1/devices", authed, limit(MAX_JSON_BYTES), async (c) => {

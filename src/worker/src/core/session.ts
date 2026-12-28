@@ -41,10 +41,11 @@ export class Session extends RpcTarget {
     return this.user.vault.mint(accountId, rejected);
   }
 
-  async removeAccount(accountId: AccountId): Promise<boolean> {
-    const stopped = await this.user.stopWatching(accountId);
-    if (stopped) this.user.vault.remove(accountId);
-    return stopped;
+  async removeAccount(accountId: AccountId): Promise<"removed" | Refusal> {
+    if (this.user.vault.list().some((account) => account.id === accountId && account.kind === "apple")) return "signsIn";
+    if (!(await this.user.stopWatching(accountId))) return "providerUnavailable";
+    this.user.vault.remove(accountId);
+    return "removed";
   }
 
   async watch(accountId: AccountId, calendars: string[]): Promise<string[] | Refusal> {

@@ -23,7 +23,7 @@ export type OAuthKind = (typeof OAUTH_KINDS)[number];
 export type AccountKind = (typeof ACCOUNT_KINDS)[number];
 export type Token = { accessToken: string; expiresAt: number };
 export type Grant = { kind: AccountKind; email: string; refreshToken: string };
-export type Refusal = "notFound" | "notCalendar" | "needsReauth" | "providerUnavailable";
+export type Refusal = "notFound" | "signsIn" | "notCalendar" | "needsReauth" | "providerUnavailable";
 export type StoredRecord = typeof records.$inferSelect;
 export type SocketMessage =
   | { type: "hello"; seq: number }

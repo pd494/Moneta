@@ -25,6 +25,7 @@ public struct Account: Codable, Equatable, Identifiable, Sendable {
 }
 
 private struct Me: Decodable {
+    let identity: String?
     let accounts: [Account]
 }
 
@@ -61,6 +62,7 @@ public actor Backend {
     private(set) var session: String?
     private var unreadableSession: (any Error)?
     private var linked: [Account]?
+    public private(set) var appleUser: String?
     private var asked = 0
     private var answered = 0
     private var tokens: [String: (value: String, expires: Date)] = [:]
@@ -91,11 +93,13 @@ public actor Backend {
         let sent = try bearer()
         asked += 1
         let turn = asked
-        let accounts = try await request("GET", "v1/me", as: Me.self).accounts
+        let me = try await request("GET", "v1/me", as: Me.self)
+        let accounts = me.accounts
         guard session == sent else { return accounts }
         guard turn > answered else { return linked ?? accounts }
         answered = turn
         linked = accounts
+        appleUser = me.identity.flatMap { $0.hasPrefix("apple:") ? String($0.dropFirst(6)) : nil }
         return accounts
     }
 
@@ -188,9 +192,13 @@ public actor Backend {
         }
     }
 
-    func calendarAccounts() async throws -> [Account] {
+    func linkedCalendarAccounts() async throws -> [Account] {
         let known = if let linked { linked } else { try await accounts() }
-        let calendars = known.filter(\.kind.hasCalendars)
+        return known.filter(\.kind.hasCalendars)
+    }
+
+    func calendarAccounts() async throws -> [Account] {
+        let calendars = try await linkedCalendarAccounts()
         if calendars.isEmpty { throw Self.missing("calendar") }
         return calendars
     }
@@ -255,6 +263,7 @@ public actor Backend {
         unreadableSession = nil
         tokens = [:]
         linked = nil
+        appleUser = nil
         signedInWatcher?.yield(token != nil)
     }
 

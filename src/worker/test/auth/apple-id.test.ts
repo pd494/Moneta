@@ -96,6 +96,13 @@ describe("an Apple account", () => {
     expect((await mint(session, account?.id ?? "")).status).toBe(404);
   });
 
+  it("cannot be removed on its own, so it is still there to revoke", async () => {
+    const { session } = await appleSignIn();
+    const [account] = (await me(session)).accounts;
+    expect((await authed(session, `/v1/accounts/${account?.id}`, "DELETE")).status).toBe(400);
+    expect((await me(session)).accounts).toHaveLength(1);
+  });
+
   it("is revoked at Apple when the user is deleted", async () => {
     const { session, calls } = await appleSignIn();
     await linkAccount(session, "google");

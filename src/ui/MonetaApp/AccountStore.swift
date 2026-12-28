@@ -113,7 +113,6 @@ extension WebAuthenticationSession {
         session += 1
         accounts = []
         wantsCalendar = false
-        AppleCredential.user = nil
     }
 }
 

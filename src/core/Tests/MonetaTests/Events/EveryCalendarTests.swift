@@ -483,14 +483,16 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         #expect(await moneta.backend.session == "mt_user")
     }
 
-    @Test func liveUpdatesGoOnWithoutACalendarAccount() async throws {
+    @Test func liveUpdatesAndTodosGoOnWithoutACalendarAccount() async throws {
         URLProtocol.registerClass(FakeServers.self)
         defer {
             URLProtocol.unregisterClass(FakeServers.self)
             try? FileManager.default.removeItem(atPath: file)
         }
-        FakeServers.reply = { _ in (200, #"{"accounts":[{"id":"apple","kind":"apple","email":"","status":"active"}]}"#) }
+        FakeServers.reply = { _ in (200, #"{"identity":"apple:001.abc","accounts":[{"id":"apple","kind":"apple","email":"","status":"active"}]}"#) }
         try await moneta.liveUpdates.register()
+        #expect(await moneta.backend.appleUser == "001.abc")
+        #expect(try await moneta.timeBlocking.blocks(of: [Todo(id: "t", title: "Plan")]).isEmpty)
     }
 
     @Test func aDeleteOnAnAccountThatWasRemovedFails() async throws {

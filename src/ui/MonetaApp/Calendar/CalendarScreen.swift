@@ -61,8 +61,7 @@ struct CalendarScreen: View {
             .offers(ProfileButton.place, when: !panes.isSplit && panes.tab == .calendar)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
-            .task(id: phase) { if phase == .active { await accountStore.load(); await issueStore.load() } }
-            .task(id: phase) { if phase == .active { await AppleCredential.signOutIfRevoked() } }
+            .task(id: phase) { if phase == .active { await accountStore.load(); await AppleCredential.signOutIfRevoked(); await issueStore.load() } }
             .animation(.easeOut(duration: 0.2), value: accountStore.needsCalendar)
             .onChange(of: phase) { if phase == .background { eventStore.finishInBackground() } }
     }
