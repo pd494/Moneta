@@ -18,6 +18,7 @@ struct ContentView: View {
         }
         .preferredColorScheme(appearance.scheme)
         .animation(.spring(duration: 0.4), value: signedIn)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification), perform: popups.followKeyboard)
         .onChange(of: dynamicTypeSize) { textSize.update() }
         .task {
             guard EventStore.fixture == nil else { return }
@@ -30,6 +31,7 @@ struct ContentView: View {
                 todoStore.clear()
                 contactBook.clear()
                 accountStore.clear()
+                popups.dismiss()
                 widgetFeed.clear()
                 UserDefaults.standard.removeObject(forKey: SearchScreen.recentKey)
             }

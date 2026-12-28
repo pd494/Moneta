@@ -4,7 +4,6 @@ import SwiftUI
 struct CalendarDetails: View {
     private let opened: CalendarListEntry
     @State private var name: String
-    @State private var confirming = false
     @FocusState private var naming: Bool
     @Environment(\.dismiss) private var dismiss
 
@@ -38,7 +37,7 @@ struct CalendarDetails: View {
                 if let removal {
                     HoldToDelete(
                         wide: .constant(true), verb: removal == .delete ? "delete" : "unsubscribe",
-                        name: removal == .delete ? "calendar" : "from calendar", delete: remove) { confirming = true }
+                        name: removal == .delete ? "calendar" : "from calendar", delete: remove) { ask(removal) }
                         .padding(.top, 28)
                     if removal == .delete { Caption("This deletes its events for everyone.") }
                 }
@@ -53,9 +52,6 @@ struct CalendarDetails: View {
         .onChange(of: naming) { _, typing in if !typing { rename() } }
         .onChange(of: EventStore.label(calendar)) { _, label in if !naming { name = label } }
         .onDisappear(perform: rename)
-        .confirmationDialog(removal == .delete ? "Delete this calendar?" : "Unsubscribe from this calendar?", isPresented: $confirming, titleVisibility: .visible) {
-            Button(removal == .delete ? "Delete" : "Unsubscribe", role: .destructive, action: remove)
-        }
         .hotReload()
     }
 
@@ -89,6 +85,14 @@ struct CalendarDetails: View {
         let label = EventStore.label(current), typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         name = typed.isEmpty ? label : typed
         if name != label { calendarStore.edit(current, CalendarEdit(name: name)) }
+    }
+
+    private func ask(_ removal: CalendarRemoval) {
+        let deletes = removal == .delete
+        popups.ask(PopupQuestion(
+            title: deletes ? "Delete this calendar?" : "Unsubscribe from this calendar?",
+            message: deletes ? "This deletes its events for everyone." : nil,
+            choices: [PopupChoice(title: deletes ? "Delete" : "Unsubscribe", destructive: true, run: remove)]))
     }
 
     private func remove() {
