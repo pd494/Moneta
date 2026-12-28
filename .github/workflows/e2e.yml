@@ -1,0 +1,78 @@
+name: End to end
+
+on:
+  schedule:
+    - cron: '17 10 * * *'
+  workflow_dispatch:
+    inputs:
+      replaces:
+        description: A run that got no Mac, deleted once it ends
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: xcode-27
+    concurrency:
+      group: staging
+      queue: max
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 75646cd038d25b1b0e4b4545e4c09ef1
+      MONETA_BACKEND: https://moneta-staging.prasanthdendukuri.workers.dev
+    steps:
+      # The wait for a Mac can be long, so take the newest commit, not the one that started the run.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/cache@v6
+        with:
+          path: src/core/.build
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('src/core/Package.resolved') }}
+      - run: bun install --frozen-lockfile
+        working-directory: src/worker
+      - run: bunx wrangler deploy --env staging
+        working-directory: src/worker
+      - run: printf '%s' "$MONETA_SESSION" > "$RUNNER_TEMP/moneta-session"
+        env:
+          MONETA_SESSION: ${{ secrets.MONETA_SESSION }}
+      - run: swift test --no-parallel --filter MonetaEndToEndTests
+        timeout-minutes: 120
+        working-directory: src/core
+        env:
+          MONETA_SESSION_FILE: ${{ runner.temp }}/moneta-session
+
+  # GitHub cancels a job that waits too long for a Mac. It ran no steps, so it is
+  # not a result, and a new run takes its place.
+  again:
+    needs: e2e
+    if: ${{ !cancelled() && needs.e2e.result == 'cancelled' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: |
+          steps=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.name == "e2e") | .steps | length')
+          if [[ $steps == 0 ]]; then
+            gh workflow run e2e.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f replaces="$GITHUB_RUN_ID"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  clean:
+    if: inputs.replaces
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: |
+          until [[ $(gh api "$OLD" --jq .status) == completed ]]; do sleep 5; done
+          gh api -X DELETE "$OLD"
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD: repos/${{ github.repository }}/actions/runs/${{ inputs.replaces }}

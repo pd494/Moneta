@@ -40,7 +40,7 @@ struct TimeRow: View {
                     if editable, stacked { allDayToggle.padding(.top, 6) }
                 }
             }
-            if editable, !times.allDay, away || open == .start { zoneButton.transition(.opacity) }
+            if editable, !times.allDay, away || panel != nil { zoneButton.transition(.opacity) }
             if let panel { wheel(panel) }
         }
         .clipped()
@@ -86,19 +86,31 @@ struct TimeRow: View {
     }
 
     private var zoneButton: some View {
-        Button { toggle(.zone) } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "globe").font(.symbol(12, weight: .bold))
-                Text(zoneName)
-                Image(systemName: "chevron.right").font(.symbol(10, weight: .bold))
+        let name = switch open {
+        case .start: ZoneSearch.Place(zones.start).city
+        case .end: ZoneSearch.Place(zones.end).city
+        default: zoneName
+        }
+        return Button { toggle(open == .end ? .endZone : .zone) } label: {
+            ViewThatFits(in: .horizontal) {
+                zonePill(name)
+                zonePill("2 time zones")
             }
-            .pill(Color.muted, fill: Color.chipFill)
         }
         .buttonStyle(PressStyle())
         .padding(.leading, 42)
         .padding(.bottom, 10)
-        .accessibilityLabel("Time zone")
-        .accessibilityValue(zoneName)
+        .accessibilityLabel(open == .end ? "End time zone" : "Time zone")
+        .accessibilityValue(name)
+    }
+
+    private func zonePill(_ name: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "globe").font(.symbol(12, weight: .bold))
+            Text(name)
+            Image(systemName: "chevron.right").font(.symbol(10, weight: .bold))
+        }
+        .pill(Color.muted, fill: Color.chipFill)
     }
 
     private func wheel(_ panel: EventEditor.Panel) -> some View {
