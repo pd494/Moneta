@@ -281,7 +281,7 @@ final class MonthPill: PixelView {
         layer.borderWidth = event.answer == .needsAction ? Tone.outline : 0
         layer.borderColor = UIColor(event.tone.faint).cgColor
         bar.backgroundColor = UIColor(event.tone.faint)
-        clock.textColor = UIColor(event.tone.ink).withAlphaComponent(0.6)
+        clock.textColor = UIColor(event.tone.text(event.answer)).withAlphaComponent(0.6)
         clock.text = event.start.clock(in: .current, short: true)
         accessibilityLabel = event.label
         accessibilityValue = event.spoken
@@ -344,7 +344,7 @@ final class MonthPill: PixelView {
         bar.layer.cornerRadius = Tone.barWidth / 2
         let lead = Self.lead
         let room = max(0, width - lead - Self.side)
-        let color = UIColor(event.tone.ink)
+        let color = UIColor(event.tone.text(event.answer))
         let tall = label.show(event.label, font: Self.title, color: color, struck: event.declined, width: room, lines: single ? 1 : Self.titleLines)
         let y = single ? (exact.height - tall) / 2 : Self.top
         label.frame = CGRect(origin: snap(CGRect(x: lead, y: y, width: 0, height: 0)).origin, size: CGSize(width: room + 1, height: tall))

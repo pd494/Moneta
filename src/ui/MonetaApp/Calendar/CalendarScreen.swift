@@ -303,7 +303,7 @@ struct CalendarScreen: View {
             .foregroundStyle(Color.violetInk)
             .padding(.horizontal, 12)
             .frame(height: 30)
-            .background(Color.violet.opacity(0.1), in: .capsule)
+            .background(Color.violetWash, in: .capsule)
             .padding(.vertical, 7)
             .contentShape(.capsule)
             .buttonStyle(PressStyle())

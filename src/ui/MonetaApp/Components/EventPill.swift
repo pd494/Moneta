@@ -10,6 +10,8 @@ struct EventPill: View {
     var chip = false
     let size: CGSize
 
+    private var ink: Color { tone.text(answer) }
+
     var body: some View {
         let height = size.height
         let narrow = size.width < 80
@@ -35,7 +37,7 @@ struct EventPill: View {
                     wide(font: font, uiFont: .allo(points, weight: weight), lines: lines)
                 }
             }
-            .foregroundStyle(tone.ink)
+            .foregroundStyle(ink)
             .padding(.top, chip ? 0 : narrow ? Self.narrowTop(height) : top)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: chip ? .leading : .topLeading)
         }
@@ -56,7 +58,7 @@ struct EventPill: View {
         let rows = length == detail ? beside : Self.rows(title, in: line, font: uiFont)
         return HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(title).font(font).lineLimit(rows.allSatisfy { !$0.overflows } ? lines : 1)
-            if !length.isEmpty { tone.length(length) }
+            if !length.isEmpty { tone.length(length, ink: ink) }
         }
     }
 
@@ -163,7 +165,7 @@ struct Tone: Hashable {
         if let made = Self.striped[scheme]?[self] { return made }
         let side = Self.stripe
         let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
-        let (back, line) = (UIColor(fill).resolvedColor(with: traits), UIColor(block).resolvedColor(with: traits))
+        let (back, line) = (UIColor(paint.stripe).resolvedColor(with: traits), UIColor(block).resolvedColor(with: traits))
         let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
             back.setFill()
             context.fill(CGRect(x: 0, y: 0, width: side, height: side))
@@ -188,10 +190,13 @@ struct Tone: Hashable {
         }
     }
 
+    func text(_ answer: Event.Response) -> Color { answer == .needsAction ? ink : text }
+
     var faint: Color { paint.faint }
     var fill: Color { paint.fill }
     var block: Color { paint.block }
     var ink: Color { paint.ink }
+    var text: Color { paint.text }
     var label: Color { paint.label }
     var onFaint: Color { paint.onFaint }
 
@@ -202,7 +207,7 @@ struct Tone: Hashable {
             .frame(width: slot, alignment: .leading)
     }
 
-    @MainActor func length(_ duration: String) -> some View {
+    @MainActor func length(_ duration: String, ink: Color) -> some View {
         Group {
             Spacer(minLength: Self.spacing)
             Text(duration)
@@ -217,7 +222,9 @@ private final class Paint: Sendable {
     let faint: Color
     let fill: Color
     let block: Color
+    let stripe: Color
     let ink: Color
+    let text: Color
     let label: Color
     let onFaint: Color
 
@@ -228,8 +235,11 @@ private final class Paint: Sendable {
         }
         self.faint = faint
         fill = mixed(.white, 0.8, dark: .darkCanvas, 0.7)
-        block = mixed(.white, 0.64, dark: .darkCanvas, 0.6)
+        let pastel = faint.mix(with: .white, by: 0.5).mix(with: .darkCanvas, by: 0.14)
+        block = Color(light: faint.mix(with: .white, by: 0.64), dark: pastel)
+        stripe = Color(light: faint.mix(with: .white, by: 0.8), dark: pastel.mix(with: .darkCanvas, by: 0.2))
         ink = mixed(.black, 0.55, dark: .white, 0.62)
+        text = mixed(.black, 0.55, dark: .black, 0.78)
         label = mixed(.black, 0.35, dark: .white, 0.4)
         let color = faint.resolve(in: EnvironmentValues())
         let luminance = 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue

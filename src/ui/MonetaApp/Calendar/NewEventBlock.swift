@@ -32,7 +32,7 @@ struct NewEventBlock: View {
                 ForEach(Array(rows.enumerated()), id: \.offset) { Text($1).lineLimit(1) }
             }
             .font(.allo(Self.points, weight: 650))
-            .foregroundStyle(saved ? tone.ink : tone.onFaint)
+            .foregroundStyle(saved ? tone.text : tone.onFaint)
             .padding(.vertical, chip ? 0 : 4)
             .padding(.leading, chip ? 5 : 4)
             .padding(.trailing, chip ? 0 : EventPill.narrowTrail)
