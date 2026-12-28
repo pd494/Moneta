@@ -1,3 +1,4 @@
+import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import {
@@ -103,7 +104,7 @@ describe("starting an authorization", () => {
 
 describe("a provider without a client id", () => {
   it("returns to the app with an error instead of the provider's own page", async () => {
-    const response = await worker.fetch(new Request(`${ORIGIN}${signInStart("microsoft", CHALLENGE)}`), { ...env, MICROSOFT_CLIENT_ID: "" });
+    const response = await worker.fetch(new Request(`${ORIGIN}${signInStart("microsoft", CHALLENGE)}`), { ...env, MICROSOFT_CLIENT_ID: "" }, createExecutionContext());
     const target = locationOf(response);
     expect(`${target.origin}${target.pathname}`).toBe(RETURN_URL);
     expect(target.searchParams.get("error")).toBe("unavailable");

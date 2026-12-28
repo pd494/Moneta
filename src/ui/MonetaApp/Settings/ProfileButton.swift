@@ -27,8 +27,8 @@ struct ProfileButton: View {
     }
 
     @ViewBuilder private var picture: some View {
-        if let email = accountStore.calendarAccounts.first?.email {
-            Face(guest: EventForm.Guest(email: email, name: email), size: 30)
+        if let account = accountStore.calendarAccounts.first {
+            Face(guest: account.guest, size: 30)
         } else {
             Image(systemName: "person.fill")
                 .font(.system(size: 14, weight: .bold))

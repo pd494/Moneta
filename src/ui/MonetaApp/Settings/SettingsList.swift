@@ -13,7 +13,7 @@ struct SettingsList: View {
                     SettingRow(title: contactBook.names[account.email] ?? account.email, detail: detail(account), urgent: account.status == .needsReauth) {
                         show(.account(account))
                     } leading: {
-                        Face(guest: EventForm.Guest(email: account.email, name: account.email), size: 36)
+                        Face(guest: account.guest, size: 36)
                     }
                 }
                 ForEach(AccountKind.withCalendars, id: \.self) { kind in
