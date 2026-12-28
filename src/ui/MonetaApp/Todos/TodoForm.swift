@@ -1,0 +1,98 @@
+import Moneta
+import SwiftUI
+
+struct TodoForm: Equatable {
+    struct Step: Identifiable, Hashable {
+        var id = Todo.newID()
+        var title: String
+    }
+
+    static let lengths = [5, 10, 15, 30, 45, 60, 90, 120, 180, 240]
+
+    var title: String
+    var notes: String
+    var list: String
+    var due: Due?
+    var minutes: Int?
+    var priority: Priority?
+    var repeats: EventForm.Repeat
+    var steps: [Step]
+
+    init(_ todo: Todo, steps: [Todo]) {
+        title = todo.title
+        notes = todo.notes ?? ""
+        list = todo.listId
+        due = todo.due
+        minutes = todo.estimateMinutes
+        priority = todo.priority
+        repeats = EventForm.repeating(todo.repeat.map { ["RRULE:" + $0.rule] } ?? [], start: todo.due?.start ?? .now)
+        self.steps = steps.map { Step(id: $0.id, title: $0.title) }
+    }
+
+    func todo(from old: Todo, initial: TodoForm) -> Todo {
+        var todo = old
+        todo.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if notes != initial.notes { todo.notes = notes.isEmpty ? nil : notes }
+        if list != initial.list { todo.move(to: list) }
+        todo.due = due
+        todo.estimateMinutes = minutes
+        todo.priority = priority
+        if repeats != initial.repeats || repeats.followsDate && due != initial.due { todo.repeat = rule }
+        return todo
+    }
+
+    mutating func startRepeating() {
+        guard due == nil, let rule else { return }
+        due = try? rule.next(after: nil, in: .current, inclusive: true)
+    }
+
+    private var rule: Repeat? {
+        repeats.rule(start: due?.start ?? .now).map { Repeat(rule: String($0.dropFirst("RRULE:".count))) }
+    }
+}
+
+extension Due {
+    init(_ date: Date, timed: Bool) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        self = timed ? .at(date) : .day(calendar.dateComponents([.year, .month, .day], from: date))
+    }
+
+    var start: Date { date(in: .current) }
+
+    var timed: Bool {
+        if case .at = self { true } else { false }
+    }
+
+    var text: String { Self.name(start) + (timed ? ", " + EventForm.clock(start) : "") }
+
+    static func name(_ date: Date) -> String {
+        let calendar = Calendar.current
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: .now), to: calendar.startOfDay(for: date)).day ?? 0
+        return switch days {
+        case -1: "Yesterday"
+        case 0: "Today"
+        case 1: "Tomorrow"
+        case 2...6: date.formatted(.dateTime.weekday(.wide))
+        default: calendar.isDate(date, equalTo: .now, toGranularity: .year) ? date.formatted(.dateTime.month(.abbreviated).day()) : date.formatted(.dateTime.month(.abbreviated).day().year())
+        }
+    }
+}
+
+extension Priority {
+    static let order: [Priority?] = [nil, .low, .medium, .high]
+
+    var name: String { rawValue.capitalized }
+
+    var tone: Tone {
+        switch self {
+        case .low: Tone(hex: "#5496EE")
+        case .medium: Tone(hex: "#E07A2F")
+        case .high: Tone(hex: "#FF3B30")
+        }
+    }
+}
+
+extension Todo {
+    static func length(_ minutes: Int) -> String { EventForm.length(.now, .now + Double(minutes * 60)) }
+}

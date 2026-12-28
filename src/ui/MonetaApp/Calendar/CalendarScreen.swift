@@ -63,6 +63,12 @@ struct CalendarScreen: View {
                 EventEditor(opened: opened).id(opened.id)
             }
         }
+        .overlay {
+            if let opened = todoStore.opened {
+                TodoEditor(todo: opened).id(opened.id)
+            }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
         .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
         .scopeQuestion()
         .overlay(alignment: .bottom) { failure }

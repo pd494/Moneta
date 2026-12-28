@@ -21,13 +21,18 @@ struct TodoList: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let sections = todoStore.sections
         VStack(spacing: 0) {
             header
             CategoryTabs(panes: panes)
             BlankTodo(panes: panes)
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(todoStore.shown, content: row)
+                    ForEach(sections, id: \.section) { group in
+                        if sections.count > 1 || group.section != .undated { TodoHeader(section: group.section) }
+                        ForEach(group.todos, content: row)
+                    }
+                    FinishedTodos(todos: todoStore.past, open: open)
                 }
                 .padding(.bottom, TabBar.clearance)
             }
@@ -35,7 +40,7 @@ struct TodoList: View {
             .scrollDismissesKeyboard(.interactively)
             .id(todoStore.category.id)
             .overlay {
-                if todoStore.shown.isEmpty {
+                if sections.isEmpty, todoStore.past.isEmpty {
                     empty
                 }
             }
@@ -108,55 +113,15 @@ struct TodoList: View {
     }
 
     private func row(_ todo: Todo) -> some View {
-        let done = todoStore.isDone(todo)
-        return HStack(spacing: 12) {
-            box(done: done) { todoStore.toggle(todo) }
-            Text(todo.title)
-                .font(.allo(16, weight: 500))
-                .foregroundStyle(Color.cardInk)
-                .strikethrough(done)
-                .opacity(done ? 0.45 : 1)
-                .padding(.vertical, 12)
-            Spacer(minLength: 8)
-            detail(todo).lineLimit(1).fixedSize()
-            if todoStore.category.id == Category.all.id, let category = todoStore.category(of: todo) {
-                CategoryIcon(category: category, size: 13).foregroundStyle(category.tone.faint).frame(width: 18)
-            }
-        }
-        .padding(.horizontal, Self.side)
-        .frame(minHeight: Self.row)
-        .overlay(alignment: .bottom) { Color.gridLine.frame(height: 1).padding(.leading, Self.side + Self.box + 12) }
-        .contentShape(.rect)
-        .opacity(todoStore.carried?.todo.id == todo.id ? 0.25 : 1)
-        .onTapGesture { todoStore.toggle(todo) }
-        .gesture(LongPress(enabled: (panes.isSplit || !todoStore.lists.isEmpty) && !done && eventStore.opened == nil, inWindow: true) { state, point in carry(todo, state, to: point) })
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(todo.title)
-        .accessibilityValue([done ? "Done" : nil, todoStore.category(of: todo)?.name, eventStore.drawn.blocks[todo.id].map { "Scheduled \(time($0))" }].compactMap(\.self).joined(separator: ", "))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { todoStore.toggle(todo) }
+        TodoRow(todo: todo, open: open)
+            .gesture(LongPress(enabled: (panes.isSplit || !todoStore.lists.isEmpty) && !todoStore.isDone(todo) && eventStore.opened == nil && todoStore.opened == nil, inWindow: true) { state, point in
+                carry(todo, state, to: point)
+            })
     }
 
-    private func box(done: Bool, toggle: @escaping () -> Void) -> some View {
-        Checkbox(done: done, toggle: toggle)
-            .scaleEffect(Self.box / Grid.mark)
-            .frame(width: Self.box, height: Self.box)
-    }
-
-    @ViewBuilder private func detail(_ todo: Todo) -> some View {
-        if let start = eventStore.drawn.blocks[todo.id] {
-            Text(time(start))
-                .font(.allo(13, weight: 600))
-                .foregroundStyle(Color.violet)
-        } else if let minutes = todo.estimateMinutes {
-            Text(Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .narrow)))
-                .font(.allo(13, weight: 500))
-                .foregroundStyle(Color.muted)
-        }
-    }
-
-    private func time(_ start: Date) -> String {
-        start.formatted(Calendar.current.isDateInToday(start) ? .dateTime.hour().minute() : .dateTime.month(.abbreviated).day())
+    private func open(_ todo: Todo) {
+        panes.adding = false
+        todoStore.opened = todo
     }
 
     private func carry(_ todo: Todo, _ state: UIGestureRecognizer.State, to point: CGPoint) {

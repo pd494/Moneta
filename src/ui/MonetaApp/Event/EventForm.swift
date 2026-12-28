@@ -34,6 +34,18 @@ struct EventForm: Equatable {
             case .custom, .preset: "Custom"
             }
         }
+
+        var followsDate: Bool {
+            if case .preset = self { true } else { false }
+        }
+
+        func rule(start: Date) -> String? {
+            switch self {
+            case .never, .custom: nil
+            case .preset(let preset): preset.rule(starting: start, in: .current)
+            case .every(let every): every.rule
+            }
+        }
     }
 
     struct Every: Hashable {
@@ -164,10 +176,8 @@ struct EventForm: Equatable {
         if new { edit.startZone = .current }
         let current = Self.repeatLines(rules)
         let lines = switch repeats {
-        case .never: [String]()
-        case .preset(let preset): [preset.rule(starting: times.start, in: .current)]
-        case .every(let every): [every.rule]
         case .custom: current
+        default: repeats.rule(start: times.start).map { [$0] } ?? []
         }
         if repeats != initial.repeats && lines != current { edit.recurrence = lines }
         if new || calendar != initial.calendar { edit.calendar = calendar }
@@ -189,7 +199,7 @@ struct EventForm: Equatable {
 
     private static func repeatLines(_ rules: [String]) -> [String] { rules.filter { $0.hasPrefix("RRULE:") } }
 
-    private static func repeating(_ lines: [String], start: Date) -> Repeat {
+    static func repeating(_ lines: [String], start: Date) -> Repeat {
         if lines.isEmpty { return .never }
         if let preset = presets.first(where: { [$0.rule(starting: start, in: .current)] == lines }) { return .preset(preset) }
         if lines.count == 1, let every = Every(rule: lines[0]) { return .every(every) }

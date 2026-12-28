@@ -6,7 +6,7 @@ struct EventEditor: View {
         case start, end, calendar, color, repeats, alerts, guests, place
     }
 
-    enum Field: Hashable { case title, guests, place, notes }
+    enum Field: Hashable { case title, guests, place, notes, step(String) }
 
     private enum Pull { case lift, slide }
 
@@ -142,7 +142,7 @@ struct EventEditor: View {
 
     private var height: CGFloat {
         let fitsChoices = page == .repeats && customRepeat && choicesHeight > 0
-        return min(fitsChoices ? ChoicesPage.header + choicesHeight + footer : content, room)
+        return min(fitsChoices ? SlidingPage<EmptyView>.header + choicesHeight + footer : content, room)
     }
 
     private var card: some View {
