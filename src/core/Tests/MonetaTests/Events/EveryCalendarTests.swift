@@ -135,6 +135,85 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         #expect(try text(sent["attendeesOmitted"]) == "true")
     }
 
+    @Test func anEditThatAlreadyMovedItsEventFinishesOnTheNewCalendar() async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        FakeServers.sent = []
+        FakeServers.reply = { request in
+            guard request.url!.path() == "/calendar/v3/calendars/home/events/one" else { return FakeServers.backendReply(request) }
+            if request.httpMethod == "PATCH" { FakeServers.sent.append(FakeServers.body(of: request)) }
+            return (200, day("one"))
+        }
+        var edit = EventEdit()
+        edit.title = "Plan"
+        edit.calendar = "home"
+        #expect(try await moneta.events.edit("one", in: "work", edit).calendar == "home")
+        #expect(FakeServers.sent == [#"{"summary":"Plan"}"#])
+    }
+
+    @Test func aSplitThatCannotStartRemovesTheSeriesAnEarlierTryLeft() async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        let instance = #"{"id":"s_3","recurringEventId":"s","start":\#(timed("2027-01-06 09:00")),"end":\#(timed("2027-01-06 09:30")),"originalStartTime":\#(timed("2027-01-06 09:00"))}"#
+        FakeServers.reply = { request in
+            switch request.url!.path() {
+            case "/calendar/v3/calendars/work/events/s_3": return (200, instance)
+            case "/calendar/v3/calendars/work/events/s": return (403, "")
+            case "/calendar/v3/calendars/work/events/tail": return (200, "")
+            default: return FakeServers.backendReply(request)
+            }
+        }
+        var edit = EventEdit()
+        edit.id = "tail"
+        await #expect(throws: HTTPError.self) { try await moneta.events.edit("s_3", in: "work", scope: .following, edit) }
+        #expect(FakeServers.calls.contains { $0.contains("work/events/tail") })
+    }
+
+    func splitCalls(cloneExists: Bool, seriesEnded: Bool) async throws -> [String] {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        let series = #"{"id":"s","iCalUID":"u","summary":"Standup","start":\#(timed("2027-01-04 09:00")),"end":\#(timed("2027-01-04 09:30")),"recurrence":["RRULE:FREQ=DAILY"]}"#
+        let instance = #"{"id":"s_3","recurringEventId":"s","start":\#(timed("2027-01-06 09:00")),"end":\#(timed("2027-01-06 09:30")),"originalStartTime":\#(timed("2027-01-06 09:00"))}"#
+        let tail = #"{"id":"tail","summary":"Planning","start":\#(timed("2027-01-06 09:00")),"end":\#(timed("2027-01-06 09:30")),"recurrence":["RRULE:FREQ=DAILY"]}"#
+        FakeServers.sent = []
+        FakeServers.reply = { request in
+            let path = request.url!.path()
+            if request.httpMethod != "GET", path.hasPrefix("/calendar") {
+                FakeServers.sent.append(request.httpMethod! + " " + path.split(separator: "/").last!)
+            }
+            switch path {
+            case "/calendar/v3/calendars/work/events" where request.httpMethod == "POST": return cloneExists ? (409, "") : (200, tail)
+            case "/calendar/v3/calendars/work/events": return (200, #"{"items":[]}"#)
+            case "/calendar/v3/calendars/work/events/s_3": return seriesEnded ? (404, "") : (200, instance)
+            case "/calendar/v3/calendars/work/events/s": return (200, series)
+            case "/calendar/v3/calendars/work/events/tail": return (200, tail)
+            default: return FakeServers.backendReply(request)
+            }
+        }
+        var edit = EventEdit()
+        edit.id = "tail"
+        edit.title = "Planning"
+        #expect(try await moneta.events.edit("s_3", in: "work", scope: .following, edit).id == "tail")
+        return FakeServers.sent
+    }
+
+    @Test func aSplitEndsTheOldSeriesLastAndCanBeSentAgain() async throws {
+        #expect(try await splitCalls(cloneExists: false, seriesEnded: false) == ["POST events", "PATCH s"])
+        try await moneta.backend.store("mt_user")
+        #expect(try await splitCalls(cloneExists: true, seriesEnded: false) == ["POST events", "PATCH tail", "PATCH s"])
+        try await moneta.backend.store("mt_user")
+        #expect(try await splitCalls(cloneExists: true, seriesEnded: true) == [])
+    }
+
     @Test func successiveWatchRegistrationsKeepAllAccessibleCalendars() async throws {
         URLProtocol.registerClass(FakeServers.self)
         defer {
