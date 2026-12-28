@@ -80,8 +80,15 @@ import os
     private(set) var loaded = LoadedCalendars()
     @ObservationIgnored private var synced = LoadedCalendars()
     private(set) var shown = UserDefaults.standard.dictionary(forKey: shownKey) as? [String: Bool] ?? [:]
-    private(set) var weekStart = WeekStart(rawValue: UserDefaults.standard.integer(forKey: weekStartKey)) ?? .monday
-    private var chosenHome = UserDefaults.standard.string(forKey: homeKey)
+    private(set) var weekStart = WeekStart(rawValue: UserDefaults.standard.integer(forKey: weekStartKey)) ?? .monday {
+        didSet {
+            weeks = [:]
+            UserDefaults.standard.set(weekStart.rawValue, forKey: Self.weekStartKey)
+        }
+    }
+    private var chosenHome = UserDefaults.standard.string(forKey: homeKey) {
+        didSet { UserDefaults.standard.set(chosenHome, forKey: Self.homeKey) }
+    }
     private(set) var drawn = Drawn() { didSet { weeks = [:] } }
     var opened: Opened?
     var asking: Question?
@@ -255,15 +262,28 @@ import os
     }
 
     func setHome(_ calendar: CalendarListEntry) {
+        let old = chosenHome
         chosenHome = calendar.id
-        UserDefaults.standard.set(calendar.id, forKey: Self.homeKey)
+        todoStore.saveSetting(Self.homeKey, calendar.id) { [self] in chosenHome = old }
         if !isShown(calendar) { toggle(calendar) }
     }
 
     func setWeekStart(_ day: WeekStart) {
+        let old = weekStart
         weekStart = day
-        weeks = [:]
-        UserDefaults.standard.set(day.rawValue, forKey: Self.weekStartKey)
+        todoStore.saveSetting(Self.weekStartKey, String(day.rawValue)) { [self] in weekStart = old }
+    }
+
+    var settings: [String: String] {
+        var settings: [String: String] = [:]
+        settings[Self.homeKey] = chosenHome
+        if weekStart != .monday { settings[Self.weekStartKey] = String(weekStart.rawValue) }
+        return settings
+    }
+
+    func follow(_ settings: [String: String]) {
+        if let home = settings[Self.homeKey], home != chosenHome { chosenHome = home }
+        if let day = settings[Self.weekStartKey].flatMap(Int.init).flatMap(WeekStart.init), day != weekStart { weekStart = day }
     }
 
     func preferencesChanged() {
@@ -637,9 +657,7 @@ import os
         shown = [:]
         UserDefaults.standard.removeObject(forKey: Self.shownKey)
         chosenHome = nil
-        UserDefaults.standard.removeObject(forKey: Self.homeKey)
         weekStart = .monday
-        UserDefaults.standard.removeObject(forKey: Self.weekStartKey)
         drawing?.cancel()
         drawing = nil
         redraw = false
