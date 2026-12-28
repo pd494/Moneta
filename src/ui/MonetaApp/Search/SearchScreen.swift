@@ -7,8 +7,7 @@ struct SearchScreen: View {
     private static let side: CGFloat = 16
 
     private struct Source: Equatable {
-        let version: Int
-        let events: Int
+        let drawn: ObjectIdentifier
         let todos: Int
     }
 
@@ -49,7 +48,7 @@ struct SearchScreen: View {
         .background(Color.canvas)
         .accessibilityAddTraits(eventStore.opened == nil ? .isModal : [])
         .task { typing = true }
-        .task(id: Source(version: eventStore.drawn.version, events: eventStore.drawn.rows.count, todos: todoStore.todos.count)) {
+        .task(id: Source(drawn: ObjectIdentifier(eventStore.drawn.occurrences), todos: todoStore.todos.count)) {
             let shown = Set(eventStore.loaded.calendars.filter(eventStore.isShown).map(\.id))
             let built = await Self.index(eventStore.loaded, shown, todoStore.todos, eventStore.drawn.zone)
             if !Task.isCancelled { index = built }
@@ -165,7 +164,7 @@ struct SearchScreen: View {
 
     private func days(_ days: [SearchResults.Day], _ query: SearchQuery) -> some View {
         ForEach(days) { day in
-            SectionTitle(name(day.date)).padding(.horizontal, 6).padding(.top, 16).padding(.bottom, 2)
+            SectionTitle(EventForm.relativeDay(day.date)).padding(.horizontal, 6).padding(.top, 16).padding(.bottom, 2)
             ForEach(day.hits) { hit in
                 let row = CalendarEvent(hit.event, in: eventStore.drawn.zone)
                 SearchRow(title: row.label, time: row.when, detail: hit.detail, struck: row.declined, query: query) {
@@ -187,15 +186,6 @@ struct SearchScreen: View {
             .padding(.top, 20)
             .padding(.bottom, 4)
             .accessibilityAddTraits(.isHeader)
-    }
-
-    private func name(_ day: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(day) { return "Today" }
-        if calendar.isDateInTomorrow(day) { return "Tomorrow" }
-        if calendar.isDateInYesterday(day) { return "Yesterday" }
-        return calendar.isDate(day, equalTo: .now, toGranularity: .year) ? EventForm.day(day)
-            : day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
     }
 
     private func remember() {

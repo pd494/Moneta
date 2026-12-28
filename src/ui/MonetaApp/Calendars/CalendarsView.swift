@@ -14,16 +14,7 @@ struct CalendarsSheet: View {
 
     @ViewBuilder private var failure: some View {
         if let message = eventStore.failure {
-            Text(message)
-                .font(.allo(14, weight: 600))
-                .foregroundStyle(Color.canvas)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(Color.cardInk, in: .rect(cornerRadius: 20))
-                .padding(.horizontal, 18)
-                .padding(.bottom, 12)
-                .transition(.opacity)
-                .onTapGesture { eventStore.failure = nil }
+            Toast(text: message, shown: .seconds(3), trigger: message) { eventStore.failure = nil }.padding(.bottom, 12)
         }
     }
 }

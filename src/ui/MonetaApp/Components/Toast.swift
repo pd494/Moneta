@@ -10,7 +10,7 @@ struct Toast<Trigger: Hashable>: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Text(text)
+            Text(text).lineLimit(1).minimumScaleFactor(0.8)
             if let undo {
                 Button { withAnimation(.spring(duration: 0.3), undo) } label: {
                     Text("Undo")
