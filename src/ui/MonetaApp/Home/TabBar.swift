@@ -4,9 +4,8 @@ struct TabBar: View {
     nonisolated static let height: CGFloat = 62
     nonisolated static let clearance: CGFloat = 110
     nonisolated static let grabber: CGFloat = 16
-    private static let bar = CGSize(width: 188, height: height)
-    private static let splitHeight: CGFloat = 40
-    private static let choices = (rest: CGFloat(260), split: CGFloat(216))
+    private static let tabs: CGFloat = 188
+    private static let choices: CGFloat = 260
     private static let gap: CGFloat = 8
     private static let flick: CGFloat = 0.14
     private static let edge: CGFloat = 90
@@ -22,30 +21,35 @@ struct TabBar: View {
     @State private var day = Calendar.current.component(.day, from: .now)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var tabs: CGFloat { choosing ? 0 : max(0, 1 - 2 * panes.opened) }
+    private var resting: CGFloat { max(0, 1 - 2 * panes.opened) }
+    private var splitting: CGFloat { max(0, 2 * panes.opened - 1) }
 
     var body: some View {
-        let height = shrink(Self.height, Self.splitHeight)
-        let choices = shrink(Self.choices.rest, Self.choices.split)
-        let restingAdd = (Self.bar.width + height) / 2 + Self.gap
         ZStack {
-            handle.offset(y: -height / 2 - 8.5)
-            GlassTabs(panes: panes, day: day, enabled: start == nil && !choosing && !panes.isSplit)
-                .frame(width: Self.bar.width, height: Self.bar.height)
-                .opacity(tabs)
-                .accessibilityHidden(tabs == 0)
-            GlassEffectContainer(spacing: Self.gap / 2) {
-                ZStack {
-                    if choosing {
-                        choice.frame(width: choices, height: height)
-                            .glassEffect(.regular.interactive(), in: .capsule)
-                            .offset(x: shrink((Self.bar.width - choices) / 2, -(height + Self.gap) / 2))
+            seam.opacity(splitting).allowsHitTesting(panes.isSplit)
+            handle.offset(y: -(Self.height / 2 + 8.5) * (1 - panes.opened))
+            Group {
+                GlassTabs(panes: panes, day: day, enabled: start == nil && !choosing)
+                    .frame(width: Self.tabs)
+                    .opacity(choosing ? 0 : 1)
+                    .accessibilityHidden(choosing)
+                GlassEffectContainer(spacing: Self.gap / 2) {
+                    ZStack {
+                        if choosing {
+                            choice.frame(width: Self.choices, height: Self.height)
+                                .glassEffect(.regular.interactive(), in: .capsule)
+                                .offset(x: (Self.tabs - Self.choices) / 2)
+                        }
+                        add.offset(x: (Self.tabs + Self.height) / 2 + Self.gap)
                     }
-                    add(height).offset(x: shrink(restingAdd, choosing ? (choices + Self.gap) / 2 : 0))
                 }
             }
+            .opacity(resting)
+            .allowsHitTesting(!panes.isSplit)
+            .accessibilityHidden(panes.isSplit)
         }
-        .frame(width: 2 * Self.choices.rest - Self.bar.width, height: height)
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.height)
         .animation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0.1), value: choosing)
         .gesture(Pull(changed: pull))
         .sensoryFeedback(.selection, trigger: panes.tab)
@@ -60,11 +64,29 @@ struct TabBar: View {
         .hotReload()
     }
 
-    private func shrink(_ rest: CGFloat, _ split: CGFloat) -> CGFloat { rest + (split - rest) * panes.opened }
+    private var seam: some View {
+        Color.clear
+            .frame(height: 44)
+            .contentShape(.rect)
+            .overlay(alignment: .trailing) {
+                Button(action: newEvent) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 24, height: 24)
+                        .background(.white.opacity(0.22), in: .circle)
+                        .frame(width: 56, height: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("New event")
+            }
+            .accessibilityHidden(!panes.isSplit)
+    }
 
     private var handle: some View {
         Capsule()
-            .fill(Color.cardInk.opacity(0.25))
+            .fill(Color.cardInk.opacity(0.25).mix(with: .white, by: panes.opened))
             .frame(width: 36, height: 5)
             .frame(width: 120, height: 2 * Self.grabber)
             .contentShape(.rect)
@@ -90,9 +112,9 @@ struct TabBar: View {
             HStack(spacing: 6) {
                 Image(uiImage: TabIcon.image(tab, on: true, day: day))
                     .resizable()
-                    .frame(width: shrink(24, 20), height: shrink(25.7, 21.4))
+                    .frame(width: 24, height: 25.7)
                     .accessibilityHidden(true)
-                Text(title).font(.allo(shrink(15, 13), weight: 600)).fixedSize()
+                Text(title).font(.allo(15, weight: 600)).fixedSize()
             }
             .foregroundStyle(Color.cardInk)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -101,19 +123,21 @@ struct TabBar: View {
         .buttonStyle(.plain)
     }
 
-    private func add(_ height: CGFloat) -> some View {
+    private var add: some View {
         Button { choosing.toggle() } label: {
             Image(systemName: "plus")
-                .font(.system(size: shrink(21, 16), weight: .semibold))
+                .font(.system(size: 21, weight: .semibold))
                 .foregroundStyle(Color.cardInk)
                 .rotationEffect(.degrees(choosing ? 45 : 0))
-                .frame(width: height, height: height)
+                .frame(width: Self.height, height: Self.height)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel(choosing ? "Cancel" : "New")
     }
+
+    private var highest: CGFloat { 1 - Self.edge / travel }
 
     private func pull(_ state: UIGestureRecognizer.State, moved: CGFloat, speed: CGFloat) {
         switch state {
@@ -125,14 +149,14 @@ struct TabBar: View {
         case .changed:
             guard let start else { return }
             let split = start - moved / travel
-            withTransaction(\.tracksVelocity, true) { panes.split = split > 1 ? 1 + (split - 1) * 0.25 : max(split, 0) }
+            withTransaction(\.tracksVelocity, true) { panes.split = split > highest ? highest + (split - highest) * 0.25 : max(split, 0) }
             notch = Int(panes.split * Self.notches)
             closing = panes.split < Panes.lowest
         default:
             guard start != nil else { return }
             start = nil
             withAnimation(reduceMotion ? .easeOut(duration: 0.2) : Panes.settle) {
-                panes.release(toward: panes.split - speed / travel * Self.flick, edge: Self.edge / travel)
+                panes.release(toward: panes.split - speed / travel * Self.flick, highest: highest)
             }
         }
     }
