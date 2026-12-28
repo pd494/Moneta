@@ -251,7 +251,6 @@ public final class Occurrences: Sendable {
                 let wall = TimeInterval(day) * 86_400 + time
                 let slot = steady ? Date(timeIntervalSince1970: wall - TimeInterval(offset)) : placement.instant(Date(timeIntervalSince1970: wall))
                 if slot > last { break }
-                guard steady || placement.wall(slot).timeIntervalSince1970 == wall else { continue }
                 if slot >= from, slot != slots.last { slots.append(slot) }
             }
             return slots
