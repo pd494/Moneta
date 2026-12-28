@@ -174,6 +174,7 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         let series = #"{"id":"s","iCalUID":"u","summary":"Standup","start":\#(timed("2027-01-04 09:00")),"end":\#(timed("2027-01-04 09:30")),"recurrence":["RRULE:FREQ=DAILY"]}"#
         let instance = #"{"id":"s_3","recurringEventId":"s","start":\#(timed("2027-01-06 09:00")),"end":\#(timed("2027-01-06 09:30")),"originalStartTime":\#(timed("2027-01-06 09:00"))}"#
         let tail = #"{"id":"tail","summary":"Planning","start":\#(timed("2027-01-06 09:00")),"end":\#(timed("2027-01-06 09:30")),"recurrence":["RRULE:FREQ=DAILY"]}"#
+        FakeServers.sent = []
         FakeServers.reply = { request in
             let path = request.url!.path()
             if request.httpMethod != "GET", path.hasPrefix("/calendar") {
