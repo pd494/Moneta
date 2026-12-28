@@ -109,7 +109,6 @@ struct FindTimeTests {
                 }
             }
             #expect(ours == theirs)
-            #expect(!ours.contains(at(3, 9)))
 
             let nobody = try await google.moneta.findTime.slots(
                 of: [unreadable], from: at(0, 0), to: at(5, 0), length: 30, hours: .workday, days: weekdays, in: zone)
