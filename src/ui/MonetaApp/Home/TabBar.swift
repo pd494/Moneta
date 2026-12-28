@@ -68,10 +68,8 @@ struct TabBar: View {
         Color.clear
             .frame(height: 44)
             .contentShape(.rect)
-            .overlay(alignment: .leading) { if Seam.current == .next { next } }
-            .overlay(alignment: .trailing) {
-                if Seam.current != .sheet { plus }
-            }
+            .overlay(alignment: .leading) { if Seam.current != .sheet { plus } }
+            .overlay(alignment: .trailing) { if Seam.current == .next { next } }
     }
 
     private var plus: some View {
@@ -79,7 +77,8 @@ struct TabBar: View {
             Image(systemName: "plus")
                 .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(.white)
-                .frame(width: 56, height: 44)
+                .padding(.leading, TodoList.side)
+                .frame(width: 60, height: 44, alignment: .leading)
                 .contentShape(.rect)
         }
         .buttonStyle(PressStyle())
@@ -101,8 +100,8 @@ struct TabBar: View {
             .lineLimit(1)
             .accessibilityElement(children: .combine)
         }
-        .frame(width: 130, alignment: .leading)
-        .padding(.leading, TodoList.side)
+        .frame(width: 130, alignment: .trailing)
+        .padding(.trailing, TodoList.side)
     }
 
     private var handle: some View {
