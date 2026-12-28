@@ -239,7 +239,11 @@ import os
     }
 
     private func create(_ edit: EventEdit, in calendar: String) {
-        let events = moneta.events.on(loaded.calendars.first { $0.id == calendar }?.account)
+        guard let entry = loaded.calendars.first(where: { $0.id == calendar }) else {
+            failure = "Couldn't create the event."
+            return land(nil)
+        }
+        let events = moneta.events.on(entry.account)
         let landing = commit(failure: "Couldn't create the event.") { try $0.creating(edit, in: calendar, zone: $1) } call: { [edit] in
             _ = try await events.create(in: calendar, edit)
         }
@@ -416,6 +420,7 @@ import os
                     for try await arrival in moneta.events.everyCalendar(cachedIn: cache) {
                         guard session == started else { return }
                         let changed = synced.add(arrival)
+                        if changed, case .unavailable = arrival { Task { await accountStore.load() } }
                         let confirmed = writes.confirm(sent, by: arrival)
                         if changed || confirmed { redrawLoaded() }
                     }

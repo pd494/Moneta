@@ -35,7 +35,7 @@ public struct LoadedCalendars: Sendable {
         let sources = calendars.filter { shown.contains($0.id) }
         let events = events(in: sources)
         guard Set(sources.map(\.account)).count > 1 else { return events }
-        return SharedEvents(events, accounts: accounts, writable: Set(calendars.filter(\.writable).map(\.id))).shownOnce
+        return SharedEvents(events, accounts: accounts, writable: Set(calendars.filter(\.writable).map(\.id)), unavailable: unavailable).shownOnce
     }
 
     private func events(in calendars: [CalendarListEntry]) -> [Event] {
@@ -47,12 +47,11 @@ public struct LoadedCalendars: Sendable {
         case .accounts(let ids):
             guard ids != accounts else { return false }
             accounts = ids
+            unavailable.formIntersection(ids)
             listed = ids.flatMap { id in listed.filter { $0.account == id } }
             items = items.filter { ids.contains($0.key.account ?? "") }
         case .unavailable(let account):
-            let before = calendars
-            unavailable.insert(account)
-            return calendars != before
+            return unavailable.insert(account).inserted
         case .calendars(let entries, let account):
             let recovered = unavailable.remove(account) != nil
             let entries = entries.map { $0.owned(by: account) }
