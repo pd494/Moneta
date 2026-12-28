@@ -88,18 +88,25 @@ struct TimeRow: View {
         default: zoneName
         }
         return Button { toggle(open == .end ? .endZone : .zone) } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "globe").font(.system(size: 12, weight: .bold))
-                Text(name)
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
+            ViewThatFits(in: .horizontal) {
+                zonePill(name)
+                zonePill("2 time zones")
             }
-            .pill(Color.muted, fill: Color.chipFill)
         }
         .buttonStyle(PressStyle())
         .padding(.leading, 42)
         .padding(.bottom, 10)
         .accessibilityLabel(open == .end ? "End time zone" : "Time zone")
         .accessibilityValue(name)
+    }
+
+    private func zonePill(_ name: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "globe").font(.system(size: 12, weight: .bold))
+            Text(name)
+            Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
+        }
+        .pill(Color.muted, fill: Color.chipFill)
     }
 
     private func wheel(_ panel: EventEditor.Panel) -> some View {
