@@ -186,7 +186,8 @@ struct TimeGrid: View {
     }
 
     private var grid: some View {
-        ScrollView {
+        let fullDay = Locale.autoupdatingCurrent.fullDayClock
+        return ScrollView {
             ZStack(alignment: .topLeading) {
                 ForEach(1...24, id: \.self) { index in
                     Rectangle()
@@ -196,7 +197,7 @@ struct TimeGrid: View {
                         .offset(y: CGFloat(index) * scaled - Self.line / 2)
                 }
                 ForEach(1..<24, id: \.self) { index in
-                    Text("\(twelve(index)) \(index < 12 ? "AM" : "PM")")
+                    Text(fullDay ? "\(index):00" : "\(twelve(index)) \(index < 12 ? "AM" : "PM")")
                         .font(.allo(11.5, weight: 600))
                         .foregroundStyle(Color.muted)
                         .frame(height: Self.label)

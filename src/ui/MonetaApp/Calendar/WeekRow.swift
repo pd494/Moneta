@@ -37,11 +37,24 @@ final class WeekRow: UIView {
             more.clipsToBounds = true
             more.layer.cornerRadius = 4
             more.layer.cornerCurve = .continuous
+            more.accessibilityTraits = .button
             addSubview(more)
         }
     }
 
     required init?(coder: NSCoder) { nil }
+
+    override var accessibilityElements: [Any]? {
+        get {
+            var starts = bars.map(\.first)
+            for (day, events) in timed.enumerated() { starts += events.map { _ in day } }
+            let shown = zip(pills, starts).filter { !$0.0.isHidden }
+            return marks.indices.flatMap { day -> [UIView] in
+                [marks[day]] + shown.filter { $0.1 == day }.map(\.0) + (mores[day].isHidden ? [] : [mores[day]])
+            }
+        }
+        set {}
+    }
 
     func pill(at point: CGPoint) -> MonthPill? {
         pills.last { !$0.isHidden && $0.alpha > 0 && $0.frame.insetBy(dx: -Self.inset, dy: -Self.gap / 2).contains(point) }
@@ -139,6 +152,7 @@ final class WeekRow: UIView {
             indent.firstLineHeadIndent = MonthPill.lead
             mores[day].attributedText = count == 0 ? nil : NSAttributedString(string: fits ? full : "+\(count)", attributes: [.paragraphStyle: indent])
             mores[day].isHidden = count == 0
+            mores[day].accessibilityLabel = "\(count) more events"
             mores[day].frame = frame
         }
     }
@@ -178,6 +192,8 @@ private final class DayMark: PixelView {
 
     init() {
         super.init(frame: .zero)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
         circle.layer.cornerRadius = Self.circle / 2
         circle.backgroundColor = UIColor(Color.violet)
         addSubview(circle)
@@ -193,6 +209,7 @@ private final class DayMark: PixelView {
         number.textColor = UIColor(today ? Color.white : Color.cardInk)
         number.font = .allo(Self.size, weight: today ? 700 : 600, digits: true)
         circle.isHidden = !today
+        accessibilityLabel = (today ? "Today, " : "") + date.formatted(.dateTime.weekday(.wide).month(.wide).day())
         setNeedsLayout()
     }
 
@@ -237,6 +254,8 @@ final class MonthPill: PixelView {
         layer.cornerRadius = Self.radius
         bar.layer.cornerCurve = .continuous
         clock.font = Self.time
+        isAccessibilityElement = true
+        accessibilityTraits = .button
         addSubview(label)
         addSubview(clock)
         addSubview(bar)
@@ -256,8 +275,10 @@ final class MonthPill: PixelView {
         layer.borderColor = UIColor(event.tone.faint).cgColor
         bar.backgroundColor = UIColor(event.tone.faint)
         clock.textColor = UIColor(event.tone.ink.opacity(0.6))
-        let minutes = calendar.component(.minute, from: event.start) != 0
+        let minutes = Locale.autoupdatingCurrent.fullDayClock || calendar.component(.minute, from: event.start) != 0
         clock.text = event.start.formatted(minutes ? .dateTime.hour().minute() : .dateTime.hour())
+        accessibilityLabel = event.label
+        accessibilityValue = event.spoken
         dim()
         setNeedsLayout()
     }

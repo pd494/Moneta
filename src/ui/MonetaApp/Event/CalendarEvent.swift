@@ -26,8 +26,33 @@ struct CalendarEvent: Hashable, Identifiable {
         return minutes % 60 == 0 ? "\(minutes / 60)h" : "\(minutes / 60)h \(minutes % 60)m"
     }
 
+    var when: String {
+        let last = allDay ? max(end - 1, start) : end
+        if !Calendar.current.isDate(start, inSameDayAs: last) { return EventForm.day(start) + " \u{2013} " + EventForm.day(last) }
+        return allDay ? "All day" : EventForm.clock(start) + " \u{2013} " + EventForm.clock(end)
+    }
+
+    var spoken: String {
+        let state: String? = switch answer {
+        case .needsAction: "invited"
+        case .tentative: "maybe"
+        case .declined: "declined"
+        case .accepted: nil
+        }
+        return [when, state].compactMap(\.self).joined(separator: ", ")
+    }
+
     func overlaps(_ day: Date) -> Bool {
         start < Calendar.current.date(byAdding: .day, value: 1, to: day)! && end > day
+    }
+}
+
+extension View {
+    func speaks(_ event: CalendarEvent) -> some View {
+        accessibilityElement(children: .ignore)
+            .accessibilityLabel(event.label)
+            .accessibilityValue(event.spoken)
+            .accessibilityAddTraits(.isButton)
     }
 }
 

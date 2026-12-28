@@ -49,6 +49,7 @@ struct AllDayRow: View {
                     .offset(x: width * CGFloat(bar.first) + gap, y: CGFloat(bar.lane) * (height + gap))
                     .transition(.opacity)
                     .onTapGesture { eventStore.open(bar.event) }
+                    .speaks(bar.event)
             }
             ForEach(Array(hidden.enumerated()), id: \.offset) { day, count in
                 if count > 0 {

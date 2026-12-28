@@ -16,7 +16,7 @@ struct WeekView: View {
 
     private var header: some View {
         HStack(spacing: 0) {
-            Text(TimeZone.current.abbreviation() ?? "")
+            Text(TimeZone.current.abbreviation(for: selected) ?? "")
                 .font(.allo(10, weight: 600))
                 .foregroundStyle(Color.muted)
                 .padding(.leading, TimeGrid.edge)

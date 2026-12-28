@@ -58,6 +58,7 @@ struct GridPage: View {
                     }
                     .offset(x: proxy.size.width * slot.left, y: slot.top * scaled + Self.gap)
                     .onTapGesture { eventStore.open(slot.event) }
+                    .speaks(slot.event)
             }
             ForEach(folds(all), id: \.row) { fold in
                 foldLabel(fold, width: proxy.size.width)

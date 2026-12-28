@@ -315,7 +315,7 @@ struct EventEditor: View {
         if let guestSearch {
             FindTimeRow(busy: guestTimes.verdict(guestSearch, start: times.wrappedValue.start, end: times.wrappedValue.end, name: guestName)?.busy) { toggle(.findTime) }
         }
-        PlaceRow(form: $form, query: $placeQuery, meetLink: opened.event.videoLink, open: open, owned: owned, editable: editable, accent: accent, focus: $focus, toggle: toggle, edit: edit)
+        PlaceRow(form: $form, query: $placeQuery, meetLink: opened.event.videoLink, call: opened.event.callLink, open: open, owned: owned, editable: editable, accent: accent, focus: $focus, toggle: toggle, edit: edit)
             .geometryGroup()
         NoteRow(notes: $form.notes, owned: owned, editable: editable, accent: accent, focus: $focus, edit: edit)
         if !owned, !form.reminders.isEmpty {

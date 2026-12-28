@@ -174,7 +174,7 @@ struct SearchScreen: View {
                 .accessibilityAddTraits(.isHeader)
             ForEach(day.hits) { hit in
                 let row = CalendarEvent(hit.event, in: eventStore.drawn.zone)
-                SearchRow(title: row.label, time: when(row), detail: hit.detail, struck: row.declined, query: query) {
+                SearchRow(title: row.label, time: row.when, detail: hit.detail, struck: row.declined, query: query) {
                     Circle().fill(row.tone.faint).frame(width: 10, height: 10)
                 } action: {
                     remember()
@@ -202,12 +202,6 @@ struct SearchScreen: View {
         if calendar.isDateInYesterday(day) { return "Yesterday" }
         return calendar.isDate(day, equalTo: .now, toGranularity: .year) ? EventForm.day(day)
             : day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
-    }
-
-    private func when(_ row: CalendarEvent) -> String {
-        let last = row.allDay ? max(row.end - 1, row.start) : row.end
-        if !Calendar.current.isDate(row.start, inSameDayAs: last) { return EventForm.day(row.start) + " \u{2013} " + EventForm.day(last) }
-        return row.allDay ? "All day" : EventForm.clock(row.start) + " \u{2013} " + EventForm.clock(row.end)
     }
 
     private func remember() {
