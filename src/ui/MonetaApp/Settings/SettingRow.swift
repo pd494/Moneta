@@ -11,27 +11,45 @@ struct SettingRow<Leading: View>: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 12) {
-                leading.frame(width: 36)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.row).foregroundStyle(Color.cardInk)
-                    if let detail { Text(detail).font(.text(13, weight: 400)).foregroundStyle(urgent ? Color.nowLine : Color.muted) }
-                }
-                .layoutPriority(1)
-                Spacer(minLength: 0)
-                HStack(spacing: 8) {
-                    if let dot { Circle().fill(dot).frame(width: 10, height: 10) }
-                    if let value { Text(value).font(.row).foregroundStyle(Color.muted) }
-                    Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
-                }
+            ViewThatFits(in: .horizontal) {
+                row(detail: detail, value: value)
+                row(detail: detail ?? value, value: nil)
             }
             .lineLimit(1)
             .padding(.horizontal, 6)
-            .frame(minHeight: detail == nil ? 48 : 56)
             .contentShape(.rect)
         }
         .buttonStyle(RowPress())
         .hotReload()
+    }
+
+    private func row(detail: String?, value: String?) -> some View {
+        HStack(spacing: 12) {
+            leading.frame(width: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.row).foregroundStyle(Color.cardInk)
+                if let detail {
+                    HStack(spacing: 6) {
+                        if value == nil { mark }
+                        Text(detail).font(.text(13, weight: 400)).foregroundStyle(urgent ? Color.nowLine : Color.muted)
+                    }
+                }
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                if let value {
+                    mark
+                    Text(value).font(.row).foregroundStyle(Color.muted)
+                }
+                Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
+            }
+        }
+        .frame(minHeight: detail == nil ? 48 : 56)
+    }
+
+    @ViewBuilder private var mark: some View {
+        if let dot { Circle().fill(dot).frame(width: 10, height: 10) }
     }
 }
 
