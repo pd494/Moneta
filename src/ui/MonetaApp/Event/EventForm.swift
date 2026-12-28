@@ -338,10 +338,11 @@ struct EventForm: Equatable {
         return day(date)
     }
 
-    static func day(_ date: Date, in zone: TimeZone = .current) -> String {
+    static func day(_ date: Date, in zone: TimeZone = .current, weekday: Bool = true) -> String {
         var calendar = Calendar.current
         calendar.timeZone = zone
-        let style = Date.FormatStyle(timeZone: zone).weekday(.abbreviated).month(.abbreviated).day()
+        let short = Date.FormatStyle(timeZone: zone).month(.abbreviated).day()
+        let style = weekday ? short.weekday(.abbreviated) : short
         return date.formatted(calendar.isDate(date, equalTo: .now, toGranularity: .year) ? style : style.year())
     }
 }

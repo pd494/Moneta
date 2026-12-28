@@ -47,6 +47,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Components/EventPill.swift,
+				Components/LiveDesign.swift,
 				Components/Style.swift,
 				Fonts/AlloVariable.ttf,
 				HotReload.swift,
