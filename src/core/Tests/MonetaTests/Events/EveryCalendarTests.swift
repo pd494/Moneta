@@ -423,10 +423,7 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
 
     @Test func liveUpdatesAndTodosGoOnWithoutACalendarAccount() async throws {
         URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
+        defer { URLProtocol.unregisterClass(FakeServers.self) }
         FakeServers.reply = { _ in (200, #"{"identity":"apple:001.abc","accounts":[{"id":"apple","kind":"apple","email":"","status":"active"}]}"#) }
         try await moneta.liveUpdates.register()
         #expect(await moneta.backend.appleUser == "001.abc")
