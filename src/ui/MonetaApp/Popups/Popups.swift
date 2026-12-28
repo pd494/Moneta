@@ -30,11 +30,9 @@ struct PopupQuestion {
     private(set) var shown: Popup?
     private(set) var keyboard: CGFloat = 0
     @ObservationIgnored private var window: UIWindow?
+    @ObservationIgnored private var safeArea = UIEdgeInsets.zero
 
-    var edges: (top: CGFloat, bottom: CGFloat) {
-        let safe = window?.safeAreaInsets ?? .zero
-        return (safe.top, max(keyboard, safe.bottom))
-    }
+    var edges: (top: CGFloat, bottom: CGFloat) { (safeArea.top, max(keyboard, safeArea.bottom)) }
 
     func ask(_ question: PopupQuestion) { show(.question(question)) }
 
@@ -65,6 +63,7 @@ struct PopupQuestion {
         guard let scene = UIApplication.shared.connectedScenes.lazy.compactMap({ $0 as? UIWindowScene }).first else { return }
         let window = window ?? PopupWindow(windowScene: scene)
         self.window = window
+        safeArea = scene.keyWindow?.safeAreaInsets ?? .zero
         window.isHidden = false
         window.isUserInteractionEnabled = true
         window.layoutIfNeeded()
