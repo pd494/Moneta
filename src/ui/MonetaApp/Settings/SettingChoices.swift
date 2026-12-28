@@ -7,7 +7,7 @@ struct SettingChoices: View {
 
         var title: String {
             switch self {
-            case .account(let account): account.kind == .google ? account.email : account.kind.name
+            case .account(let account): account.kind.hasCalendars ? account.email : account.kind.name
             case .home: "New events"
             case .weekStart: "Week starts on"
             case .appearance: "Appearance"
@@ -41,7 +41,7 @@ struct SettingChoices: View {
 
     @ViewBuilder private func account(_ account: Account) -> some View {
         if accountStore.accounts.first(where: { $0.id == account.id })?.status == .needsReauth {
-            Button { Task { await accountStore.link(account.kind, email: account.kind == .google ? account.email : nil, with: browser) } } label: {
+            Button { Task { await accountStore.link(account.kind, email: account.kind.hasCalendars ? account.email : nil, with: browser) } } label: {
                 Text(accountStore.linking == account.kind ? "Signing in…" : "Sign in again").pill(.white, fill: .violet)
             }
             .buttonStyle(PressStyle())
@@ -68,7 +68,7 @@ struct SettingChoices: View {
     }
 
     @ViewBuilder private var home: some View {
-        let accounts = accountStore.google.filter { account in eventStore.writable.contains { $0.account == account.id } }
+        let accounts = accountStore.calendarAccounts.filter { account in eventStore.writable.contains { $0.account == account.id } }
         ForEach(accounts) { account in
             if accounts.count > 1 {
                 Text(account.email)

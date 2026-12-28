@@ -33,6 +33,11 @@ import Testing
     }
     await #expect(throws: CancellationError.self) { try await backend.signIn(returnURL: "moneta://auth") { _ in URL(string: "moneta://auth?error=access_denied")! } }
     #expect(Backend.queryItems(of: try #require(start))["return"] == "moneta://auth")
+    #expect(start?.path() == "/v1/oauth/google/start")
+    await #expect(throws: CancellationError.self) {
+        try await backend.signIn(with: .microsoft, returnURL: "moneta://auth") { start = $0; return URL(string: "moneta://auth?error=access_denied")! }
+    }
+    #expect(start?.path() == "/v1/oauth/microsoft/start")
     #expect(await backend.session == nil)
 }
 

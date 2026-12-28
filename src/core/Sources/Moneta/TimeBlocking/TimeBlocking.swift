@@ -37,7 +37,7 @@ package struct TimeBlocking: Sendable {
         guard !todos.isEmpty else { return [] }
         let ids = Set(todos.map(\.id))
         let filter = todos.count == 1 ? "monetaTodo=\(todos[0].id)" : "monetaBlock=1"
-        let accounts = try await events.google.backend.googleAccounts()
+        let accounts = try await events.service.backend.calendarAccounts()
         let active = accounts.filter { $0.status == .active }
         var searched: Set<String> = []
         var found: [Event] = []

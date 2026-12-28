@@ -1,3 +1,4 @@
+import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import {
@@ -14,6 +15,7 @@ import {
   signIn,
   signInStart,
 } from "../support/accounts";
+import worker from "../../src/core/worker";
 import { encodeBase64Url, newPkce, sealState } from "../support/crypto";
 import { GITHUB_EMAILS, ORIGIN, RETURN_URL, TOKEN_ENDPOINT } from "../support/endpoints";
 import { authed, locationOf, me, send } from "../support/http";
@@ -97,6 +99,15 @@ describe("starting an authorization", () => {
   it("asks Microsoft for offline access and calendar scopes", async () => {
     const { searchParams } = locationOf(await send(signInStart("microsoft", CHALLENGE)));
     expect(searchParams.get("scope")).toBe("openid email profile offline_access Calendars.ReadWrite User.Read");
+  });
+});
+
+describe("a provider without a client id", () => {
+  it("returns to the app with an error instead of the provider's own page", async () => {
+    const response = await worker.fetch(new Request(`${ORIGIN}${signInStart("microsoft", CHALLENGE)}`), { ...env, MICROSOFT_CLIENT_ID: "" }, createExecutionContext());
+    const target = locationOf(response);
+    expect(`${target.origin}${target.pathname}`).toBe(RETURN_URL);
+    expect(target.searchParams.get("error")).toBe("unavailable");
   });
 });
 
