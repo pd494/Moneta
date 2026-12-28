@@ -120,7 +120,7 @@ describe("settings and category looks", () => {
   it("keeps the last value of each setting and the look of a category", async () => {
     const session = await signIn();
     const setting = (patchId: string, id: string, value: string) => ({ patchId, kind: "setting", id, set: { value } });
-    const look = { tone: "#6F63D9", emoji: null };
+    const look = { tone: "#6F63D9" };
     await acks(session, [setting("a", "weekends", "true"), setting("b", "todosByDate", "true"), setting("c", "weekends", "false")]);
     await acks(session, [{ patchId: "d", kind: "list", id: "l-1", set: { name: "Home", orderKey: "1" } }, { patchId: "e", kind: "list", id: "l-1", set: { look } }]);
 
@@ -146,7 +146,7 @@ describe("rejecting bad patches", () => {
     ["an inherited property name as a field", [todo("a", { constructor: "x" })]],
     ["an unknown kind", [{ patchId: "a", kind: "event", id: "e-1", set: { title: "x" } }]],
     ["a setting over 4000 characters", [{ patchId: "a", kind: "setting", id: "s", set: { value: "x".repeat(4001) } }]],
-    ["a look without a color", [{ patchId: "a", kind: "list", id: "l-1", set: { look: { tone: "red", emoji: null } } }]],
+    ["a look without a color", [{ patchId: "a", kind: "list", id: "l-1", set: { look: { tone: "red" } } }]],
     ["an empty set", [todo("a", {})]],
     ["a patch with neither set nor delete", [{ patchId: "a", kind: "todo", id: "t-1" }]],
     ["a delete combined with set", [{ ...remove("a"), set: { title: "x" } }]],

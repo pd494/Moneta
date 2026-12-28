@@ -121,7 +121,7 @@ const TODO_FIELDS = {
     .strictObject({ provider: z.enum(["github", "linear"]), ref: z.string().max(256), url: z.string().max(2048), title: z.string().max(500), state: z.enum(["open", "closed"]) })
     .nullable(),
 };
-const look = z.strictObject({ tone: z.string().regex(/^#[0-9A-Fa-f]{6}$/), emoji: z.string().max(32).nullable() });
+const look = z.strictObject({ tone: z.string().regex(/^#[0-9A-Fa-f]{6}$/), emoji: z.string().max(32).optional() });
 const LIST_FIELDS = { name: z.string().max(200), orderKey, look: look.optional() };
 const SETTING_FIELDS = { value: z.string().max(4000) };
 
