@@ -84,51 +84,6 @@ private let retryLimit = 6
 private let longestRetryWait = 60
 private let retryJitterMilliseconds = 1000
 
-private struct BackendFailure: Decodable {
-    let error: String
-    let reason: String?
-}
-
-private struct GoogleFailure: Decodable {
-    struct Detail: Decodable {
-        let message: String
-        let status: String?
-        let errors: [Reason]?
-    }
-
-    struct Reason: Decodable {
-        let reason: String
-    }
-
-    let error: Detail
-}
-
-private struct GraphFailure: Decodable {
-    struct Detail: Decodable {
-        let code: String
-        let message: String
-    }
-
-    let error: Detail
-}
-
-private struct GitHubFailure: Decodable {
-    struct Detail: Decodable {
-        let message: String?
-    }
-
-    let message: String
-    let errors: [Detail]?
-}
-
-private struct LinearFailure: Decodable {
-    struct Detail: Decodable {
-        let message: String
-    }
-
-    let errors: [Detail]
-}
-
 package func send<T: Decodable>(
     _ method: String, _ url: URL, query: [String: String] = [:], bearer: String?, provider: String? = nil, body: JSON? = nil,
     headers: [String: String] = [:], as type: T.Type
@@ -177,25 +132,11 @@ func withQuery(_ url: URL, _ query: [String: String]) -> URL {
 }
 
 func failure(_ status: Int, _ data: Data, provider: String? = nil) -> HTTPError {
-    let decoder = JSONDecoder()
-    if let graph = try? decoder.decode(GraphFailure.self, from: data) {
-        return HTTPError(status, graph.error.message, reason: graph.error.code, provider: provider)
-    }
-    if let google = try? decoder.decode(GoogleFailure.self, from: data) {
-        let reason = google.error.errors?.first?.reason ?? google.error.status
-        return HTTPError(status, google.error.message, reason: reason, provider: provider)
-    }
-    if let backend = try? decoder.decode(BackendFailure.self, from: data) {
-        return HTTPError(status, backend.error, reason: backend.reason, provider: provider)
-    }
-    if let github = try? decoder.decode(GitHubFailure.self, from: data) {
-        let reason = github.errors?.first?.message
-        return HTTPError(status, github.message, reason: reason, provider: provider)
-    }
-    if let linear = try? decoder.decode(LinearFailure.self, from: data), let first = linear.errors.first {
-        return HTTPError(status, first.message, provider: provider)
-    }
-    return HTTPError(status, String(decoding: data, as: UTF8.self), provider: provider)
+    let json = try? JSONDecoder().decode(JSON.self, from: data)
+    let error = json?["error"], listed = json?["errors"]?[0]?["message"]?.string, plain = json?["message"]?.string
+    let message = error?["message"]?.string ?? error?.string ?? plain ?? listed
+    let reason = error?["code"]?.string ?? error?["errors"]?[0]?["reason"]?.string ?? error?["status"]?.string ?? json?["reason"]?.string
+    return HTTPError(status, message ?? String(decoding: data, as: UTF8.self), reason: reason ?? (plain == nil ? nil : listed), provider: provider)
 }
 
 func rateLimitWait(_ status: Int, _ reason: String?, attempt: Int, retryAfter: String? = nil) -> Duration? {
