@@ -49,7 +49,7 @@ extension TodoStore {
         return todos.filter { category.holds($0) && $0.parentId.map(ids.contains) != true }
     }
 
-    private func isPast(_ todo: Todo) -> Bool { isDone(todo) && !leaving.contains(todo.id) }
+    func isPast(_ todo: Todo) -> Bool { isDone(todo) && !leaving.contains(todo.id) }
 
     private func day(_ todo: Todo) -> Date? {
         if let due = todo.due { return due.start }

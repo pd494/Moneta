@@ -36,7 +36,8 @@ extension TodoStore {
         if slot != held.slot { withAnimation(animation) { sliding?.slot = slot } }
     }
 
-    func settleSlide(animation: Animation?) {
+    func settleSlide(_ id: String?, animation: Animation?) {
+        guard id != nil, sliding?.id == id else { return }
         sliding?.settled = true
         withAnimation(animation) { followSlide(animation: animation) }
     }

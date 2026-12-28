@@ -32,6 +32,7 @@ struct SettingChoices: View {
     let show: (Page) -> Void
     let done: () -> Void
     @Environment(\.webAuthenticationSession) private var browser
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         Group {
@@ -65,6 +66,11 @@ struct SettingChoices: View {
                 SettingAction(title: accountStore.linking == account.kind ? "Signing in…" : "Sign in again", busy: accountStore.linking != nil) {
                     Task { await accountStore.link(account.kind, email: account.kind.hasCalendars ? account.email : nil, with: browser) }
                 }
+            }
+        }
+        if account.kind == .github {
+            SettingCard(footer: "GitHub can hide an organization's private repositories until it approves Moneta. Open Moneta there to ask for access.") {
+                SettingLink(title: "Missing an organization?", value: "Open GitHub") { openURL(URL(string: "https://github.com/settings/applications")!) }
             }
         }
         if !calendars.isEmpty { CalendarStack(title: "Calendars", calendars: calendars) }
