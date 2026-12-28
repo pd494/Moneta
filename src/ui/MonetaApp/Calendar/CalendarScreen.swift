@@ -56,7 +56,7 @@ struct CalendarScreen: View {
         layout
             .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, panes.isSplit ? 11 : TabBar.height + TabBar.grabber) }
             .overlay { CarriedTodo() }
-            .offers(Divider.design, when: panes.isSplit)
+            .offers(Seam.design, when: panes.isSplit)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
             .onChange(of: phase) { if phase == .background { eventStore.finishInBackground() } }
@@ -74,9 +74,7 @@ struct CalendarScreen: View {
                 show(start)
             }
             .onChange(of: mode) { old, _ in
-                if !old.pages, !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) {
-                    selected = Calendar.current.dateInterval(of: .month, for: shown)!.start
-                }
+                if !old.pages, let day = browsed { selected = day }
             }
     }
 
@@ -85,25 +83,10 @@ struct CalendarScreen: View {
             let insets = space.safeAreaInsets
             let height = space.size.height + insets.top + insets.bottom
             let corner = Self.corner * panes.opened
-            let divider = Divider.current
+            let divider = Seam.current
             PaneLayout(page: panes.page, split: panes.split, divider: divider, insets: insets) {
-                calendar
-                    .padding(.top, panes.inset(.calendar, top: insets.top))
-                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.canvas)
-                    .clipShape(rounded(.calendar, corner))
-                    .background { edge(.calendar, corner) }
-                    .zIndex(panes.tab == .calendar ? 0 : 1)
-                    .modifier(Away(hidden: panes.isAway(.calendar)))
-                TodoList(panes: panes, top: insets.top, mode: $mode)
-                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.canvas)
-                    .clipShape(rounded(.todos, corner))
-                    .background { edge(.todos, corner) }
-                    .zIndex(panes.tab == .todos ? 0 : 1)
-                    .modifier(Away(hidden: panes.isAway(.todos)))
+                pane(calendar.padding(.top, panes.inset(.calendar, top: insets.top)), .calendar, corner: corner)
+                pane(TodoList(panes: panes, top: insets.top, mode: $mode), .todos, corner: corner)
                 TabBar(panes: panes, travel: PaneLayout.travel(height, insets: insets), newEvent: newEvent)
                     .zIndex(2)
             }
@@ -113,6 +96,17 @@ struct CalendarScreen: View {
                 followKeyboard(note, height: height, insets: insets)
             }
         }
+    }
+
+    private func pane(_ content: some View, _ tab: Panes.Tab, corner: CGFloat) -> some View {
+        content
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity)
+            .background(Color.canvas)
+            .clipShape(rounded(tab, corner))
+            .background { edge(tab, corner) }
+            .zIndex(panes.tab == tab ? 0 : 1)
+            .modifier(Away(hidden: panes.isAway(tab)))
     }
 
     @ViewBuilder private var cards: some View {
@@ -188,12 +182,14 @@ struct CalendarScreen: View {
         shown = moment
     }
 
+    private var browsed: Date? {
+        let calendar = Calendar.current
+        return calendar.isDate(selected, equalTo: shown, toGranularity: .month) ? nil : calendar.dateInterval(of: .month, for: shown)!.start
+    }
+
     private func newEvent() {
         let calendar = Calendar.current
-        var day = selected
-        if !mode.pages, !calendar.isDate(selected, equalTo: shown, toGranularity: .month) {
-            day = calendar.dateInterval(of: .month, for: shown)!.start
-        }
+        let day = mode.pages ? selected : browsed ?? selected
         let start = calendar.isDateInToday(day)
             ? calendar.nextDate(after: .now, matching: DateComponents(minute: calendar.component(.minute, from: .now) < 30 ? 30 : 0), matchingPolicy: .nextTime)!
             : calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day)!
@@ -203,12 +199,12 @@ struct CalendarScreen: View {
 
     private func rounded(_ tab: Panes.Tab, _ corner: CGFloat) -> UnevenRoundedRectangle {
         let upper = tab == panes.tab
-        let foot = upper && Divider.current != .sheet ? corner : 0
+        let foot = upper && Seam.current != .sheet ? corner : 0
         return UnevenRoundedRectangle(topLeadingRadius: upper ? 0 : corner, bottomLeadingRadius: foot, bottomTrailingRadius: foot, topTrailingRadius: upper ? 0 : corner, style: .continuous)
     }
 
     @ViewBuilder private func edge(_ tab: Panes.Tab, _ corner: CGFloat) -> some View {
-        if Divider.current == .sheet, tab != panes.tab, panes.opened > 0 {
+        if Seam.current == .sheet, tab != panes.tab, panes.opened > 0 {
             rounded(tab, corner).fill(Color.canvas).shadow(color: .black.opacity(0.14 * panes.opened), radius: 14, y: -2)
         }
     }
@@ -328,16 +324,19 @@ private struct Away: ViewModifier {
 }
 
 private struct Haptics: ViewModifier {
-    private var read: String? { eventStore.opened.flatMap { $0.new ? nil : $0.id } }
+    private var event: String? {
+        guard let opened = eventStore.opened, !opened.new else { return nil }
+        return opened.id
+    }
 
     func body(content: Content) -> some View {
         content
-            .sensoryFeedback(trigger: todoStore.opened?.id, tap)
-            .sensoryFeedback(trigger: read, tap)
-            .sensoryFeedback(.error, trigger: eventStore.failure) { (_: String?, failure: String?) in failure != nil }
+            .sensoryFeedback(.impact(weight: .light), trigger: event, condition: appears)
+            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id, condition: appears)
+            .sensoryFeedback(.error, trigger: eventStore.failure, condition: replaces)
     }
 
-    private func tap(from old: String?, to new: String?) -> SensoryFeedback? {
-        old == nil && new != nil ? .impact(weight: .light) : nil
-    }
+    nonisolated private func appears(_ old: String?, _ new: String?) -> Bool { old == nil && new != nil }
+
+    nonisolated private func replaces(_ old: String?, _ new: String?) -> Bool { new != nil }
 }
