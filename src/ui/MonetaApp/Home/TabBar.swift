@@ -64,25 +64,25 @@ struct TabBar: View {
         .hotReload()
     }
 
+    private var reach: CGFloat { Seam.current == .sheet ? 44 : 22 + Seam.current.gap / 2 }
+
     private var seam: some View {
         Color.clear
-            .frame(height: 44)
+            .frame(height: reach)
             .contentShape(.rect)
-            .overlay(alignment: .leading) { if Seam.current == .next { next } }
-            .overlay(alignment: .trailing) {
-                if Seam.current != .sheet { plus }
-            }
+            .frame(height: 44, alignment: .top)
+            .overlay(alignment: .leading) { if Seam.current != .sheet { plus } }
+            .overlay(alignment: .trailing) { if Seam.current == .next { next } }
     }
 
     private var plus: some View {
         Button(action: newEvent) {
             Image(systemName: "plus")
-                .font(.system(size: 13, weight: .bold))
+                .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(.white)
-                .frame(width: 24, height: 24)
-                .background(.white.opacity(0.22), in: .circle)
-                .frame(width: 56, height: 44)
-                .contentShape(.rect)
+                .padding(.leading, TodoList.side)
+                .frame(width: 60, height: 44, alignment: .leading)
+                .contentShape(Rectangle().size(width: 60, height: reach))
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel("New event")
@@ -103,8 +103,8 @@ struct TabBar: View {
             .lineLimit(1)
             .accessibilityElement(children: .combine)
         }
-        .frame(width: 130, alignment: .leading)
-        .padding(.leading, TodoList.side)
+        .frame(width: 130, alignment: .trailing)
+        .padding(.trailing, TodoList.side)
     }
 
     private var handle: some View {
