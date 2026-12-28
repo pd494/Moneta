@@ -81,7 +81,7 @@ extension TodoStore {
         let named = lists.map { (id: $0.id, name: $0.name) }
         guard var sentence = try? await TodoSentence(text, plain: plain, lists: named, in: .current), !sentence.phrases.isEmpty else { return nil }
         if let minutes = sentence.todo.estimateMinutes, !(1...1440).contains(minutes) { sentence.todo.estimateMinutes = nil }
-        if !sentence.phrases.contains(where: { text[$0].hasPrefix("@") }) { sentence.todo.move(to: list) }
+        if !sentence.namesList { sentence.todo.move(to: list) }
         return sentence
     }
 

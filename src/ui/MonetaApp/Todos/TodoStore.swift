@@ -115,13 +115,13 @@ extension Todo {
 
     func category(at point: CGPoint, for todo: Todo) -> String? {
         categories.first { category in
-            category.list.map { $0 != todo.listId } == true && tabs[category.id]?.contains(point) == true
+            category.list.map { $0 != todo.listId && accepts(todo, in: $0) } == true && tabs[category.id]?.contains(point) == true
         }?.id
     }
 
     var nextLook: Category.Look { Self.look(at: movable.count) }
 
-    func look(of category: Category) -> Category.Look { looks[category.id] ?? nextLook }
+    func look(of category: Category) -> Category.Look { looks[category.id] ?? (category.id == Todo.inbox ? Category.plain : nextLook) }
 
     private static func look(at index: Int) -> Category.Look { Category.Look(tone: Category.tones[index % Category.tones.count].hex) }
 

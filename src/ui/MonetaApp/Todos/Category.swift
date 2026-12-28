@@ -49,6 +49,8 @@ struct Category: Identifiable {
             : Category(id: provider, name: "GitHub", icon: .mark(.pullRequest), tone: Tone(hex: "#8250DF"), provider: provider)
     }
 
+    var short: String { name.count > 20 ? name.prefix(18).trimmingCharacters(in: .whitespaces) + "…" : name }
+
     func holds(_ todo: Todo) -> Bool {
         if let list { return todo.listId == list && (list != Todo.inbox || todo.provider == nil) }
         return provider == nil || todo.provider == provider
@@ -202,7 +204,7 @@ struct CategoryTabs: View {
         return HStack(spacing: 6) {
             CategoryIcon(category: category, size: 13)
                 .foregroundStyle(lit ? category.tone.faint : Color.soft)
-            Text(category.name).foregroundStyle(lit ? category.tone.ink : Color.muted)
+            Text(category.short).foregroundStyle(lit ? category.tone.ink : Color.muted)
             if count > 0 {
                 Text(count, format: .number).foregroundStyle(lit ? category.tone.ink.opacity(0.6) : Color.hint)
             }
