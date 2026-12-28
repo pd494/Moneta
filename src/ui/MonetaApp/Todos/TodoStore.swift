@@ -223,7 +223,8 @@ extension Todo {
         if let byDate = settings[Self.byDateKey] { groupsByDate = byDate == "true" }
         preferences.follow(settings)
         eventStore.follow(settings)
-        var mine = preferences.settings.merging(eventStore.settings) { $1 }
+        healthStore.follow(settings)
+        var mine = preferences.settings.merging(eventStore.settings) { $1 }.merging(healthStore.settings) { $1 }
         if !groupsByDate { mine[Self.byDateKey] = "false" }
         unsharedSettings = mine.filter { settings[$0.key] == nil }
         todos = loaded.todos.reversed()

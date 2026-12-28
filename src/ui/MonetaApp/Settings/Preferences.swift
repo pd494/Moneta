@@ -30,7 +30,6 @@ import SwiftUI
     }
 
     private static let key = "preferences"
-    private static let phoneOnly: Set = ["zone", "alerts", "alertSound", "alertsAnsweredOnly", "snoozeMinutes", "allDayAlerts"]
 
     @ObservationIgnored private var following = false
 
@@ -58,14 +57,30 @@ import SwiftUI
 
     var settings: [String: String] {
         let usual = Self.settings(in: Saved())
-        return Self.settings(in: saved).filter { usual[$0.key] != $0.value }
+        var changed = Self.settings(in: saved).filter { usual[$0.key] != $0.value }
+        if theme != .system { changed[Appearance.key] = theme.rawValue }
+        return changed
     }
 
-    func clear() { follow(Saved()) }
+    var theme: Appearance { UserDefaults.standard.string(forKey: Appearance.key).flatMap(Appearance.init) ?? .system }
+
+    func setTheme(_ picked: Appearance) {
+        let old = theme
+        keepTheme(picked)
+        todoStore.saveSetting(Appearance.key, picked.rawValue) { [self] in keepTheme(old) }
+    }
+
+    private func keepTheme(_ theme: Appearance) { UserDefaults.standard.set(theme.rawValue, forKey: Appearance.key) }
+
+    func clear() {
+        keepTheme(.system)
+        follow(Saved())
+    }
 
     func follow(_ settings: [String: String]) {
         var latest = saved
-        for (key, value) in settings where !Self.phoneOnly.contains(key) { latest = Self.setting(key, to: value, in: latest) ?? latest }
+        for (key, value) in settings { latest = Self.setting(key, to: value, in: latest) ?? latest }
+        if let picked = settings[Appearance.key].flatMap(Appearance.init), picked != theme { keepTheme(picked) }
         follow(latest)
     }
 
@@ -84,7 +99,7 @@ import SwiftUI
 
     private static func settings(in saved: Saved) -> [String: String] {
         guard let all = fields(of: saved) else { return [:] }
-        return all.filter { !phoneOnly.contains($0.key) }.compactMapValues { value in
+        return all.compactMapValues { value in
             (try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed, .sortedKeys])).map { String(decoding: $0, as: UTF8.self) }
         }
     }

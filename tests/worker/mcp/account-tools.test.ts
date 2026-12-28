@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { grantFor, signIn } from "../support/accounts";
+import { grantFor, linkAccount, signIn } from "../support/accounts";
 import { connectAgent, type Agent } from "../support/agent";
 import { events, eventStore, googleCalendar, noContent } from "../support/calendars";
 import { GOOGLE_CALENDAR } from "../support/endpoints";
@@ -19,6 +19,11 @@ beforeEach(async () => {
   session = await signIn(grant);
   agent = await connectAgent(grant);
 });
+
+async function saved(): Promise<Record<string, string>> {
+  const { records } = await (await authed(session, "/v1/records?since=0")).json<{ records: { id: string; body: { value: string } }[] }>();
+  return Object.fromEntries(records.map(({ id, body }) => [id, body.value]));
+}
 
 function calendarsWith(entry: typeof WORK) {
   return fakeProviders({
@@ -91,6 +96,37 @@ describe("calendars", () => {
   });
 });
 
+describe("all-day reminders of a calendar", () => {
+  it("are kept the way the app reads them, next to those of other calendars", async () => {
+    calendarsWith(WORK);
+    await postPatches(session, [{ patchId: "p-1", kind: "setting", id: "allDayAlerts", set: { value: '{"home":[900]}' } }]);
+    const allDayReminders = ["sameDay9am", "dayBefore5pm", "weekBefore9am"];
+    expect(await agent.result("update_calendar", { calendar: WORK.id, allDayReminders })).toMatchObject({ allDayReminders });
+    expect(JSON.parse((await saved())["allDayAlerts"] ?? "")).toEqual({ home: [900], [WORK.id]: [-540, 420, 9540] });
+    expect(await agent.result("update_calendar", { calendar: WORK.id, allDayReminders: [] })).toMatchObject({ allDayReminders: [] });
+    expect(JSON.parse((await saved())["allDayAlerts"] ?? "")).toEqual({ home: [900] });
+  });
+});
+
+describe("accounts", () => {
+  type Listed = { id: string; kind: string; signsIn: boolean }[];
+
+  it("removes a linked account, but not the one the user signs in with", async () => {
+    const github = await linkAccount(session, "github");
+    const [google] = await agent.result<Listed>("list_accounts");
+    expect(google).toMatchObject({ kind: "google", signsIn: true });
+    expect((await agent.call("remove_account", { id: google?.id })).isError).toBe(true);
+    expect(await agent.result("remove_account", { id: github })).toEqual({ removed: github });
+    expect(await agent.result<Listed>("list_accounts")).toHaveLength(1);
+  });
+
+  it("disconnects the AI apps when a Google account goes", async () => {
+    const second = await linkAccount(session, "google");
+    await agent.result("remove_account", { id: second });
+    await expect(agent.call("list_accounts")).rejects.toThrow();
+  });
+});
+
 describe("contacts", () => {
   it("finds each email once, without a company directory", async () => {
     const people = (...found: [string, string][]) => found.map(([displayName, value]) => ({ person: { names: [{ displayName }], emailAddresses: [{ value }] } }));
@@ -108,17 +144,19 @@ describe("contacts", () => {
 });
 
 describe("settings", () => {
-  async function saved(): Promise<Record<string, string>> {
-    const { records } = await (await authed(session, "/v1/records?since=0")).json<{ records: { id: string; body: { value: string } }[] }>();
-    return Object.fromEntries(records.map(({ id, body }) => [id, body.value]));
-  }
-
   it("saves only the changed settings, the way the app reads them", async () => {
     const changed = await agent.result("update_settings", { firstDayOfWeek: "sunday", weekends: true, secondTimeZone: "Asia/Tokyo", shownEvents: { declined: false }, groupTodosByDate: false });
     expect(changed).toMatchObject({ firstDayOfWeek: "sunday", secondTimeZone: "Asia/Tokyo", shownEvents: { declined: false, unanswered: true, fromGmail: true } });
     expect(await saved()).toEqual({ weekStart: "1", secondZone: '"Asia/Tokyo"', events: '{"declined":false,"unanswered":true,"fromGmail":true}', todosByDate: "false" });
     await agent.result("update_settings", { secondTimeZone: null });
     expect(await saved()).toMatchObject({ secondZone: "null" });
+  });
+
+  it("changes the theme, the time zone, the alerts and what comes from Health", async () => {
+    await agent.result("update_settings", { theme: "dark", timeZone: "europe/paris", alerts: false, alertSound: false, alertsOnlyForAnswered: true, snoozeMinutes: 10, healthOnCalendar: ["sleep", "workouts", "sleep"] });
+    expect(await saved()).toEqual({ appearance: "dark", zone: '"Europe/Paris"', alerts: "false", alertSound: "false", alertsAnsweredOnly: "true", snoozeMinutes: "10", health: '["workouts","sleep"]' });
+    expect(await agent.result("list_settings")).toMatchObject({ theme: "dark", timeZone: "Europe/Paris", healthOnCalendar: ["workouts", "sleep"] });
+    expect((await agent.call("update_settings", { timeZone: "+05:30" })).isError).toBe(true);
   });
 
   it("reads what the app saved, and the usual value for what it did not", async () => {
