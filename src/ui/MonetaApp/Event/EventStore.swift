@@ -6,6 +6,7 @@ import os
 
 @MainActor @Observable final class EventStore {
     private static let shownKey = "shownCalendars"
+    private static let undoTime = Duration.seconds(6)
     private static let log = Logger(subsystem: "app.moneta.ios", category: "events")
 
     struct Drawn: Sendable {
@@ -53,6 +54,7 @@ import os
     var opened: Opened?
     var asking: Question?
     var failure: String?
+    var deleted: Int?
     var lifted: CalendarEvent?
     var sketch: Sketch?
     var sketchFrame: CGRect?
@@ -72,6 +74,7 @@ import os
         refresh()
     }
     private let cache = EventCache(database)
+    @ObservationIgnored private var background = UIBackgroundTaskIdentifier.invalid
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var drawing: Task<Void, Never>?
     @ObservationIgnored private var weeks: [Int: (dates: [Date], timed: [[CalendarEvent]], bars: [AllDayRow.Bar])] = [:]
@@ -277,12 +280,39 @@ import os
             if scope == .following { edit.id = Self.newID }
             return commit(.edit(event.id, calendar: calendar, scope: scope, edit)) { try $0.editing(event, scope: scope, edit, zone: $1) }
         case .delete:
-            return commit(.delete(event.id, calendar: calendar, scope: scope, notify: .none)) { try $0.deleting(event, scope: scope, zone: $1) }
+            writes.releaseHeld()
+            return commit(.delete(event.id, calendar: calendar, scope: scope, notify: .none), heldFor: Self.undoTime) { try $0.deleting(event, scope: scope, zone: $1) }
         case .respond(let response):
             return commit(.respond(event.id, calendar: calendar, scope: scope, response, comment: nil)) { loaded, _ in
                 try loaded.answering(event, scope: scope, response)
             }
         }
+    }
+
+    func undoDelete() {
+        guard let id = deleted else { return }
+        deleted = nil
+        if writes.withdraw(id) { redrawLoaded() }
+    }
+
+    func sendHeldWrites() async {
+        deleted = nil
+        await writes.flush()
+    }
+
+    func finishInBackground() {
+        endBackground()
+        background = UIApplication.shared.beginBackgroundTask { self.endBackground() }
+        Task {
+            await sendHeldWrites()
+            endBackground()
+        }
+    }
+
+    private func endBackground() {
+        guard background != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(background)
+        background = .invalid
     }
 
     private func redrawLoaded() {
@@ -295,7 +325,7 @@ import os
     }
 
     private func commit(
-        _ call: EventWrite.Call, _ planned: (LoadedCalendars, TimeZone) throws -> LoadedCalendars.Change
+        _ call: EventWrite.Call, heldFor delay: Duration? = nil, _ planned: (LoadedCalendars, TimeZone) throws -> LoadedCalendars.Change
     ) -> Int? {
         let change: LoadedCalendars.Change
         do {
@@ -306,7 +336,8 @@ import os
             draw()
             return nil
         }
-        writes.add(EventWrite(call, change: change))
+        let id = writes.add(EventWrite(call, change: change), heldFor: delay)
+        if delay != nil { deleted = id }
         redrawLoaded()
         return version
     }
@@ -404,6 +435,7 @@ import os
         drawn = Drawn()
         opened = nil
         asking = nil
+        deleted = nil
         lifted = nil
         sketch = nil
         clearCache()

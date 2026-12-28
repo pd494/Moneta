@@ -73,6 +73,11 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
         resume()
     }
 
+    public func flush() async {
+        releaseHeld()
+        while let call = entries.values.lazy.compactMap(\.call).first { await call.value }
+    }
+
     public func withdraw(_ id: Int) -> Bool {
         guard let entry = entries[id], !entry.sent, entry.call == nil else { return false }
         remove(id)

@@ -8,7 +8,6 @@ enum CalendarMode: String, CaseIterable {
 }
 
 struct CalendarScreen: View {
-    private static let failureShown = Duration.seconds(3)
     private static let corner: CGFloat = 28
 
     @AppStorage("calendarMode") private var mode = CalendarMode.month
@@ -27,15 +26,19 @@ struct CalendarScreen: View {
             .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
             .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
             .scopeQuestion()
-            .overlay(alignment: .bottom) { failure }
+            .overlay(alignment: .bottom) { toast }
             .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
             .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
+            .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.deleted)
             .background(Color.canvas)
             .environment(\.colorScheme, .light)
             .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
             .alert("Sign out of Moneta?", isPresented: $signingOut) {
                 Button("Sign out", role: .destructive) {
-                    Task { signOutFailed = (try? await moneta.backend.signOut()) == nil }
+                    Task {
+                        await eventStore.sendHeldWrites()
+                        signOutFailed = (try? await moneta.backend.signOut()) == nil
+                    }
                 }
                 Button("Cancel", role: .cancel) {}
             }
@@ -49,6 +52,7 @@ struct CalendarScreen: View {
             .offers(Divider.design, when: panes.isSplit)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
+            .onChange(of: phase) { if phase == .background { eventStore.finishInBackground() } }
             .task {
                 for await _ in NotificationCenter.default.notifications(named: .NSSystemTimeZoneDidChange) {
                     let day = Calendar.current.dateComponents(in: eventStore.drawn.zone, from: selected)
@@ -124,22 +128,15 @@ struct CalendarScreen: View {
         }
     }
 
-    @ViewBuilder private var failure: some View {
-        if let message = eventStore.failure {
-            Text(message)
-                .font(.allo(14, weight: 600))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 16)
-                .frame(height: 40)
-                .background(Color.cardInk, in: .capsule)
-                .padding(.bottom, TabBar.height + 20)
-                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                .task(id: message) {
-                    try? await Task.sleep(for: Self.failureShown)
-                    withAnimation(.spring(duration: 0.3)) { eventStore.failure = nil }
-                }
-                .onTapGesture { withAnimation(.spring(duration: 0.3)) { eventStore.failure = nil } }
+    private var toast: some View {
+        ZStack(alignment: .bottom) {
+            if let deleted = eventStore.deleted {
+                Toast(text: "Event deleted", shown: .seconds(5), trigger: deleted, undo: eventStore.undoDelete) { eventStore.deleted = nil }
+            } else if let message = eventStore.failure {
+                Toast(text: message, shown: .seconds(3), trigger: message) { eventStore.failure = nil }
+            }
         }
+        .padding(.bottom, TabBar.height + 20)
     }
 
     private func followKeyboard(_ note: Notification, height: CGFloat, insets: EdgeInsets) {
