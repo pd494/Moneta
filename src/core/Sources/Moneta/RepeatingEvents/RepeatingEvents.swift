@@ -174,29 +174,28 @@ struct RepeatingEvents {
     let events: Events
 
     func editFollowing(_ instance: Event, of seriesID: String, in calendar: String, _ edit: EventEdit) async throws -> Event {
-        let split = try await split(instance, of: seriesID, in: calendar, edit)
-        guard let earlierRules = split.earlierRules else {
-            return try await applyToSeries(split.edit, dragged: instance, onto: split.series, in: calendar, seeded: split.seeded)
-        }
-
         let destination = edit.calendar ?? calendar
-        let (body, changed) = try await newSeriesFields(for: split, startingAt: instance)
-        var cloneID = split.edit.id
-        var shortened = false
+        var cloneID = edit.id
+        var shortened: Event?
         do {
+            let split = try await split(instance, of: seriesID, in: calendar, edit)
+            guard let earlierRules = split.earlierRules else {
+                return try await applyToSeries(split.edit, dragged: instance, onto: split.series, in: calendar, seeded: split.seeded)
+            }
+            let (body, changed) = try await newSeriesFields(for: split, startingAt: instance)
             let series = try await saveClone(body, in: destination, notify: edit.notify)
             cloneID = series.id
             try await copyExceptions(from: split, to: series, in: destination, changed: changed)
-            shortened = true
+            shortened = split.series
             try await setRecurrence(earlierRules, of: split.series, in: calendar, notify: edit.notify)
             return series
         } catch {
             let failure = error
-            if shortened {
+            if let series = shortened {
                 do {
-                    try await setRecurrence(split.series.recurrence ?? [], of: split.series, in: calendar, notify: edit.notify)
+                    try await setRecurrence(series.recurrence ?? [], of: series, in: calendar, notify: edit.notify)
                 } catch {
-                    throw savedError(failure, "Could not restore series \(split.series.id) in \(calendar): \(error.localizedDescription)")
+                    throw savedError(failure, "Could not restore series \(series.id) in \(calendar): \(error.localizedDescription)")
                 }
             }
             if let cloneID {

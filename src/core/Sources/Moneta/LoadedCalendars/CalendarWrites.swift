@@ -12,6 +12,7 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
         var sent = false
         var held = false
         var failures = 0
+        var resting = false
     }
 
     private static let failureLimit = 5
@@ -61,7 +62,8 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
     }
 
     public func resume() {
-        for (id, entry) in entries.sorted(by: { $0.key < $1.key }) where !entry.sent && !entry.held && entry.call == nil && !waits(id) {
+        for (id, entry) in entries.sorted(by: { $0.key < $1.key }) {
+            guard !entry.sent, !entry.held, !entry.resting, entry.call == nil, !waits(id) else { continue }
             entries[id]?.call = Task { await attempt(id, entry.write) }
         }
     }
@@ -73,7 +75,8 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
 
     public func withdraw(_ id: Int) -> Bool {
         guard let entry = entries[id], !entry.sent, entry.call == nil else { return false }
-        drop(id)
+        remove(id)
+        resume()
         return true
     }
 
@@ -116,8 +119,7 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
         } catch {
             guard !Task.isCancelled else { return }
             entries[id]?.call = nil
-            entries[id]?.failures += 1
-            guard worthRetrying(error, failures: entries[id]?.failures ?? 0) else {
+            guard keepsTrying(id, after: error) else {
                 drop(id)
                 done(write, error)
                 return resume()
@@ -127,8 +129,13 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
         }
     }
 
-    private func worthRetrying(_ error: any Error, failures: Int) -> Bool {
-        isOffline(error) || (error as? HTTPError).map { $0.status >= 500 && failures < Self.failureLimit } == true
+    private func keepsTrying(_ id: Int, after error: any Error) -> Bool {
+        if isOffline(error) { return true }
+        guard let error = error as? HTTPError, error.status >= 500, var entry = entries[id] else { return false }
+        entry.failures += 1
+        entry.resting = true
+        entries[id] = entry
+        return entry.failures < Self.failureLimit
     }
 
     private func retryLater() {
@@ -137,6 +144,7 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
             try? await Task.sleep(for: retryDelay)
             guard !Task.isCancelled else { return }
             retry = nil
+            for id in entries.keys { entries[id]?.resting = false }
             resume()
         }
     }

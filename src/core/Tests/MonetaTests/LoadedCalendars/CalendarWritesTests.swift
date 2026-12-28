@@ -9,6 +9,7 @@ private let home = try! decode(CalendarListEntry.self, #"{"id":"home","summary":
 @MainActor private final class Server {
     var synced = LoadedCalendars()
     var failure: ((String) -> (any Error)?) = { _ in nil }
+    var retryDelay = Duration.seconds(3600)
     var gate: AsyncStream<Void>?
     var sent: [String] = []
     var results: [String] = []
@@ -30,7 +31,7 @@ private let home = try! decode(CalendarListEntry.self, #"{"id":"home","summary":
     }
 
     func restart() {
-        writes = CalendarWrites(database, retryDelay: .seconds(3600)) { [unowned self] write in
+        writes = CalendarWrites(database, retryDelay: retryDelay) { [unowned self] write in
             let name = write.change.added.last?.summary ?? "delete"
             sent.append(name)
             if let gate { for await _ in gate {} }
@@ -130,15 +131,52 @@ private func offline(_ name: String) -> (any Error)? { URLError(.notConnectedToI
 
     @Test func aServerThatKeepsFailingGetsFiveTries() async throws {
         let server = try Server()
+        server.retryDelay = .milliseconds(1)
+        server.restart()
         server.failure = { _ in HTTPError(503, "down") }
         try server.rename(server.one(), to: "Dinner")
-        for attempt in 1...5 {
+        while server.results.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(server.sent.count == 5)
+        #expect(server.writes.changes.isEmpty)
+    }
+
+    @Test func aRefreshDoesNotRushAServerThatIsFailing() async throws {
+        let server = try Server()
+        server.failure = { _ in HTTPError(503, "down") }
+        try server.rename(server.one(), to: "Dinner")
+        await server.settle()
+        server.writes.resume()
+        await server.settle()
+        #expect(server.sent.count == 1)
+    }
+
+    @Test func beingOfflineNeverUsesUpTheTries() async throws {
+        let server = try Server()
+        server.failure = offline
+        try server.rename(server.one(), to: "Dinner")
+        for _ in 0..<8 {
             await server.settle()
-            #expect(server.sent.count == attempt)
-            #expect(server.results.isEmpty == (attempt < 5))
             server.writes.resume()
         }
-        #expect(server.writes.changes.isEmpty)
+        await server.settle()
+        server.failure = { _ in HTTPError(503, "down") }
+        server.writes.resume()
+        await server.settle()
+        #expect(server.results.isEmpty)
+        #expect(try server.one().summary == "Dinner")
+    }
+
+    @Test func takingBackADeleteKeepsLaterChangesToTheSeries() async throws {
+        let server = try Server()
+        let change = try server.shown.deleting(server.occurrence("2027-01-05"), scope: .this, zone: newYork)
+        let id = server.writes.add(
+            EventWrite(.delete("s", calendar: "work", scope: .this, notify: .none), change: change), heldFor: .seconds(3600))
+        try server.rename(server.occurrence("2027-01-07"), to: "Renamed")
+        #expect(server.writes.withdraw(id))
+        await server.settle()
+        #expect(server.sent == ["Renamed"])
+        #expect(try server.occurrence("2027-01-05").summary == "Standup")
+        #expect(try server.occurrence("2027-01-07").summary == "Renamed")
     }
 
     @Test func aHeldDeleteCanBeTakenBackUntilItIsReleased() async throws {
