@@ -108,6 +108,9 @@ describe("writing events", () => {
       end: { dateTime: "2027-01-04T10:30:00", timeZone: "America/New_York", date: null },
       recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"],
       attendees: [{ email: "ana@example.com" }],
+      guestsCanModify: false,
+      guestsCanInviteOthers: true,
+      guestsCanSeeOtherGuests: true,
       conferenceData: { createRequest: { requestId: expect.any(String), conferenceSolutionKey: { type: "hangoutsMeet" } } },
       reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 10 }] },
     });
