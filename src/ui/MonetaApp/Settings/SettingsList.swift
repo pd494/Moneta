@@ -2,53 +2,34 @@ import Moneta
 import SwiftUI
 
 struct SettingsList: View {
-    let spread: Bool
+    let signingOut: Bool
     let show: (SettingChoices.Page) -> Void
+    let leave: () -> Void
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            section("Accounts") {
-                ForEach(accountStore.google) { account in
-                    SettingRow(title: contactBook.names[account.email] ?? account.email, detail: detail(account), urgent: account.status == .needsReauth) {
-                        show(.account(account))
-                    } leading: {
-                        Face(guest: account.guest, size: 36)
-                    }
-                }
-                ActionRow(symbol: "plus", title: accountStore.linking == .google ? "Adding account…" : "Add Google account", busy: accountStore.linking != nil) {
-                    Task { await accountStore.link(.google, with: browser) }
-                }
+        rows.hotReload()
+    }
+
+    @ViewBuilder private var rows: some View {
+        SettingGroup("Accounts") {
+            ForEach(accountStore.google) { account in
+                let expired = account.status == .needsReauth
+                SettingLink(title: account.email, value: expired ? "Sign in" : nil, urgent: expired) { show(.account(account)) }
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
-            if spread {
-                ForEach(SettingSection.allCases) { group in section(group.title) { SettingRows(section: group, show: show) } }
-                section("Calendars") { calendars }
-            } else {
-                section("Settings") {
-                    ForEach(SettingSection.allCases) { group in
-                        SettingRow(title: group.title, detail: group.note) { show(.section(group)) } leading: { SettingSymbol(name: group.symbol) }
-                    }
-                    calendars
-                }
+            SettingAction(title: accountStore.linking == .google ? "Adding account…" : "Add Google account", busy: accountStore.linking != nil) {
+                Task { await accountStore.link(.google, with: browser) }
             }
         }
-        .padding(.bottom, 14)
-        .hotReload()
-    }
-
-    private var calendars: some View {
-        SettingRow(title: "Calendars", detail: "Names, colors, alerts and sharing") { show(.calendars) } leading: { SettingSymbol(name: "square.stack.fill") }
-    }
-
-    private func section(_ title: String, @ViewBuilder rows: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.text(13, weight: 600)).foregroundStyle(Color.muted).padding(.horizontal, 6).accessibilityAddTraits(.isHeader)
-            rows()
+        SettingGroup("Calendar") {
+            ForEach(SettingSection.allCases) { section in SettingLink(title: section.title) { show(.section(section)) } }
+            SettingLink(title: "Calendars") { show(.calendars) }
         }
-    }
-
-    private func detail(_ account: Account) -> String? {
-        if account.status == .needsReauth { return "Needs a new sign-in" }
-        return contactBook.names[account.email] == nil ? nil : account.email
+        SettingGroup("Moneta") {
+            SettingAction(title: signingOut ? "Signing out…" : "Sign out", busy: signingOut, run: leave)
+            SettingLink(title: "Delete account") { show(.deletion) }
+        }
     }
 }

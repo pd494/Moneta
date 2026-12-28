@@ -24,27 +24,24 @@ struct CalendarsView: View {
 
     var body: some View {
         let listed = eventStore.loaded.calendars, arriving = calendarStore.arriving
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                section("My calendars", listed.filter { $0.primary == true } + listed.filter { $0.owned && $0.primary != true }, arriving.filter(\.owned))
-                section("Other calendars", listed.filter { !$0.owned && $0.primary != true }, arriving.filter { !$0.owned })
-                NavigationLink { NewCalendar() } label: { Line(symbol: "plus") { RowText("New calendar", on: false) }.contentShape(.rect) }
-                NavigationLink { AddCalendar(address: $address) } label: { Line(symbol: "calendar.badge.plus") { RowText("Add a calendar", on: false) }.contentShape(.rect) }
+        SettingPage(title: "Calendars") {
+            section("My calendars", listed.filter { $0.primary == true } + listed.filter { $0.owned && $0.primary != true }, arriving.filter(\.owned))
+            section("Other calendars", listed.filter { !$0.owned && $0.primary != true }, arriving.filter { !$0.owned })
+            SettingGroup {
+                NavigationLink { NewCalendar() } label: { SettingLinkLine(title: "New calendar") }.buttonStyle(RowPress())
+                NavigationLink { AddCalendar(address: $address) } label: { SettingLinkLine(title: "Add a calendar") }.buttonStyle(RowPress())
             }
-            .buttonStyle(PressStyle())
-            .padding(.horizontal, 18)
-            .padding(.bottom, 24)
-            .animation(.snappy(duration: 0.25), value: listed.map(\.id) + arriving.map(\.id))
         }
-        .calendarPage("Calendars")
+        .animation(.snappy(duration: 0.25), value: listed.map(\.id) + arriving.map(\.id))
         .hotReload()
     }
 
     @ViewBuilder private func section(_ title: String, _ listed: [CalendarListEntry], _ arriving: [CalendarListEntry]) -> some View {
         if !listed.isEmpty || !arriving.isEmpty {
-            SectionTitle(title).padding(.horizontal, 6).padding(.top, 16).padding(.bottom, 4)
-            ForEach(listed) { CalendarLine(calendar: $0) }
-            ForEach(arriving) { CalendarName(calendar: $0, shown: true).opacity(0.4) }
+            SettingGroup(title) {
+                ForEach(listed) { CalendarLine(calendar: $0) }
+                ForEach(arriving) { CalendarName(calendar: $0).settingRow().opacity(0.4) }
+            }
         }
     }
 }
@@ -63,47 +60,40 @@ struct SectionTitle: View {
     }
 }
 
-private struct CalendarLine: View {
+struct CalendarLine: View {
     let calendar: CalendarListEntry
 
     var body: some View {
-        let shown = eventStore.isShown(calendar)
-        HStack(spacing: 0) {
-            Button { eventStore.toggle(calendar) } label: { CalendarName(calendar: calendar, shown: shown) }
-                .buttonStyle(RowPress())
-                .accessibilityAddTraits(shown ? .isSelected : [])
+        HStack(spacing: 12) {
             NavigationLink { CalendarDetails(calendar) } label: {
-                Image(systemName: "info.circle")
-                    .font(.symbol(18, weight: .medium))
-                    .foregroundStyle(Color.soft)
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
+                HStack(spacing: 8) {
+                    CalendarName(calendar: calendar)
+                    Image(systemName: "chevron.right").font(.symbol(10, weight: .bold)).foregroundStyle(Color.soft)
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 34)
+                .contentShape(.rect)
             }
+            .buttonStyle(PressStyle())
             .accessibilityLabel("Details of \(EventStore.label(calendar))")
+            Toggle(EventStore.label(calendar), isOn: Binding { eventStore.isShown(calendar) } set: { _ in eventStore.toggle(calendar) })
+                .labelsHidden()
+                .tint(.violet)
         }
-        .sensoryFeedback(.selection, trigger: shown)
+        .settingRow()
+        .sensoryFeedback(.selection, trigger: eventStore.isShown(calendar))
         .hotReload()
     }
 }
 
 private struct CalendarName: View {
     let calendar: CalendarListEntry
-    let shown: Bool
 
     var body: some View {
-        HStack(spacing: 14) {
-            ColorDot(tone: Tone(hex: calendar.backgroundColor), size: 22, checked: shown, hollow: !shown)
-            Text(EventStore.label(calendar))
-                .font(.row)
-                .foregroundStyle(shown ? Color.cardInk : Color.muted)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: 10) {
+            ColorDot(tone: Tone(hex: calendar.backgroundColor), size: 9, checked: false)
+            SettingWords(title: EventStore.label(calendar)).lineLimit(2)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .frame(minHeight: 44)
-        .contentShape(.rect)
         .hotReload()
     }
 }
@@ -112,12 +102,10 @@ struct ColorDot: View {
     let tone: Tone
     let size: CGFloat
     let checked: Bool
-    var hollow = false
 
     var body: some View {
         Circle()
-            .fill(tone.faint.opacity(hollow ? 0 : 1))
-            .strokeBorder(tone.faint, lineWidth: 2)
+            .fill(tone.faint)
             .overlay {
                 Image(systemName: "checkmark")
                     .font(.system(size: size * 0.45, weight: .bold))
@@ -144,23 +132,5 @@ struct Caption: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 6)
             .hotReload()
-    }
-}
-
-extension View {
-    func calendarPage(_ title: String) -> some View {
-        scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .background(Color.canvas)
-            .background { SwipeBack() }
-            .toolbarBackground(Color.canvas, for: .navigationBar)
-            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text(title).font(.text(17, weight: 600)).foregroundStyle(Color.cardInk).lineLimit(1).truncationMode(.middle)
-                }
-            }
     }
 }
