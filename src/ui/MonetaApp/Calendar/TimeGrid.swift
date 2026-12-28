@@ -63,6 +63,7 @@ struct TimeGrid: View {
     private static let edgeZone: CGFloat = 28
     private static let edgeDwell = Duration.milliseconds(600)
     private static let createDwell = Duration.milliseconds(600)
+    private static let tapDelay = 0.3
     private static let edgeRepeat = Duration.milliseconds(900)
     private static let climbZone: CGFloat = 64
     private static let climbFastest: CGFloat = 10
@@ -247,7 +248,7 @@ struct TimeGrid: View {
         .onGeometryChange(for: CGSize.self, of: \.size) { viewport = $0 }
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { onScreen = $0 }
         .onChange(of: todoStore.finger) { carry() }
-        .simultaneousGesture(TapGesture().onEnded { Task { if drag?.selected == true { clear() } } })
+        .simultaneousGesture(TapGesture().onEnded { Task { if let drag, drag.selected, drag.letGo.timeIntervalSinceNow < -Self.tapDelay { clear() } } })
         .highPriorityGesture(
             MagnifyGesture()
                 .onChanged { value in
@@ -695,6 +696,7 @@ struct TimeGrid: View {
             dropped.lifted = false
             dropped.creates = false
             dropped.selected = true
+            dropped.letGo = .now
             drag = dropped
             return
         }
@@ -777,6 +779,7 @@ private struct GridDrag {
     var selected = false
     var picked = false
     var creates = false
+    var letGo = Date.distantPast
     var landing: Int?
 
     var grabbable: Bool { selected || creates }
