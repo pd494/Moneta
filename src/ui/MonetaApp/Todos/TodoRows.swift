@@ -107,7 +107,7 @@ struct CategoryRow: View {
                     CategoryIcon(category: category, size: 16)
                         .foregroundStyle(category.tone.faint)
                         .frame(width: 22, height: 24)
-                    RowText(category.name, on: true)
+                    RowText(category.name)
                     if editable { Chevron(open: open, accent: accent).frame(width: 24, height: 24) }
                 }
                 .padding(.vertical, 12)

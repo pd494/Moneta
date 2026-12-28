@@ -97,7 +97,7 @@ extension Todo {
         [.all] + lists + Set(todos.compactMap(\.provider)).sorted().map(Category.provider)
     }
 
-    var category: Category { categories.first { $0.id == selected } ?? .all }
+    var category: Category { selected == Category.all.id ? .all : categories.first { $0.id == selected } ?? .all }
 
     func open(in category: Category) -> Int { todos.count { $0.parentId == nil && !isDone($0) && category.holds($0) } }
 
@@ -121,9 +121,11 @@ extension Todo {
 
     var nextLook: Category.Look { Self.look(at: movable.count) }
 
-    func look(of category: Category) -> Category.Look { looks[category.id] ?? (category.id == Todo.inbox ? Category.plain : nextLook) }
+    func look(of category: Category) -> Category.Look { looks[category.id] ?? Self.look(for: category.id, at: movable.count) }
 
     private static func look(at index: Int) -> Category.Look { Category.Look(tone: Category.tones[index % Category.tones.count].hex) }
+
+    private static func look(for id: String, at index: Int) -> Category.Look { id == Todo.inbox ? Category.plain : look(at: index) }
 
     func home(_ category: Category) -> String { category.list ?? Todo.inbox }
 
@@ -184,7 +186,7 @@ extension Todo {
         guard session == started else { return }
         guard changes == before, saving == 0 else { return outdated = true }
         lists = loaded.lists.enumerated().map { index, list in
-            let look = looks[list.id] ?? (list.id == Todo.inbox ? Category.plain : Self.look(at: index - 1))
+            let look = looks[list.id] ?? Self.look(for: list.id, at: index - 1)
             if looks[list.id] == nil { looks[list.id] = look }
             return .list(id: list.id, name: list.name, look: look)
         }

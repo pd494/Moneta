@@ -3,9 +3,10 @@ import SwiftUI
 
 extension TodoStore {
     struct Section: Identifiable {
-        let id: String
         let category: Category
         let todos: [Todo]
+
+        var id: String { category.id }
     }
 
     var sections: [Section] { sections(of: todos) }
@@ -14,7 +15,7 @@ extension TodoStore {
         let groups = Dictionary(grouping: top(of: todos).filter { !isPast($0) }, by: section)
         let shown = category.id == Category.all.id ? Array(categories.dropFirst()) : [category]
         return shown.compactMap { category in
-            groups[category.id].map { todos in Section(id: category.id, category: category, todos: dated ? todos.sorted { rank($0) < rank($1) } : todos) }
+            groups[category.id].map { todos in Section(category: category, todos: dated ? todos.sorted { rank($0) < rank($1) } : todos) }
         }
     }
 

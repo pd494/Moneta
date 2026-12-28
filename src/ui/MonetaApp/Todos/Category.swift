@@ -11,9 +11,8 @@ struct Category: Identifiable {
         var emoji: String?
     }
 
-    private static let violet = "#6F63D9"
-    static let plain = Look(tone: violet)
-    static let all = Category(id: "all", name: "All", icon: .emoji("🗂️"), tone: Tone(hex: violet))
+    static let plain = Look(tone: "#6F63D9")
+    static let all = Category(id: "all", name: "All", icon: .emoji("🗂️"), tone: Tone(hex: plain.tone))
     static let tones = EventForm.colors.map { (hex: String(format: "#%06X", $0.hex), name: $0.name) }
     static let emoji = ["💼", "🏠", "🛒", "❤️", "🎓", "✈️", "💰", "💡", "🏋️", "📚", "🎨"]
     static let inbox = Category.list(id: Todo.inbox, name: "Inbox", look: plain)
