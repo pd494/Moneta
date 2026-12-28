@@ -108,7 +108,7 @@ struct TabBar: View {
 
     private var handle: some View {
         Capsule()
-            .fill(Color.cardInk.opacity(0.25).mix(with: .white, by: Seam.current == .sheet ? 0 : panes.opened))
+            .fill(Color.cardInk.opacity(0.25).mix(with: .white, by: Seam.current == .sheet ? 0 : max(0, 5 * panes.opened - 4)))
             .frame(width: 36, height: 5)
             .frame(width: 120, height: 2 * Self.grabber)
             .contentShape(.rect)

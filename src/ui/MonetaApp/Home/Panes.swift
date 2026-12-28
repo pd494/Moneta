@@ -79,7 +79,6 @@ enum Seam: Int {
 struct PaneLayout: Layout {
     private static let shortest: CGFloat = 160
     private static let closest: CGFloat = 124
-    private static let reveal: CGFloat = 120
 
     var page: CGFloat
     var split: CGFloat
@@ -122,8 +121,8 @@ struct PaneLayout: Layout {
             return [CGRect(origin: CGPoint(x: -page * size.width, y: 0), size: size),
                     CGRect(origin: CGPoint(x: (1 - page) * size.width, y: 0), size: size)]
         }
-        let half = divider.gap / 2 * min(split * 10, 1)
-        let hidden = (size.height + half - bar - raised) * (1 - min(raised / Self.reveal, 1))
+        let opened = min(split * 10, 1), half = divider.gap / 2 * opened
+        let hidden = (size.height + half - bar - raised) * (1 - opened)
         let seam = bar + hidden
         let above = max(seam - half, Self.shortest), below = max(size.height - seam - half, Self.shortest)
         let upper = CGRect(x: 0, y: seam - half - above, width: size.width, height: above + divider.tuck)
