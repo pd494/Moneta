@@ -97,9 +97,9 @@ extension View {
             .accessibilityAction { todoStore.add(Todo(issue)) }
     }
 
-    func carries(_ issue: Issue) -> some View {
+    func carries(_ issue: Issue, when active: Bool = true) -> some View {
         opacity(todoStore.carried?.todo.issue?.id == issue.id ? 0.25 : 1)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { issueStore.frames[issue.id] = $0 }
+            .onGeometryChange(for: CGRect?.self) { active ? $0.frame(in: .global) : nil } action: { issueStore.frames[issue.id] = $0 }
             .onDisappear { issueStore.frames[issue.id] = nil }
     }
 
