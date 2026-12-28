@@ -4,12 +4,11 @@ struct AccountDeletion: View {
     @State private var deleting = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("This deletes your Moneta account, your to-dos and your connections. Your calendars and events stay in Google.")
+        VStack(alignment: .leading, spacing: 16) {
+            Text("This deletes your Moneta account, your to-dos and your connections. Your calendars and events stay in Google and Outlook.")
                 .font(.row)
                 .foregroundStyle(Color.muted)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 6)
             if deleting {
                 HStack(spacing: 10) {
                     ProgressView()
@@ -18,9 +17,11 @@ struct AccountDeletion: View {
                 .frame(maxWidth: .infinity, minHeight: 34)
             } else {
                 HoldToDelete(wide: .constant(true), name: "account", delete: delete, ask: ask)
-                    .padding(.horizontal, 6)
             }
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .settingCard()
         .animation(.fade, value: deleting)
         .hotReload()
     }
