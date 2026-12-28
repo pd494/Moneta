@@ -5,6 +5,7 @@ import { Zone } from "../core/zone";
 import { McpTools, type Tool } from "./mcp-tools";
 
 const GOOGLE_CALENDAR_API = "https://www.googleapis.com/calendar/v3";
+const DEFAULT_LENGTH = { hours: 1 };
 const REFUSALS = {
   notFound: "the Google account is gone",
   needsReauth: "the Google account needs a new sign-in in Moneta",
@@ -90,6 +91,10 @@ function segment(id: string): string {
 function checkSpan(start: LocalTime, end: LocalTime): void {
   if (Zone.isDay(start) !== Zone.isDay(end)) throw new Error("start and end must both be days or both be moments");
   if (end <= start) throw new Error("the end must come after the start");
+}
+
+function refuseWholeSeries(event: z.infer<typeof GoogleEvent>): void {
+  if (event.recurrence !== undefined) throw new Error("this id is the whole series: use scope all, or the id of one occurrence from list_events");
 }
 
 export class GoogleCalendar {
@@ -180,12 +185,14 @@ export class GoogleCalendar {
     const event = await read(change.id);
     if (event.status === "cancelled") throw new Error("the event is deleted");
     if (change.scope === "this" && event.recurringEventId !== undefined && change.recurrence !== undefined) throw new Error("a repeat change needs scope all");
+    if (change.scope === "this") refuseWholeSeries(event);
     const target = change.scope === "all" && event.recurringEventId !== undefined ? await read(event.recurringEventId) : event;
     const local = (moment: z.infer<typeof Moment>) => this.local(moment, zone);
     const times = () => {
       const start = local(event.start);
       const newStart = change.start ?? start;
-      const newEnd = change.end ?? Zone.plus(newStart, Zone.between(start, local(event.end)));
+      const length = Zone.isDay(start) && !Zone.isDay(newStart) ? DEFAULT_LENGTH : Zone.between(start, local(event.end));
+      const newEnd = change.end ?? Zone.plus(newStart, length);
       checkSpan(newStart, newEnd);
       const seriesStart = local(target.start);
       if (target !== event && Zone.isDay(newStart) !== Zone.isDay(seriesStart)) throw new Error("a series cannot change between all-day and timed, so delete it and create a new one");
@@ -220,7 +227,9 @@ export class GoogleCalendar {
 
   async delete(target: z.output<typeof OneEvent>): Promise<{ deleted: string }> {
     const account = this.account(target.account);
-    const id = target.scope === "all" ? (GoogleEvent.parse(await this.call(account, "GET", eventPath(target.calendar, target.id))).recurringEventId ?? target.id) : target.id;
+    const event = GoogleEvent.parse(await this.call(account, "GET", eventPath(target.calendar, target.id)));
+    if (target.scope === "this") refuseWholeSeries(event);
+    const id = target.scope === "all" ? (event.recurringEventId ?? event.id) : event.id;
     await this.call(account, "DELETE", eventPath(target.calendar, id), writeQuery(target.notifyGuests));
     return { deleted: id };
   }

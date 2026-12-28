@@ -150,6 +150,21 @@ describe("writing events", () => {
     expect(calls.filter((call) => call.key.startsWith("PATCH"))).toEqual([]);
   });
 
+  it.each(["delete_event", "update_event"])("refuses the series id in %s without scope all", async (tool) => {
+    const { agent, calls } = await agentWithSeries();
+    const reply = await agent.call(tool, { id: SERIES.id, title: "Standup" });
+    expect(reply).toEqual({ isError: true, text: "this id is the whole series: use scope all, or the id of one occurrence from list_events" });
+    expect(calls.filter((call) => /^(PATCH|DELETE)/.test(call.key))).toEqual([]);
+  });
+
+  it("gives an all-day event one hour when it moves to a time", async () => {
+    const agent = await connectAgent();
+    const offsite: StoredEvent = { id: "offsite", status: "confirmed", summary: "Offsite", start: { date: "2027-01-05" }, end: { date: "2027-01-06" } };
+    const calls = fakeProviders({ ...googleCalendar(), ...eventStore([], [offsite]).replies });
+    await agent.result("update_event", { id: "offsite", start: "2027-01-05T09:00" });
+    expect(jsonOf(callsTo(calls, events("PATCH", "primary", "offsite"))[0])).toMatchObject({ start: { dateTime: "2027-01-05T09:00:00" }, end: { dateTime: "2027-01-05T10:00:00" } });
+  });
+
   it("deletes the whole series from an occurrence", async () => {
     const { agent, calls } = await agentWithSeries();
     expect(await agent.result("delete_event", { id: OCCURRENCE.id, scope: "all" })).toEqual({ deleted: "standup" });

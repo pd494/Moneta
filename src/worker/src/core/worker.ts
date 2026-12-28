@@ -158,8 +158,8 @@ app.delete("/v1/session", authed, async (c) => {
 });
 
 app.delete("/v1/sessions", authed, async (c) => {
-  await c.var.session.signOutEverywhere();
   await revokeAgentGrants(c);
+  await c.var.session.signOutEverywhere();
   return c.body(null, 204);
 });
 

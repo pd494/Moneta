@@ -32,13 +32,13 @@ const Id = z.object({ id: z.string() });
 
 type Todo = z.infer<typeof TodoBody> & { id: string };
 type TodoSet = Exclude<Extract<Patch, { kind: "todo" }>, { delete: true }>["set"];
-type Block = { account: string; calendar: string; id: string };
+type Block = { account: string; calendar: string; id: string; recurrence?: string[] | undefined };
 
 const setTodo = (id: string, set: TodoSet): Patch => ({ patchId: crypto.randomUUID(), kind: "todo", id, set });
 const isDone = (todo: Todo) => typeof todo.completedAt === "number";
 const codePoints = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const byOrder = (a: { orderKey: string; id: string }, b: { orderKey: string; id: string }) => codePoints(a.orderKey, b.orderKey) || codePoints(a.id, b.id);
-const thisBlock = ({ account, calendar, id }: Block) => ({ account, calendar, id, scope: "this" as const });
+const wholeBlock = ({ account, calendar, id, recurrence }: Block) => ({ account, calendar, id, scope: recurrence === undefined ? ("this" as const) : ("all" as const) });
 const formatKey = (key: bigint) => key.toString().padStart(19, "0");
 
 function blockEnd(start: LocalTime, todo: Todo): LocalTime {
@@ -158,7 +158,7 @@ export class Todos {
     if (retitled || resized) {
       for (const block of await this.user.calendar.blocks(old.id)) {
         const end = resized && !Zone.isDay(block.start) ? Zone.plus(block.start, { minutes: input.estimateMinutes ?? DEFAULT_BLOCK_MINUTES }) : undefined;
-        await this.user.calendar.update({ ...thisBlock(block), title: input.title, end });
+        await this.user.calendar.update({ ...wholeBlock(block), title: input.title, end });
       }
     }
     return this.shown(this.find(old.id), zone);
@@ -175,7 +175,7 @@ export class Todos {
       this.write([setTodo(todo.id, { completedAt: input.completed ? Date.now() : null })]);
     }
     for (const block of await this.user.calendar.blocks(todo.id)) {
-      if (block.done !== input.completed) await this.user.calendar.update(thisBlock(block), { monetaDone: input.completed ? "true" : null });
+      if (block.done !== input.completed) await this.user.calendar.update(wholeBlock(block), { monetaDone: input.completed ? "true" : null });
     }
     return this.shown(this.find(todo.id), zone);
   }
@@ -184,7 +184,7 @@ export class Todos {
     const family = [this.find(input.id), ...this.subtodos(input.id, this.all())];
     this.write(family.map((todo): Patch => ({ patchId: crypto.randomUUID(), kind: "todo", id: todo.id, delete: true })));
     for (const todo of family) {
-      for (const block of await this.user.calendar.blocks(todo.id)) await this.user.calendar.delete(thisBlock(block));
+      for (const block of await this.user.calendar.blocks(todo.id)) await this.user.calendar.delete(wholeBlock(block));
     }
     return { deleted: family.map((todo) => todo.id) };
   }
@@ -197,7 +197,7 @@ export class Todos {
     const block = { title: todo.title, start: input.start, timeZone: input.timeZone };
     if (existing === undefined) return this.user.calendar.create({ ...block, calendar: "primary", end: blockEnd(input.start, todo) }, { ...properties, ...(done && { monetaDone: "true" }) });
     const end = Zone.isDay(input.start) || Zone.isDay(existing.start) ? blockEnd(input.start, todo) : undefined;
-    return this.user.calendar.update({ ...thisBlock(existing), ...block, end }, { ...properties, monetaDone: done ? "true" : null });
+    return this.user.calendar.update({ ...wholeBlock(existing), ...block, end }, { ...properties, monetaDone: done ? "true" : null });
   }
 
   private all(): Todo[] {
