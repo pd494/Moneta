@@ -1,6 +1,6 @@
 import { eq, ne } from "drizzle-orm";
 import { z } from "zod";
-import { decodeBase64Url, encodeBase64Url, encodeJson } from "../core/crypto";
+import { signedJwt } from "../core/crypto";
 import type { Payloads } from "../core/job-scheduler";
 import { logError } from "../core/log";
 import { fetchWithTimeout } from "../core/outbound";
@@ -70,11 +70,7 @@ export class Push {
     const now = Date.now();
     if (this.apnsToken !== undefined && now - this.apnsToken.issuedAt < APNS_TOKEN_LIFETIME_MS) return this.apnsToken.jwt;
     const { APNS_TEAM_ID, APNS_KEY_ID, APNS_KEY } = this.user.env;
-    const unsigned = `${encodeJson({ alg: "ES256", kid: APNS_KEY_ID })}.${encodeJson({ iss: APNS_TEAM_ID, iat: Math.floor(now / MS_PER_SECOND) })}`;
-    const der = decodeBase64Url(APNS_KEY.replace(/-----[A-Z ]+-----|\s/g, ""));
-    const key = await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
-    const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(unsigned));
-    const jwt = `${unsigned}.${encodeBase64Url(signature)}`;
+    const jwt = await signedJwt({ keyId: APNS_KEY_ID, privateKey: APNS_KEY, claims: { iss: APNS_TEAM_ID, iat: Math.floor(now / MS_PER_SECOND) } });
     this.apnsToken = { jwt, issuedAt: now };
     return jwt;
   }

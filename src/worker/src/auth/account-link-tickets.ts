@@ -1,7 +1,7 @@
 import { and, eq, gt, lte } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { pkceChallenge, randomSecret, sameText, sha256 } from "../core/crypto";
-import type { AccountKind } from "../core/protocol";
+import type { OAuthKind } from "../core/protocol";
 import { linkTickets } from "../core/schema";
 
 export const CODE_LIFETIME_MS = 60 * 1000;
@@ -13,7 +13,7 @@ export type SignInRefusal = "invalidCode" | "wrongVerifier";
 export class LinkTickets {
   constructor(private readonly db: DrizzleSqliteDODatabase) {}
 
-  issue(provider: AccountKind): Promise<string> {
+  issue(provider: OAuthKind): Promise<string> {
     return this.insert(provider, TICKET_LIFETIME_MS, null);
   }
 
@@ -21,7 +21,7 @@ export class LinkTickets {
     return this.insert(SIGN_IN_PURPOSE, CODE_LIFETIME_MS, challenge);
   }
 
-  async redeem(secret: string, provider: AccountKind): Promise<boolean> {
+  async redeem(secret: string, provider: OAuthKind): Promise<boolean> {
     return this.db.delete(linkTickets).where(this.live(await sha256(secret), provider)).returning({ purpose: linkTickets.purpose }).get() !== undefined;
   }
 
@@ -35,7 +35,7 @@ export class LinkTickets {
     return "redeemed";
   }
 
-  private async insert(purpose: AccountKind | typeof SIGN_IN_PURPOSE, lifetimeMs: number, challenge: string | null): Promise<string> {
+  private async insert(purpose: OAuthKind | typeof SIGN_IN_PURPOSE, lifetimeMs: number, challenge: string | null): Promise<string> {
     const secret = randomSecret();
     const now = Date.now();
     this.db.delete(linkTickets).where(lte(linkTickets.expiresAt, now)).run();
@@ -43,7 +43,7 @@ export class LinkTickets {
     return secret;
   }
 
-  private live(secretHash: ArrayBuffer, purpose: AccountKind | typeof SIGN_IN_PURPOSE) {
+  private live(secretHash: ArrayBuffer, purpose: OAuthKind | typeof SIGN_IN_PURPOSE) {
     return and(eq(linkTickets.secretHash, secretHash), eq(linkTickets.purpose, purpose), gt(linkTickets.expiresAt, Date.now()));
   }
 }

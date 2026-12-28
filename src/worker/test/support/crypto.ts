@@ -26,6 +26,15 @@ export function unsignedJwt(claims: Record<string, unknown>): string {
   return `${encodeJsonPart({ alg: "none" })}.${encodeJsonPart(claims)}.`;
 }
 
+export async function verifiedJwt(jwt: string) {
+  const [header = "", claims = "", signature = ""] = jwt.split(".");
+  const jwk: JsonWebKey = JSON.parse(env.APNS_PUBLIC_KEY);
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  const genuine = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, decodeBase64Url(signature), encoder.encode(`${header}.${claims}`));
+  if (!genuine) throw new Error("the signature does not match");
+  return { header: decodeJsonPart(header), claims: decodeJsonPart<Record<string, unknown> & { iat: number }>(claims) };
+}
+
 export async function hmacHex(key: string, message: string): Promise<string> {
   const hmacKey = await crypto.subtle.importKey("raw", encoder.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const mac = await crypto.subtle.sign("HMAC", hmacKey, encoder.encode(message));

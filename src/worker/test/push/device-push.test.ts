@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import { signIn } from "../support/accounts";
-import { decodeBase64Url, decodeJsonPart } from "../support/crypto";
+import { verifiedJwt } from "../support/crypto";
 import { APNS_PRODUCTION, APNS_SANDBOX } from "../support/endpoints";
 import { authed, postPatches, todo } from "../support/http";
 import { fakeProviders, jsonOf, type ProviderCall, type ProviderReply } from "../support/providers";
@@ -51,19 +51,11 @@ async function changeRecords(writer: string): Promise<void> {
   await runDueJobs(writer);
 }
 
-async function apnsPublicKey(): Promise<CryptoKey> {
-  const jwk: JsonWebKey = JSON.parse(env.APNS_PUBLIC_KEY);
-  return crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
-}
-
 async function expectSignedProviderToken(authorization: string | null, issuedAfter: number): Promise<void> {
-  const [header = "", claims = "", signature = ""] = (authorization ?? "").replace(/^bearer /, "").split(".");
-  expect(decodeJsonPart(header)).toEqual({ alg: "ES256", kid: env.APNS_KEY_ID });
-  expect(decodeJsonPart(claims)).toEqual({ iss: env.APNS_TEAM_ID, iat: expect.any(Number) });
-  const { iat } = decodeJsonPart<{ iat: number }>(claims);
-  expect(iat * SECOND_MS).toBeGreaterThan(issuedAfter - MINUTE_MS);
-  const signed = new TextEncoder().encode(`${header}.${claims}`);
-  expect(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, await apnsPublicKey(), decodeBase64Url(signature), signed)).toBe(true);
+  const { header, claims } = await verifiedJwt((authorization ?? "").replace(/^bearer /, ""));
+  expect(header).toEqual({ alg: "ES256", kid: env.APNS_KEY_ID });
+  expect(claims).toEqual({ iss: env.APNS_TEAM_ID, iat: expect.any(Number) });
+  expect(claims.iat * SECOND_MS).toBeGreaterThan(issuedAfter - MINUTE_MS);
 }
 
 describe("device registration", () => {
