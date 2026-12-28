@@ -51,7 +51,7 @@ struct SettingChoices: View {
             choice(calendar, on: eventStore.isShown(calendar)) { eventStore.toggle(calendar) }
         }
         if IssueStore.providers.contains(account.kind) {
-            Text("Your to-dos stay if you remove \(account.kind.name). Ticking one off no longer closes its issue.")
+            Text("If you remove \(account.kind.name), your to-dos stay, but ticking one off won't close its issue.")
                 .font(.row)
                 .foregroundStyle(Color.muted)
                 .padding(.horizontal, 6)
