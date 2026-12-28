@@ -35,6 +35,12 @@ struct Placement {
         return allDay ? utc.startOfDay(for: floating) : floating
     }
 
+    func slotWall(_ slot: Date) -> Date {
+        let shown = wall(slot)
+        let nominal = utc.startOfDay(for: shown) + wall(start).timeIntervalSince(utc.startOfDay(for: wall(start)))
+        return instant(nominal) == slot ? nominal : shown
+    }
+
     func instant(_ wall: Date) -> Date {
         let offset = zone.secondsFromGMT(for: wall)
         if zone.secondsFromGMT(for: wall - 86_400) == offset, zone.secondsFromGMT(for: wall + 86_400) == offset {
@@ -142,7 +148,7 @@ struct RepeatRules {
             }
             if !edit.repeats, start != old.start || old.zone != new.zone, let limit = ruleEnd(source, in: old.zone),
                 let last = slots(of: line, through: limit).last {
-                let final = new.instant(moved(old.wall(last)))
+                let final = new.instant(moved(old.slotWall(last)))
                 let revised = RepeatRules(lines: [], placement: new)
                 let current = "RRULE:" + rule.joined(separator: ";")
                 if final > until || !revised.slots(of: current, from: final + 1, through: until).isEmpty {
@@ -155,7 +161,7 @@ struct RepeatRules {
         let excluded = Self.dateLines("EXDATE", in: lines, zone: old.zone) + edit.excluding
         let movedExclusions = excluded.map { date in
             if included.contains(date), old.allDay == new.allDay { return date }
-            return new.instant(moved(old.wall(date)))
+            return new.instant(moved(old.slotWall(date)))
         }
         return ("RRULE:" + rule.joined(separator: ";"), start, movedExclusions)
     }
@@ -190,16 +196,15 @@ struct RepeatRules {
         var quiet = anchor + cycle
         var slots: [Date] = []
         var taken = 0
-        var previous: Date?
+        var previous = Date.distantPast
         for offset in stride(from: skipped, through: distance, by: interval) {
             let period = stepPeriod(base, by: offset, freq: freq)
             if count != nil, period > quiet { return slots }
             for day in periodDays(parts, period: period, anchor: anchor) where day >= anchor {
                 for time in times where day + time >= wall {
                     let slot = day + time == wall ? placement.start : placement.instant(day + time)
-                    guard placement.wall(slot) == day + time else { continue }
                     if slot > end || taken == count { return slots }
-                    guard slot != previous else { continue }
+                    guard slot > previous else { continue }
                     previous = slot
                     taken += 1
                     quiet = day + cycle
@@ -244,10 +249,7 @@ struct RepeatRules {
     static func shifted(_ base: Date, from old: Date, in oldZone: TimeZone, to new: Date, in newZone: TimeZone) -> Date {
         let from = Placement(start: base, zone: oldZone, allDay: false)
         let target = Placement(start: new, zone: newZone, allDay: false)
-        let start = from.wall(base)
-        let nominal = utc.startOfDay(for: from.wall(old)) + start.timeIntervalSince(utc.startOfDay(for: start))
-        let slot = from.instant(nominal) == old ? nominal : from.wall(old)
-        return target.instant(target.wall(new) - slot.timeIntervalSince(start))
+        return target.instant(target.wall(new) - from.slotWall(old).timeIntervalSince(from.wall(base)))
     }
 
     static func dateLines(_ prefix: String, in lines: [String], zone: TimeZone) -> [Date] {

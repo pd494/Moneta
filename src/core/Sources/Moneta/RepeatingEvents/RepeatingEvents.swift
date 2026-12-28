@@ -55,7 +55,8 @@ struct SeriesSplit {
             changes.inheritTime(from: detached, slot: slot, series: series, in: zone)
         }
         let placement = Placement(start: series.start.instant(in: zone), zone: zone, allDay: series.start.isDay)
-        let rules = try RepeatRules(lines: series.recurrence ?? [], placement: placement).split(at: slot, cancelled: cancelled, moving: changes.start != nil)
+        let restarts = changes.start != nil || changes.recurrence != nil || changes.every != nil || changes.days != nil
+        let rules = try RepeatRules(lines: series.recurrence ?? [], placement: placement).split(at: slot, cancelled: cancelled, moving: restarts)
         changes.count = changes.count.map { $0 + rules.skippedCount }
         self.series = series
         earlierRules = rules.earlier
