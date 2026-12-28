@@ -208,13 +208,20 @@ struct GuestSearch: View {
                         .font(.rowValue)
                         .foregroundStyle(Color.cardInk)
                         .matchedGeometryEffect(id: "name \(guest.email)", in: circles, properties: .position, anchor: .leading)
+                        .lineLimit(1)
                     if let reply {
                         Text(words(reply))
                             .font(.allo(13, weight: 400))
                             .foregroundStyle(Color.muted)
+                            .lineLimit(1)
+                    }
+                    if let note = attendees.first(where: { $0.email.lowercased() == guest.email })?.comment, !note.isEmpty {
+                        Text(note)
+                            .font(.allo(13, weight: 400))
+                            .foregroundStyle(Color.cardInk)
+                            .padding(.bottom, 6)
                     }
                 }
-                .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .accessibilityElement(children: .combine)
@@ -265,17 +272,22 @@ struct GuestSearch: View {
     private var typed: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
 
     private var invite: String? {
-        typed.contains("@") && !people.contains { $0.email == typed } && !guests.contains { $0.email == typed } ? typed : nil
+        EventForm.Guest.isEmail(typed) && !people.contains { $0.email == typed } && !guests.contains { $0.email == typed } ? typed : nil
     }
 
-    private var matches: [EventForm.Guest] {
+    private var matches: [EventForm.Guest] { Self.matches(typed, without: Set(guests.map(\.email)), limit: Self.limit) }
+
+    static func matches(_ typed: String, without taken: Set<String>, limit: Int) -> [EventForm.Guest] {
         guard !typed.isEmpty else { return [] }
-        let taken = Set(guests.map(\.email))
-        return Array(people.filter { !taken.contains($0.email) && ($0.name.lowercased().contains(typed) || $0.email.contains(typed)) }.prefix(Self.limit))
+        var seen = taken
+        let found = (known() + contactBook.people).filter {
+            ($0.name.lowercased().contains(typed) || $0.email.contains(typed)) && seen.insert($0.email).inserted
+        }
+        return Array(found.prefix(limit))
     }
 
     private func submit() {
-        if typed.contains("@"), !guests.contains(where: { $0.email == typed }) {
+        if EventForm.Guest.isEmail(typed), !guests.contains(where: { $0.email == typed }) {
             add(people.first { $0.email == typed } ?? EventForm.Guest(email: typed, name: typed))
         }
         Task { focus.wrappedValue = .guests }
@@ -287,7 +299,7 @@ struct GuestSearch: View {
         focus.wrappedValue = .guests
     }
 
-    private static func known() -> [EventForm.Guest] {
+    static func known() -> [EventForm.Guest] {
         let mine = Set(eventStore.loaded.calendars.map { $0.id.lowercased() })
         var seen: [String: (guest: EventForm.Guest, count: Int)] = [:]
         for event in eventStore.loaded.events {

@@ -1,0 +1,46 @@
+import SwiftUI
+
+struct Toast<Trigger: Hashable>: View {
+    let text: String
+    let shown: Duration
+    let trigger: Trigger
+    var undo: (() -> Void)?
+    let hide: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(text)
+            if let undo {
+                Button { withAnimation(.spring(duration: 0.3), undo) } label: {
+                    Text("Undo")
+                        .padding(.horizontal, 12)
+                        .frame(height: 28)
+                        .background(.white.opacity(0.16), in: .capsule)
+                        .frame(height: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("Undo delete")
+            }
+        }
+        .font(.allo(14, weight: 600))
+        .foregroundStyle(.white)
+        .padding(.leading, 16)
+        .padding(.trailing, undo == nil ? 16 : 6)
+        .frame(height: 40)
+        .background(Color.cardInk, in: .capsule)
+        .contentShape(.capsule)
+        .onTapGesture(perform: dismiss)
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        .task(id: trigger) {
+            try? await Task.sleep(for: shown)
+            if !Task.isCancelled { dismiss() }
+        }
+        .hotReload()
+    }
+
+    private func dismiss() {
+        withAnimation(.spring(duration: 0.3), hide)
+    }
+}

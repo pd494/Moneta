@@ -1,20 +1,35 @@
 import SwiftUI
 
 enum CalendarMode: String, CaseIterable {
+    case agenda = "List"
     case day = "Day"
+    case threeDays = "3 days"
     case week = "Week"
     case month = "Month"
+
+    var step: Int {
+        switch self {
+        case .day: 1
+        case .threeDays: 3
+        case .agenda, .week, .month: 7
+        }
+    }
+
+    var pages: Bool { self != .agenda && self != .month }
 }
 
 struct CalendarScreen: View {
-    private static let failureShown = Duration.seconds(3)
     private static let corner: CGFloat = 28
 
     @AppStorage("calendarMode") private var mode = CalendarMode.month
     @State private var selected = Calendar.current.startOfDay(for: .now)
     @State private var shown = Date.now
     @State private var settings = false
+    @State private var searching = false
+    @State private var managingCalendars = false
+    @State private var reviewingWeek = false
     @State private var jumps = 0
+    @State private var jumping = false
     @State private var panes = Panes()
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -22,10 +37,14 @@ struct CalendarScreen: View {
     var body: some View {
         screen
             .overlay { cards }
+            .animation(.easeOut(duration: 0.18), value: searching)
             .modifier(Haptics(settings: settings))
+            .modifier(AlertedEvents())
             .scopeQuestion()
-            .overlay(alignment: .bottom) { failure }
+            .guestQuestion()
+            .overlay(alignment: .bottom) { toast }
             .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
+            .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.deleted)
             .background(Color.canvas)
             .environment(\.colorScheme, .light)
             .hotReload()
@@ -38,6 +57,7 @@ struct CalendarScreen: View {
             .offers(Divider.design, when: panes.isSplit)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
+            .onChange(of: phase) { if phase == .background { eventStore.finishInBackground() } }
             .task {
                 for await _ in NotificationCenter.default.notifications(named: .NSSystemTimeZoneDidChange) {
                     let day = Calendar.current.dateComponents(in: eventStore.drawn.zone, from: selected)
@@ -47,8 +67,12 @@ struct CalendarScreen: View {
             }
             .ignoresSafeArea(.keyboard)
             .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { (panes.adding, panes.naming) = (false, false) } }
-            .onChange(of: mode) { old, _ in if old == .month { selectShownMonth() } }
-            .onChange(of: eventStore.weekStart) { if mode == .month { selectShownMonth() } }
+            .onChange(of: eventStore.sketch?.start) { old, start in
+                guard old != nil, eventStore.opened?.new == true, let start, !Calendar.current.isDate(start, inSameDayAs: selected) else { return }
+                show(start)
+            }
+            .onChange(of: mode) { old, _ in if !old.pages { selectShownMonth() } }
+            .onChange(of: eventStore.weekStart) { if !mode.pages { selectShownMonth() } }
     }
 
     private var layout: some View {
@@ -87,6 +111,10 @@ struct CalendarScreen: View {
     }
 
     @ViewBuilder private var cards: some View {
+        if searching {
+            SearchScreen(showTodos: showTodos) { searching = false }
+                .transition(.opacity)
+        }
         if let opened = eventStore.opened { EventEditor(opened: opened).id(opened.id) }
         if let opened = todoStore.opened { TodoEditor(todo: opened).id(opened.id) }
         if settings { SettingsCard { settings = false } }
@@ -98,7 +126,8 @@ struct CalendarScreen: View {
             Group {
                 switch mode {
                 case .day: DayView(selected: $selected)
-                case .week: WeekView(selected: $selected)
+                case .threeDays, .week: WeekView(selected: $selected, step: mode.step).id(mode)
+                case .agenda: Agenda(selected: selected, shown: $shown)
                 case .month: MonthView(selected: selected, shown: $shown) { open($0) }
                 }
             }
@@ -112,22 +141,15 @@ struct CalendarScreen: View {
         }
     }
 
-    @ViewBuilder private var failure: some View {
-        if let message = eventStore.failure {
-            Text(message)
-                .font(.allo(14, weight: 600))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 16)
-                .frame(height: 40)
-                .background(Color.cardInk, in: .capsule)
-                .padding(.bottom, TabBar.height + 20)
-                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                .task(id: message) {
-                    try? await Task.sleep(for: Self.failureShown)
-                    withAnimation(.spring(duration: 0.3)) { eventStore.failure = nil }
-                }
-                .onTapGesture { withAnimation(.spring(duration: 0.3)) { eventStore.failure = nil } }
+    private var toast: some View {
+        ZStack(alignment: .bottom) {
+            if let deleted = eventStore.deleted {
+                Toast(text: "Event deleted", shown: .seconds(5), trigger: deleted, undo: eventStore.undoDelete) { eventStore.deleted = nil }
+            } else if let message = eventStore.failure {
+                Toast(text: message, shown: .seconds(3), trigger: message) { eventStore.failure = nil }
+            }
         }
+        .padding(.bottom, TabBar.height + 20)
     }
 
     private func followKeyboard(_ note: Notification, height: CGFloat, insets: EdgeInsets) {
@@ -154,10 +176,24 @@ struct CalendarScreen: View {
         selected = Calendar.current.dateInterval(of: .month, for: shown)!.start
     }
 
+    private func showTodos() {
+        todoStore.selected = Category.all.id
+        searching = false
+        panes.go(to: .todos)
+    }
+
+    private func show(_ moment: Date) {
+        let day = Calendar.current.startOfDay(for: moment)
+        let pages = abs(selected.timeIntervalSince(day)) / 86400 / Double(mode.step)
+        withAnimation(mode.pages && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = day }
+        if mode.pages && pages >= 3 { jumps += 1 }
+        shown = moment
+    }
+
     private func newEvent() {
         let calendar = Calendar.current
         var day = selected
-        if mode == .month, !calendar.isDate(selected, equalTo: shown, toGranularity: .month) {
+        if !mode.pages, !calendar.isDate(selected, equalTo: shown, toGranularity: .month) {
             day = calendar.dateInterval(of: .month, for: shown)!.start
         }
         let start = calendar.isDateInToday(day)
@@ -180,31 +216,50 @@ struct CalendarScreen: View {
     }
 
     private var header: some View {
-        let title = mode == .month ? shown : selected
+        bar
+            .padding(.horizontal, 16)
+            .padding(.vertical, 1)
+            .sheet(isPresented: $managingCalendars) { CalendarsSheet() }
+            .sheet(isPresented: $reviewingWeek) { YourWeek(day: mode.pages ? selected : shown) }
+    }
+
+    private var bar: some View {
+        let title = mode.pages ? selected : shown
         return HStack(spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(title.formatted(.dateTime.month(.wide)))
-                    .foregroundStyle(Color.cardInk)
-                Text(title.formatted(.dateTime.year()))
-                    .foregroundStyle(Color.muted)
+            Button { jumping = true } label: {
+                ViewThatFits(in: .horizontal) {
+                    monthTitle(title, .wide)
+                    monthTitle(title, .abbreviated)
+                }
+                .contentShape(.rect)
             }
-            .font(.allo(24, weight: 700))
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .buttonStyle(PressStyle())
+            .accessibilityHint("Goes to a date")
+            .popover(isPresented: $jumping) {
+                JumpToDate(day: title) { day in
+                    jumping = false
+                    show(day)
+                }
+            }
             .keyframeAnimator(initialValue: 1.0, trigger: title.formatted(.dateTime.month().year())) { content, progress in
                 content.opacity(progress).offset(y: reduceMotion ? 0 : 6 * (1 - progress))
             } keyframes: { _ in
                 MoveKeyframe(0)
                 LinearKeyframe(1, duration: 0.2, timingCurve: .easeOut)
             }
-            Spacer()
-            Button("Today") {
-                let today = Calendar.current.startOfDay(for: .now)
-                let pages = abs(selected.timeIntervalSince(today)) / 86400 / (mode == .day ? 1 : 7)
-                withAnimation(mode != .month && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = today }
-                if mode != .month && pages >= 3 { jumps += 1 }
-                shown = .now
+            Spacer(minLength: 0)
+            Button { searching = true } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Color.cardInk)
+                    .frame(width: 30, height: 30)
+                    .background(Color.cardInk.opacity(0.06), in: .circle)
+                    .padding(.vertical, 7)
+                    .contentShape(.rect)
             }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel("Search")
+            Button("Today") { show(.now) }
             .font(.allo(14, weight: 600))
             .foregroundStyle(Color.violet)
             .padding(.horizontal, 12)
@@ -217,6 +272,10 @@ struct CalendarScreen: View {
                 Picker("View", selection: $mode) {
                     ForEach(CalendarMode.allCases, id: \.self) { Text($0.rawValue) }
                 }
+                if !eventStore.loaded.calendars.isEmpty {
+                    Button("Calendars", systemImage: "calendar") { managingCalendars = true }
+                }
+                Button("Your week", systemImage: "chart.bar") { reviewingWeek = true }
                 Button("Settings", systemImage: "gearshape") { settings = true }
             } label: {
                 HStack(spacing: 4) {
@@ -233,8 +292,18 @@ struct CalendarScreen: View {
                 .contentShape(.capsule)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 1)
+    }
+
+    private func monthTitle(_ date: Date, _ month: Date.FormatStyle.Symbol.Month) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(date.formatted(.dateTime.month(month)))
+                .foregroundStyle(Color.cardInk)
+            Text(date.formatted(.dateTime.year()))
+                .foregroundStyle(Color.muted)
+        }
+        .font(.allo(24, weight: 700))
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
     }
 }
 
