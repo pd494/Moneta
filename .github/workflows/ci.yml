@@ -28,3 +28,22 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: bun run test
+
+  staging:
+    if: github.event_name == 'push'
+    needs: [lint, regression]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/worker
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      # A newer merge deploys itself, so an older one must not overwrite it.
+      - run: |
+          newest=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [[ $newest == "$GITHUB_SHA" ]]; then bunx wrangler deploy --env staging; fi
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 75646cd038d25b1b0e4b4545e4c09ef1

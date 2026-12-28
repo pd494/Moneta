@@ -26,7 +26,10 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: 75646cd038d25b1b0e4b4545e4c09ef1
       MONETA_BACKEND: https://moneta-staging.prasanthdendukuri.workers.dev
     steps:
+      # The wait for a Mac can be long, so take the newest commit, not the one that started the run.
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
       - uses: oven-sh/setup-bun@v2
       - uses: actions/cache@v6
         with:
