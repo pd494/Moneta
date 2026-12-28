@@ -66,6 +66,10 @@ import os
         }
     }
 
+    private enum Sent: Equatable {
+        case saved(UUID), refused
+    }
+
     private(set) var loaded = LoadedCalendars()
     @ObservationIgnored private var synced = LoadedCalendars()
     private(set) var shown = UserDefaults.standard.dictionary(forKey: shownKey) as? [String: Bool] ?? [:]
@@ -99,7 +103,7 @@ import os
     @ObservationIgnored private var drawing: Task<Void, Never>?
     @ObservationIgnored private var weeks: [Int: (dates: [Date], timed: [[CalendarEvent]], bars: [AllDayRow.Bar])] = [:]
     @ObservationIgnored private var redraw = false
-    @ObservationIgnored private var sentShown: [Place: Bool] = [:]
+    @ObservationIgnored private var sentShown: [Place: Sent] = [:]
     @ObservationIgnored private var sendingShown: Task<Void, Never>?
     @ObservationIgnored private var visible = DateInterval(start: .now, end: Calendar.current.date(byAdding: .weekOfYear, value: 1, to: .now)!)
 
@@ -127,7 +131,7 @@ import os
                     let saved = try await moneta.calendars.show(calendar.id, value)
                     guard session == started else { return }
                     if shown[calendar.id] != value { continue }
-                    sentShown[Place(calendar)] = saved
+                    sentShown[Place(calendar)] = saved ? .saved(UUID()) : .refused
                     if saved { sent = true } else { Self.log.error("Google refused to show or hide a calendar") }
                 } catch {
                     Self.log.info("Showing or hiding a calendar waits: \(error.localizedDescription)")
@@ -140,10 +144,11 @@ import os
         }
     }
 
-    private func settleShown(_ arrival: Events.Arrival, sent: [Place: Bool]) {
+    private func settleShown(_ arrival: Events.Arrival, sent: [Place: Sent]) {
         guard case .calendars(let listed, _) = arrival else { return }
         let settled = listed.filter { calendar in
-            shown[calendar.id] != nil && (shown[calendar.id] == calendar.selected || sent[Place(calendar)] == true && sentShown[Place(calendar)] == true)
+            guard shown[calendar.id] != nil, case .saved? = sentShown[Place(calendar)] else { return false }
+            return sent[Place(calendar)] == sentShown[Place(calendar)]
         }
         guard !settled.isEmpty else { return }
         for calendar in settled {

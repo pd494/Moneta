@@ -94,6 +94,7 @@ extension Todo {
     }
     private var finished: [String: Bool] = [:]
     private(set) var hasUnsent = false
+    @ObservationIgnored private var unshared: [String] = []
     @ObservationIgnored private var styled: Set<String> = []
     @ObservationIgnored private var toggles: [String: Int] = [:]
     private(set) var status = Status.loading
@@ -177,6 +178,7 @@ extension Todo {
             if !synced.refused.isEmpty { eventStore.failure = "Couldn't save a to-do change." }
             if synced.changed { outdated = true }
             if outdated { try await show() }
+            if !outdated { shareLooks() }
         } catch {
             if session == started, status == .loading, !Task.isCancelled { status = .failed }
             Self.log.error("Syncing to-dos failed: \(error.localizedDescription)")
@@ -199,9 +201,14 @@ extension Todo {
         finished = [:]
         outdated = false
         status = .loaded
-        for list in loaded.lists where list.look == nil && list.id != "inbox" && styled.insert(list.id).inserted {
-            if let look = looks[list.id] { sendLook(look, of: list.id, replacing: look) }
+        unshared = loaded.lists.filter { $0.look == nil && $0.id != "inbox" }.map(\.id)
+    }
+
+    private func shareLooks() {
+        for id in unshared where styled.insert(id).inserted {
+            if let look = looks[id] { sendLook(look, of: id, replacing: look) }
         }
+        unshared = []
     }
 
     private func sendLook(_ look: Category.Look, of id: String, replacing old: Category.Look) {
@@ -384,6 +391,7 @@ extension Todo {
         opened = nil
         lists = []
         looks = [:]
+        unshared = []
         styled = []
         hasUnsent = false
         groupsByDate = true

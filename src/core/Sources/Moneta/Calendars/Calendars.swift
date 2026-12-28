@@ -62,6 +62,7 @@ public struct Calendars: Sendable {
             _ = try await edit(id, selected: shown)
             return true
         } catch let error as HTTPError where (400..<500).contains(error.status) && ![401, 408, 429].contains(error.status) {
+            if rateLimitWait(error.status, error.reason, attempt: 0) != nil { throw error }
             return false
         }
     }
