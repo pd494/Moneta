@@ -5,7 +5,7 @@ import os
 private let log = Logger(subsystem: "app.moneta", category: "session")
 
 public enum AccountKind: String, Codable, Sendable {
-    case google, microsoft, github, linear
+    case google, microsoft, github, linear, apple
 
     public static let withCalendars = [google, microsoft]
     public var hasCalendars: Bool { Self.withCalendars.contains(self) }
@@ -27,11 +27,27 @@ public struct Account: Codable, Equatable, Identifiable, Sendable {
 }
 
 private struct Me: Decodable {
+    private static let applePrefix = "apple:"
+
+    let identity: String?
     let accounts: [Account]
+
+    var appleUser: String? {
+        guard let identity, identity.hasPrefix(Self.applePrefix) else { return nil }
+        return String(identity.dropFirst(Self.applePrefix.count))
+    }
 }
 
 private struct Ticket: Decodable {
     let url: URL
+}
+
+private struct SignInKinds: Decodable {
+    let kinds: [String]
+}
+
+private struct SignInCode: Decodable {
+    let code: String
 }
 
 private struct Session: Decodable {
@@ -62,6 +78,7 @@ public actor Backend {
     private var forgetsLateChanges = false
     private var unreadableSession: (any Error)?
     private var linked: [Account]?
+    public private(set) var appleUser: String?
     private var asked = 0
     private var answered = 0
     private var tokens: [String: (value: String, expires: Date)] = [:]
@@ -104,11 +121,13 @@ public actor Backend {
         let sent = try bearer()
         asked += 1
         let turn = asked
-        let accounts = try await request("GET", "v1/me", as: Me.self).accounts
+        let me = try await request("GET", "v1/me", as: Me.self)
+        let accounts = me.accounts
         guard session == sent else { return accounts }
         guard turn > answered else { return linked ?? accounts }
         answered = turn
         linked = accounts
+        appleUser = me.appleUser
         return accounts
     }
 
@@ -127,6 +146,20 @@ public actor Backend {
         let reply = Self.queryItems(of: try await browse(start))
         if reply["error"] == "access_denied" { throw CancellationError() }
         guard let code = reply["code"] else { throw HTTPError(400, "sign-in failed: \(reply["error"] ?? "no code returned")", reason: reply["error"]) }
+        try await openSession(code: code, verifier: verifier)
+    }
+
+    public nonisolated func signInKinds() async throws -> [AccountKind] {
+        try await send("GET", url.appending(path: "v1/sign-in"), bearer: nil, as: SignInKinds.self).kinds.compactMap(AccountKind.init)
+    }
+
+    public nonisolated func signIn(withAppleCode appleCode: String, verifier: String) async throws {
+        let body: JSON = ["code": .string(appleCode), "challenge": .string(Self.challenge(for: verifier))]
+        let code = try await send("POST", url.appending(path: "v1/apple/code"), bearer: nil, body: body, as: SignInCode.self).code
+        try await openSession(code: code, verifier: verifier)
+    }
+
+    private nonisolated func openSession(code: String, verifier: String) async throws {
         let body: JSON = ["code": .string(code), "verifier": .string(verifier)]
         let token = try await send("POST", url.appending(path: "v1/session"), bearer: nil, body: body, as: Session.self).session
         try await store(token)
@@ -228,9 +261,13 @@ public actor Backend {
         }
     }
 
-    func calendarAccounts() async throws -> [Account] {
+    func linkedCalendarAccounts() async throws -> [Account] {
         let known = if let linked { linked } else { try await accounts() }
-        let calendars = known.filter(\.kind.hasCalendars)
+        return known.filter(\.kind.hasCalendars)
+    }
+
+    func calendarAccounts() async throws -> [Account] {
+        let calendars = try await linkedCalendarAccounts()
         if calendars.isEmpty { throw Self.missing("calendar") }
         return calendars
     }
@@ -260,12 +297,12 @@ public actor Backend {
         }
         let known = try await accounts()
         guard let account = pick(from: known) else { throw Self.missing(kind.rawValue) }
-        let onlyCalendars = kind.hasCalendars && known.count { $0.kind.hasCalendars } == 1
+        let signsIn = kind.hasCalendars && known.count { $0.kind.hasCalendars } == 1 && !known.contains { $0.kind == .apple }
         let sent = try bearer()
         let minted: Minted
         do {
             minted = try await request("POST", "v1/accounts/\(account.id)/token", body: rejected.map { ["rejected": .string($0)] }, as: Minted.self)
-        } catch let error as HTTPError where error.status == 409 && onlyCalendars {
+        } catch let error as HTTPError where error.status == 409 && signsIn {
             _ = try? await send("DELETE", url.appending(path: "v1/session"), bearer: sent, as: JSON?.self)
             try endSession(sent)
             throw Self.signedOut
@@ -292,6 +329,7 @@ public actor Backend {
         unreadableSession = nil
         tokens = [:]
         linked = nil
+        appleUser = nil
         signedInWatcher?.yield(token != nil)
     }
 
@@ -318,11 +356,11 @@ public actor Backend {
         }
     }
 
-    static func makeVerifier() -> String {
+    public static func makeVerifier() -> String {
         base64URL(SymmetricKey(size: SymmetricKeySize(bitCount: verifierByteCount * 8)).withUnsafeBytes { Data($0) })
     }
 
-    static func challenge(for verifier: String) -> String {
+    public static func challenge(for verifier: String) -> String {
         base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
     }
 

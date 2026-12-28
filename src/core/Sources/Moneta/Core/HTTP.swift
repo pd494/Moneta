@@ -86,6 +86,7 @@ private let retryJitterMilliseconds = 1000
 
 private struct BackendFailure: Decodable {
     let error: String
+    let reason: String?
 }
 
 private struct GoogleFailure: Decodable {
@@ -185,7 +186,7 @@ func failure(_ status: Int, _ data: Data, provider: String? = nil) -> HTTPError 
         return HTTPError(status, google.error.message, reason: reason, provider: provider)
     }
     if let backend = try? decoder.decode(BackendFailure.self, from: data) {
-        return HTTPError(status, backend.error, provider: provider)
+        return HTTPError(status, backend.error, reason: backend.reason, provider: provider)
     }
     if let github = try? decoder.decode(GitHubFailure.self, from: data) {
         let reason = github.errors?.first?.message

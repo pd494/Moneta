@@ -17,7 +17,7 @@ struct SettingsList: View {
             }
             SettingGroup("Calendar", inset: Self.iconInset) {
                 link(.section(.appearance), .appearance)
-                link(.calendars, .calendars)
+                if !accountStore.needsCalendar { link(.calendars, .calendars) }
                 link(.section(.events), .events)
                 link(.section(.alerts), .alerts)
                 link(.section(.live), .island)

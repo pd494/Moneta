@@ -150,6 +150,42 @@ import Testing
         #expect(try await backend.accessToken(for: .google) == "token-for-mt_new")
     }
 
+    @Test func appleSignInTradesTheCodeAndOpensASession() async throws {
+        let file = temporaryPath()
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        let backend = Backend(url: URL(string: "https://\(StubbedServer.host)")!, sessionFile: file)
+        StubbedServer.reply = { request in
+            switch request.url?.path() {
+            case "/v1/apple/code": (200, #"{"code":"one-time"}"#)
+            case "/v1/session": (200, #"{"session":"mt_apple"}"#)
+            default: (404, "")
+            }
+        }
+        URLProtocol.registerClass(StubbedServer.self)
+        defer { URLProtocol.unregisterClass(StubbedServer.self) }
+        try await backend.signIn(withAppleCode: "apple-code", verifier: Backend.makeVerifier())
+        #expect(await backend.session == "mt_apple")
+    }
+
+    @Test func theServerSaysWhichSignInsWorkAndUnknownOnesAreLeftOut() async throws {
+        let backend = Backend(url: URL(string: "https://\(StubbedServer.host)")!, sessionFile: temporaryPath())
+        StubbedServer.reply = { request in
+            request.url?.path() == "/v1/sign-in" ? (200, #"{"kinds":["google","apple","later"]}"#) : (404, "")
+        }
+        URLProtocol.registerClass(StubbedServer.self)
+        defer { URLProtocol.unregisterClass(StubbedServer.self) }
+        #expect(try await backend.signInKinds() == [.google, .apple])
+    }
+
+    @Test func appleSignInWithoutAKeyOnTheServerIsUnavailable() async throws {
+        let backend = Backend(url: URL(string: "https://\(StubbedServer.host)")!, sessionFile: temporaryPath())
+        StubbedServer.reply = { _ in (503, #"{"error":"sign-in with Apple is not set up","reason":"unavailable"}"#) }
+        URLProtocol.registerClass(StubbedServer.self)
+        defer { URLProtocol.unregisterClass(StubbedServer.self) }
+        await #expect { try await backend.signIn(withAppleCode: "apple-code", verifier: Backend.makeVerifier()) } throws: { Backend.unavailable($0) }
+        #expect(await backend.session == nil)
+    }
+
     @Test(arguments: [(204, true), (401, false)]) func deletingTheAccountEndsTheSession(status: Int, deleted: Bool) async throws {
         let file = temporaryPath()
         defer { try? FileManager.default.removeItem(atPath: file) }

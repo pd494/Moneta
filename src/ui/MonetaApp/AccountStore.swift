@@ -12,6 +12,7 @@ extension AccountKind {
         case .microsoft: "Outlook"
         case .github: "GitHub"
         case .linear: "Linear"
+        case .apple: "Apple"
         }
     }
 }
@@ -33,6 +34,7 @@ extension WebAuthenticationSession {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(accounts), forKey: Self.savedKey) }
     }
     private(set) var linking: AccountKind?
+    var wantsCalendar = false
     @ObservationIgnored private var session = 0
 
     private static var saved: [Account] {
@@ -47,7 +49,11 @@ extension WebAuthenticationSession {
 
     var calendarAccounts: [Account] { accounts.filter(\.kind.hasCalendars) }
 
-    func removable(_ account: Account) -> Bool { account.id != calendarAccounts.first?.id }
+    var needsCalendar: Bool { !accounts.isEmpty && calendarAccounts.isEmpty }
+
+    var signsIn: Account? { account(.apple) ?? calendarAccounts.first }
+
+    func removable(_ account: Account) -> Bool { account.id != signsIn?.id }
 
     func account(_ kind: AccountKind) -> Account? { accounts.first { $0.kind == kind } }
 
@@ -108,6 +114,7 @@ extension WebAuthenticationSession {
     func clear() {
         session += 1
         accounts = []
+        wantsCalendar = false
     }
 }
 

@@ -77,7 +77,7 @@ struct DayEvent {
 }
 
 let dayEvents = [
-    DayEvent(title: "Standup", row: 0, tone: .blue, duration: "30m"),
+    DayEvent(title: "Standup", row: 0, tone: .blue, duration: "45m"),
     DayEvent(title: "Design review", row: 3, tone: .yellow, duration: "1h"),
     DayEvent(title: "Focus time", row: 5, tone: .green, duration: "45m"),
     DayEvent(title: "Dinner with Ana", row: 10, tone: .blue, duration: "1h"),

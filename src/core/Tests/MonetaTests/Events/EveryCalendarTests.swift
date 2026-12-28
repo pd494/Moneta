@@ -408,6 +408,28 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         #expect(await moneta.backend.session == nil)
     }
 
+    @Test func theOnlyGoogleAccountOfAnApplePersonCanExpireWithoutSigningOut() async throws {
+        FakeServers.reply = { request in
+            switch request.url!.path() {
+            case "/v1/me":
+                (200, #"{"accounts":[{"id":"apple","kind":"apple","email":"","status":"active"},{"id":"a1","kind":"google","email":"a@b.c","status":"active"}]}"#)
+            case "/v1/accounts/a1/token": (409, "")
+            default: FakeServers.backendReply(request)
+            }
+        }
+        await #expect(throws: HTTPError.self) { try await load() }
+        #expect(await moneta.backend.session == "mt_user")
+    }
+
+    @Test func liveUpdatesAndTodosGoOnWithoutACalendarAccount() async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer { URLProtocol.unregisterClass(FakeServers.self) }
+        FakeServers.reply = { _ in (200, #"{"identity":"apple:001.abc","accounts":[{"id":"apple","kind":"apple","email":"","status":"active"}]}"#) }
+        try await moneta.liveUpdates.register()
+        #expect(await moneta.backend.appleUser == "001.abc")
+        #expect(try await moneta.timeBlocking.blocks(of: [Todo(id: "t", title: "Plan")]).isEmpty)
+    }
+
     @Test func aDeleteOnAnAccountThatWasRemovedFails() async throws {
         FakeServers.reply = { FakeServers.backendReply($0) }
         await #expect { try await moneta.events.on("removed").delete("e", in: "work") } throws: { !Events.gone($0) }

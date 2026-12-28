@@ -3,7 +3,16 @@ import Moneta
 import SwiftUI
 
 struct SignInScreen: View {
+    private static let boardHeight: CGFloat = 420
+    #if DEBUG
+    private static let demo = UserDefaults.standard.bool(forKey: "signInDemo")
+    #else
+    private static let demo = false
+    #endif
+
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
+    @Environment(\.scenePhase) private var phase
+    @AppStorage("offersApple") private var offersApple = false
     @State private var signingIn = false
     @State private var failure: String?
 
@@ -20,14 +29,21 @@ struct SignInScreen: View {
                 .foregroundStyle(.white)
                 .padding(.top, 10)
                 .padding(.bottom, 14)
-            CardBoard().zIndex(1)
+            board.zIndex(1)
             VStack(spacing: 10) {
-                SignInButton(title: "Continue with Google", primary: true, action: { signIn(with: .google) }) {
-                    Text("G").font(.allo(16, weight: 800))
+                if offersApple {
+                    AppleButton { credential in
+                        attempt(.apple) { try await credential.get().signIn() }
+                    }
+                    .disabled(signingIn)
+                    .transition(.opacity)
+                }
+                SignInButton(title: "Continue with Google", action: { signIn(with: .google) }) {
+                    Text("G").font(.allo(18, weight: 800))
                 }
                 .disabled(signingIn)
-                SignInButton(title: "Continue with Outlook", primary: false, action: { signIn(with: .microsoft) }) {
-                    Image(systemName: "envelope.fill").font(.system(size: 14, weight: .semibold))
+                SignInButton(title: "Continue with Outlook", action: { signIn(with: .microsoft) }) {
+                    Image(systemName: "envelope.fill").font(.system(size: 15, weight: .semibold))
                 }
                 .disabled(signingIn)
             }
@@ -48,9 +64,15 @@ struct SignInScreen: View {
             .animation(.fade, value: failure)
             .padding(.bottom, 32)
         }
+        .padding(.top, 8)
         .background { Color.violet.ignoresSafeArea() }
         .environment(\.colorScheme, .light)
         .preferredColorScheme(.dark)
+        .animation(.fade, value: offersApple)
+        .task(id: phase) {
+            guard phase == .active, !Self.demo, let kinds = try? await moneta.backend.signInKinds() else { return }
+            offersApple = kinds.contains(.apple)
+        }
         .task(id: failure) {
             guard failure != nil, (try? await Task.sleep(for: .seconds(4))) != nil else { return }
             failure = nil
@@ -58,16 +80,32 @@ struct SignInScreen: View {
         .hotReload()
     }
 
+    private var board: some View {
+        GeometryReader { space in
+            let scale = min(1, max(0.5, space.size.height / Self.boardHeight))
+            CardBoard()
+                .frame(width: space.size.width / scale, height: space.size.height / scale)
+                .scaleEffect(scale, anchor: .topLeading)
+        }
+    }
+
     private func signIn(with kind: AccountKind) {
+        attempt(kind) {
+            try await moneta.backend.signIn(with: kind, returnURL: WebAuthenticationSession.returnURL) { start in
+                try await webAuthenticationSession.moneta(start)
+            }
+        }
+    }
+
+    private func attempt(_ kind: AccountKind, _ signIn: @escaping () async throws -> Void) {
         signingIn = true
         failure = nil
         Task {
             defer { signingIn = false }
             do {
-                try await moneta.backend.signIn(with: kind, returnURL: WebAuthenticationSession.returnURL) { start in
-                    try await webAuthenticationSession.moneta(start)
-                }
-            } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {
+                if Self.demo { throw URLError(.notConnectedToInternet) }
+                try await signIn()
+            } catch ASWebAuthenticationSessionError.canceledLogin, ASAuthorizationError.canceled, is CancellationError {
             } catch {
                 failure = Backend.unavailable(error) ? "\(kind.name) isn't available yet." : "Could not sign in. Try again."
             }

@@ -11,6 +11,7 @@ struct AccountsPage: View {
     var body: some View {
         Group {
             SettingGroup(inset: 30 + Self.face) {
+                if accountStore.account(.apple) != nil { apple }
                 ForEach(accountStore.calendarAccounts) { account in
                     AccountRow(account: account, open: { show(.account(account)) }) { AccountFace(account: account, size: Self.face) }
                 }
@@ -18,7 +19,7 @@ struct AccountsPage: View {
             SettingGroup(inset: 30 + CalendarCheck.size) {
                 ForEach(AccountKind.withCalendars, id: \.self, content: add)
             }
-            SettingCard(footer: "Your calendars and events stay in Google and Outlook.") {
+            SettingCard(footer: accountStore.needsCalendar ? nil : "Your calendars and events stay in Google and Outlook.") {
                 Button { show(.deletion) } label: {
                     Text("Delete account")
                         .font(.text(16, weight: 600))
@@ -31,6 +32,20 @@ struct AccountsPage: View {
             }
         }
         .hotReload()
+    }
+
+    private var apple: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "apple.logo")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color.cardInk)
+                .frame(width: Self.face, height: Self.face)
+                .background(Color.chipFill, in: .circle)
+                .accessibilityHidden(true)
+            SettingWords(title: "Using Sign in with Apple")
+            Spacer(minLength: 0)
+        }
+        .settingRow()
     }
 
     private func add(_ kind: AccountKind) -> some View {

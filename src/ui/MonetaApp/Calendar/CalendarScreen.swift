@@ -61,7 +61,8 @@ struct CalendarScreen: View {
             .offers(ProfileButton.place, when: !panes.isSplit && panes.tab == .calendar)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
-            .task(id: phase) { if phase == .active { await issueStore.showSaved(); await accountStore.load(); await issueStore.load() } }
+            .task(id: phase) { if phase == .active { await issueStore.showSaved(); await accountStore.load(); await AppleCredential.signOutIfRevoked(); await issueStore.load() } }
+            .animation(.fade, value: accountStore.needsCalendar)
             .onChange(of: phase) { if phase == .background { eventStore.finishInBackground() } }
     }
 
@@ -134,6 +135,7 @@ struct CalendarScreen: View {
     private var calendar: some View {
         VStack(spacing: 0) {
             header
+            if accountStore.needsCalendar { ConnectCalendar().transition(.opacity) }
             Group {
                 switch mode {
                 case .day: DayView(selected: $selected)
@@ -227,7 +229,10 @@ struct CalendarScreen: View {
         let start = calendar.isDateInToday(day)
             ? calendar.nextDate(after: .now, matching: DateComponents(minute: calendar.component(.minute, from: .now) < 30 ? 30 : 0), matchingPolicy: .nextTime)!
             : calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day)!
-        guard eventStore.draft(at: start) else { return eventStore.failure = "There's no calendar to add events to." }
+        guard eventStore.draft(at: start) else {
+            if !accountStore.wantsCalendar { eventStore.failure = "There's no calendar to add events to." }
+            return
+        }
         selected = calendar.startOfDay(for: start)
     }
 
