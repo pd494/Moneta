@@ -46,6 +46,8 @@ public struct ZoneSearch: Sendable {
         .sorted { $0.city < $1.city }
     }
 
+    public static func city(_ identifier: String) -> String { TimeZone(identifier: identifier).map { Place($0).city } ?? identifier }
+
     @concurrent public static func load() async -> ZoneSearch { ZoneSearch() }
 
     public func places(matching query: String) -> [Place] {

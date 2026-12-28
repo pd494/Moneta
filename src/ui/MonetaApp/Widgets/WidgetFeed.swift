@@ -48,6 +48,7 @@ import os
         let hasTodos = todoStore.status == .loaded
         guard hasEvents || hasTodos else { return nil }
         var next = saved ?? WidgetSnapshot(knowsTodos: false)
+        next.zone = preferences.saved.zone
         if hasEvents {
             let calendar = Calendar.current
             let today = calendar.startOfDay(for: .now)
@@ -75,7 +76,7 @@ import os
 
     private func todo(_ todo: Todo, at time: Date?) -> WidgetSnapshot.Todo {
         let category = todoStore.category(of: todo)
-        let emoji: String? = if case .emoji(let emoji)? = category?.icon { emoji } else { nil }
-        return WidgetSnapshot.Todo(id: todo.id, title: todo.title, category: category?.name, emoji: emoji, time: time, due: todo.dueDate(in: .current))
+        let emoji: String? = if case .emoji(let emoji) = category.icon { emoji } else { nil }
+        return WidgetSnapshot.Todo(id: todo.id, title: todo.title, category: category.name, emoji: emoji, time: time, due: todo.dueDate(in: .current))
     }
 }

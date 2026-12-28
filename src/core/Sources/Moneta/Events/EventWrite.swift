@@ -14,6 +14,21 @@ public struct EventWrite: Codable, Sendable {
         self.change = change
     }
 
+    public var mailingGuests: EventWrite {
+        switch call {
+        case .create(var edit, let calendar):
+            edit.notify = .all
+            return EventWrite(.create(edit, calendar: calendar), change: change)
+        case .edit(let id, let calendar, let scope, var edit):
+            edit.notify = .all
+            return EventWrite(.edit(id, calendar: calendar, scope: scope, edit), change: change)
+        case .delete(let id, let calendar, let scope, _):
+            return EventWrite(.delete(id, calendar: calendar, scope: scope, notify: .all), change: change)
+        case .respond:
+            return self
+        }
+    }
+
     public var account: String? { (change.removed + change.added).first?.account }
 }
 

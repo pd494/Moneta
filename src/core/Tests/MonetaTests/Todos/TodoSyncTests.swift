@@ -185,6 +185,26 @@ import Testing
         #expect(try await cache.unsent().isEmpty)
     }
 
+    @Test func theInboxCanBeRenamedAndStaysFirst() async throws {
+        let todos = try await phone()
+        try await todos.addList(name: "Home", id: "home")
+        try await todos.renameList(Todo.inbox, to: "Someday")
+        try await todos.add(Todo(title: "Milk"))
+        #expect(try await todos.everything().lists.map(\.name) == ["Someday", "Home"])
+        await #expect(throws: HTTPError.self) { try await todos.renameList(Todo.inbox, to: " ") }
+        await #expect(throws: HTTPError.self) { try await todos.dissolveList(Todo.inbox) }
+        #expect(try await todos.everything().todos.map(\.listId) == [Todo.inbox])
+        #expect(try await online { try await todos.sync() }.refused.isEmpty)
+        #expect(RecordServer.bodies["list/inbox"] == ["name": .string("Someday"), "orderKey": .string("0")])
+    }
+
+    @Test func aTodoWhoseListIsGoneShowsInTheInbox() async throws {
+        let todos = try await phone()
+        RecordServer.put("todo/a", ["title": .string("A"), "listId": .string("gone"), "orderKey": .string("1")])
+        _ = try await online { try await todos.sync() }
+        #expect(try await todos.everything().todos.map(\.listId) == [Todo.inbox])
+    }
+
     @Test func aTodoDeletedElsewhereBeforeTheFirstFullSyncGoesAway() async throws {
         let todos = try await phone()
         _ = try await online { try await todos.sync() }

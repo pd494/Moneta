@@ -27,7 +27,7 @@ package struct LiveUpdates: Sendable {
     func register() async throws {
         _ = try await backend.accounts()
         var failures: [any Error] = []
-        let accounts = try await backend.googleAccounts()
+        let accounts = try await backend.calendarAccounts()
         for account in accounts {
             do {
                 try await register(account.id)

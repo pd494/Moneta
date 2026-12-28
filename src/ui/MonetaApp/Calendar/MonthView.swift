@@ -11,7 +11,7 @@ struct MonthView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(eventStore.weekStart.week, id: \.self) { day in
+                ForEach(preferences.saved.weekends ? eventStore.weekStart.week : eventStore.weekStart.week.filter(\.isWorkday), id: \.self) { day in
                     Text(day.letter)
                         .foregroundStyle(Color.muted)
                         .frame(maxWidth: .infinity)
@@ -163,7 +163,8 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     private var zooms: ClosedRange<CGFloat> { min(1, shortest / expanded)...1 }
     private var expanded: CGFloat { max(full.height / Self.weeksShown, shortest) }
     private var months: MonthRows { MonthRows(height: expanded * zoom) }
-    private var column: CGFloat { bounds.width / 7 }
+    private lazy var columnCount = columns(of: 0, step: 7).count
+    private var column: CGFloat { bounds.width / CGFloat(columnCount) }
 
     func update(_ parent: MonthGrid) {
         self.parent = parent
@@ -267,7 +268,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     }
 
     private func day(at point: CGPoint) -> Date {
-        days(of: months.week(at: point.y), step: 7)[min(6, max(0, Int(point.x / column)))]
+        columns(of: months.week(at: point.y), step: 7)[min(columnCount - 1, max(0, Int(point.x / column)))]
     }
 
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
@@ -379,14 +380,14 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         guard let todo = todoStore.carried?.todo, eventStore.opened == nil, placed, let finger = todoFinger,
               bounds.contains(finger), finger.y < bounds.maxY else { return leave() }
         let week = months.week(at: finger.y)
-        let index = min(max(Int(finger.x / column), 0), 6)
+        let index = min(max(Int(finger.x / column), 0), columnCount - 1)
         let cell = CGRect(x: column * CGFloat(index), y: months.top(of: week), width: column, height: months.height)
         todoStore.carried?.slot = convert(CGRect(x: cell.minX + WeekRow.inset, y: cell.minY + WeekRow.header,
                                                  width: column - 2 * WeekRow.inset, height: WeekRow.bar), to: nil)
         todoStore.carried?.clip = convert(bounds, to: nil)
         edgeScroll(near: finger)
         let time = eventStore.time(of: todo)
-        let start = calendar.date(bySettingHour: time?.hour ?? Self.hour, minute: time?.minute ?? 0, second: 0, of: days(of: week, step: 7)[index])!
+        let start = calendar.date(bySettingHour: time?.hour ?? Self.hour, minute: time?.minute ?? 0, second: 0, of: columns(of: week, step: 7)[index])!
         guard start != todoStore.carried?.start else { return }
         let tone = eventStore.homeTone
         todoStore.carried?.monthly = true
@@ -442,7 +443,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         guard days != 0 else { return putBack() }
         let start = calendar.date(byAdding: .day, value: days, to: carry.event.start)!
         self.carry?.target = start
-        let cell = CGRect(x: column * CGFloat(min(max(Int(carry.finger.x / column), 0), 6)), y: carry.ghost.frame.minY,
+        let cell = CGRect(x: column * CGFloat(min(max(Int(carry.finger.x / column), 0), columnCount - 1)), y: carry.ghost.frame.minY,
                           width: column, height: carry.ghost.bounds.height)
         UIView.animate(springDuration: 0.3, bounce: 0) {
             carry.ghost.transform = .identity
@@ -528,7 +529,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         let months = months
         var bars: [CGRect] = []
         for week in page(containing: first, step: 7)...page(containing: last, step: 7) {
-            let dates = days(of: week, step: 7)
+            let dates = columns(of: week, step: 7)
             let covered = dates.indices.filter { dates[$0] >= first && dates[$0] <= last }
             guard let lead = covered.first, let tail = covered.last else { continue }
             let top = months.top(of: week)

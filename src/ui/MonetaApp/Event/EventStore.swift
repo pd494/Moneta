@@ -50,6 +50,11 @@ import os
         let scopes: [Scope]
     }
 
+    struct Undoable: Hashable {
+        let id: Int
+        let text: String
+    }
+
     struct GuestQuestion {
         let event: Event
         let action: Action
@@ -68,7 +73,8 @@ import os
     var asking: Question?
     var askingGuests: GuestQuestion?
     var failure: String?
-    var deleted: Int?
+    var mailing: EventWrite?
+    var undoable: Undoable?
     var lifted: CalendarEvent?
     var sketch: Sketch?
     var sketchFrame: CGRect?
@@ -82,7 +88,7 @@ import os
     } done: { [unowned self] write, error in
         if let error {
             Self.log.error("Saving a change failed: \(error.localizedDescription)")
-            failure = write.call.failure
+            if Events.wouldMailGuests(error), mailing == nil { mailing = write.mailingGuests } else { failure = write.call.failure }
             redrawLoaded()
         }
         refresh()
@@ -131,7 +137,7 @@ import os
     func monthWeek(_ week: Int) -> (dates: [Date], timed: [[CalendarEvent]], bars: [AllDayRow.Bar]) {
         _ = drawn
         if let cached = weeks[week] { return cached }
-        let dates = days(of: week, step: 7)
+        let dates = columns(of: week, step: 7)
         let events = dates.map(self.events)
         let built = (dates, events.map { $0.filter { !$0.inAllDayRow } }, AllDayRow.bars(events.flatMap(\.self), across: dates))
         weeks[week] = built
@@ -163,11 +169,16 @@ import os
     }
 
     static func label(_ calendar: CalendarListEntry) -> String {
-        calendar.primary == true && calendar.name.contains("@") && accountStore.google.count < 2 ? "Personal" : calendar.name
+        calendar.primary == true && calendar.name.contains("@") && accountStore.calendarAccounts.count < 2 ? "Personal" : calendar.name
     }
 
     func calendar(of event: Event) -> CalendarListEntry? {
         loaded.calendars.first { $0.id == event.calendar }
+    }
+
+    func isOutlook(_ calendar: String?) -> Bool {
+        let account = loaded.calendars.first { $0.id == calendar }?.account
+        return accountStore.accounts.contains { $0.id == account && $0.kind == .microsoft }
     }
 
     func rules(of event: Event) -> [String] {
@@ -197,10 +208,15 @@ import os
         UserDefaults.standard.set(day.rawValue, forKey: Self.weekStartKey)
     }
 
+    func preferencesChanged() {
+        weeks = [:]
+        draw()
+    }
+
     var homeTone: Tone { Tone(hex: home?.backgroundColor) }
 
     func draft(at start: Date) -> Bool {
-        sketch = Sketch(start: start, end: start + 3600, allDay: false, tone: homeTone)
+        sketch = Sketch(start: start, end: start + preferences.eventLength, allDay: false, tone: homeTone)
         guard draft() else {
             sketch = nil
             return false
@@ -239,6 +255,9 @@ import os
         var edit = edit
         edit.id = draft.id
         guard let calendar = edit.calendar ?? draft.calendar else { return }
+        let allowed = preferences.saved
+        edit.guestsCanSeeOtherGuests = allowed.guestsCanSeeOthers
+        if !isOutlook(calendar) { (edit.guestsCanModify, edit.guestsCanInviteOthers) = (allowed.guestsCanChange, allowed.guestsCanInvite) }
         create(edit, in: calendar)
     }
 
@@ -357,10 +376,13 @@ import os
         case .edit(var edit):
             if scope == .following { edit.id = Self.newID }
             if let notify { edit.notify = notify }
-            return commit(.edit(event.id, calendar: calendar, scope: scope, edit)) { try $0.editing(event, scope: scope, edit, zone: $1) }
+            return commit(.edit(event.id, calendar: calendar, scope: scope, edit), undo: "Event changed") {
+                try $0.editing(event, scope: scope, edit, zone: $1)
+            }
         case .delete:
-            writes.releaseHeld()
-            return commit(.delete(event.id, calendar: calendar, scope: scope, notify: notify ?? .none), heldFor: Self.undoTime) { try $0.deleting(event, scope: scope, zone: $1) }
+            return commit(.delete(event.id, calendar: calendar, scope: scope, notify: notify ?? .none), undo: "Event deleted") {
+                try $0.deleting(event, scope: scope, zone: $1)
+            }
         case .respond(let response, let comment):
             return commit(.respond(event.id, calendar: calendar, scope: scope, response, comment: comment)) { loaded, _ in
                 try loaded.answering(event, scope: scope, response, comment: comment)
@@ -368,10 +390,16 @@ import os
         }
     }
 
-    func undoDelete() {
-        guard let id = deleted else { return }
-        deleted = nil
-        if writes.withdraw(id) { redrawLoaded() }
+    func saveAndMail(_ write: EventWrite) {
+        mailing = nil
+        writes.add(write)
+        redrawLoaded()
+    }
+
+    func undo() {
+        guard let undoable else { return }
+        self.undoable = nil
+        if writes.withdraw(undoable.id) { redrawLoaded() }
     }
 
     func finishInBackground() {
@@ -406,7 +434,7 @@ import os
     }
 
     private func commit(
-        _ call: EventWrite.Call, heldFor delay: Duration? = nil, _ planned: (LoadedCalendars, TimeZone) throws -> LoadedCalendars.Change
+        _ call: EventWrite.Call, undo text: String? = nil, _ planned: (LoadedCalendars, TimeZone) throws -> LoadedCalendars.Change
     ) -> Int? {
         let change: LoadedCalendars.Change
         do {
@@ -417,8 +445,9 @@ import os
             draw()
             return nil
         }
-        let id = writes.add(EventWrite(call, change: change), heldFor: delay)
-        if delay != nil { deleted = id }
+        writes.releaseHeld()
+        let id = writes.add(EventWrite(call, change: change), heldFor: text.map { _ in Self.undoTime })
+        undoable = text.map { Undoable(id: id, text: $0) }
         redrawLoaded()
         return version
     }
@@ -515,7 +544,7 @@ import os
     var hasUnsent: Bool { writes.hasUnsent }
 
     func finishSending(within limit: Duration = .seconds(5)) async {
-        deleted = nil
+        undoable = nil
         writes.releaseHeld()
         await writes.finishSending(within: limit)
     }
@@ -527,6 +556,7 @@ import os
 
     func clear() {
         session += 1
+        mailing = nil
         loading?.cancel()
         loading = nil
         filling?.cancel()
@@ -539,6 +569,8 @@ import os
         UserDefaults.standard.removeObject(forKey: Self.shownKey)
         chosenHome = nil
         UserDefaults.standard.removeObject(forKey: Self.homeKey)
+        weekStart = .monday
+        UserDefaults.standard.removeObject(forKey: Self.weekStartKey)
         drawing?.cancel()
         drawing = nil
         redraw = false
@@ -546,7 +578,7 @@ import os
         opened = nil
         asking = nil
         askingGuests = nil
-        deleted = nil
+        undoable = nil
         lifted = nil
         sketch = nil
         clearCache()
@@ -560,7 +592,8 @@ import os
                 redraw = false
                 let shown = Set(loaded.calendars.filter(isShown).map(\.id))
                 let stamp = version
-                guard var next = try? await Self.build(loaded, shown, .current, visible), !Task.isCancelled else { return }
+                let finished = preferences.saved.finishedTodos ? [] : Set(todoStore.todos.filter(todoStore.isDone).map(\.id))
+                guard var next = try? await Self.build(loaded, shown, preferences.saved.events, finished, .current, visible), !Task.isCancelled else { return }
                 next.version = stamp
                 drawn = next
                 if let landing = sketch?.landing, stamp >= landing { sketch = nil }
@@ -570,8 +603,8 @@ import os
         }
     }
 
-    @concurrent private static func build(_ loaded: LoadedCalendars, _ shown: Set<String>, _ zone: TimeZone, _ visible: DateInterval) async throws -> Drawn {
-        let items = loaded.events(shownIn: shown)
+    @concurrent private static func build(_ loaded: LoadedCalendars, _ shown: Set<String>, _ choices: ShownEvents, _ finished: Set<String>, _ zone: TimeZone, _ visible: DateInterval) async throws -> Drawn {
+        let items = loaded.events(shownIn: shown, with: choices, finished: finished)
         try Task.checkCancellation()
         let occurrences = Occurrences(items, zone: zone)
         try Task.checkCancellation()

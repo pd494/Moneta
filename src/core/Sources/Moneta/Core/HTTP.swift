@@ -102,6 +102,15 @@ private struct GoogleFailure: Decodable {
     let error: Detail
 }
 
+private struct GraphFailure: Decodable {
+    struct Detail: Decodable {
+        let code: String
+        let message: String
+    }
+
+    let error: Detail
+}
+
 private struct GitHubFailure: Decodable {
     struct Detail: Decodable {
         let message: String?
@@ -121,7 +130,7 @@ private struct LinearFailure: Decodable {
 
 package func send<T: Decodable>(
     _ method: String, _ url: URL, query: [String: String] = [:], bearer: String?, provider: String? = nil, body: JSON? = nil,
-    as type: T.Type
+    headers: [String: String] = [:], as type: T.Type
 ) async throws -> T {
     try requireSecure(url)
     var request = URLRequest(url: withQuery(url, query))
@@ -129,6 +138,7 @@ package func send<T: Decodable>(
     request.cachePolicy = .reloadIgnoringLocalCacheData
     if let bearer { request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
     request.setValue("moneta", forHTTPHeaderField: "User-Agent")
+    for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
     if let body {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)
@@ -167,6 +177,9 @@ func withQuery(_ url: URL, _ query: [String: String]) -> URL {
 
 func failure(_ status: Int, _ data: Data, provider: String? = nil) -> HTTPError {
     let decoder = JSONDecoder()
+    if let graph = try? decoder.decode(GraphFailure.self, from: data) {
+        return HTTPError(status, graph.error.message, reason: graph.error.code, provider: provider)
+    }
     if let google = try? decoder.decode(GoogleFailure.self, from: data) {
         let reason = google.error.errors?.first?.reason ?? google.error.status
         return HTTPError(status, google.error.message, reason: reason, provider: provider)

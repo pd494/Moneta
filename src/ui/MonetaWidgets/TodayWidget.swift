@@ -12,8 +12,8 @@ struct TodayWidget: Widget {
 }
 
 struct TodayView: View {
-    private static let largeRows = 5
-    private static let eventRows = 3
+    private static let largeRows = 4
+    private static let eventRows = 2
 
     let entry: DayEntry
     @Environment(\.widgetFamily) private var family
@@ -68,8 +68,7 @@ struct TodayView: View {
 
     @ViewBuilder private func details(_ day: WidgetDay) -> some View {
         let todos = day.unplannedTodos
-        let wanted = max(1, (day.agenda.count + 1) / 2)
-        let rows = min(wanted, todos.isEmpty ? Self.largeRows : todos.count > 4 ? 2 : Self.eventRows)
+        let rows = min(max(1, (day.agenda.count + 1) / 2), todos.isEmpty ? Self.largeRows : Self.eventRows)
         notes(day, rows: rows).padding(.top, 14)
         Spacer(minLength: 8)
         if !todos.isEmpty {
