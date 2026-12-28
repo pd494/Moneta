@@ -6,10 +6,7 @@ struct Category: Identifiable {
         case mark(Mark), emoji(String)
     }
 
-    struct Look: Codable {
-        var tone: String
-        var emoji: String?
-    }
+    typealias Look = CategoryLook
 
     static let plain = Look(tone: "#6F63D9")
     static let all = Category(id: "all", name: "All", icon: .emoji("🗂️"), tone: Tone(hex: plain.tone))

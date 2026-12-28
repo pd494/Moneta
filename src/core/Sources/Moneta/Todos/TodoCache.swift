@@ -155,7 +155,9 @@ struct TodoCache {
     }
 
     private static func patched(_ body: [String: JSON]?, by patch: JSON) -> [String: JSON]? {
-        guard case .object(let fields)? = patch["set"], body != nil || fields["orderKey"] != nil && (fields["title"] ?? fields["name"]) != nil else { return nil }
+        guard case .object(let fields)? = patch["set"] else { return nil }
+        let complete = fields["value"] != nil || fields["orderKey"] != nil && (fields["title"] ?? fields["name"]) != nil
+        guard body != nil || complete else { return nil }
         return (body ?? [:]).merging(fields) { _, new in new }
     }
 
