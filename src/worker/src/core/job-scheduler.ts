@@ -7,6 +7,7 @@ import { jobs } from "./schema";
 
 const FIRST_RETRY_MS = 30_000;
 const LONGEST_RETRY_MS = 60 * 60 * 1000;
+const MAX_JOBS_PER_ALARM = 10;
 
 const Payloads = {
   renewChannel: z.object({ channelId: ChannelId }),
@@ -34,7 +35,7 @@ export class Jobs {
   }
 
   async runDue(now: number): Promise<void> {
-    const due = this.db.select().from(jobs).where(lte(jobs.runAt, now)).orderBy(jobs.runAt, jobs.id).all();
+    const due = this.db.select().from(jobs).where(lte(jobs.runAt, now)).orderBy(jobs.runAt, jobs.id).limit(MAX_JOBS_PER_ALARM).all();
     for (const job of due) await this.run(job, now);
     await this.arm();
   }

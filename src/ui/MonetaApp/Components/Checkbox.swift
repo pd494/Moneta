@@ -3,6 +3,7 @@ import SwiftUI
 struct Checkbox: View {
     let done: Bool
     let toggle: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         RoundedRectangle(cornerRadius: 4.2)
@@ -16,6 +17,11 @@ struct Checkbox: View {
             }
             .frame(width: Grid.mark, height: Grid.mark)
             .animation(.spring(duration: 0.2, bounce: 0.3), value: done)
+            .phaseAnimator(reduceMotion ? [1] : [1, 1.2], trigger: done) { box, scale in
+                box.scaleEffect(scale)
+            } animation: { scale in
+                scale > 1 ? .easeOut(duration: 0.1) : .spring(duration: 0.3, bounce: 0.5)
+            }
             .contentShape(Rectangle().inset(by: -8))
             .highPriorityGesture(TapGesture().onEnded(toggle))
             .hotReload()

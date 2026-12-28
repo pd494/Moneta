@@ -67,7 +67,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ steps.request.outputs.branch }}
-        run: gh pr checks "$BRANCH" --repo "$GITHUB_REPOSITORY" --required --watch --fail-fast
+          WORK: ${{ steps.request.outputs.work }}
+        run: |
+          [[ $(gh pr view "$BRANCH" --repo "$GITHUB_REPOSITORY" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"') == "OPEN $WORK" ]] || { echo "::error::No open pull request ends at this commit"; exit 1; }
+          repo="repos/$GITHUB_REPOSITORY"
+          required=$(gh api "$repo/branches/main" --jq '.protection.required_status_checks.contexts[]')
+          while grep -qvxFf <(gh api "$repo/commits/$WORK/check-runs?per_page=100" --jq '.check_runs[].name') <<< "$required"; do
+            ((SECONDS < 1800)) || { echo "::error::A required check did not start"; exit 1; }
+            sleep 10
+          done
+          gh pr checks "$BRANCH" --repo "$GITHUB_REPOSITORY" --required --watch --fail-fast
 
       - name: Merge the pull request
         if: steps.request.outputs.action == 'merge'

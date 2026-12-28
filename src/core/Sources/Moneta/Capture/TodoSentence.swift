@@ -20,7 +20,7 @@ public struct TodoSentence: Sendable {
         phrases.take(leaving: rest)
         if rest.isEmpty { throw HTTPError(400, "the text needs a title") }
         let due = try timing.repeating?.next(after: timing.due, in: zone, now: now, inclusive: true) ?? timing.due
-        var todo = Todo(title: phrases.restored(rest), listId: list?.id ?? "inbox")
+        var todo = Todo(title: phrases.restored(rest), listId: list?.id ?? Todo.inbox)
         todo.due = due
         todo.estimateMinutes = timing.minutes
         todo.priority = priority

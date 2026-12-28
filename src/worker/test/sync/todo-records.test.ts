@@ -32,31 +32,54 @@ describe("applying patches", () => {
 
     const { seq, records } = await changes(session);
     expect(seq).toBe(3);
-    expect(records).toEqual([{ kind: "todo", id: "t-1", body: { title: "third", notes: "keep", estimateMinutes: 30 }, seq: 3, deletedAt: null }]);
+    expect(records).toEqual([{ kind: "todo", id: "t-1", body: { title: "third", notes: "keep", estimateMinutes: 30, listId: "inbox" }, seq: 3, deletedAt: null }]);
   });
 
   it("answers a repeated patchId with its first seq and changes nothing", async () => {
     const session = await signIn();
     expect(await acks(session, [todo("same", { title: "original" }), todo("same", { title: "twice" })])).toEqual([1, 1]);
     expect(await acks(session, [todo("same", { title: "replayed" })])).toEqual([1]);
-    expect((await changes(session)).records[0]?.body).toEqual({ title: "original" });
+    expect((await changes(session)).records[0]?.body).toEqual({ title: "original", listId: "inbox" });
   });
 
   it("ignores unknown keys on the patch envelope", async () => {
     const session = await signIn();
     expect(await acks(session, [{ ...todo("a", { title: "kept" }), clientVersion: 3 }])).toEqual([1]);
-    expect((await changes(session)).records[0]?.body).toEqual({ title: "kept" });
+    expect((await changes(session)).records[0]?.body).toEqual({ title: "kept", listId: "inbox" });
   });
 
   it("stores nullable todo fields and clears them with null", async () => {
     const session = await signIn();
     const fields = { priority: "high", deadline: { at: 1700000000000 }, due: { day: "2024-02-29" }, parentId: "t-0", repeat: { kind: "schedule", rule: "FREQ=WEEKLY" } };
     await acks(session, [todo("a", { title: "child", ...fields })]);
-    expect((await changes(session)).records[0]?.body).toEqual({ title: "child", ...fields });
+    expect((await changes(session)).records[0]?.body).toEqual({ title: "child", listId: "inbox", ...fields });
 
     const cleared = { priority: null, deadline: null, due: null, parentId: null, repeat: null };
     await acks(session, [todo("b", cleared)]);
-    expect((await changes(session)).records[0]?.body).toEqual({ title: "child", ...cleared });
+    expect((await changes(session)).records[0]?.body).toEqual({ title: "child", listId: "inbox", ...cleared });
+  });
+});
+
+describe("the default list", () => {
+  const list = (patchId: string, id: string) => ({ patchId, kind: "list", id, set: { name: id, orderKey: "a0" } });
+  const listOf = async (session: string) => Object.fromEntries((await changes(session)).records.filter((record) => record.kind === "todo").map(({ id, body }) => [id, body.listId]));
+
+  it("takes in the to-dos of a deleted list and the ones that name it later", async () => {
+    const session = await signIn();
+    await acks(session, [list("a", "home"), list("b", "work"), todo("c", { title: "one", listId: "home" }, "t-1"), todo("d", { title: "two", listId: "work" }, "t-2"), todo("e", { title: "three", listId: "home" }, "t-3")]);
+    expect(await acks(session, [remove("f", "t-3"), { patchId: "g", kind: "list", id: "home", delete: true }])).toEqual([6, 8]);
+    expect(await listOf(session)).toEqual({ "t-1": "inbox", "t-2": "work" });
+    expect((await changes(session, "since=6")).records).toMatchObject([{ id: "t-1", body: { title: "one", listId: "inbox" }, seq: 7 }, { id: "home", seq: 8 }]);
+
+    await acks(session, [todo("h", { title: "late", listId: "home" }, "t-4")]);
+    expect((await listOf(session))["t-4"]).toBe("inbox");
+  });
+
+  it("keeps a list that has not arrived yet and cannot be deleted itself", async () => {
+    const session = await signIn();
+    await acks(session, [todo("a", { title: "early", listId: "soon" })]);
+    expect(await listOf(session)).toEqual({ "t-1": "soon" });
+    expect((await postPatches(session, [{ patchId: "b", kind: "list", id: "inbox", delete: true }])).status).toBe(400);
   });
 });
 

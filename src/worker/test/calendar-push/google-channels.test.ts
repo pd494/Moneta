@@ -110,6 +110,14 @@ describe("watching Google calendars", () => {
     expect((await postHook(team, "exists")).status).toBe(404);
   });
 
+  it("answers 502 when Google's answer breaks off", async () => {
+    const session = await signIn();
+    const account = await linkAccount(session, "google");
+    const brokenOff = () => new Response(new ReadableStream({ pull: (controller) => controller.error(new Error("connection lost")) }));
+    fakeProviders({ ...accessReply("google"), [channelWatch(null)]: brokenOff });
+    expect((await watch(session, account, [])).status).toBe(502);
+  });
+
   it("answers 502 when Google refuses a channel", async () => {
     const { session, account } = await googleUser();
     googleCalendar({ [channelWatch("primary")]: () => new Response("down", { status: 500 }) });
