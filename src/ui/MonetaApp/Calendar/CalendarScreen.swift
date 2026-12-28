@@ -20,23 +20,14 @@ struct CalendarScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        opening
+        screen
+            .overlay { cards }
+            .modifier(Haptics(settings: settings))
             .scopeQuestion()
             .overlay(alignment: .bottom) { failure }
-            .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
             .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
             .background(Color.canvas)
             .hotReload()
-    }
-
-    private var opening: some View {
-        screen
-            .overlay { cards }
-            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { (old: String?, new: String?) in old == nil && new != nil }
-            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { (old: String?, new: String?) in
-                old == nil && new != nil && eventStore.opened?.new == false
-            }
-            .sensoryFeedback(.impact(weight: .light), trigger: settings) { (_: Bool, open: Bool) in open }
     }
 
     private var screen: some View {
@@ -256,5 +247,19 @@ private struct Away: ViewModifier {
         content
             .opacity(hidden ? 0 : 1)
             .animation(hidden ? .linear(duration: 0.01).delay(0.5) : nil, value: hidden)
+    }
+}
+
+private struct Haptics: ViewModifier {
+    let settings: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
+            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in
+                old == nil && new != nil && eventStore.opened?.new == false
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: settings) { _, open in open }
+            .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
     }
 }
