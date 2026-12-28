@@ -3,22 +3,17 @@ import Testing
 
 @testable import Moneta
 
-@Suite(.serialized) struct EveryCalendarTests {
+@Suite(.serialized, .fakeServers) struct EveryCalendarTests {
     let moneta: Moneta
-    let file = FileManager.default.temporaryDirectory.appending(path: "moneta-test-\(UUID().uuidString)").path
 
     init() async throws {
-        moneta = Moneta(backend: URL(string: "https://\(FakeServers.backend)")!, sessionFile: file)
+        moneta = Moneta(backend: URL(string: "https://\(FakeServers.backend)")!, sessionFile: FakeServers.sessionFile)
         try await moneta.backend.store("mt_user")
         FakeServers.calls = []
+        FakeServers.sent = []
     }
 
     func load(into start: LoadedCalendars = LoadedCalendars()) async throws -> LoadedCalendars {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         var loaded = start
         for try await arrival in moneta.events.everyCalendar() { loaded.add(arrival) }
         return loaded
@@ -44,14 +39,8 @@ import Testing
     }
 
     @Test func patchOnlyIncludesChangedTimeFields() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         FakeServers.reply = { request in
             switch request.url!.path() {
-            case "/calendar/v3/users/me/settings/timezone": (200, #"{"id":"timezone","value":"America/New_York"}"#)
             case "/calendar/v3/users/me/settings/defaultEventLength": (200, #"{"id":"defaultEventLength","value":"60"}"#)
             default: FakeServers.backendReply(request)
             }
@@ -78,12 +67,6 @@ import Testing
     }
 
     func emailsSent(for event: String, _ write: () async throws -> Void) async throws -> [String] {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
-        FakeServers.sent = []
         FakeServers.reply = { request in
             switch request.url!.path() {
             case "/calendar/v3/calendars/work/events/one":
@@ -122,22 +105,16 @@ import Testing
         (.all, ["series declined"]),
     ])
     func anAnswerToARepeatingInviteChangesOneFollowingOrAllEvents(scope: Scope, saved: [String]) async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         func invite(_ id: String, _ day: String, _ fields: String) -> String {
             #"{"id":"\#(id)","iCalUID":"uid","start":{"date":"\#(day)"},"end":{"date":"\#(day)"},"attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"jo@example.com"}],\#(fields)}"#
         }
         let series = invite("series", "2027-01-04", #""recurrence":["RRULE:FREQ=WEEKLY"]"#)
         let one = invite("one", "2027-01-04", #""recurringEventId":"series","originalStartTime":{"date":"2027-01-04"}"#)
         let two = invite("two", "2027-01-11", #""recurringEventId":"series","originalStartTime":{"date":"2027-01-11"}"#)
-        FakeServers.sent = []
         FakeServers.reply = { request in
             let path = request.url!.path()
             if request.httpMethod == "PATCH" {
-                let answer = try? JSONDecoder().decode([String: JSON].self, from: Data(FakeServers.body(of: request).utf8))["attendees"]?[0]?["responseStatus"]?.string
+                let answer = try? decode([String: JSON].self, FakeServers.body(of: request))["attendees"]?[0]?["responseStatus"]?.string
                 FakeServers.sent.append("\(request.url!.lastPathComponent) \(answer ?? "")")
             }
             return switch path {
@@ -146,7 +123,6 @@ import Testing
             case "/calendar/v3/calendars/work/events/series/instances": (200, #"{"items":[\#(one),\#(two)]}"#)
             case "/calendar/v3/calendars/work/events/one": (200, one)
             case "/calendar/v3/calendars/work/events/two": (200, two)
-            case "/calendar/v3/users/me/settings/timezone": (200, #"{"id":"timezone","value":"America/New_York"}"#)
             default: FakeServers.backendReply(request)
             }
         }
@@ -155,11 +131,6 @@ import Testing
     }
 
     @Test func declinedEventsAreHiddenFromListUnlessAsked() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         func invite(_ id: String, _ answer: String) -> String {
             #"{"id":"\#(id)","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"},"attendees":[{"email":"me@example.com","self":true,"responseStatus":"\#(answer)"}]}"#
         }
@@ -167,7 +138,6 @@ import Testing
         FakeServers.reply = { request in
             switch request.url!.path() {
             case "/calendar/v3/calendars/work/events": (200, items)
-            case "/calendar/v3/users/me/settings/timezone": (200, #"{"id":"timezone","value":"America/New_York"}"#)
             default: FakeServers.backendReply(request)
             }
         }
@@ -176,17 +146,12 @@ import Testing
     }
 
     @Test func successiveWatchRegistrationsKeepAllAccessibleCalendars() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: file)
-        }
         FakeServers.reply = { request in
             switch request.url!.path() {
             case "/calendar/v3/users/me/calendarList":
                 return (200, #"{"items":[{"id":"work","summary":"Work","selected":true},{"id":"home","summary":"Home","selected":false}]}"#)
             case "/v1/accounts/a1/watch":
-                let ids = try? JSONDecoder().decode([String: [String]].self, from: Data(FakeServers.body(of: request).utf8))
+                let ids = try? decode([String: [String]].self, FakeServers.body(of: request))
                 #expect(ids?["calendars"] == ["work", "home"])
                 return (200, "{}")
             default: return FakeServers.backendReply(request)
@@ -282,8 +247,26 @@ private func day(_ id: String, color: String? = nil) -> String {
     #"{"id":"\#(id)",\#(color.map { #""colorId":"\#($0)","# } ?? "")"start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}}"#
 }
 
+private struct FakeServersTrait: SuiteTrait, TestTrait, TestScoping {
+    var isRecursive: Bool { true }
+
+    func provideScope(for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void) async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: FakeServers.sessionFile)
+        }
+        try await function()
+    }
+}
+
+extension Trait where Self == FakeServersTrait {
+    fileprivate static var fakeServers: Self { Self() }
+}
+
 private final class FakeServers: URLProtocol {
     static let backend = "fake.moneta.example.com"
+    static let sessionFile = FileManager.default.temporaryDirectory.appending(path: "moneta-test-\(UUID().uuidString)").path
     nonisolated(unsafe) static var reply: @Sendable (URLRequest) -> (Int, String) = { _ in (404, "") }
     nonisolated(unsafe) static var calls: [String] = []
     nonisolated(unsafe) static var sent: [String] = []
@@ -292,6 +275,7 @@ private final class FakeServers: URLProtocol {
     static func backendReply(_ request: URLRequest) -> (Int, String) {
         switch request.url!.path() {
         case "/v1/me": (200, #"{"accounts":[{"id":"a1","kind":"google","email":"a@b.c","status":"active"}]}"#)
+        case "/calendar/v3/users/me/settings/timezone": (200, #"{"id":"timezone","value":"America/New_York"}"#)
         case "/v1/accounts/a1/token": (200, #"{"accessToken":"t","expiresAt":32503680000000}"#)
         default: (404, "")
         }

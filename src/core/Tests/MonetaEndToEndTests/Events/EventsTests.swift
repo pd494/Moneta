@@ -19,7 +19,6 @@ func at(_ text: String, _ zone: String) -> Date {
 func edit(_ configure: (inout EventEdit) -> Void) -> EventEdit {
     var edit = EventEdit()
     configure(&edit)
-    precondition(edit.guests.isEmpty && edit.optionalGuests.isEmpty, "Live tests never add guests")
     return edit
 }
 
@@ -43,7 +42,7 @@ struct EventsTests {
     }
 
     func change(_ id: String, _ edit: EventEdit) async throws -> Event {
-        try await google.moneta.events.edit(id, in: testCalendar, edit)
+        try await google.editEvent(id, in: testCalendar, edit)
     }
 
     @Test func everyCalendarLoadsTheTestCalendar() async throws {
@@ -172,7 +171,7 @@ struct EventsTests {
 
     @Test func quickAddReadsASentenceThenAppliesTheOptions() async throws {
         try await google.scoped { made in
-            let trip = try await google.moneta.events.quickAdd("Moneta e2e Trip Friday to Sunday", in: testCalendar, edit { $0.location = "Lisbon" })
+            let trip = try await google.quickAdd("Moneta e2e Trip Friday to Sunday", in: testCalendar, edit { $0.location = "Lisbon" })
             await made.add(trip.id)
             let stored = try await google.event(trip.id)
             #expect(value(stored, "summary") == "Moneta e2e Trip" && value(stored, "location") == "Lisbon")
@@ -210,13 +209,13 @@ struct EventsTests {
 
                 """
             }
-            let first = try await google.moneta.events.importICS(calendar("Moneta e2e imported"), into: testCalendar)
+            let first = try await google.importICS(calendar("Moneta e2e imported"), into: testCalendar)
             for event in first { await made.add(event.id) }
             let stored = try await google.event(first[0].id)
             #expect(value(try await google.event(first[0].id, zone: ny), "start", "dateTime") == "2027-11-01T09:00:00-04:00")
             #expect(value(stored, "iCalUID") == uid)
 
-            let second = try await google.moneta.events.importICS(calendar("Moneta e2e imported again"), into: testCalendar)
+            let second = try await google.importICS(calendar("Moneta e2e imported again"), into: testCalendar)
             #expect(second.map(\.id) == first.map(\.id))
             let listing = try await google.get(google.eventPath() + "?iCalUID=\(segment(uid))")
             #expect((listing["items"] as? [Object])?.count == 1)
@@ -248,7 +247,7 @@ struct EventsTests {
             let event = try await google.create(made, "Moneta e2e round trip", start: at("2068-10-08 09:00", la))
             do {
                 _ = try await change(event.id, edit { $0.calendar = primary })
-                let back = try await google.moneta.events.edit(event.id, in: primary, edit { $0.calendar = testCalendar; $0.title = "Moneta e2e back" })
+                let back = try await google.editEvent(event.id, in: primary, edit { $0.calendar = testCalendar; $0.title = "Moneta e2e back" })
                 #expect(back.calendar == testCalendar)
                 _ = try await change(event.id, edit { $0.location = "Room 9" })
                 #expect(value(try await google.event(event.id), "summary") == "Moneta e2e back")
@@ -284,7 +283,7 @@ struct EventsTests {
                 END:VEVENT
 
                 """
-            let series = try await google.moneta.events.importICS(daily, into: testCalendar)[0]
+            let series = try await google.importICS(daily, into: testCalendar)[0]
             await made.add(series.id)
             let instances = try await google.moneta.events.list(in: [testCalendar], from: at("2032-03-01", la), to: at("2032-03-06", la))
                 .filter { $0.recurringEventId == series.id }
@@ -299,7 +298,7 @@ struct EventsTests {
             #expect(text.contains("RECURRENCE-ID;TZID=America/Los_Angeles:20320302T090000\r\n"))
 
             let copyUID = "moneta-e2e-\(UUID().uuidString)@example.com"
-            let copy = try await google.moneta.events.importICS(text.replacingOccurrences(of: uid, with: copyUID), into: testCalendar)
+            let copy = try await google.importICS(text.replacingOccurrences(of: uid, with: copyUID), into: testCalendar)
             await made.add(copy[0].id)
             #expect(try await starts(of: copyUID) == before)
         }
@@ -320,7 +319,7 @@ struct EventsTests {
     @Test func quickAddWithAZoneReadsTheTypedTimeInThatZone() async throws {
         try await google.scoped { made in
             let paris = TimeZone(identifier: "Europe/Paris")
-            let dinner = try await google.moneta.events.quickAdd(
+            let dinner = try await google.quickAdd(
                 "Moneta e2e Dinner at 7pm on March 20 2032", in: testCalendar, edit { $0.startZone = paris; $0.endZone = paris })
             await made.add(dinner.id)
             let stored = try await google.event(dinner.id, zone: "Europe/Paris")
@@ -493,7 +492,7 @@ struct EventsTests {
                 END:VCALENDAR\r
 
                 """
-            let imported = try await google.moneta.events.importICS(text, into: testCalendar)
+            let imported = try await google.importICS(text, into: testCalendar)
             await made.add(imported[0].id)
             let stored = try await google.event(imported[0].id)
             let reminders = try #require(stored["reminders"] as? Object)
