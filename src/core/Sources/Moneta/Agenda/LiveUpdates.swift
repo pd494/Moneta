@@ -1,5 +1,7 @@
 import Foundation
+import os
 
+private let log = Logger(subsystem: "app.moneta", category: "live updates")
 private let watchLimit = 200
 private let heartbeat = Duration.seconds(20)
 private let resyncEvery = Duration.seconds(300)
@@ -14,7 +16,7 @@ package struct LiveUpdates: Sendable {
         try await follow(backend.socketRequest(), onRetry: onRetry) { notice in
             let type = notice["type"]?.string
             if let todos, ["hello", "resync", "records"].contains(type) { await todos() }
-            guard ["hello", "resync", "calendarsDirty"].contains(type) else { return }
+            guard ["hello", "resync", "calendarsDirty", "accountNeedsReauth"].contains(type) else { return }
             if type == "hello" || notice["calendars"]?.string == "list" {
                 try await register()
             }
@@ -23,9 +25,24 @@ package struct LiveUpdates: Sendable {
     }
 
     func register() async throws {
-        let ids = try await calendars.list().filter { $0.accessRole != .freeBusyReader }.prefix(watchLimit).map { JSON.string($0.id) }
-        guard let account = try await backend.accounts().first(where: { $0.kind == .google }) else { throw HTTPError(404, "no Google account is linked") }
-        _ = try await backend.request("POST", "v1/accounts/\(account.id)/watch", body: ["calendars": .array(ids)], as: JSON.self)
+        _ = try await backend.accounts()
+        var failures: [any Error] = []
+        let accounts = try await backend.googleAccounts()
+        for account in accounts {
+            do {
+                try await register(account.id)
+            } catch {
+                log.error("Watching account \(account.id) failed: \(error.localizedDescription)")
+                failures.append(error)
+            }
+        }
+        if let failure = failures.first(where: Self.reconnects) ?? (failures.count == accounts.count ? failures.first : nil) { throw failure }
+    }
+
+    private func register(_ account: String) async throws {
+        let listed = try await calendars.on(account).list()
+        let ids = listed.filter { $0.accessRole != .freeBusyReader }.prefix(watchLimit).map { JSON.string($0.id) }
+        _ = try await backend.request("POST", "v1/accounts/\(account)/watch", body: ["calendars": .array(ids)], as: JSON.self)
     }
 
     static func reconnects(after error: any Error) -> Bool {

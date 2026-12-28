@@ -92,6 +92,7 @@ private func read(
 
 private func calendar(_ events: Event...) -> LoadedCalendars {
     var loaded = LoadedCalendars()
+    loaded.add(.calendars([try! decode(CalendarListEntry.self, #"{"id":"c","summary":"Mine"}"#)]))
     loaded.add(.events(events, calendar: "c"))
     return loaded
 }

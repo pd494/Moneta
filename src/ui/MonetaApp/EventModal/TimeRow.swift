@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TimeRow: View {
     private static let morning = 9
+    private static let roomy: CGFloat = 1.25
 
     @Binding var times: EventStore.Sketch
     let zones: (start: TimeZone, end: TimeZone)
@@ -24,18 +25,19 @@ struct TimeRow: View {
                             range(size: times.allDay ? 13 : 16)
                         }
                         Spacer(minLength: 6)
-                        if editable { allDayToggle }
+                        if editable, !stacked { allDayToggle }
                     }
                     Text([detail, repeats].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                        .font(.allo(13, weight: 600))
+                        .font(.text(13, weight: 600))
                         .foregroundStyle(Color.soft)
                         .fixedSize(horizontal: false, vertical: true)
                     if away {
                         Text(yourTime)
-                            .font(.allo(13, weight: 400, digits: true))
+                            .font(.text(13, weight: 400, digits: true))
                             .foregroundStyle(Color.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    if editable, stacked { allDayToggle.padding(.top, 6) }
                 }
             }
             if editable, !times.allDay, away || panel != nil { zoneButton.transition(.opacity) }
@@ -45,11 +47,13 @@ struct TimeRow: View {
         .hotReload()
     }
 
+    private var stacked: Bool { textSize.scale > Self.roomy }
+
     private func range(size: CGFloat) -> some View {
         HStack(spacing: 8) {
             timeButton(.start, times.allDay ? EventForm.day(times.start) : EventForm.clock(times.start, in: zones.start), size: size)
             if editable || !times.allDay || !oneDay {
-                Image(systemName: "arrow.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.hint)
+                Image(systemName: "arrow.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.hint)
                 timeButton(.end, times.allDay ? EventForm.day(times.lastDay) : EventForm.clock(times.end, in: zones.end), size: size)
             }
         }
@@ -58,7 +62,7 @@ struct TimeRow: View {
     private func timeButton(_ panel: EventEditor.Panel, _ value: String, size: CGFloat) -> some View {
         Button { toggle(panel) } label: {
             Text(value)
-                .font(.allo(size, weight: 600, digits: true))
+                .font(.text(size, weight: 600, digits: true))
                 .foregroundStyle(open == panel ? accent : Color.cardInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -71,12 +75,12 @@ struct TimeRow: View {
 
     private var allDayToggle: some View {
         HStack(spacing: 6) {
-            Text("All day").font(.allo(12, weight: 400)).foregroundStyle(Color.muted).fixedSize().accessibilityHidden(true)
+            Text("All day").font(.text(12, weight: 400)).foregroundStyle(Color.muted).fixedSize().accessibilityHidden(true)
             Toggle("All day", isOn: Binding { times.allDay } set: { setAllDay($0) })
                 .labelsHidden()
                 .tint(accent)
-                .scaleEffect(0.62)
-                .frame(width: 40, height: 24)
+                .scaleEffect(stacked ? 0.8 : 0.62)
+                .frame(width: stacked ? 52 : 40, height: 24)
         }
         .sensoryFeedback(.selection, trigger: times.allDay)
     }
@@ -102,9 +106,9 @@ struct TimeRow: View {
 
     private func zonePill(_ name: String) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "globe").font(.system(size: 12, weight: .bold))
+            Image(systemName: "globe").font(.symbol(12, weight: .bold))
             Text(name)
-            Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
+            Image(systemName: "chevron.right").font(.symbol(10, weight: .bold))
         }
         .pill(Color.muted, fill: Color.chipFill)
     }

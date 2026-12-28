@@ -15,9 +15,9 @@ enum Source {
 
     var color: Color {
         switch self {
-        case .issue: Color(0x1A7F37)
-        case .pullRequest: Color(0x8250DF)
-        case .linear: Color(0x5E6AD2)
+        case .issue: Color(light: 0x1A7F37, dark: 0x3FB950)
+        case .pullRequest: Color(light: 0x8250DF, dark: 0xA371F7)
+        case .linear: Color(light: 0x5E6AD2, dark: 0x8C95F0)
         }
     }
 
@@ -47,10 +47,10 @@ struct TodoCard: View {
             .padding(.trailing, block ? Grid.trail : 9.5)
             .padding(.vertical, block ? 0 : 8)
             .frame(width: block ? size.width : nil, height: block ? size.height : nil, alignment: .leading)
-            .background(block ? tone.fill : .white, in: .rect(cornerRadius: block ? min(8, size.height / 4) : 11, style: .continuous))
+            .background(block ? tone.fill : Color.card, in: .rect(cornerRadius: block ? min(8, size.height / 4) : 11, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .strokeBorder(Color(0x1F2328).opacity(block ? 0 : 0.18), lineWidth: 1.25)
+                    .strokeBorder(Color.cardInk.opacity(block ? 0 : 0.18), lineWidth: 1.25)
             }
             .hotReload()
     }

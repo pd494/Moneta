@@ -3,8 +3,25 @@ import Foundation
 import Moneta
 
 enum CardFixture {
-    static var calendars: [[String: Any]] {
+    private static let several = UserDefaults.standard.string(forKey: "calendarData") == "accounts"
+
+    static var accounts: [Account] {
+        let accounts = [("me", "me@example.com", "active"), ("job", "aleksandra.wisniewska@northwind-industries.example.com", "active"), ("school", "sam@school.example.com", "needsReauth")]
+        let json = accounts.prefix(several ? 3 : 1).map { ["id": $0, "kind": "google", "email": $1, "status": $2] }
+        return try! JSONDecoder().decode([Account].self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    private static var job: [[String: Any]] {
         [
+            ["id": "job", "account": "job", "summary": "aleksandra.wisniewska@northwind-industries.example.com", "primary": true, "selected": true, "accessRole": "owner",
+             "backgroundColor": "#5496EE"],
+            ["id": "launch", "account": "job", "summary": "Launch plan", "selected": true, "accessRole": "writer", "backgroundColor": "#42B780"],
+            ["id": "oncall", "account": "job", "summary": "On call", "selected": false, "accessRole": "reader", "backgroundColor": "#E8AA25"],
+        ]
+    }
+
+    static var calendars: [[String: Any]] {
+        (several ? job : []) + [
             ["id": "fixture", "summary": "me@example.com", "primary": true, "selected": true, "accessRole": "owner", "backgroundColor": "#6F63D9",
              "defaultReminders": [["method": "popup", "minutes": 10]]],
             ["id": "shared", "summary": "Aleksandra Wiśniewska-Kowalczyk / Northwind Industries Holdings leadership", "selected": true, "accessRole": "writer",
@@ -49,6 +66,7 @@ enum CardFixture {
             event("weeklyInvite", "Weekly sync", day: 23, [
                 "organizer": person("jo@example.com", "Jo", "accepted"), "attendees": answered, "visibility": "private", "recurrence": ["RRULE:FREQ=WEEKLY"],
             ]),
+            event("launch", "Launch review", day: 28, hours: 1, ["calendar": several ? "launch" : "j"]),
             event("emoji", "👩🏽‍💻🎂🎉 Jo's birthday 🥳", day: 34, [
                 "calendar": "j", "start": ["date": "2027-01-03"], "end": ["date": "2027-01-17"], "recurrence": ["RRULE:FREQ=YEARLY"],
             ]),

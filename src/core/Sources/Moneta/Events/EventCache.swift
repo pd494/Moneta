@@ -39,11 +39,15 @@ public struct EventCache: Sendable {
                 """)
     }
 
+    static func createAccountTable(_ db: Database) throws {
+        try db.execute(sql: "CREATE TABLE account (id TEXT PRIMARY KEY NOT NULL, position INTEGER NOT NULL)")
+    }
+
     public func read() async throws -> LoadedCalendars {
         try await queue.read { db in
             var loaded = LoadedCalendars()
             let colors = try Self.colors(db)
-            for account in try String.fetchAll(db, sql: "SELECT DISTINCT account FROM calendar ORDER BY account") {
+            for account in try String.fetchAll(db, sql: "SELECT DISTINCT account FROM calendar ORDER BY (SELECT position FROM account WHERE id = calendar.account), account") {
                 let entries = try Data.fetchAll(db, sql: "SELECT entry FROM calendar WHERE account = ? ORDER BY position", arguments: [account])
                     .map { try JSONDecoder().decode(CalendarListEntry.self, from: $0) }
                 loaded.add(.calendars(entries, account: account))
@@ -116,6 +120,18 @@ public struct EventCache: Sendable {
         if replacing { return .events(events, calendar: entry.id, account: entry.account) }
         let unreadable = Set(kept.keys).subtracting(events.map(\.id))
         return .changes(events, deleted: deleted.union(unreadable), calendar: entry.id, account: entry.account)
+    }
+
+    func keep(accounts: [String]) async throws {
+        try await queue.write { db in
+            for account in try String.fetchAll(db, sql: "SELECT DISTINCT account FROM calendar") where !accounts.contains(account) {
+                try db.execute(sql: "DELETE FROM calendar WHERE account = ?", arguments: [account])
+            }
+            try db.execute(sql: "DELETE FROM account")
+            for (position, account) in accounts.enumerated() {
+                try db.execute(sql: "INSERT INTO account (id, position) VALUES (?, ?)", arguments: [account, position])
+            }
+        }
     }
 
     public func forget(account: String) async throws {

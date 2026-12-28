@@ -6,6 +6,8 @@ import os
 
 @MainActor @Observable final class EventStore {
     private static let shownKey = "shownCalendars"
+    private static let homeKey = "defaultCalendar"
+    private static let weekStartKey = "weekStart"
     private static let undoTime = Duration.seconds(6)
     private static let log = Logger(subsystem: "app.moneta.ios", category: "events")
 
@@ -59,6 +61,8 @@ import os
     private(set) var loaded = LoadedCalendars()
     @ObservationIgnored private var synced = LoadedCalendars()
     private(set) var shown = UserDefaults.standard.dictionary(forKey: shownKey) as? [String: Bool] ?? [:]
+    private(set) var weekStart = WeekStart(rawValue: UserDefaults.standard.integer(forKey: weekStartKey)) ?? .monday
+    private var chosenHome = UserDefaults.standard.string(forKey: homeKey)
     private(set) var drawn = Drawn() { didSet { weeks = [:] } }
     var opened: Opened?
     var asking: Question?
@@ -74,7 +78,7 @@ import os
     @ObservationIgnored private var filling: Task<Void, Never>?
     @ObservationIgnored private var refill = false
     @ObservationIgnored private lazy var writes = CalendarWrites(Self.fixture == nil ? database : LocalDatabase()) { write in
-        if Self.fixture == nil { try await moneta.events.send(write) }
+        if Self.fixture == nil { try await moneta.events.on(write.account).send(write) }
     } done: { [unowned self] write, error in
         if let error {
             Self.log.error("Saving a change failed: \(error.localizedDescription)")
@@ -155,7 +159,7 @@ import os
     }
 
     static func label(_ calendar: CalendarListEntry) -> String {
-        calendar.primary == true && calendar.name.contains("@") ? "Personal" : calendar.name
+        calendar.primary == true && calendar.name.contains("@") && accountStore.google.count < 2 ? "Personal" : calendar.name
     }
 
     func calendar(of event: Event) -> CalendarListEntry? {
@@ -168,7 +172,25 @@ import os
     }
 
     var home: CalendarListEntry? {
-        writable.first { $0.primary == true && isShown($0) } ?? writable.first(where: isShown) ?? writable.first
+        let shown = writable.filter(isShown)
+        let choices = shown.isEmpty ? writable : shown
+        return choices.first { $0.id == chosenHome } ?? choices.first { $0.primary == true } ?? choices.first
+    }
+
+    func calendars(of account: Account) -> [CalendarListEntry] {
+        loaded.calendars.filter { $0.account == account.id }
+    }
+
+    func setHome(_ calendar: CalendarListEntry) {
+        chosenHome = calendar.id
+        UserDefaults.standard.set(calendar.id, forKey: Self.homeKey)
+        if !isShown(calendar) { toggle(calendar) }
+    }
+
+    func setWeekStart(_ day: WeekStart) {
+        weekStart = day
+        weeks = [:]
+        UserDefaults.standard.set(day.rawValue, forKey: Self.weekStartKey)
     }
 
     var homeTone: Tone { Tone(hex: home?.backgroundColor) }
@@ -422,6 +444,18 @@ import os
         await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
+    func accountsChanged() {
+        refresh()
+        guard Self.fixture == nil else { return }
+        Task {
+            do {
+                try await moneta.events.watchCalendars()
+            } catch {
+                Self.log.error("Watching the calendars failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
     private func readCache() async {
         try? FileManager.default.removeItem(at: .cachesDirectory.appending(path: "events.json"))
         do {
@@ -456,6 +490,7 @@ import os
                     for try await arrival in moneta.events.everyCalendar(cachedIn: cache) {
                         guard session == started else { return }
                         let changed = synced.add(arrival)
+                        if changed, case .unavailable = arrival { Task { await accountStore.load() } }
                         let confirmed = writes.confirm(sent, by: arrival)
                         calendarStore.follow(arrival)
                         if changed || confirmed { redrawLoaded() }
@@ -493,6 +528,8 @@ import os
         loaded = synced
         shown = [:]
         UserDefaults.standard.removeObject(forKey: Self.shownKey)
+        chosenHome = nil
+        UserDefaults.standard.removeObject(forKey: Self.homeKey)
         drawing?.cancel()
         drawing = nil
         redraw = false
@@ -525,7 +562,7 @@ import os
     }
 
     @concurrent private static func build(_ loaded: LoadedCalendars, _ shown: Set<String>, _ zone: TimeZone, _ visible: DateInterval) async throws -> Drawn {
-        let items = loaded.events.filter { shown.contains($0.calendar ?? "") }
+        let items = loaded.events(shownIn: shown)
         try Task.checkCancellation()
         let occurrences = Occurrences(items, zone: zone)
         try Task.checkCancellation()

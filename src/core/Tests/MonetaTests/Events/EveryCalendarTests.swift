@@ -366,6 +366,108 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         #expect(FakeServers.calls.filter { $0.contains("calendarList") }.count == 2)
     }
 
+    func serveTwoAccounts(secondToken: Int = 200) {
+        FakeServers.reply = { request in
+            let second = request.value(forHTTPHeaderField: "Authorization") == "Bearer t2"
+            return switch request.url!.path() {
+            case "/v1/me":
+                (200, #"{"accounts":[{"id":"a1","kind":"google","email":"a@b.c","status":"active"},{"id":"g","kind":"github","email":"a","status":"active"},{"id":"a2","kind":"google","email":"d@e.f","status":"active"}]}"#)
+            case "/v1/accounts/a2/token": (secondToken, #"{"accessToken":"t2","expiresAt":32503680000000}"#)
+            case "/calendar/v3/users/me/calendarList": (200, #"{"items":[{"id":"\#(second ? "job" : "work")","summary":"Main"}]}"#)
+            case "/calendar/v3/colors": (200, #"{"calendar":{},"event":{}}"#)
+            case "/calendar/v3/calendars/work/events" where !second: (200, #"{"items":[\#(day("mine"))]}"#)
+            case "/calendar/v3/calendars/job/events" where second: (200, #"{"items":[\#(day("theirs"))]}"#)
+            case "/v1/accounts/a1/watch", "/v1/accounts/a2/watch": (200, "{}")
+            default: FakeServers.backendReply(request)
+            }
+        }
+    }
+
+    @Test func everyGoogleAccountLoadsWithItsOwnToken() async throws {
+        serveTwoAccounts()
+        let loaded = try await load()
+        #expect(loaded.calendars.map(\.account) == ["a1", "a2"])
+        #expect(loaded.events.map(\.id) == ["mine", "theirs"])
+        #expect(loaded.events.map(\.account) == ["a1", "a2"])
+    }
+
+    @Test func anAccountThatNeedsANewSignInKeepsItsEventsAndTheOthersLoad() async throws {
+        serveTwoAccounts()
+        try await load()
+        serveTwoAccounts(secondToken: 409)
+        try await moneta.backend.store("mt_user")
+        #expect(try await load().events.map(\.id) == ["mine", "theirs"])
+        #expect(await moneta.backend.session == "mt_user")
+    }
+
+    @Test func theOnlyGoogleAccountThatNeedsANewSignInSignsOut() async throws {
+        FakeServers.reply = { request in
+            request.url!.path() == "/v1/accounts/a1/token" ? (409, "") : FakeServers.backendReply(request)
+        }
+        await #expect(throws: HTTPError.self) { try await load() }
+        #expect(await moneta.backend.session == nil)
+    }
+
+    @Test func aDeleteOnAnAccountThatWasRemovedFails() async throws {
+        FakeServers.reply = { FakeServers.backendReply($0) }
+        await #expect { try await moneta.events.on("removed").delete("e", in: "work") } throws: { !Events.gone($0) }
+    }
+
+    @Test func theLastUnlinkedAccountLeavesWithItsEvents() async throws {
+        serveTwoAccounts()
+        try await load()
+        FakeServers.reply = { request in
+            request.url!.path() == "/v1/me" ? (200, #"{"accounts":[]}"#) : FakeServers.backendReply(request)
+        }
+        try await moneta.backend.store("mt_user")
+        await #expect(throws: HTTPError.self) { try await load() }
+        serveTwoAccounts(secondToken: 409)
+        try await moneta.backend.store("mt_user")
+        #expect(try await load().events.map(\.id) == ["mine"])
+    }
+
+    @Test func aToDosBlocksAreFoundOnEveryAccount() async throws {
+        FakeServers.reply = { request in
+            let second = request.value(forHTTPHeaderField: "Authorization") == "Bearer t2"
+            let block = { (id: String) in #"{"items":[{"id":"\#(id)","start":{"date":"2027-01-31"},"end":{"date":"2027-02-01"},"extendedProperties":{"shared":{"monetaTodo":"t"}}}]}"# }
+            return switch request.url!.path() {
+            case "/v1/me":
+                (200, #"{"accounts":[{"id":"a1","kind":"google","email":"a@b.c","status":"active"},{"id":"a2","kind":"google","email":"d@e.f","status":"active"}]}"#)
+            case "/v1/accounts/a2/token": (200, #"{"accessToken":"t2","expiresAt":32503680000000}"#)
+            case "/calendar/v3/users/me/calendarList":
+                (200, #"{"items":[{"id":"shared","summary":"Team","accessRole":"writer"},{"id":"\#(second ? "job" : "work")","summary":"Main","accessRole":"owner"}]}"#)
+            case "/calendar/v3/users/me/settings/timezone": (200, #"{"id":"timezone","value":"America/New_York"}"#)
+            case "/calendar/v3/calendars/work/events" where !second: (200, block("mine"))
+            case "/calendar/v3/calendars/job/events" where second: (200, block("theirs"))
+            case "/calendar/v3/calendars/shared/events" where !second: (200, block("team"))
+            default: FakeServers.backendReply(request)
+            }
+        }
+        let blocks = try await moneta.timeBlocking.blocks(of: [Todo(id: "t", title: "Plan")])
+        #expect(Set(blocks.map { "\($0.id) \($0.account ?? "")" }) == ["mine a1", "team a1", "theirs a2"])
+    }
+
+    @Test func anUnlinkedAccountLeavesWithItsEvents() async throws {
+        serveTwoAccounts()
+        try await load()
+        serveWork { _ in (200, #"{"items":[\#(day("mine"))]}"#) }
+        try await moneta.backend.store("mt_user")
+        let loaded = try await load()
+        #expect(loaded.calendars.map(\.account) == ["a1"])
+        #expect(loaded.events.map(\.id) == ["mine"])
+    }
+
+    @Test func liveUpdatesWatchEveryGoogleAccount() async throws {
+        serveTwoAccounts()
+        try await moneta.liveUpdates.register()
+        #expect(FakeServers.calls.filter { $0.hasSuffix("/watch") }.count == 2)
+        serveTwoAccounts(secondToken: 409)
+        try await moneta.backend.store("mt_user")
+        FakeServers.calls = []
+        try await moneta.liveUpdates.register()
+        #expect(FakeServers.calls.filter { $0.hasSuffix("/watch") }.count == 1)
+    }
+
     func serveWork(colors: Int = 200, _ events: @escaping @Sendable (_ query: String) -> (Int, String)) {
         FakeServers.reply = { request in
             switch request.url!.path() {
@@ -397,7 +499,7 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         var loaded = try await cache.read()
         var changed: [Bool] = []
         for try await arrival in moneta.events.everyCalendar(cachedIn: cache) { changed.append(loaded.add(arrival)) }
-        #expect(changed == [true, false])
+        #expect(changed == [false, true, false])
         #expect(try await syncToken == "s2")
         #expect(try await cache.read().events.map(\.id) == ["a"])
     }

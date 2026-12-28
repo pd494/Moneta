@@ -21,7 +21,7 @@ struct RepeatEnds: View {
                 HStack(spacing: 10) {
                     Text("Ends").font(.row).foregroundStyle(Color.cardInk)
                     Spacer(minLength: 8)
-                    Text(value).font(.allo(14, weight: 600, digits: true)).foregroundStyle(open ? accent : Color.muted).lineLimit(1)
+                    Text(value).font(.text(14, weight: 600, digits: true)).foregroundStyle(open ? accent : Color.muted).lineLimit(1)
                     Chevron(open: open, accent: accent)
                 }
                 .padding(.horizontal, 6)
