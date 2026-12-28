@@ -81,6 +81,8 @@ const eventPath = (calendar: string, id: string) => `${eventsPath(calendar)}/${s
 const writeQuery = (notifyGuests: boolean | undefined) => ({ conferenceDataVersion: "1", sendUpdates: notifyGuests ? "all" : "none" });
 const newMeet = () => ({ createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: "hangoutsMeet" } } });
 const popups = (minutes: number[]) => ({ useDefault: false, overrides: minutes.map((before) => ({ method: "popup", minutes: before })) });
+const isWritable = ({ accessRole }: { accessRole: string }) => accessRole === "owner" || accessRole === "writer";
+const byStart = (a: { start: LocalTime }, b: { start: LocalTime }) => a.start.localeCompare(b.start);
 const sameEmail = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 function segment(id: string): string {
@@ -181,12 +183,11 @@ export class GoogleCalendar {
   async update(change: z.output<typeof EventChange>, properties?: Record<string, string | null>): Promise<CalendarEvent> {
     const account = this.account(change.account);
     const zone = await this.zone(change.timeZone, change.account);
-    const read = async (id: string) => GoogleEvent.parse(await this.call(account, "GET", eventPath(change.calendar, id)));
-    const event = await read(change.id);
+    const event = await this.read(account, change.calendar, change.id);
     if (event.status === "cancelled") throw new Error("the event is deleted");
     if (change.scope === "this" && event.recurringEventId !== undefined && change.recurrence !== undefined) throw new Error("a repeat change needs scope all");
     if (change.scope === "this") refuseWholeSeries(event);
-    const target = change.scope === "all" && event.recurringEventId !== undefined ? await read(event.recurringEventId) : event;
+    const target = change.scope === "all" && event.recurringEventId !== undefined ? await this.read(account, change.calendar, event.recurringEventId) : event;
     const local = (moment: z.infer<typeof Moment>) => this.local(moment, zone);
     const times = () => {
       const start = local(event.start);
@@ -227,7 +228,7 @@ export class GoogleCalendar {
 
   async delete(target: z.output<typeof OneEvent>): Promise<{ deleted: string }> {
     const account = this.account(target.account);
-    const event = GoogleEvent.parse(await this.call(account, "GET", eventPath(target.calendar, target.id)));
+    const event = await this.read(account, target.calendar, target.id);
     if (target.scope === "this") refuseWholeSeries(event);
     const id = target.scope === "all" ? (event.recurringEventId ?? event.id) : event.id;
     await this.call(account, "DELETE", eventPath(target.calendar, id), writeQuery(target.notifyGuests));
@@ -238,7 +239,7 @@ export class GoogleCalendar {
     const found = await Promise.all(
       this.accounts().map(async (account) => {
         const [zone, calendars] = await Promise.all([this.zone(undefined, account.email), this.calendarList(account)]);
-        const writable = calendars.filter((calendar) => calendar.accessRole === "owner" || calendar.accessRole === "writer");
+        const writable = calendars.filter(isWritable);
         const pages = await Promise.all(
           writable.map(async ({ id }) => {
             const page = EventPage.parse(await this.call(account, "GET", eventsPath(id), { sharedExtendedProperty: `monetaTodo=${todoId}` }));
@@ -260,7 +261,7 @@ export class GoogleCalendar {
         name: calendar.summaryOverride ?? calendar.summary,
         primary: calendar.primary === true,
         selected: calendar.selected === true,
-        writable: calendar.accessRole === "owner" || calendar.accessRole === "writer",
+        writable: isWritable(calendar),
         timeZone: calendar.timeZone,
       })),
     );
@@ -273,7 +274,7 @@ export class GoogleCalendar {
     const query = { singleEvents: "true", orderBy: "startTime", maxResults: "250", timeMin: zone.instant(input.from), timeMax: zone.instant(input.to), ...(input.query && { q: input.query }) };
     const pages = await Promise.all(ids.map(async (calendar) => ({ calendar, page: EventPage.parse(await this.call(account, "GET", eventsPath(calendar), query)) })));
     const events = pages.flatMap(({ calendar, page }) => page.items.map((event) => this.shown(event, account, calendar, zone)));
-    return { timeZone: zone.id, events: events.sort((a, b) => a.start.localeCompare(b.start)), more: pages.some(({ page }) => page.nextPageToken !== undefined) };
+    return { timeZone: zone.id, events: events.sort(byStart), more: pages.some(({ page }) => page.nextPageToken !== undefined) };
   }
 
   private async freeTime(input: z.output<typeof Range> & { calendars: string[]; minutes: number }): Promise<{ timeZone: string; free: { start: LocalTime; end: LocalTime }[] }> {
@@ -284,7 +285,7 @@ export class GoogleCalendar {
     const busy = Object.values(reply.calendars)
       .flatMap((calendar) => calendar.busy)
       .map((block) => ({ start: zone.local(block.start), end: zone.local(block.end) }))
-      .sort((a, b) => a.start.localeCompare(b.start));
+      .sort(byStart);
     const gaps: { start: LocalTime; end: LocalTime }[] = [];
     let cursor = zone.local(zone.instant(input.from));
     for (const block of busy) {
@@ -293,6 +294,10 @@ export class GoogleCalendar {
     }
     gaps.push({ start: cursor, end: zone.local(zone.instant(input.to)) });
     return { timeZone: zone.id, free: gaps.filter((gap) => zone.minutesBetween(gap.start, gap.end) >= input.minutes) };
+  }
+
+  private async read(account: Account, calendar: string, id: string) {
+    return GoogleEvent.parse(await this.call(account, "GET", eventPath(calendar, id)));
   }
 
   private accounts(): Account[] {

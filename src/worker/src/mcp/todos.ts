@@ -41,8 +41,8 @@ const byOrder = (a: { orderKey: string; id: string }, b: { orderKey: string; id:
 const wholeBlock = ({ account, calendar, id, recurrence }: Block) => ({ account, calendar, id, scope: recurrence === undefined ? ("this" as const) : ("all" as const) });
 const formatKey = (key: bigint) => key.toString().padStart(19, "0");
 
-function blockEnd(start: LocalTime, todo: Todo): LocalTime {
-  return Zone.isDay(start) ? Zone.plus(start, { days: 1 }) : Zone.plus(start, { minutes: todo.estimateMinutes ?? DEFAULT_BLOCK_MINUTES });
+function blockEnd(start: LocalTime, estimateMinutes: Todo["estimateMinutes"]): LocalTime {
+  return Zone.isDay(start) ? Zone.plus(start, { days: 1 }) : Zone.plus(start, { minutes: estimateMinutes ?? DEFAULT_BLOCK_MINUTES });
 }
 
 function shownDue(due: Due | null | undefined, zone: Zone): LocalTime | null | undefined {
@@ -147,8 +147,7 @@ export class Todos {
     const old = this.find(input.id);
     const listId = input.list === undefined ? old.listId : this.listId(input.list);
     const all = this.all();
-    const children = this.subtodos(old.id, all);
-    const family = [old.id, ...children.map((child) => child.id)];
+    const family = [old.id, ...this.subtodos(old.id, all).map((child) => child.id)];
     const moves = listId === old.listId ? [] : [...family.map((id) => setTodo(id, { listId })), ...this.keyPatches(this.appendedKeys(family, listId, all))];
     const fields = this.fieldsOf(input, zone);
     const patches = [...(Object.keys(fields).length > 0 ? [setTodo(old.id, fields)] : []), ...moves];
@@ -157,7 +156,7 @@ export class Todos {
     const resized = input.estimateMinutes !== undefined && input.estimateMinutes !== old.estimateMinutes;
     if (retitled || resized) {
       for (const block of await this.user.calendar.blocks(old.id)) {
-        const end = resized && !Zone.isDay(block.start) ? Zone.plus(block.start, { minutes: input.estimateMinutes ?? DEFAULT_BLOCK_MINUTES }) : undefined;
+        const end = resized && !Zone.isDay(block.start) ? blockEnd(block.start, input.estimateMinutes) : undefined;
         await this.user.calendar.update({ ...wholeBlock(block), title: input.title, end });
       }
     }
@@ -195,8 +194,8 @@ export class Todos {
     const properties = { monetaTodo: todo.id, monetaBlock: "1" };
     const done = isDone(todo);
     const block = { title: todo.title, start: input.start, timeZone: input.timeZone };
-    if (existing === undefined) return this.user.calendar.create({ ...block, calendar: "primary", end: blockEnd(input.start, todo) }, { ...properties, ...(done && { monetaDone: "true" }) });
-    const end = Zone.isDay(input.start) || Zone.isDay(existing.start) ? blockEnd(input.start, todo) : undefined;
+    if (existing === undefined) return this.user.calendar.create({ ...block, calendar: "primary", end: blockEnd(input.start, todo.estimateMinutes) }, { ...properties, ...(done && { monetaDone: "true" }) });
+    const end = Zone.isDay(input.start) || Zone.isDay(existing.start) ? blockEnd(input.start, todo.estimateMinutes) : undefined;
     return this.user.calendar.update({ ...wholeBlock(existing), ...block, end }, { ...properties, monetaDone: done ? "true" : null });
   }
 
@@ -256,7 +255,7 @@ export class Todos {
       const day = start.add({ days: offset });
       const step = cycle(fields.get("FREQ"), anchor, day, byDay, monthDay);
       if (step === null || !step.occurs || !(inclusive || step.period % interval === 0)) continue;
-      const next = Zone.isDay(anchorTime) || due === null || due === undefined ? LocalTime.parse(day.toString()) : LocalTime.parse(`${day.toString()}${anchorTime.slice(10)}`);
+      const next = LocalTime.parse(`${day.toString()}${due ? anchorTime.slice(10) : ""}`);
       if (overdue && next <= now) continue;
       return zone.due(next);
     }
