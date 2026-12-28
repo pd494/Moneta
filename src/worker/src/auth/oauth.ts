@@ -217,7 +217,7 @@ export class OAuth {
 
   private async readGithubEmail(accessToken: string): Promise<string> {
     const headers = { ...GITHUB_HEADERS, authorization: `Bearer ${accessToken}` };
-    const response = await fetch(`${GITHUB_API_BASE}/user/emails`, { headers });
+    const response = await fetchWithTimeout(`${GITHUB_API_BASE}/user/emails`, { headers });
     const primary = GithubEmails.parse(await response.json()).find((entry) => entry.primary && entry.verified);
     return Email.parse(primary?.email);
   }
