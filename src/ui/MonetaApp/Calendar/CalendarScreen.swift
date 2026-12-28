@@ -59,7 +59,8 @@ struct CalendarScreen: View {
             .overlay { CarriedTodo() }
             .offers(SleepOnGrid.design, when: !panes.isSplit && panes.tab == .calendar && mode.pages && healthStore.shown.contains(.sleep))
             .offers(Seam.design, when: panes.isSplit)
-            .offers(ProfileButton.place, when: !panes.isSplit && panes.tab == .calendar)
+            .offers(ProfileButton.place, when: !panes.isSplit && panes.tab == .calendar && TabBar.Corner.current != .profile)
+            .offers(TabBar.Corner.design, when: !panes.isSplit)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
             .onChange(of: phase) { if phase == .active { healthStore.refresh() } }
@@ -99,7 +100,7 @@ struct CalendarScreen: View {
             PaneLayout(page: panes.page, split: panes.split, divider: divider, insets: insets) {
                 pane(calendar.padding(.top, panes.inset(.calendar, top: insets.top)), .calendar, corner: corner)
                 pane(TodoList(panes: panes, top: insets.top, mode: $mode), .todos, corner: corner)
-                TabBar(panes: panes, travel: PaneLayout.travel(height, insets: insets), newEvent: newEvent)
+                TabBar(panes: panes, travel: PaneLayout.travel(height, insets: insets), newEvent: newEvent, search: { searching = true }, settings: { settings = true })
                     .zIndex(2)
             }
             .background(Color.violet)
@@ -263,8 +264,9 @@ struct CalendarScreen: View {
 
     private var bar: some View {
         let title = mode.pages ? selected : shown
+        let moved = panes.isSplit ? .empty : TabBar.Corner.current
         return HStack(spacing: 8) {
-            if ProfileButton.place.pick == 1 { ProfileButton { settings = true } }
+            if moved != .profile, ProfileButton.place.pick == 1 { ProfileButton { settings = true } }
             Button { jumping = true } label: {
                 ViewThatFits(in: .horizontal) {
                     monthTitle(title, .wide)
@@ -287,17 +289,19 @@ struct CalendarScreen: View {
                 LinearKeyframe(1, duration: 0.2, timingCurve: .easeOut)
             }
             Spacer(minLength: 0)
-            Button { searching = true } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color.cardInk)
-                    .frame(width: 30, height: 30)
-                    .background(Color.cardInk.opacity(0.06), in: .circle)
-                    .padding(.vertical, 7)
-                    .contentShape(.rect)
+            if moved != .search {
+                Button { searching = true } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Color.cardInk)
+                        .frame(width: 30, height: 30)
+                        .background(Color.cardInk.opacity(moved == .profile ? 0 : 0.06), in: .circle)
+                        .padding(.vertical, 7)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("Search")
             }
-            .buttonStyle(PressStyle())
-            .accessibilityLabel("Search")
             Button("Today") { show(.now) }
             .font(.allo(14, weight: 600))
             .foregroundStyle(Color.violetInk)
@@ -321,7 +325,7 @@ struct CalendarScreen: View {
                 .padding(.vertical, 7)
                 .contentShape(.capsule)
             }
-            if ProfileButton.place.pick == 0 { ProfileButton { settings = true } }
+            if moved != .profile, ProfileButton.place.pick == 0 { ProfileButton { settings = true } }
         }
     }
 

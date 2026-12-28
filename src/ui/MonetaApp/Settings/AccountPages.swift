@@ -64,16 +64,20 @@ struct ConnectionsPage: View {
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
-        SettingGroup(inset: 30 + Self.mark) { ForEach(IssueStore.providers, id: \.self, content: provider) }.hotReload()
+        SettingGroup(inset: 30 + SettingIcon.size) {
+            ForEach(IssueStore.providers, id: \.self, content: provider)
+            if healthStore.available { SettingLink(title: SettingChoices.Page.health.title, icon: .health) { show(.health) } }
+        }
+        .hotReload()
     }
 
     @ViewBuilder private func provider(_ kind: AccountKind) -> some View {
         if let account = accountStore.account(kind) {
-            AccountRow(account: account, open: { show(.account(account)) }) { SourceMark(source: kind.source, size: Self.mark) }
+            AccountRow(account: account, open: { show(.account(account)) }) { SourceMark(source: kind.source, size: Self.mark).frame(width: SettingIcon.size) }
         } else {
             Button { Task { await accountStore.link(kind, with: browser) } } label: {
                 HStack(spacing: 14) {
-                    SourceMark(source: kind.source, size: Self.mark)
+                    SourceMark(source: kind.source, size: Self.mark).frame(width: SettingIcon.size)
                     SettingWords(title: kind.name, note: "Your issues as to-dos").frame(maxWidth: .infinity, alignment: .leading)
                     Text(accountStore.linking == kind ? "Connecting…" : "Connect").pill(.violetInk)
                 }

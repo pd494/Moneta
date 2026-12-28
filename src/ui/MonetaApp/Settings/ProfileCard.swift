@@ -9,7 +9,7 @@ struct ProfileCard: View {
         VStack(alignment: .leading, spacing: 0) {
             WeekBlocks()
             HStack(spacing: 14) {
-                AccountFace(account: account, size: 52)
+                ProfileFace(size: 52)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.text(20, weight: 700)).foregroundStyle(Color.cardInk)
                     if name != account.email { Text(account.email).font(.text(14, weight: 400)).foregroundStyle(Color.muted) }
