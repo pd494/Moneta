@@ -151,7 +151,8 @@ export class Todos {
     const family = [old.id, ...children.map((child) => child.id)];
     const moves = listId === old.listId ? [] : [...family.map((id) => setTodo(id, { listId })), ...this.keyPatches(this.appendedKeys(family, listId, all))];
     const fields = this.fieldsOf(input, zone);
-    this.write([...(Object.keys(fields).length > 0 ? [setTodo(old.id, fields)] : []), ...moves]);
+    const patches = [...(Object.keys(fields).length > 0 ? [setTodo(old.id, fields)] : []), ...moves];
+    if (patches.length > 0) this.write(patches);
     const retitled = input.title !== undefined && input.title !== old.title;
     const resized = input.estimateMinutes !== undefined && input.estimateMinutes !== old.estimateMinutes;
     if (retitled || resized) {

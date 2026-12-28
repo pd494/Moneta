@@ -80,6 +80,13 @@ describe("updating to-dos", () => {
     expect(await bodyOf("t-1")).toEqual({ title: "Plan", listId: "l-work", orderKey: "0000000004294967303", due: null });
   });
 
+  it("answers with the to-do when nothing changes", async () => {
+    await appTodos({ "t-1": { title: "Plan" } });
+    const before = await records();
+    expect(await agent.result("update_todo", { id: "t-1", list: "Inbox" })).toMatchObject({ id: "t-1", title: "Plan", listId: "inbox" });
+    expect(await records()).toEqual(before);
+  });
+
   it("renames the time block when the title changes", async () => {
     await appTodos({ "t-1": { title: "Draft" } });
     await agent.result("schedule_todo", { id: "t-1", start: "2030-01-07T09:00" });
