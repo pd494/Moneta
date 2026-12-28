@@ -152,11 +152,14 @@ extension View {
         scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
             .background(Color.canvas)
+            .background { SwipeBack() }
+            .toolbarBackground(Color.canvas, for: .navigationBar)
+            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text(title).font(.text(17, weight: 600)).foregroundStyle(Color.cardInk).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(title).font(.text(17, weight: 600)).foregroundStyle(Color.cardInk).lineLimit(1).truncationMode(.middle)
                 }
             }
     }
