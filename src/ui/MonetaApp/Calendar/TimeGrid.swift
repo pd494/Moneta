@@ -389,7 +389,7 @@ struct TimeGrid: View {
     }
 
     private var carriedPoint: CGPoint? {
-        guard let finger = todoStore.finger, onScreen.contains(finger), finger.y < onScreen.maxY - TabBar.height / 2 else { return nil }
+        guard let finger = todoStore.finger, onScreen.contains(finger) else { return nil }
         return CGPoint(x: finger.x - onScreen.minX, y: finger.y - onScreen.minY + offset)
     }
 
@@ -398,14 +398,12 @@ struct TimeGrid: View {
         guard drag == nil else { return }
         let point = carriedPoint
         climb(point)
-        guard let todo = todoStore.carried?.todo, eventStore.opened == nil else { return }
-        guard let point else {
-            if todoStore.carried?.start != nil {
-                todoStore.carried?.start = nil
-                eventStore.sketch = nil
-            }
+        guard let todo = todoStore.carried?.todo else { return }
+        guard eventStore.opened == nil else {
+            if todoStore.carried?.start != nil { todoStore.carried?.start = nil }
             return
         }
+        guard let point else { return todoStore.unhover() }
         let (day, hour, _) = spot(point)
         let length = eventStore.length(of: todo)
         let finger = EventDrag.time(on: day, hour: min(hour, 23.99), calendar: .current)
@@ -414,8 +412,7 @@ struct TimeGrid: View {
         todoStore.carried?.slot = slotFrame(day: shown.firstIndex(of: day)!, top: top, bottom: bottom)
         todoStore.carried?.clip = onScreen
         guard start != todoStore.carried?.start else { return }
-        todoStore.carried?.start = start
-        eventStore.sketch = EventStore.Sketch(start: start, end: end, allDay: false, tone: eventStore.homeTone, title: todo.title)
+        todoStore.hover(from: start, to: end)
     }
 
     private func slotFrame(day: Int, top: Double, bottom: Double, left: Double = 0, width: Double = 1) -> CGRect {
@@ -495,8 +492,7 @@ struct TimeGrid: View {
     private func pull(_ point: CGPoint) -> CGFloat {
         let seen = point.y - offset
         let up = min(max(1 - seen / Self.climbZone, 0), 1)
-        let covered = todoStore.carried == nil ? 0 : TabBar.height / 2
-        let down = min(max(1 - (viewport.height - covered - seen) / Self.climbZone, 0), 1)
+        let down = min(max(1 - (viewport.height - seen) / Self.climbZone, 0), 1)
         return down * down - up * up
     }
 

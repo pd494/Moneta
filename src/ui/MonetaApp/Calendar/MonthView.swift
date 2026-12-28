@@ -325,7 +325,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     }
 
     private func edgeScroll(near point: CGPoint) {
-        let near = point.y - contentOffset.y < Self.edge || contentOffset.y + bounds.height - underBar - point.y < Self.edge
+        let near = point.y - contentOffset.y < Self.edge || contentOffset.y + bounds.height - point.y < Self.edge
         if near, autoscroll == nil {
             let link = CADisplayLink(target: self, selector: #selector(scrollStep(_:)))
             link.add(to: .main, forMode: .common)
@@ -338,7 +338,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     @objc private func scrollStep(_ link: CADisplayLink) {
         guard let finger = todoFinger ?? carry?.finger ?? making?.finger else { return stopScrolling() }
         let up = min(max(1 - (finger.y - contentOffset.y) / Self.edge, 0), 1)
-        let down = min(max(1 - (contentOffset.y + bounds.height - underBar - finger.y) / Self.edge, 0), 1)
+        let down = min(max(1 - (contentOffset.y + bounds.height - finger.y) / Self.edge, 0), 1)
         let frame = link.targetTimestamp - link.timestamp
         let y = min(max(contentOffset.y + (down * down - up * up) * Self.scrollFastest * frame, 0), contentSize.height - bounds.height)
         let moved = y - contentOffset.y
@@ -352,8 +352,6 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         autoscroll = nil
     }
 
-    private var underBar: CGFloat { todoStore.carried == nil ? 0 : TabBar.height / 2 }
-
     private var todoFinger: CGPoint? {
         guard todoStore.carried != nil, let finger = todoStore.finger else { return nil }
         return convert(finger, from: nil)
@@ -361,7 +359,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
 
     private func aim() {
         guard let todo = todoStore.carried?.todo, eventStore.opened == nil, placed, let finger = todoFinger,
-              bounds.contains(finger), finger.y < bounds.maxY - underBar else { return leave() }
+              bounds.contains(finger), finger.y < bounds.maxY else { return leave() }
         let week = months.week(at: finger.y)
         let index = min(max(Int(finger.x / column), 0), 6)
         let cell = CGRect(x: column * CGFloat(index), y: months.top(of: week), width: column, height: months.height)
@@ -369,21 +367,19 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
                                                  width: column - 2 * WeekRow.inset, height: WeekRow.bar), to: nil)
         todoStore.carried?.clip = convert(bounds, to: nil)
         edgeScroll(near: finger)
-        let start = calendar.date(bySettingHour: Self.hour, minute: 0, second: 0, of: days(of: week, step: 7)[index])!
+        let time = eventStore.time(of: todo)
+        let start = calendar.date(bySettingHour: time?.hour ?? Self.hour, minute: time?.minute ?? 0, second: 0, of: days(of: week, step: 7)[index])!
         guard start != todoStore.carried?.start else { return }
         let tone = eventStore.homeTone
         todoStore.carried?.monthly = true
-        todoStore.carried?.start = start
-        eventStore.sketch = EventStore.Sketch(start: start, end: start + eventStore.length(of: todo), allDay: false, tone: tone, title: todo.title)
+        todoStore.hover(from: start, to: start + eventStore.length(of: todo))
         light(cell.insetBy(dx: 1, dy: 1), tone: tone)
     }
 
     private func leave() {
         if carry == nil, making == nil { stopScrolling() }
         UIView.animate(withDuration: 0.15) { self.spotlight.alpha = 0 }
-        guard todoStore.carried?.start != nil else { return }
-        todoStore.carried?.start = nil
-        eventStore.sketch = nil
+        todoStore.unhover()
     }
 
     private func light(_ cell: CGRect, tone: Tone) {
