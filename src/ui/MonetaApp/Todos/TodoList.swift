@@ -96,7 +96,7 @@ struct TodoList: View {
     private var plus: some View {
         Button { panes.adding = true } label: {
             Image(systemName: "plus")
-                .font(.system(size: 14, weight: .bold))
+                .font(.symbol(14, weight: .bold))
                 .foregroundStyle(Color.violet)
                 .frame(width: 30, height: 30)
                 .background(Color.violet.opacity(0.1), in: .circle)

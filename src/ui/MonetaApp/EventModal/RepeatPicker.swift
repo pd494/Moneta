@@ -60,7 +60,7 @@ struct RepeatPicker: View {
                 Button { binding.wrappedValue.unit = units[(units.firstIndex(of: every.unit)! + 1) % units.count] } label: {
                     HStack(spacing: 6) {
                         Text(every.name(every.unit)).fixedSize()
-                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .bold))
+                        Image(systemName: "chevron.up.chevron.down").font(.symbol(11, weight: .bold))
                     }
                     .pill(accent)
                 }

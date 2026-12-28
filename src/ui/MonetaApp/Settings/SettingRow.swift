@@ -22,7 +22,7 @@ struct SettingRow<Leading: View>: View {
                 HStack(spacing: 8) {
                     if let dot { Circle().fill(dot).frame(width: 10, height: 10) }
                     if let value { Text(value).font(.row).foregroundStyle(Color.muted) }
-                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.soft)
+                    Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
                 }
             }
             .lineLimit(1)
@@ -45,7 +45,7 @@ struct SettingSymbol: View {
     let name: String
 
     var body: some View {
-        Image(systemName: name).font(.system(size: 16, weight: .bold)).foregroundStyle(Color.soft).hotReload()
+        Image(systemName: name).font(.symbol(16, weight: .bold)).foregroundStyle(Color.soft).hotReload()
     }
 }
 

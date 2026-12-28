@@ -9,10 +9,10 @@ struct Line<Content: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: symbol)
-                .font(.system(size: 16, weight: .bold))
+                .font(.symbol(16, weight: .bold))
                 .foregroundStyle(tint)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 22, height: 24)
+                .frame(width: 22, height: max(24, UIFont.text(15, weight: 600).lineHeight))
                 .contentShape(.rect)
                 .gesture(TapGesture().onEnded { tap?() }, including: tap == nil ? .none : .all)
             content
@@ -64,7 +64,7 @@ struct Chevron: View {
 
     var body: some View {
         Image(systemName: "chevron.down")
-            .font(.system(size: 12, weight: .bold))
+            .font(.symbol(12, weight: .bold))
             .foregroundStyle(open ? accent : Color.soft)
             .rotationEffect(.degrees(open ? 180 : 0))
             .hotReload()
@@ -154,7 +154,7 @@ struct Choice: View {
                     Text(detail).font(.text(14, weight: 400, digits: true)).foregroundStyle(Color.muted).lineLimit(1)
                 }
                 Image(systemName: "checkmark")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.symbol(13, weight: .bold))
                     .foregroundStyle(accent)
                     .opacity(on ? 1 : 0)
             }

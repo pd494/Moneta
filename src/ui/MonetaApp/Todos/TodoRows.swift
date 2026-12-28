@@ -113,7 +113,7 @@ struct CategoryRow: View {
                         if let category {
                             CategoryIcon(category: category, size: 16)
                         } else {
-                            Image(systemName: "tag").font(.system(size: 16, weight: .bold)).foregroundStyle(open ? accent : .soft)
+                            Image(systemName: "tag").font(.symbol(16, weight: .bold)).foregroundStyle(open ? accent : .soft)
                         }
                     }
                     .frame(width: 22, height: 24)
@@ -184,7 +184,7 @@ struct StepRows: View {
             Checkbox(done: done) { if let saved { todoStore.toggle(saved) } }
                 .scaleEffect(18 / Grid.mark)
                 .frame(width: 22, height: 18)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 * textSize.scale }
                 .opacity(saved == nil ? 0.4 : 1)
                 .accessibilityElement()
                 .accessibilityLabel(step.wrappedValue.title)
@@ -195,7 +195,7 @@ struct StepRows: View {
                 field(step.title, prompt: "Subtask", id: id) { focus.wrappedValue = .step(TodoEditor.newStep) }
                 Button { remove(id) } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.symbol(11, weight: .bold))
                         .foregroundStyle(Color.hint)
                         .frame(width: 36, height: Self.row)
                         .contentShape(.rect)
@@ -218,7 +218,7 @@ struct StepRows: View {
     private var blank: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
             Image(systemName: steps.isEmpty ? "checklist" : "plus")
-                .font(.system(size: steps.isEmpty ? 16 : 13, weight: .bold))
+                .font(.symbol(steps.isEmpty ? 16 : 13, weight: .bold))
                 .foregroundStyle(Color.soft)
                 .frame(width: 22)
                 .accessibilityHidden(true)

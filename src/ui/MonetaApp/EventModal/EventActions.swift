@@ -53,7 +53,7 @@ struct EventActions: View {
                 Text("\(alerts)").font(.text(10, weight: 700, digits: true))
             }
             chip(.repeats, "arrow.trianglehead.2.clockwise", "Repeat", text: repeatText, on: form.repeats != .never, badged: repeatText == nil, value: form.repeats.short ?? "Never") {
-                Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy))
+                Image(systemName: "checkmark").font(.symbol(8, weight: .heavy))
             }
         }
     }
@@ -99,7 +99,7 @@ struct EventActions: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: hidden ? "lock.fill" : "lock.open.fill")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.symbol(12, weight: .bold))
                     .contentTransition(.symbolEffect(.replace))
                 Text(hidden ? "Private" : "Public").contentTransition(.opacity)
             }

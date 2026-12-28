@@ -221,7 +221,7 @@ struct GuestSearch: View {
             if editable {
                 Button { guests.removeAll { $0.email == guest.email } } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.symbol(11, weight: .bold))
                         .foregroundStyle(Color.hint)
                         .frame(width: 32, height: 44)
                         .contentShape(.rect)
@@ -236,7 +236,7 @@ struct GuestSearch: View {
     @ViewBuilder private func mark(_ reply: Event.Response?) -> some View {
         if reply == .accepted || reply == .declined {
             Image(systemName: reply == .accepted ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .font(.system(size: 11, weight: .bold))
+                .font(.symbol(11, weight: .bold))
                 .foregroundStyle(Color.white, reply == .accepted ? Color.green : Color.red)
                 .padding(1)
                 .background(Color.card, in: .circle)

@@ -36,7 +36,7 @@ struct PlaceSearch<Trailing: View>: View {
                         }
                     if !query.isEmpty || !location.isEmpty {
                         Button { if query.isEmpty { location = "" } else { query = "" } } label: {
-                            Image(systemName: "xmark.circle.fill").font(.system(size: 16, weight: .bold)).foregroundStyle(Color.hint)
+                            Image(systemName: "xmark.circle.fill").font(.symbol(16, weight: .bold)).foregroundStyle(Color.hint)
                                 .frame(width: 32, height: 32)
                                 .contentShape(.rect)
                         }
@@ -49,13 +49,13 @@ struct PlaceSearch<Trailing: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 if !typed.isEmpty && typed != location {
                     OptionRow(title: "Use \u{201C}\(typed)\u{201D}", ink: accent) {
-                        Image(systemName: "return").font(.system(size: 14, weight: .bold)).foregroundStyle(accent)
+                        Image(systemName: "return").font(.symbol(14, weight: .bold)).foregroundStyle(accent)
                     } action: { pick(typed) }
                 }
                 ForEach(places, id: \.self) { location in
                     let place = EventForm.Place(location)
                     OptionRow(title: place.name, detail: place.detail) {
-                        Image(systemName: "mappin").font(.system(size: 15, weight: .bold)).foregroundStyle(Color.soft)
+                        Image(systemName: "mappin").font(.symbol(15, weight: .bold)).foregroundStyle(Color.soft)
                     } action: { pick(location) }
                         .transition(.opacity)
                 }

@@ -84,13 +84,13 @@ struct PlaceRow: View {
                 .padding(.top, 3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let meetLink, let url = URL(string: meetLink) {
-                    Link(destination: url) { Text("Join").pill(accent) }.frame(minHeight: 24)
+                    Link(destination: url) { Text("Join").pill(accent) }.padding(.vertical, -5)
                 }
                 if !form.location.isEmpty, !form.location.hasPrefix("http"), let maps {
                     Link(destination: maps) {
                         Image(systemName: "arrow.turn.up.right").pill(accent)
                     }
-                    .frame(minHeight: 24)
+                    .padding(.vertical, -5)
                     .accessibilityLabel("Open in Maps")
                 }
             }
@@ -104,14 +104,14 @@ struct PlaceRow: View {
     private var meet: some View {
         Button { withAnimation(.snappy(duration: 0.22)) { form.meet.toggle() } } label: {
             HStack(spacing: 6) {
-                Image(systemName: form.meet ? "video.fill" : "video").font(.system(size: 12, weight: .bold))
+                Image(systemName: form.meet ? "video.fill" : "video").font(.symbol(12, weight: .bold))
                 Text("Meet")
-                if form.meet { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }
+                if form.meet { Image(systemName: "xmark").font(.symbol(10, weight: .bold)) }
             }
             .pill(form.meet ? accent : Color.muted, fill: form.meet ? nil : Color.chipFill)
         }
         .buttonStyle(PressStyle())
-        .frame(minHeight: 24)
+        .padding(.vertical, -5)
         .accessibilityLabel(form.meet ? "Remove Google Meet" : "Add Google Meet")
     }
 }

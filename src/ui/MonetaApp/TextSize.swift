@@ -8,7 +8,8 @@ import SwiftUI
     private(set) var scale = TextSize.current
 
     func update() {
-        if scale != Self.current { scale = Self.current }
+        let current = Self.current
+        if scale != current { scale = current }
     }
 
     private static var current: CGFloat {
@@ -20,6 +21,8 @@ import SwiftUI
 @MainActor extension Font {
     static var row: Font { text(15, weight: 400) }
     static var rowValue: Font { text(15, weight: 600) }
+
+    static func symbol(_ size: CGFloat, weight: Weight) -> Font { .system(size: size * textSize.scale, weight: weight) }
 
     static func text(_ size: CGFloat, weight: CGFloat, digits: Bool = false) -> Font {
         Font(UIFont.text(size, weight: weight, digits: digits) as CTFont)

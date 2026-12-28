@@ -12,7 +12,7 @@ struct BlankTodo: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Image(systemName: "plus")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.symbol(15, weight: .semibold))
                     .foregroundStyle(panes.adding ? Color.violet : .hint)
                     .frame(width: TodoList.box, height: TodoList.box)
                     .accessibilityHidden(true)
