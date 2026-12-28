@@ -188,7 +188,7 @@ extension Todo {
     func add(_ todo: Todo) {
         if category.provider != nil { selected = Category.all.id }
         withAnimation(.spring(duration: 0.3)) { todos.insert(todo, at: 0) }
-        added = todo.id
+        if todo.parentId == nil { added = todo.id }
         save(failure: "Couldn't add the to-do.") {
             try await moneta.todos.add(todo)
         } undo: { [self] in
