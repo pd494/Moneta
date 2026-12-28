@@ -135,27 +135,57 @@ import Testing
     #expect(FileManager.default.fileExists(atPath: file))
 }
 
-@Test func aTokenMintedAcrossASignOutIsNotCachedForTheNextUser() async throws {
-    let file = temporaryPath()
-    defer { try? FileManager.default.removeItem(atPath: file) }
-    let backend = Backend(url: URL(string: "https://\(StubbedServer.host)")!, sessionFile: file)
-    try await backend.store("mt_old")
-    StubbedServer.reply = { request in
-        let bearer = String(request.value(forHTTPHeaderField: "Authorization")!.dropFirst("Bearer ".count))
-        if request.url!.path() == "/v1/me" { return #"{"accounts":[{"id":"a1","kind":"google","email":"a@b.c","status":"active"}]}"# }
-        if bearer == "mt_old" { try await backend.store("mt_new") }
-        return #"{"accessToken":"token-for-\#(bearer)","expiresAt":32503680000000}"#
+@Suite(.serialized) struct StubbedServerTests {
+    @Test func aTokenMintedAcrossASignOutIsNotCachedForTheNextUser() async throws {
+        let file = temporaryPath()
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        let backend = Backend(url: URL(string: "https://\(StubbedServer.host)")!, sessionFile: file)
+        try await backend.store("mt_old")
+        StubbedServer.reply = { request in
+            let bearer = String(request.value(forHTTPHeaderField: "Authorization")!.dropFirst("Bearer ".count))
+            if request.url!.path() == "/v1/me" { return (200, #"{"accounts":[{"id":"a1","kind":"google","email":"a@b.c","status":"active"}]}"#) }
+            if bearer == "mt_old" { try await backend.store("mt_new") }
+            return (200, #"{"accessToken":"token-for-\#(bearer)","expiresAt":32503680000000}"#)
+        }
+        URLProtocol.registerClass(StubbedServer.self)
+        defer { URLProtocol.unregisterClass(StubbedServer.self) }
+        #expect(try await backend.accessToken(for: .google) == "token-for-mt_old")
+        _ = try await backend.accounts()
+        #expect(try await backend.accessToken(for: .google) == "token-for-mt_new")
     }
-    URLProtocol.registerClass(StubbedServer.self)
-    defer { URLProtocol.unregisterClass(StubbedServer.self) }
-    #expect(try await backend.accessToken(for: .google) == "token-for-mt_old")
-    _ = try await backend.accounts()
-    #expect(try await backend.accessToken(for: .google) == "token-for-mt_new")
+
+    @Test(arguments: [204, 401]) func deletingTheAccountEndsTheSession(status: Int) async throws {
+        let file = temporaryPath()
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        let backend = Backend(url: URL(string: "https://\(StubbedServer.host)")!, sessionFile: file)
+        try await backend.store("mt_deleted")
+        StubbedServer.reply = { request in
+            let isDeletion = request.httpMethod == "DELETE" && request.url?.path() == "/v1/me"
+            return (isDeletion && request.value(forHTTPHeaderField: "Authorization") == "Bearer mt_deleted" ? status : 404, "")
+        }
+        URLProtocol.registerClass(StubbedServer.self)
+        defer { URLProtocol.unregisterClass(StubbedServer.self) }
+        try await backend.deleteAccount()
+        #expect(await backend.session == nil)
+        #expect(!FileManager.default.fileExists(atPath: file))
+    }
+
+    @Test(arguments: [404, 500]) func aDeletionTheServerRefusedKeepsTheSession(status: Int) async throws {
+        let file = temporaryPath()
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        let backend = Backend(url: URL(string: "https://\(StubbedServer.host)")!, sessionFile: file)
+        try await backend.store("mt_kept")
+        StubbedServer.reply = { _ in (status, "") }
+        URLProtocol.registerClass(StubbedServer.self)
+        defer { URLProtocol.unregisterClass(StubbedServer.self) }
+        await #expect { try await backend.deleteAccount() } throws: { ($0 as? HTTPError)?.status == status }
+        #expect(await backend.session == "mt_kept")
+    }
 }
 
 private final class StubbedServer: URLProtocol {
     static let host = "stubbed.moneta.example.com"
-    nonisolated(unsafe) static var reply: @Sendable (URLRequest) async throws -> String = { _ in "" }
+    nonisolated(unsafe) static var reply: @Sendable (URLRequest) async throws -> (status: Int, body: String) = { _ in (200, "") }
 
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host() == host }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -167,8 +197,8 @@ private final class StubbedServer: URLProtocol {
     }
 
     private func respond() async {
-        let body = (try? await Self.reply(request)) ?? ""
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        let (status, body) = (try? await Self.reply(request)) ?? (200, "")
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }

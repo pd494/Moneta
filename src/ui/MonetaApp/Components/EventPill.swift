@@ -1,4 +1,5 @@
 import SwiftUI
+import Synchronization
 
 struct EventPill: View {
     let title: String
@@ -124,6 +125,8 @@ struct EventPill: View {
 }
 
 struct Tone: Hashable {
+    private static let paints = Mutex<[UInt32: Paint]>([:])
+
     static let blue = Tone(hex: "#5496EE")
     static let yellow = Tone(hex: "#E8AA25")
     static let green = Tone(hex: "#42B780")
@@ -132,22 +135,36 @@ struct Tone: Hashable {
     static let lengthPoints: CGFloat = 11
     static let lengthWeight: CGFloat = 500
 
-    let faint: Color
+    private let hex: UInt32
+    private let paint: Paint
 
     init(hex: String?) {
-        faint = Color(hex.flatMap { UInt32($0.dropFirst(), radix: 16) } ?? 0x5496EE)
+        let hex = hex.flatMap { UInt32($0.dropFirst(), radix: 16) } ?? 0x5496EE
+        self.hex = hex
+        paint = Self.paints.withLock { paints in
+            if let paint = paints[hex] { return paint }
+            let paint = Paint(hex)
+            paints[hex] = paint
+            return paint
+        }
     }
+
+    static func == (one: Tone, other: Tone) -> Bool { one.hex == other.hex }
+
+    func hash(into hasher: inout Hasher) { hasher.combine(hex) }
 
     static let barWidth: CGFloat = 2.25
 
-    var fill: Color { faint.mix(with: .white, by: 0.8) }
-    var block: Color { faint.mix(with: .white, by: 0.64) }
-    var ink: Color { faint.mix(with: .black, by: 0.55) }
+    var faint: Color { paint.faint }
+    var fill: Color { paint.fill }
+    var block: Color { paint.block }
+    var ink: Color { paint.ink }
+    var label: Color { paint.label }
 
     var onFaint: Color {
         let color = faint.resolve(in: EnvironmentValues())
         let luminance = 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
-        return 1.05 / (luminance + 0.05) < 3 ? .cardInk : .white
+        return 1.05 / (luminance + 0.05) < 3 ? .darkInk : .white
     }
 
     func bar(_ height: CGFloat, slot: CGFloat = Grid.bar) -> some View {
@@ -165,6 +182,26 @@ struct Tone: Hashable {
                 .foregroundStyle(ink.opacity(0.6))
                 .fixedSize()
         }
+    }
+}
+
+private final class Paint: Sendable {
+    let faint: Color
+    let fill: Color
+    let block: Color
+    let ink: Color
+    let label: Color
+
+    init(_ hex: UInt32) {
+        let faint = Color(hex)
+        func mixed(_ light: Color, _ amount: Double, dark: Color, _ darkAmount: Double) -> Color {
+            Color(light: faint.mix(with: light, by: amount), dark: faint.mix(with: dark, by: darkAmount))
+        }
+        self.faint = faint
+        fill = mixed(.white, 0.8, dark: .darkCanvas, 0.7)
+        block = mixed(.white, 0.64, dark: .darkCanvas, 0.6)
+        ink = mixed(.black, 0.55, dark: .white, 0.62)
+        label = mixed(.black, 0.35, dark: .white, 0.4)
     }
 }
 

@@ -1,6 +1,7 @@
 import { and, eq, gt, lte } from "drizzle-orm";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { open, seal, sha256, toHex } from "../core/crypto";
+import { logError } from "../core/log";
 import { AccountId, type Grant, type Refusal, type Token } from "../core/protocol";
 import { accounts, pendingAccounts } from "../core/schema";
 import type { UserDO } from "../core/user-durable-object";
@@ -55,6 +56,11 @@ export class Vault {
     this.minted.delete(id);
   }
 
+  async revokeAll(): Promise<void> {
+    const linked = this.user.db.select().from(accounts).all();
+    await Promise.all(linked.map((account) => this.revoke(account).catch((error: unknown) => logError("revoking a grant failed", { kind: account.kind }, error))));
+  }
+
   mint(id: AccountId, rejected?: string): Promise<Token | MintRefusal> {
     const running = this.inflight.get(id);
     if (running !== undefined) return running;
@@ -62,6 +68,14 @@ export class Vault {
     const started = this.settle(id).finally(() => this.inflight.delete(id));
     this.inflight.set(id, started);
     return started;
+  }
+
+  private async revoke(account: Account): Promise<void> {
+    const oauth = new OAuth(this.user.env, account.kind);
+    if (account.kind !== "github") return oauth.revoke(await this.openRefresh(account));
+    const minted = await this.mint(account.id);
+    if (typeof minted === "string") throw new Error(minted);
+    return oauth.revoke(minted.accessToken);
   }
 
   private async sealGrant({ kind, email, refreshToken }: Grant): Promise<SealedGrant> {
@@ -85,7 +99,7 @@ export class Vault {
   }
 
   private async refresh(account: Account): Promise<Token | MintRefusal | null> {
-    const refreshToken = await open({ key: this.user.env.VAULT_KEY, aad: this.aad(account.id), sealed: { ciphertext: account.refreshCiphertext, iv: account.refreshIv } });
+    const refreshToken = await this.openRefresh(account);
     const reply = await new OAuth(this.user.env, account.kind).requestToken({ grant_type: "refresh_token", refresh_token: refreshToken }).catch(() => null);
     if (reply === null) return "providerUnavailable";
     if ("error" in reply) return REAUTH_ERRORS.includes(reply.error) ? this.markNeedsReauth(account) : "providerUnavailable";
@@ -118,6 +132,10 @@ export class Vault {
 
   private aad(id: AccountId): string {
     return `${this.user.userKey()}:${id}`;
+  }
+
+  private openRefresh({ id, refreshCiphertext, refreshIv }: Account): Promise<string> {
+    return open({ key: this.user.env.VAULT_KEY, aad: this.aad(id), sealed: { ciphertext: refreshCiphertext, iv: refreshIv } });
   }
 
   private async sealRefresh(id: AccountId, refreshToken: string): Promise<Pick<Account, "refreshCiphertext" | "refreshIv">> {

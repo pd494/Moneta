@@ -20,18 +20,23 @@ struct CalendarScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        screen
-            .overlay { cards }
-            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
-            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
-            .sensoryFeedback(.impact(weight: .light), trigger: settings) { _, open in open }
+        opening
             .scopeQuestion()
             .overlay(alignment: .bottom) { failure }
             .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
             .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
             .background(Color.canvas)
-            .environment(\.colorScheme, .light)
             .hotReload()
+    }
+
+    private var opening: some View {
+        screen
+            .overlay { cards }
+            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { (old: String?, new: String?) in old == nil && new != nil }
+            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { (old: String?, new: String?) in
+                old == nil && new != nil && eventStore.opened?.new == false
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: settings) { (_: Bool, open: Bool) in open }
     }
 
     private var screen: some View {
@@ -120,7 +125,7 @@ struct CalendarScreen: View {
         if let message = eventStore.failure {
             Text(message)
                 .font(.allo(14, weight: 600))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.canvas)
                 .padding(.horizontal, 16)
                 .frame(height: 40)
                 .background(Color.cardInk, in: .capsule)

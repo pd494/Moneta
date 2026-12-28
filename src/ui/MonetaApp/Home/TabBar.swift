@@ -18,6 +18,7 @@ struct TabBar: View {
     @State private var notch = 0
     @State private var closing = false
     @State private var day = Calendar.current.component(.day, from: .now)
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var resting: CGFloat { max(0, 1 - 2 * panes.opened) }
@@ -133,7 +134,7 @@ struct TabBar: View {
             pick()
         } label: {
             HStack(spacing: 6) {
-                Image(uiImage: TabIcon.image(tab, on: true, day: day))
+                Image(uiImage: TabIcon.image(tab, on: true, day: day, dark: scheme == .dark))
                     .resizable()
                     .frame(width: 24, height: 25.7)
                     .accessibilityHidden(true)

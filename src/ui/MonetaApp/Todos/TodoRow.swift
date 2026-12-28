@@ -18,7 +18,7 @@ struct TodoRow: View {
                 .highPriorityGesture(TapGesture().onEnded { todoStore.toggle(todo) })
             VStack(alignment: .leading, spacing: 2) {
                 Text(todo.title)
-                    .font(.allo(16, weight: 500))
+                    .font(.text(16, weight: 500))
                     .foregroundStyle(Color.cardInk)
                     .strikethrough(done)
                 TodoFacts(todo: todo)
@@ -60,7 +60,7 @@ private struct TodoTime: View {
                 Text(text).foregroundStyle(todoStore.section(of: todo) == .overdue ? Color.nowLine : .muted)
             }
         }
-        .font(.allo(13, weight: 600))
+        .font(.text(13, weight: 600))
         .lineLimit(1)
         .fixedSize()
         .hotReload()
@@ -83,10 +83,10 @@ private struct TodoFacts: View {
                 if let minutes = todo.estimateMinutes { Text(Todo.length(minutes)) }
                 if !steps.isEmpty { Text("\(done)/\(steps.count)").accessibilityLabel("\(done) of \(steps.count) subtasks done") }
                 if todo.repeat != nil {
-                    Image(systemName: "arrow.trianglehead.2.clockwise").font(.system(size: 11, weight: .semibold)).accessibilityLabel("Repeats")
+                    Image(systemName: "arrow.trianglehead.2.clockwise").font(.symbol(11, weight: .semibold)).accessibilityLabel("Repeats")
                 }
             }
-            .font(.allo(13, weight: 500))
+            .font(.text(13, weight: 500))
             .foregroundStyle(Color.muted)
             .lineLimit(1)
         }
@@ -98,7 +98,7 @@ struct TodoHeader: View {
 
     var body: some View {
         Text(section.rawValue)
-            .font(.allo(13, weight: 700))
+            .font(.text(13, weight: 700))
             .foregroundStyle(section == .overdue ? Color.nowLine : .muted)
             .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
             .padding(.horizontal, TodoList.side)
@@ -124,7 +124,7 @@ struct FinishedTodos: View {
                         Spacer(minLength: 0)
                         Chevron(open: showing, accent: .soft)
                     }
-                    .font(.allo(13, weight: 700))
+                    .font(.text(13, weight: 700))
                     .padding(.horizontal, TodoList.side)
                     .frame(height: 44)
                     .padding(.top, 6)
