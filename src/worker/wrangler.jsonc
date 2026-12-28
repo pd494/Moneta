@@ -17,6 +17,7 @@
         "GITHUB_CLIENT_SECRET": "dev-github-secret",
         "LINEAR_CLIENT_ID": "dev-linear-client",
         "LINEAR_CLIENT_SECRET": "dev-linear-secret",
+        "APPLE_CLIENT_ID": "dev.pd494.moneta",
         "APNS_BUNDLE_IDS": "app.moneta.ios,dev.pd494.moneta"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
@@ -26,6 +27,7 @@
       "name": "moneta-staging",
       "vars": {
         "PUBLIC_BASE": "https://moneta-staging.prasanthdendukuri.workers.dev",
+        "APPLE_CLIENT_ID": "dev.pd494.moneta",
         "APNS_BUNDLE_IDS": "app.moneta.ios,dev.pd494.moneta"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
@@ -40,6 +42,7 @@
     "production": {
       "vars": {
         "PUBLIC_BASE": "https://REPLACE-ME-production-public-base.invalid",
+        "APPLE_CLIENT_ID": "dev.pd494.moneta",
         "APNS_BUNDLE_IDS": "app.moneta.ios,dev.pd494.moneta"
       },
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },

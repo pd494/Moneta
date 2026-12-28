@@ -10,7 +10,7 @@ import { Records } from "../sync/todo-records";
 import { randomSecret, sha256 } from "./crypto";
 import { Jobs } from "./job-scheduler";
 import { logError } from "./log";
-import { formatTicket, sessionToken, SessionId, type AccountId, type AccountKind, type ChannelId, type Grant, type GraphNotification, type SocketMessage, type UserKey } from "./protocol";
+import { formatTicket, sessionToken, SessionId, type AccountId, type OAuthKind, type ChannelId, type Grant, type GraphNotification, type SocketMessage, type UserKey } from "./protocol";
 import { SCHEMA, sessions, SINGLE_USER_ID, user } from "./schema";
 import { Session } from "./session";
 import type { Env } from "./worker";
@@ -91,7 +91,7 @@ export class UserDO extends DurableObject<Env> {
     return { id, code: formatTicket(this.userKey(), secret) };
   }
 
-  async redeemLinkTicket(secret: string, provider: AccountKind): Promise<boolean> {
+  async redeemLinkTicket(secret: string, provider: OAuthKind): Promise<boolean> {
     return this.registered() && this.tickets.redeem(secret, provider);
   }
 

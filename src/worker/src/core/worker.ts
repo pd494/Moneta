@@ -4,13 +4,14 @@ import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { z } from "zod";
+import { AppleId } from "../auth/apple-id";
 import { OAuth } from "../auth/oauth";
 import { GoogleChannels } from "../calendar-push/google-channels";
 import { GraphSubscriptions } from "../calendar-push/graph-subscriptions";
 import { sameText } from "./crypto";
 import {
-  ACCOUNT_KINDS,
   AccountId,
+  AppleSignIn,
   Confirm,
   Device,
   DeviceToken,
@@ -18,6 +19,7 @@ import {
   GraphHook,
   LinkTicketRequest,
   MintRequest,
+  OAUTH_KINDS,
   Patches,
   Provider,
   SessionRequest,
@@ -48,6 +50,7 @@ export interface Env {
   GITHUB_CLIENT_SECRET: string;
   LINEAR_CLIENT_ID: string;
   LINEAR_CLIENT_SECRET: string;
+  APPLE_CLIENT_ID: string;
   APNS_TEAM_ID: string;
   APNS_KEY_ID: string;
   APNS_KEY: string;
@@ -59,7 +62,7 @@ type App = { Bindings: Env; Variables: { session: Rpc.Stub<Session> } };
 const MB = 1024 * 1024;
 const MAX_JSON_BYTES = MB;
 const MAX_PATCH_BODY_BYTES = 4 * MB;
-const PROVIDER = `:provider{${ACCOUNT_KINDS.join("|")}}`;
+const PROVIDER = `:provider{${OAUTH_KINDS.join("|")}}`;
 
 const refuse = (status: ContentfulStatusCode, error: string) => new HTTPException(status, { message: error });
 const limit = (maxSize: number) => bodyLimit({ maxSize, onError: () => { throw refuse(413, "payload too large"); } });
@@ -138,6 +141,16 @@ app.post("/v1/session", limit(MAX_JSON_BYTES), async (c) => {
   if (opened === "wrongVerifier") throw refuse(400, "verifier does not match");
   if (opened === "invalidCode") throw refuse(401, "invalid code");
   return c.json(opened);
+});
+
+app.post("/v1/apple/code", limit(MAX_JSON_BYTES), async (c) => {
+  const signIn = await body(c, AppleSignIn);
+  const apple = new AppleId(c.env);
+  if (!apple.configured) return c.json({ error: "sign-in with Apple is not set up", reason: "unavailable" }, 503);
+  const code = await apple.signInCode(signIn);
+  if (code === "providerUnavailable") return refused(c, code);
+  if (code === "invalidCode") throw refuse(401, "invalid code");
+  return c.json({ code });
 });
 
 app.delete("/v1/session", authed, async (c) => {

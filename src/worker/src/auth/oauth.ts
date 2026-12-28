@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { decodeBase64Url, encodeBase64Url, hmacHex, open, pkceChallenge, randomSecret, seal } from "../core/crypto";
 import { logError } from "../core/log";
-import { Email, UserKey, type AccountKind } from "../core/protocol";
+import { Email, UserKey, type OAuthKind } from "../core/protocol";
 import type { Env } from "../core/worker";
 
 const STATE_LIFETIME_MS = 10 * 60 * 1000;
@@ -40,7 +40,7 @@ const PROVIDERS = {
     client: "LINEAR",
     params: { scope: "read,write" },
   },
-} as const satisfies Record<AccountKind, { authorizeUrl: string; tokenUrl: string; client: Uppercase<AccountKind>; params: Record<string, string> }>;
+} as const satisfies Record<OAuthKind, { authorizeUrl: string; tokenUrl: string; client: Uppercase<OAuthKind>; params: Record<string, string> }>;
 
 const TokenReply = z.union([
   z.object({ error: z.string() }),
@@ -49,7 +49,7 @@ const TokenReply = z.union([
 const GithubEmails = z.array(z.object({ email: z.unknown(), primary: z.boolean(), verified: z.boolean() }));
 const LinearViewer = z.object({ data: z.object({ viewer: z.object({ email: Email }) }) });
 
-function idTokenOf<Claims extends z.ZodType>(claims: Claims) {
+export function idTokenOf<Claims extends z.ZodType>(claims: Claims) {
   const payload = z.string().transform((token) => token.split(".")[1]).pipe(z.string());
   return payload.transform((encoded): unknown => JSON.parse(new TextDecoder().decode(decodeBase64Url(encoded)))).pipe(claims);
 }
@@ -73,7 +73,7 @@ type ProviderAccount = { email: string; subject: string | null };
 export class OAuth {
   constructor(
     private readonly env: Env,
-    private readonly kind: AccountKind,
+    private readonly kind: OAuthKind,
   ) {}
 
   get configured(): boolean {

@@ -1,8 +1,9 @@
 import { z } from "zod";
 import type { records } from "./schema";
 
-export const ACCOUNT_KINDS = ["google", "microsoft", "github", "linear"] as const;
-export const SIGN_IN_KINDS: readonly AccountKind[] = ["google", "microsoft"];
+export const OAUTH_KINDS = ["google", "microsoft", "github", "linear"] as const;
+export const ACCOUNT_KINDS = [...OAUTH_KINDS, "apple"] as const;
+export const SIGN_IN_KINDS: readonly OAuthKind[] = ["google", "microsoft"];
 export const ACCOUNT_STATUSES = ["active", "needsReauth"] as const;
 export const DEVICE_ENVIRONMENTS = ["sandbox", "production"] as const;
 const MAX_NOTIFICATIONS = 1000;
@@ -14,9 +15,11 @@ const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "localhost"];
 const SIGN_IN_NEEDS_A_CHALLENGE = "sign-in needs a challenge";
 const MAX_PATCHES = 200;
 const MAX_WATCHED_CALENDARS = 200;
+const MAX_APPLE_CODE_LENGTH = 1024;
 const MAX_CALENDAR_ID_LENGTH = 1024;
 const MINUTES_PER_DAY = 1440;
 
+export type OAuthKind = (typeof OAUTH_KINDS)[number];
 export type AccountKind = (typeof ACCOUNT_KINDS)[number];
 export type Token = { accessToken: string; expiresAt: number };
 export type Grant = { kind: AccountKind; email: string; refreshToken: string };
@@ -46,7 +49,7 @@ function isReturnUrl(raw: string): boolean {
   return isApp || isLoopback;
 }
 
-export const Provider = z.enum(ACCOUNT_KINDS);
+export const Provider = z.enum(OAUTH_KINDS);
 export const UserKey = z.string().regex(new RegExp(`^${HMAC_HEX}$`)).brand<"UserKey">();
 export const SessionId = z.uuid().brand<"SessionId">();
 export const AccountId = z.string().regex(/^[0-9a-f]{32}$/, "malformed account id").brand<"AccountId">();
@@ -71,6 +74,7 @@ export const Start = z.discriminatedUnion("intent", [
   z.object({ intent: z.literal("link"), return: ReturnUrl, ticket: Ticket, email: Email.optional() }),
 ]);
 export const LinkTicketRequest = z.object({ return: ReturnUrl, email: Email.optional() });
+export const AppleSignIn = z.object({ code: z.string().min(1).max(MAX_APPLE_CODE_LENGTH), challenge: Challenge });
 export const SessionRequest = z.object({ code: Ticket, verifier: Proof });
 export const Confirm = z.object({ code: Ticket });
 export const MintRequest = z.object({ rejected: z.string().optional() });
