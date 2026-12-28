@@ -72,7 +72,7 @@ struct TodoList: View {
             if let provider, issues != .list { IssuePicker(provider: provider, look: issues) }
             ForEach(entries) { entry in
                 Group {
-                    if let todo = entry.todo { TodoRow(todo: todo, lined: !headed, open: open) } else if let category = entry.category {
+                    if let todo = entry.todo { TodoRow(todo: todo, open: open) } else if let category = entry.category {
                         TodoHeader(category: category, count: todoStore.open(in: category), first: entry.id == entries.first?.id)
                     }
                 }
@@ -124,7 +124,7 @@ struct TodoList: View {
     private var hint: String {
         let category = todoStore.category
         if category.id == Category.completed.id { return "Nothing completed yet." }
-        if category.provider != nil { return "Nothing assigned to you in \(category.name)." }
+        if category.provider != nil { return "Nothing open for you in \(category.name)." }
         return category.list == nil ? "No to-dos yet." : "Hold a to-do and drop it on \(category.name), or add one above."
     }
 
