@@ -57,7 +57,7 @@ struct GuestSearch: View {
         }
         .overlay(alignment: .topLeading) { faces.mask { Rectangle().padding(.top, listed ? 40 : 0) } }
         .overlay(alignment: .bottom) {
-            LinearGradient(colors: [.white.opacity(0), .white], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [Color.card.opacity(0), Color.card], startPoint: .top, endPoint: .bottom)
                 .frame(height: 36)
                 .opacity(listed && moreBelow ? 1 : 0)
                 .allowsHitTesting(false)
@@ -83,7 +83,7 @@ struct GuestSearch: View {
             Color.clear
             ForEach(Array(guests.enumerated()), id: \.element.email) { index, guest in
                 Face(guest: guest, size: Self.faceSize)
-                    .overlay { Circle().strokeBorder(.white, lineWidth: listed || guests.count == 1 ? 0 : 1.5) }
+                    .overlay { Circle().strokeBorder(Color.card, lineWidth: listed || guests.count == 1 ? 0 : 1.5) }
                     .overlay(alignment: .bottomTrailing) { if listed || guests.count == 1 { mark(replies[guest.email]) } }
                     .opacity(listed || index < Self.faces ? 1 : 0)
                     .matchedGeometryEffect(id: guest.email, in: circles, properties: .position, isSource: false)
@@ -151,7 +151,7 @@ struct GuestSearch: View {
                 HStack(spacing: -8) { ForEach(guests.prefix(Self.faces), id: \.email, content: slot) }
                 if guests.count > Self.faces {
                     Text("+\(guests.count - Self.faces)")
-                        .font(.allo(13, weight: 600, digits: true))
+                        .font(.text(13, weight: 600, digits: true))
                         .foregroundStyle(Color.muted)
                 }
             }
@@ -210,7 +210,7 @@ struct GuestSearch: View {
                         .matchedGeometryEffect(id: "name \(guest.email)", in: circles, properties: .position, anchor: .leading)
                     if let reply {
                         Text(words(reply))
-                            .font(.allo(13, weight: 400))
+                            .font(.text(13, weight: 400))
                             .foregroundStyle(Color.muted)
                     }
                 }
@@ -221,7 +221,7 @@ struct GuestSearch: View {
             if editable {
                 Button { guests.removeAll { $0.email == guest.email } } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.symbol(11, weight: .bold))
                         .foregroundStyle(Color.hint)
                         .frame(width: 32, height: 44)
                         .contentShape(.rect)
@@ -236,10 +236,10 @@ struct GuestSearch: View {
     @ViewBuilder private func mark(_ reply: Event.Response?) -> some View {
         if reply == .accepted || reply == .declined {
             Image(systemName: reply == .accepted ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .font(.system(size: 11, weight: .bold))
+                .font(.symbol(11, weight: .bold))
                 .foregroundStyle(Color.white, reply == .accepted ? Color.green : Color.red)
                 .padding(1)
-                .background(.white, in: .circle)
+                .background(Color.card, in: .circle)
                 .offset(x: 3, y: 2)
         }
     }

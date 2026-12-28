@@ -68,7 +68,7 @@ struct SignInScreen: View {
                 }
             } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {
             } catch {
-                failure = "Could not sign in. Try again."
+                failure = Backend.unavailable(error) ? "\(kind.name) isn't available yet." : "Could not sign in. Try again."
             }
         }
     }

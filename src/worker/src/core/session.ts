@@ -25,6 +25,10 @@ export class Session extends RpcTarget {
     this.user.endSessions();
   }
 
+  deleteUser(): Promise<void> {
+    return this.user.deleteUser();
+  }
+
   async issueLinkTicket(provider: AccountKind): Promise<string> {
     return formatTicket(this.user.userKey(), await this.user.tickets.issue(provider));
   }
@@ -38,7 +42,7 @@ export class Session extends RpcTarget {
   }
 
   async removeAccount(accountId: AccountId): Promise<boolean> {
-    const stopped = (await this.user.channels.stopAll(accountId)) && (await this.user.subscriptions.stopAll(accountId));
+    const stopped = await this.user.stopWatching(accountId);
     if (stopped) this.user.vault.remove(accountId);
     return stopped;
   }

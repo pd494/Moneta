@@ -49,6 +49,13 @@ public struct EventEdit: Sendable {
     package var properties: [String: String]?
     public var notify = Notify.none
 
+    public func notifying(_ notify: Notify) -> EventEdit {
+        guard notify != .none else { return self }
+        var edit = self
+        edit.notify = notify
+        return edit
+    }
+
     public init() {}
 
     public mutating func setTimes(

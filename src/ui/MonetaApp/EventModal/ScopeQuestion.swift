@@ -23,5 +23,11 @@ extension View {
             }
             Button("Cancel", role: .cancel) { eventStore.answer(nil) }
         }
+        .alert("Email the guests?", isPresented: Binding { eventStore.mailing != nil } set: { if !$0 { eventStore.mailing = nil } }, presenting: eventStore.mailing) { save in
+            Button("Save and email", action: save)
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Outlook always emails guests about this change. Nothing is saved yet.")
+        }
     }
 }

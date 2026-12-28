@@ -53,14 +53,14 @@ struct RepeatPicker: View {
                 TextField("", value: count, format: .number)
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.center)
-                    .font(.allo(15, weight: 600, digits: true))
+                    .font(.text(15, weight: 600, digits: true))
                     .frame(minWidth: 24, maxWidth: 44, minHeight: 34, maxHeight: 34)
                     .background(Color.chipFill, in: .capsule)
                     .accessibilityLabel("Interval")
                 Button { binding.wrappedValue.unit = units[(units.firstIndex(of: every.unit)! + 1) % units.count] } label: {
                     HStack(spacing: 6) {
                         Text(every.name(every.unit)).fixedSize()
-                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .bold))
+                        Image(systemName: "chevron.up.chevron.down").font(.symbol(11, weight: .bold))
                     }
                     .pill(accent)
                 }

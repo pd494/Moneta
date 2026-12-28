@@ -14,8 +14,8 @@ struct SlidingPage<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: back) {
                 HStack(spacing: 14) {
-                    Image(systemName: "chevron.left").font(.system(size: 16, weight: .bold)).foregroundStyle(Color.muted).frame(width: 22)
-                    Text(title).font(.allo(21, weight: 600)).foregroundStyle(Color.cardInk)
+                    Image(systemName: "chevron.left").font(.symbol(16, weight: .bold)).foregroundStyle(Color.muted).frame(width: 22)
+                    Text(title).font(.text(21, weight: 600)).foregroundStyle(Color.cardInk)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(.rect)
@@ -39,7 +39,7 @@ struct SlidingPage<Content: View>: View {
             .scrollDismissesKeyboard(.never)
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(.white)
+        .background(Color.card)
         .hotReload()
     }
 }

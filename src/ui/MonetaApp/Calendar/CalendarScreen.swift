@@ -20,28 +20,33 @@ struct CalendarScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        screen
-            .overlay { cards }
-            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
-            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
-            .sensoryFeedback(.impact(weight: .light), trigger: settings) { _, open in open }
+        opening
             .scopeQuestion()
             .overlay(alignment: .bottom) { failure }
             .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
             .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
             .background(Color.canvas)
-            .environment(\.colorScheme, .light)
             .hotReload()
+    }
+
+    private var opening: some View {
+        screen
+            .overlay { cards }
+            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { (old: String?, new: String?) in old == nil && new != nil }
+            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { (old: String?, new: String?) in
+                old == nil && new != nil && eventStore.opened?.new == false
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: settings) { (_: Bool, open: Bool) in open }
     }
 
     private var screen: some View {
         layout
-            .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, 11) }
+            .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, panes.isSplit ? 11 : TabBar.height + TabBar.grabber) }
             .overlay { CarriedTodo() }
             .offers(Divider.design, when: panes.isSplit)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
-            .task(id: phase) { if phase == .active { await accountStore.load() } }
+            .task(id: phase) { if phase == .active { await accountStore.load(); await issueStore.load() } }
             .task {
                 for await _ in NotificationCenter.default.notifications(named: .NSSystemTimeZoneDidChange) {
                     let day = Calendar.current.dateComponents(in: eventStore.drawn.zone, from: selected)
@@ -64,14 +69,16 @@ struct CalendarScreen: View {
             PaneLayout(page: panes.page, split: panes.split, divider: divider, insets: insets) {
                 calendar
                     .padding(.top, panes.inset(.calendar, top: insets.top))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+                    .frame(maxWidth: .infinity)
                     .background(Color.canvas)
                     .clipShape(rounded(.calendar, corner))
                     .background { edge(.calendar, corner) }
                     .zIndex(panes.tab == .calendar ? 0 : 1)
                     .modifier(Away(hidden: panes.isAway(.calendar)))
                 TodoList(panes: panes, top: insets.top, mode: $mode)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+                    .frame(maxWidth: .infinity)
                     .background(Color.canvas)
                     .clipShape(rounded(.todos, corner))
                     .background { edge(.todos, corner) }
@@ -118,7 +125,7 @@ struct CalendarScreen: View {
         if let message = eventStore.failure {
             Text(message)
                 .font(.allo(14, weight: 600))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.canvas)
                 .padding(.horizontal, 16)
                 .frame(height: 40)
                 .background(Color.cardInk, in: .capsule)
@@ -233,6 +240,11 @@ struct CalendarScreen: View {
                 .background(Color.cardInk.opacity(0.06), in: .capsule)
                 .padding(.vertical, 7)
                 .contentShape(.capsule)
+            }
+            .overlay(alignment: .topTrailing) {
+                if accountStore.google.contains(where: { $0.status == .needsReauth }) {
+                    Circle().fill(Color.nowLine).frame(width: 9, height: 9).padding(.top, 5).accessibilityLabel("An account needs a new sign-in")
+                }
             }
         }
         .padding(.horizontal, 16)

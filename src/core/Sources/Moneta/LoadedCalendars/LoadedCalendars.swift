@@ -1,7 +1,7 @@
 import Foundation
 
 public struct LoadedCalendars: Sendable {
-    private struct Source: Hashable {
+    struct Source: Hashable {
         let account: String?
         let calendar: String?
     }
@@ -12,23 +12,19 @@ public struct LoadedCalendars: Sendable {
 
         private var seriesIDs: Set<String> { Set((removed + added).map { $0.recurringEventId ?? $0.id }) }
 
+        var sources: Set<Source> { Set((removed + added).map(\.source)) }
+
         public func overlaps(_ other: Change) -> Bool {
             !seriesIDs.isDisjoint(with: other.seriesIDs)
         }
-
-        public var reversed: Change { Change(removed: added, added: removed) }
     }
 
     private static let defaultLength = 60
 
     public private(set) var calendars: [CalendarListEntry] = []
     private var accounts: [String?] = []
-    private var listed: [CalendarListEntry] = [] {
-        didSet {
-            let best = Dictionary(listed.map { ($0.id, $0) }) { ($1.accessRole ?? .none) > ($0.accessRole ?? .none) ? $1 : $0 }
-            calendars = listed.filter { best[$0.id]?.account == $0.account }
-        }
-    }
+    private var listed: [CalendarListEntry] = [] { didSet { pickCalendars() } }
+    private var unavailable: Set<String?> = [] { didSet { if unavailable != oldValue { pickCalendars() } } }
     private var items: [Source: [Event]] = [:]
 
     public init() {}
@@ -53,9 +49,14 @@ public struct LoadedCalendars: Sendable {
             accounts = ids
             listed = ids.flatMap { id in listed.filter { $0.account == id } }
             items = items.filter { ids.contains($0.key.account ?? "") }
+        case .unavailable(let account):
+            let before = calendars
+            unavailable.insert(account)
+            return calendars != before
         case .calendars(let entries, let account):
+            let recovered = unavailable.remove(account) != nil
             let entries = entries.map { $0.owned(by: account) }
-            guard entries != listed.filter({ $0.account == account }) else { return false }
+            guard entries != listed.filter({ $0.account == account }) else { return recovered }
             if !accounts.contains(account) { accounts.append(account) }
             listed = accounts.flatMap { id in id == account ? entries : listed.filter { $0.account == id } }
             let colors = Dictionary(entries.map { ($0.id, $0.backgroundColor) }) { $1 }
@@ -66,6 +67,7 @@ public struct LoadedCalendars: Sendable {
         case .events(let events, let calendar, let account):
             items[Source(account: account, calendar: calendar)] = events
         case .changes(let events, let deleted, let calendar, let account):
+            guard !events.isEmpty || !deleted.isEmpty else { return false }
             let source = Source(account: account, calendar: calendar)
             let replaced = deleted.union(events.map(\.id))
             items[source, default: []].removeAll { replaced.contains($0.id) || deleted.contains($0.recurringEventId ?? "") }
@@ -74,12 +76,18 @@ public struct LoadedCalendars: Sendable {
         return true
     }
 
+    private mutating func pickCalendars() {
+        func rank(_ entry: CalendarListEntry) -> (Int, Role) { (unavailable.contains(entry.account) ? 0 : 1, entry.accessRole ?? .none) }
+        let best = Dictionary(listed.map { ($0.id, $0) }) { rank($1) > rank($0) ? $1 : $0 }
+        calendars = listed.filter { best[$0.id]?.account == $0.account }
+    }
+
     public mutating func apply(_ change: Change) {
         for event in change.removed + change.added {
-            items[source(of: event)]?.removeAll { $0.id == event.id }
+            items[event.source]?.removeAll { $0.id == event.id }
         }
         for event in change.added {
-            items[source(of: event), default: []].append(event)
+            items[event.source, default: []].append(event)
         }
     }
 
@@ -186,16 +194,12 @@ public struct LoadedCalendars: Sendable {
         return event
     }
 
-    private func source(of event: Event) -> Source {
-        Source(account: event.account, calendar: event.calendar)
-    }
-
     private func stored(_ id: String, near event: Event) -> Event? {
-        items[source(of: event)]?.first { $0.id == id }
+        items[event.source]?.first { $0.id == id }
     }
 
     private func exceptions(of seriesID: String, near event: Event) -> [Event] {
-        items[source(of: event), default: []].filter { $0.recurringEventId == seriesID }
+        items[event.source, default: []].filter { $0.recurringEventId == seriesID }
     }
 
     private func split(_ series: Event, at event: Event, later: [Event], edit: EventEdit?, zone: TimeZone) throws -> SeriesSplit? {
@@ -206,7 +210,9 @@ public struct LoadedCalendars: Sendable {
     }
 
     private func fields(of event: Event) throws -> [String: JSON] {
-        try JSONDecoder().decode([String: JSON].self, from: event.stored)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return try JSONDecoder().decode([String: JSON].self, from: encoder.encode(event))
     }
 
     private func projectedExceptions(_ split: SeriesSplit, on tail: Event, zone: TimeZone) throws -> [Event] {
@@ -246,4 +252,8 @@ public struct LoadedCalendars: Sendable {
         }
         return event
     }
+}
+
+extension Event {
+    fileprivate var source: LoadedCalendars.Source { LoadedCalendars.Source(account: account, calendar: calendar) }
 }

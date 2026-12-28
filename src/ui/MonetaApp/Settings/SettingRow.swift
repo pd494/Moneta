@@ -6,6 +6,7 @@ struct SettingRow<Leading: View>: View {
     var urgent = false
     var value: String?
     var dot: Color?
+    var invite: String?
     let open: () -> Void
     @ViewBuilder let leading: Leading
 
@@ -15,14 +16,18 @@ struct SettingRow<Leading: View>: View {
                 leading.frame(width: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.row).foregroundStyle(Color.cardInk)
-                    if let detail { Text(detail).font(.allo(13, weight: 400)).foregroundStyle(urgent ? Color.nowLine : Color.muted) }
+                    if let detail { Text(detail).font(.text(13, weight: 400)).foregroundStyle(urgent ? Color.nowLine : Color.muted) }
                 }
                 .layoutPriority(1)
                 Spacer(minLength: 0)
                 HStack(spacing: 8) {
                     if let dot { Circle().fill(dot).frame(width: 10, height: 10) }
                     if let value { Text(value).font(.row).foregroundStyle(Color.muted) }
-                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.soft)
+                    if let invite {
+                        Text(invite).pill(.violet, fill: .violet.opacity(0.1))
+                    } else {
+                        Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
+                    }
                 }
             }
             .lineLimit(1)
@@ -43,9 +48,31 @@ extension SettingRow where Leading == SettingSymbol {
 
 struct SettingSymbol: View {
     let name: String
-    var ink = Color.soft
 
     var body: some View {
-        Image(systemName: name).font(.system(size: 16, weight: .bold)).foregroundStyle(ink).hotReload()
+        Image(systemName: name).font(.symbol(16, weight: .bold)).foregroundStyle(Color.soft).hotReload()
+    }
+}
+
+struct ActionRow: View {
+    let symbol: String
+    let title: String
+    var busy = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                SettingSymbol(name: symbol).frame(width: 26)
+                Text(title).font(.row).foregroundStyle(Color.cardInk)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6)
+            .frame(minHeight: 48)
+            .contentShape(.rect)
+        }
+        .buttonStyle(RowPress())
+        .disabled(busy)
+        .hotReload()
     }
 }

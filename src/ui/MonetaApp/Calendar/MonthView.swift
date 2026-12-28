@@ -143,7 +143,6 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         showsVerticalScrollIndicator = false
         decelerationRate = .fast
         contentInsetAdjustmentBehavior = .never
-        overrideUserInterfaceStyle = .light
         addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched)))
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
@@ -269,7 +268,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         })
         list.sizingOptions = .preferredContentSize
         list.modalPresentationStyle = .popover
-        list.overrideUserInterfaceStyle = .light
+        list.overrideUserInterfaceStyle = traitCollection.userInterfaceStyle
         list.popoverPresentationController?.sourceView = more
         list.popoverPresentationController?.sourceRect = more.bounds
         list.popoverPresentationController?.delegate = self

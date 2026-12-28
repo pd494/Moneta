@@ -245,7 +245,7 @@ final class MonthPill: PixelView {
         self.event = event
         backgroundColor = UIColor(event.tone.block)
         bar.backgroundColor = UIColor(event.tone.faint)
-        clock.textColor = UIColor(event.tone.ink.opacity(0.6))
+        clock.textColor = UIColor(event.tone.ink).withAlphaComponent(0.6)
         let minutes = calendar.component(.minute, from: event.start) != 0
         clock.text = event.start.formatted(minutes ? .dateTime.hour().minute() : .dateTime.hour())
         if showing { alpha = event.declined ? Self.declined : 1 }

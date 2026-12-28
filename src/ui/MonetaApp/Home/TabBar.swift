@@ -8,7 +8,6 @@ struct TabBar: View {
     private static let choices: CGFloat = 260
     private static let gap: CGFloat = 8
     private static let flick: CGFloat = 0.14
-    private static let edge: CGFloat = 90
     private static let notches: CGFloat = 12
 
     let panes: Panes
@@ -19,6 +18,7 @@ struct TabBar: View {
     @State private var notch = 0
     @State private var closing = false
     @State private var day = Calendar.current.component(.day, from: .now)
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var resting: CGFloat { max(0, 1 - 2 * panes.opened) }
@@ -26,7 +26,7 @@ struct TabBar: View {
 
     var body: some View {
         ZStack {
-            seam.opacity(splitting).allowsHitTesting(panes.isSplit)
+            if panes.opened > 0 { seam.opacity(splitting).allowsHitTesting(panes.isSplit) }
             handle.offset(y: -(Self.height / 2 + 8.5) * (1 - panes.opened) + (Divider.current == .sheet ? 10 * panes.opened : 0))
             Group {
                 GlassTabs(panes: panes, day: day, enabled: start == nil && !choosing)
@@ -72,7 +72,6 @@ struct TabBar: View {
             .overlay(alignment: .trailing) {
                 if Divider.current != .sheet { plus }
             }
-            .accessibilityHidden(!panes.isSplit)
     }
 
     private var plus: some View {
@@ -91,15 +90,18 @@ struct TabBar: View {
 
     private var next: some View {
         TimelineView(.everyMinute) { now in
-            if let event = eventStore.events(on: now.date).first(where: { !$0.inAllDayRow && !$0.declined && $0.end > now.date }) {
-                HStack(spacing: 5) {
+            let event = eventStore.events(on: now.date).first { !$0.inAllDayRow && !$0.declined && $0.end > now.date }
+            HStack(spacing: 5) {
+                if let event {
                     Text(event.start > now.date ? event.start.formatted(.dateTime.hour().minute()) : "Now").foregroundStyle(.white.opacity(0.7)).fixedSize()
                     Text(event.label).foregroundStyle(.white)
+                } else {
+                    Text("Nothing left today").foregroundStyle(.white.opacity(0.7))
                 }
-                .font(.allo(12, weight: 600))
-                .lineLimit(1)
-                .accessibilityElement(children: .combine)
             }
+            .font(.allo(12, weight: 600))
+            .lineLimit(1)
+            .accessibilityElement(children: .combine)
         }
         .frame(width: 130, alignment: .leading)
         .padding(.leading, TodoList.side)
@@ -131,7 +133,7 @@ struct TabBar: View {
             pick()
         } label: {
             HStack(spacing: 6) {
-                Image(uiImage: TabIcon.image(tab, on: true, day: day))
+                Image(uiImage: TabIcon.image(tab, on: true, day: day, dark: scheme == .dark))
                     .resizable()
                     .frame(width: 24, height: 25.7)
                     .accessibilityHidden(true)
@@ -158,7 +160,7 @@ struct TabBar: View {
         .accessibilityLabel(choosing ? "Cancel" : "New")
     }
 
-    private var highest: CGFloat { 1 - Self.edge / travel }
+    private var highest: CGFloat { PaneLayout.highest(travel) }
 
     private func pull(_ state: UIGestureRecognizer.State, moved: CGFloat, speed: CGFloat) {
         switch state {

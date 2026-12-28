@@ -22,6 +22,7 @@ extension Todo {
         var clip: CGRect?
         var monthly = false
         var category: String?
+        var spot: Spot?
     }
 
     struct Dropped: Identifiable {
@@ -63,6 +64,7 @@ extension Todo {
     var dropped: Dropped?
     var selected = Category.all.id
     @ObservationIgnored var tabs: [String: CGRect] = [:]
+    @ObservationIgnored var layout = Layout()
     private(set) var lists: [Category] = []
     private var looks: [String: Category.Look] = UserDefaults.standard.data(forKey: TodoStore.looksKey).flatMap { try? JSONDecoder().decode([String: Category.Look].self, from: $0) } ?? [:] {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(looks), forKey: Self.looksKey) }
@@ -74,9 +76,11 @@ extension Todo {
     @ObservationIgnored private var stale = false
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var last: Task<Void, Never>?
+    @ObservationIgnored var reading: Task<Void, Never>?
 
     var categories: [Category] {
-        [.all] + lists + Set(todos.compactMap(\.provider)).sorted().map(Category.provider)
+        let linked = accountStore.accounts.map(\.kind).filter(IssueStore.providers.contains).map(\.rawValue)
+        return [.all] + lists + Set(todos.compactMap(\.provider) + linked).sorted().map(Category.provider)
     }
 
     var category: Category { categories.first { $0.id == selected } ?? .all }
@@ -99,7 +103,7 @@ extension Todo {
 
     private static func look(at index: Int) -> Category.Look { Category.Look(tone: Category.tones[index % Category.tones.count].hex) }
 
-    private func home(_ category: Category) -> String { category.list ?? "inbox" }
+    func home(_ category: Category) -> String { category.list ?? "inbox" }
 
     func isDone(_ todo: Todo) -> Bool { finished[todo.id] ?? (todo.completedAt != nil) }
 
@@ -132,15 +136,13 @@ extension Todo {
         }
     }
 
-    func add(_ title: String) {
-        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return }
-        if category.provider != nil { selected = Category.all.id }
-        let todo = Todo(title: title, listId: home(category))
+    func add(_ todo: Todo) {
+        if let provider = category.provider, provider != todo.provider { selected = Category.all.id }
         withAnimation(.spring(duration: 0.3)) { todos.insert(todo, at: 0) }
         save(failure: "Couldn't add the to-do.") {
             try await moneta.todos.add(todo)
-        } saved: { _ in
+        } saved: { [self] saved in
+            if saved.id != todo.id { stale = true }
         } undo: { [self] in
             todos.removeAll { $0.id == todo.id }
         }
@@ -257,7 +259,7 @@ extension Todo {
         looks[category.id] = nil
         withAnimation(.snappy(duration: 0.25)) {
             lists.removeAll { $0.id == category.id }
-            for index in todos.indices where category.holds(todos[index]) { todos[index].move(to: "inbox") }
+            for index in todos.indices where category.holds(todos[index]) { todos[index].listId = "inbox" }
         }
         save(failure: "Couldn't remove the category.") {
             try await moneta.todos.dissolveList(category.id)
@@ -272,6 +274,8 @@ extension Todo {
         session += 1
         last?.cancel()
         last = nil
+        reading?.cancel()
+        reading = nil
         saving = 0
         stale = false
         status = .loading

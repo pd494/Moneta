@@ -32,7 +32,7 @@ struct TodoForm: Equatable {
     func todo(from old: Todo, initial: TodoForm) -> Todo {
         var todo = old
         todo.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if notes != initial.notes { todo.notes = notes.isEmpty ? nil : notes }
+        if notes != initial.notes { todo.notes = notes }
         if list != initial.list { todo.move(to: list) }
         todo.due = due
         todo.estimateMinutes = minutes
@@ -94,5 +94,11 @@ extension Priority {
 }
 
 extension Todo {
+    @MainActor var said: String {
+        let repeats = self.repeat.map { EventForm.repeating(["RRULE:" + $0.rule], start: due?.start ?? .now).text(start: due?.start ?? .now) }
+        let category = todoStore.category(of: self).flatMap { $0.id == todoStore.category.id ? nil : $0.name }
+        return [due?.text, estimateMinutes.map(Self.length), repeats, priority.map { "\($0.name) priority" }, category].compactMap(\.self).joined(separator: " \u{00B7} ")
+    }
+
     static func length(_ minutes: Int) -> String { EventForm.length(.now, .now + Double(minutes * 60)) }
 }

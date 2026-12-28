@@ -177,14 +177,6 @@ public struct Event: Codable, Sendable, Identifiable {
         return try JSONEncoder().encode(item)
     }
 
-    var stored: Data {
-        get throws {
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            return try encoder.encode(self)
-        }
-    }
-
     public var videoLink: String? {
         hangoutLink ?? conferenceData?.entryPoints?.first { $0.entryPointType == "video" }?.uri
     }

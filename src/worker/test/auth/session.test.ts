@@ -1,10 +1,8 @@
-import { env } from "cloudflare:workers";
-import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { openSession, signIn, signInCode } from "../support/accounts";
 import { bearer, me, postPatches, send, todo, userKeyOf } from "../support/http";
 import { connectGreeted, expectSilence } from "../support/socket";
-import { execIn, makeJobsDue, rowsIn, runDueJobs } from "../support/storage";
+import { execIn, makeJobsDue, NOTHING_STORED, rowsIn, runDueJobs, storedIn } from "../support/storage";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -207,15 +205,6 @@ describe("requests for users that do not exist", () => {
     return Array.from(crypto.getRandomValues(new Uint8Array(USER_KEY_HEX_LENGTH / 2)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   }
 
-  function leftovers(userKey: string) {
-    return runInDurableObject(env.USER.getByName(userKey), async (_instance, state) => ({
-      tables: state.storage.sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").toArray().map((row) => row.name),
-      alarm: await state.storage.getAlarm(),
-    }));
-  }
-
-  const nothing = { tables: [], alarm: null };
-
   it.each([
     ["a signed-in request", (userKey: string) => send("/v1/me", { headers: bearer(`mt_${userKey}.${someSecret}`) })],
     ["a socket upgrade", (userKey: string) => send("/v1/socket", { headers: { upgrade: "websocket", ...bearer(`mt_${userKey}.${someSecret}`) } })],
@@ -224,14 +213,14 @@ describe("requests for users that do not exist", () => {
   ])("refuses %s with 401 and creates no storage and no alarm", async (_name, request) => {
     const userKey = strangerKey();
     expect((await request(userKey)).status).toBe(401);
-    expect(await leftovers(userKey)).toEqual(nothing);
+    expect(await storedIn(userKey)).toEqual(NOTHING_STORED);
   });
 
   it("keeps the storage of a real user", async () => {
     const session = await signIn();
     const userKey = userKeyOf(session);
     expect(await status(`mt_${userKey}.${someSecret}`)).toBe(401);
-    const state = await leftovers(userKey);
+    const state = await storedIn(userKey);
     expect(state.tables).toContain("user");
     expect(state.alarm).not.toBeNull();
     expect(await status(session)).toBe(200);

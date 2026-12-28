@@ -9,10 +9,10 @@ struct Line<Content: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: symbol)
-                .font(.system(size: 16, weight: .bold))
+                .font(.symbol(16, weight: .bold))
                 .foregroundStyle(tint)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 22, height: 24)
+                .frame(width: 22, height: max(24, UIFont.text(15, weight: 600).lineHeight))
                 .contentShape(.rect)
                 .gesture(TapGesture().onEnded { tap?() }, including: tap == nil ? .none : .all)
             content
@@ -64,7 +64,7 @@ struct Chevron: View {
 
     var body: some View {
         Image(systemName: "chevron.down")
-            .font(.system(size: 12, weight: .bold))
+            .font(.symbol(12, weight: .bold))
             .foregroundStyle(open ? accent : Color.soft)
             .rotationEffect(.degrees(open ? 180 : 0))
             .hotReload()
@@ -73,7 +73,7 @@ struct Chevron: View {
 
 extension View {
     func pill(_ ink: Color, fill: Color? = nil) -> some View {
-        font(.allo(14, weight: 600))
+        font(.text(14, weight: 600))
             .lineLimit(1)
             .foregroundStyle(ink)
             .padding(.horizontal, 10)
@@ -115,7 +115,7 @@ struct OptionRow<Leading: View>: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.row).foregroundStyle(ink)
                     if let detail, !detail.isEmpty {
-                        Text(detail).font(.allo(13, weight: 400)).foregroundStyle(Color.muted)
+                        Text(detail).font(.text(13, weight: 400)).foregroundStyle(Color.muted)
                     }
                 }
                 .lineLimit(1)
@@ -145,16 +145,16 @@ struct Choice: View {
             HStack(spacing: 10) {
                 if let dot { Circle().fill(dot).frame(width: 10, height: 10) }
                 Text(title)
-                    .font(.allo(15, weight: on ? 600 : 400))
+                    .font(.text(15, weight: on ? 600 : 400))
                     .foregroundStyle(Color.cardInk)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
                 if let detail {
-                    Text(detail).font(.allo(14, weight: 400, digits: true)).foregroundStyle(Color.muted).lineLimit(1)
+                    Text(detail).font(.text(14, weight: 400, digits: true)).foregroundStyle(Color.muted).lineLimit(1)
                 }
                 Image(systemName: "checkmark")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.symbol(13, weight: .bold))
                     .foregroundStyle(accent)
                     .opacity(on ? 1 : 0)
             }

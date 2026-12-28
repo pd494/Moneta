@@ -68,11 +68,14 @@ extension AccountKind {
             }
             guard session == started else { return }
             if let old = accounts.firstIndex(where: { $0.id == linked.id }) { accounts[old] = linked } else { accounts.append(linked) }
-            if kind.hasCalendars { eventStore.accountsChanged() }
+            if kind.hasCalendars { eventStore.accountsChanged() } else { Task { await issueStore.load(kind) } }
         } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {
         } catch {
             Self.log.error("Linking \(kind.rawValue) failed: \(error.localizedDescription)")
-            eventStore.failure = "Couldn't connect \(kind.name)."
+            let known = accounts
+            await load()
+            guard session == started, accounts == known else { return }
+            eventStore.failure = Backend.unavailable(error) ? "\(kind.name) isn't available yet." : "Couldn't connect \(kind.name)."
         }
     }
 
@@ -85,6 +88,7 @@ extension AccountKind {
             if account.kind.hasCalendars { eventStore.accountsChanged() }
         } catch {
             Self.log.error("Unlinking \(account.kind.rawValue) failed: \(error.localizedDescription)")
+            guard session == started else { return }
             eventStore.failure = "Couldn't remove \(account.kind.name)."
         }
     }

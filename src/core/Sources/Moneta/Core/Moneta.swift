@@ -9,7 +9,7 @@ public struct Moneta: Sendable {
     package let agenda: Agenda
     package let liveUpdates: LiveUpdates
     package let insights: TimeInsights
-    package let issues: Issues
+    public let issues: Issues
     package let timeBlocking: TimeBlocking
     public let todos: Todos
     package let capture: SentenceCapture

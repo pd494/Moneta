@@ -121,18 +121,14 @@ public struct Todos: Sendable {
     }
 
     package func importIssue(_ issue: Issue, into list: String = "inbox") async throws -> Todo {
-        if let existing = try await todo(of: issue) { return existing }
-        var todo = Todo(title: issue.title, listId: try await self.list(list).id)
-        todo.source = IssueSource(
-            provider: issue.kind == .linearIssue ? "linear" : "github", ref: issue.id, url: issue.url.absoluteString, title: issue.title,
-            state: issue.isOpen ? "open" : "closed")
-        return try await add(todo)
+        try await add(Todo(issue, listId: try await self.list(list).id))
     }
 
     @discardableResult public func add(_ todo: Todo) async throws -> Todo {
         var todo = todo
         try todo.validate()
         let all = try await records("todo", as: Todo.self)
+        if let ref = todo.source?.ref, let existing = all.first(where: { $0.source?.ref == ref }) { return existing }
         var keys = try appendedKeys([todo.id], to: all.map { ($0.id, $0.orderKey) })
         todo.orderKey = keys.removeValue(forKey: todo.id)!
         try await write([set("todo", todo.id, try fields(todo))] + keyPatches("todo", keys))

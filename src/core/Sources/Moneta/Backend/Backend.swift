@@ -8,9 +8,13 @@ public enum AccountKind: String, Codable, Sendable {
     public var hasCalendars: Bool { self == .google || self == .microsoft }
 }
 
-public struct Account: Codable, Identifiable, Sendable {
+public struct Account: Codable, Equatable, Identifiable, Sendable {
     public enum Status: String, Codable, Sendable {
         case active, needsReauth
+
+        public init(from decoder: any Decoder) throws {
+            self = Status(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .active
+        }
     }
 
     public let id: String
@@ -44,6 +48,7 @@ private let requestBufferSize = 16384
 private let listenBacklog: Int32 = 4
 
 public actor Backend {
+    static let missingAccount = "missingAccount"
     static let signedOut = HTTPError(401, "signed out: sign in again")
 
     let url: URL
@@ -51,6 +56,8 @@ public actor Backend {
     private(set) var session: String?
     private var unreadableSession: (any Error)?
     private var linked: [Account]?
+    private var asked = 0
+    private var answered = 0
     private var tokens: [String: (value: String, expires: Date)] = [:]
     private var signedInWatcher: AsyncStream<Bool>.Continuation?
     public nonisolated let launchedSignedIn: Bool
@@ -77,8 +84,13 @@ public actor Backend {
 
     public func accounts() async throws -> [Account] {
         let sent = try bearer()
+        asked += 1
+        let turn = asked
         let accounts = try await request("GET", "v1/me", as: Me.self).accounts
-        if session == sent { linked = accounts }
+        guard session == sent else { return accounts }
+        guard turn > answered else { return linked ?? accounts }
+        answered = turn
+        linked = accounts
         return accounts
     }
 
@@ -96,11 +108,13 @@ public actor Backend {
         ])
         let reply = Self.queryItems(of: try await browse(start))
         if reply["error"] == "access_denied" { throw CancellationError() }
-        guard let code = reply["code"] else { throw HTTPError(400, "sign-in failed: \(reply["error"] ?? "no code returned")") }
+        guard let code = reply["code"] else { throw HTTPError(400, "sign-in failed: \(reply["error"] ?? "no code returned")", reason: reply["error"]) }
         let body: JSON = ["code": .string(code), "verifier": .string(verifier)]
         let token = try await send("POST", url.appending(path: "v1/session"), bearer: nil, body: body, as: Session.self).session
         try await store(token)
     }
+
+    public static func unavailable(_ error: any Error) -> Bool { (error as? HTTPError)?.reason == "unavailable" }
 
     package func link(_ kind: AccountKind, open: @escaping @Sendable (URL) -> Void) async throws -> Account {
         try await loopback(open: open) { returnURL, browse in try await link(kind, returnURL: returnURL, browse: browse) }
@@ -128,13 +142,22 @@ public actor Backend {
     public func unlink(_ id: String) async throws {
         _ = try await request("DELETE", "v1/accounts/\(segment(id))", as: JSON?.self)
         tokens[id] = nil
+        answered = asked
         linked?.removeAll { $0.id == id }
     }
 
     public func signOut(everywhere: Bool = false) async throws {
+        try await endSession(deleting: everywhere ? "v1/sessions" : "v1/session")
+    }
+
+    public func deleteAccount() async throws {
+        try await endSession(deleting: "v1/me")
+    }
+
+    private func endSession(deleting path: String) async throws {
         let sent = try bearer()
         do {
-            _ = try await send("DELETE", url.appending(path: everywhere ? "v1/sessions" : "v1/session"), bearer: sent, as: JSON?.self)
+            _ = try await send("DELETE", url.appending(path: path), bearer: sent, as: JSON?.self)
         } catch let error as HTTPError where error.status == 401 {}
         try endSession(sent)
     }
@@ -160,22 +183,29 @@ public actor Backend {
 
     func calendarAccount(_ id: String?) async throws -> Account {
         let accounts = try await calendarAccounts()
-        guard let id else { return accounts.first { $0.kind == .google } ?? accounts[0] }
+        guard let id else {
+            let ranked = accounts.filter { $0.status == .active } + accounts
+            return ranked.first { $0.kind == .google && $0.status == .active } ?? ranked[0]
+        }
         guard let account = accounts.first(where: { $0.id == id }) else { throw Self.missing("such calendar") }
         return account
     }
 
     private static func missing(_ kind: String) -> HTTPError {
-        HTTPError(404, "no \(kind) account is linked")
+        HTTPError(404, "no \(kind) account is linked", reason: missingAccount)
     }
 
     func accessToken(for kind: AccountKind, account id: String? = nil, replacing rejected: String? = nil) async throws -> String {
-        func wanted(_ account: Account) -> Bool { account.kind == kind && (id == nil || account.id == id) }
-        if let account = linked?.first(where: wanted), let cached = tokens[account.id], cached.value != rejected, cached.expires > .now.addingTimeInterval(60) {
+        func pick(from accounts: [Account]) -> Account? {
+            if let id { return accounts.first { $0.id == id } }
+            let matching = accounts.filter { $0.kind == kind }
+            return matching.first { $0.status == .active } ?? matching.first
+        }
+        if let account = linked.flatMap(pick), let cached = tokens[account.id], cached.value != rejected, cached.expires > .now.addingTimeInterval(60) {
             return cached.value
         }
         let known = try await accounts()
-        guard let account = known.first(where: wanted) else { throw Self.missing(kind.rawValue) }
+        guard let account = pick(from: known) else { throw Self.missing(kind.rawValue) }
         let onlyCalendars = kind.hasCalendars && known.count { $0.kind.hasCalendars } == 1
         let sent = try bearer()
         let minted: Minted
@@ -186,7 +216,9 @@ public actor Backend {
             try endSession(sent)
             throw Self.signedOut
         }
-        if session == sent { tokens[account.id] = (minted.accessToken, Date(timeIntervalSince1970: minted.expiresAt / 1000)) }
+        if session == sent, linked?.contains(where: { $0.id == account.id }) == true {
+            tokens[account.id] = (minted.accessToken, Date(timeIntervalSince1970: minted.expiresAt / 1000))
+        }
         return minted.accessToken
     }
 
