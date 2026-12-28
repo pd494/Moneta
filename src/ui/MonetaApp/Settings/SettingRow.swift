@@ -17,6 +17,7 @@ struct SettingRow<Leading: View>: View {
                 row(detail: detail ?? value, value: nil)
             }
             .lineLimit(1)
+            .truncationMode(.middle)
             .padding(.horizontal, 6)
             .contentShape(.rect)
         }

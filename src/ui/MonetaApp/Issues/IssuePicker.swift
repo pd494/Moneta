@@ -14,23 +14,20 @@ struct IssuePicker: View {
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
-        Group {
-            switch issueStore.status(of: provider) {
-            case .loaded(let issues) where !issues.isEmpty:
-                switch look {
-                case .list: IssueList(issues: issues)
-                case .cards: IssueCards(issues: issues)
-                case .tray: IssueTray(issues: issues)
-                }
-            case .failed:
-                notice("Couldn't load your \(provider.name) issues.", "Try again") { await issueStore.load(provider) }
-            case .signedOut:
-                notice("\(provider.name) needs a new sign-in.", "Sign in") { await accountStore.link(provider, with: browser) }
-            default:
-                EmptyView()
+        switch issueStore.status(of: provider) {
+        case .loaded(let issues) where !issues.isEmpty:
+            switch look {
+            case .list: IssueList(issues: issues)
+            case .cards: IssueCards(issues: issues)
+            case .tray: IssueTray(issues: issues)
             }
+        case .failed:
+            notice("Couldn't load your \(provider.name) issues.", "Try again") { await issueStore.load(provider) }
+        case .signedOut:
+            notice("\(provider.name) needs a new sign-in.", "Sign in") { await accountStore.link(provider, with: browser) }
+        default:
+            EmptyView()
         }
-        .hotReload()
     }
 
     private func notice(_ text: String, _ action: String, perform: @escaping () async -> Void) -> some View {
@@ -43,6 +40,7 @@ struct IssuePicker: View {
         .font(.row)
         .padding(.horizontal, TodoList.side)
         .padding(.vertical, 8)
+        .hotReload()
     }
 }
 
