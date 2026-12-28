@@ -156,6 +156,11 @@ struct TodoList: View {
         .accessibilityValue([done ? "Done" : nil, todoStore.category(of: todo)?.name, eventStore.drawn.blocks[todo.id].map { "Scheduled \(time($0))" }].compactMap(\.self).joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { todoStore.toggle(todo) }
+        .accessibilityActions {
+            ForEach(todoStore.lists.filter { $0.list != todo.listId }) { list in
+                Button("Move to \(list.name)") { todoStore.move(todo, to: list.id) }
+            }
+        }
     }
 
     private func box(done: Bool, toggle: @escaping () -> Void) -> some View {

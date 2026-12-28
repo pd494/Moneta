@@ -66,13 +66,13 @@ import SwiftUI
     }
 }
 
-enum Divider: Int {
+enum Seam: Int {
     case band, next, sheet
 
     @MainActor static let design = Design("Divider", count: 3)
-    @MainActor static var current: Divider { Divider(rawValue: design.pick) ?? .band }
+    @MainActor static var current: Seam { Seam(rawValue: design.pick) ?? .band }
 
-    var seam: CGFloat { self == .sheet ? 0 : 32 }
+    var gap: CGFloat { self == .sheet ? 0 : 32 }
     var tuck: CGFloat { self == .sheet ? 28 : 0 }
 }
 
@@ -83,7 +83,7 @@ struct PaneLayout: Layout {
 
     var page: CGFloat
     var split: CGFloat
-    let divider: Divider
+    let divider: Seam
     let insets: EdgeInsets
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
@@ -99,9 +99,9 @@ struct PaneLayout: Layout {
 
     static func highest(_ travel: CGFloat) -> CGFloat { 1 - closest / travel }
 
-    static func split(showing shown: CGFloat, of height: CGFloat, divider: Divider, insets: EdgeInsets) -> CGFloat {
+    static func split(showing shown: CGFloat, of height: CGFloat, divider: Seam, insets: EdgeInsets) -> CGFloat {
         let travel = Self.travel(height, insets: insets)
-        return min((shown + divider.seam / 2 - foot(insets) - TabBar.height / 2) / travel, highest(travel))
+        return min((shown + divider.gap / 2 - foot(insets) - TabBar.height / 2) / travel, highest(travel))
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -122,7 +122,7 @@ struct PaneLayout: Layout {
             return [CGRect(origin: CGPoint(x: -page * size.width, y: 0), size: size),
                     CGRect(origin: CGPoint(x: (1 - page) * size.width, y: 0), size: size)]
         }
-        let half = divider.seam / 2 * min(split * 10, 1)
+        let half = divider.gap / 2 * min(split * 10, 1)
         let hidden = (size.height + half - bar - raised) * (1 - min(raised / Self.reveal, 1))
         let seam = bar + hidden
         let above = max(seam - half, Self.shortest), below = max(size.height - seam - half, Self.shortest)

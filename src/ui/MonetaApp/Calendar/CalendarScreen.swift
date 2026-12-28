@@ -37,7 +37,7 @@ struct CalendarScreen: View {
         layout
             .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, panes.isSplit ? 11 : TabBar.height + TabBar.grabber) }
             .overlay { CarriedTodo() }
-            .offers(Divider.design, when: panes.isSplit)
+            .offers(Seam.design, when: panes.isSplit)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
             .task {
@@ -61,7 +61,7 @@ struct CalendarScreen: View {
             let insets = space.safeAreaInsets
             let height = space.size.height + insets.top + insets.bottom
             let corner = Self.corner * panes.opened
-            let divider = Divider.current
+            let divider = Seam.current
             PaneLayout(page: panes.page, split: panes.split, divider: divider, insets: insets) {
                 calendar
                     .padding(.top, panes.inset(.calendar, top: insets.top))
@@ -166,12 +166,12 @@ struct CalendarScreen: View {
 
     private func rounded(_ tab: Panes.Tab, _ corner: CGFloat) -> UnevenRoundedRectangle {
         let upper = tab == panes.tab
-        let foot = upper && Divider.current != .sheet ? corner : 0
+        let foot = upper && Seam.current != .sheet ? corner : 0
         return UnevenRoundedRectangle(topLeadingRadius: upper ? 0 : corner, bottomLeadingRadius: foot, bottomTrailingRadius: foot, topTrailingRadius: upper ? 0 : corner, style: .continuous)
     }
 
     @ViewBuilder private func edge(_ tab: Panes.Tab, _ corner: CGFloat) -> some View {
-        if Divider.current == .sheet, tab != panes.tab, panes.opened > 0 {
+        if Seam.current == .sheet, tab != panes.tab, panes.opened > 0 {
             rounded(tab, corner).fill(Color.canvas).shadow(color: .black.opacity(0.14 * panes.opened), radius: 14, y: -2)
         }
     }

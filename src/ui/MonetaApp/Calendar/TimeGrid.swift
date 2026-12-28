@@ -398,7 +398,11 @@ struct TimeGrid: View {
         guard drag == nil else { return }
         let point = carriedPoint
         climb(point)
-        guard let todo = todoStore.carried?.todo, eventStore.opened == nil else { return }
+        guard let todo = todoStore.carried?.todo else { return }
+        guard eventStore.opened == nil else {
+            if todoStore.carried?.start != nil { todoStore.carried?.start = nil }
+            return
+        }
         guard let point else {
             if todoStore.carried?.start != nil {
                 todoStore.carried?.start = nil

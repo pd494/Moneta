@@ -367,7 +367,8 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
                                                  width: column - 2 * WeekRow.inset, height: WeekRow.bar), to: nil)
         todoStore.carried?.clip = convert(bounds, to: nil)
         edgeScroll(near: finger)
-        let start = calendar.date(bySettingHour: Self.hour, minute: 0, second: 0, of: days(of: week, step: 7)[index])!
+        let time = eventStore.time(of: todo)
+        let start = calendar.date(bySettingHour: time?.hour ?? Self.hour, minute: time?.minute ?? 0, second: 0, of: days(of: week, step: 7)[index])!
         guard start != todoStore.carried?.start else { return }
         let tone = eventStore.homeTone
         todoStore.carried?.monthly = true

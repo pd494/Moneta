@@ -23,7 +23,7 @@ extension Todo {
         var category: String?
     }
 
-    struct Dropped: Identifiable {
+    struct Dropped {
         enum Place {
             case slot(CalendarEvent), category, home
         }
@@ -55,7 +55,13 @@ extension Todo {
         case loading, loaded, failed
     }
 
-    private(set) var todos: [Todo] = []
+    private(set) var todos: [Todo] = [] {
+        didSet {
+            guard let carried, !todos.contains(where: { $0.id == carried.todo.id }) else { return }
+            self.carried = nil
+            eventStore.sketch = nil
+        }
+    }
     var carried: Carried? { didSet { if carried == nil { finger = nil } } }
     var finger: CGPoint?
     var dropped: Dropped?
@@ -66,6 +72,7 @@ extension Todo {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(looks), forKey: Self.looksKey) }
     }
     private var finished: [String: Bool] = [:]
+    @ObservationIgnored private var toggles: [String: Int] = [:]
     private(set) var status = Status.loading
     @ObservationIgnored private var saving = 0
     @ObservationIgnored private var changes = 0
@@ -135,7 +142,6 @@ extension Todo {
         withAnimation(.spring(duration: 0.3)) { todos.insert(todo, at: 0) }
         save(failure: "Couldn't add the to-do.") {
             try await moneta.todos.add(todo)
-        } saved: { _ in
         } undo: { [self] in
             todos.removeAll { $0.id == todo.id }
         }
@@ -144,6 +150,8 @@ extension Todo {
     func toggle(_ todo: Todo) {
         let done = !isDone(todo)
         finished[todo.id] = done
+        toggles[todo.id, default: 0] += 1
+        let toggle = toggles[todo.id]
         save(failure: "Couldn't save the to-do.") {
             if done {
                 return try await moneta.todos.complete(todo.id, in: .current)
@@ -154,7 +162,7 @@ extension Todo {
             guard done == (saved.completedAt != nil), let index = todos.firstIndex(where: { $0.id == saved.id }) else { return }
             todos[index] = saved
         } undo: { [self] in
-            if saving == 1 { finished[todo.id] = nil }
+            if toggles[todo.id] == toggle { finished[todo.id] = nil }
         }
     }
 
@@ -166,7 +174,6 @@ extension Todo {
         withAnimation(.spring(duration: 0.3)) { todos[index] = moved }
         save(failure: "Couldn't move the to-do.") {
             try await moneta.todos.move(todo.id, to: list)
-        } saved: { _ in
         } undo: { [self] in
             if let index = todos.firstIndex(where: { $0.id == todo.id }) { todos[index].move(to: todo.listId) }
         }
@@ -184,7 +191,6 @@ extension Todo {
         }
         save(failure: "Couldn't add the category.") {
             try await moneta.todos.addList(name: name, id: id)
-        } saved: { _ in
         } undo: { [self] in
             lists.removeAll { $0.id == id }
             looks[id] = nil
@@ -204,7 +210,6 @@ extension Todo {
         show(name, for: category)
         save(failure: "Couldn't rename the category.") {
             try await moneta.todos.renameList(category.id, to: name)
-        } saved: { _ in
         } undo: { [self] in
             show(old, for: category)
         }
@@ -221,7 +226,6 @@ extension Todo {
         let previous = index > 0 ? lists[index - 1].id : nil
         save(failure: "Couldn't move the category.") {
             try await moneta.todos.reorderList(category.id, after: previous)
-        } saved: { _ in
         } undo: { [self] in
             place(category.id, at: old)
         }
@@ -235,18 +239,19 @@ extension Todo {
     }
 
     func remove(_ category: Category) {
-        let before = (lists, todos), look = looks[category.id]
+        guard let position = lists.firstIndex(where: { $0.id == category.id }) else { return }
+        let look = looks[category.id], held = Set(todos.filter(category.holds).map(\.id))
         looks[category.id] = nil
         withAnimation(.snappy(duration: 0.25)) {
             lists.removeAll { $0.id == category.id }
-            for index in todos.indices where category.holds(todos[index]) { todos[index].move(to: "inbox") }
+            for index in todos.indices where held.contains(todos[index].id) { todos[index].move(to: "inbox") }
         }
         save(failure: "Couldn't remove the category.") {
             try await moneta.todos.dissolveList(category.id)
-        } saved: { _ in
         } undo: { [self] in
-            (lists, todos) = before
             looks[category.id] = look
+            lists.insert(category, at: min(position, lists.count))
+            for index in todos.indices where held.contains(todos[index].id) { todos[index].move(to: home(category)) }
         }
     }
 
@@ -259,14 +264,13 @@ extension Todo {
         status = .loading
         todos = []
         lists = []
-        looks = [:]
         selected = Category.all.id
         finished = [:]
         carried = nil
         dropped = nil
     }
 
-    private func save<Saved: Sendable>(failure: String, _ call: @escaping @Sendable () async throws -> Saved, saved: @escaping @MainActor (Saved) -> Void,
+    private func save<Saved: Sendable>(failure: String, _ call: @escaping @Sendable () async throws -> Saved, saved: @escaping @MainActor (Saved) -> Void = { _ in },
                                        undo: @escaping @MainActor () -> Void) {
         guard EventStore.fixture == nil else { return }
         saving += 1
