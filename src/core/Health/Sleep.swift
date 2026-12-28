@@ -22,6 +22,7 @@ public struct Sleep: Hashable, Sendable {
     private static let longestBreak: TimeInterval = 3600
     private static let shortest: TimeInterval = 600
     private static let longestNap: TimeInterval = 3 * 3600
+    private static let stagesWorth = 2.0
     private static let napHours = 9..<20
 
     public let spans: [Span]
@@ -59,7 +60,7 @@ public struct Sleep: Hashable, Sendable {
     }
 
     public static func sessions(from samples: [SleepSample]) -> [Sleep] {
-        let found = Dictionary(grouping: samples, by: \.app).values.flatMap { samples in
+        let found = Dictionary(grouping: samples.filter { $0.end > $0.start }, by: \.app).values.flatMap { samples in
             let (inBed, measured) = (samples.filter { $0.stage == .inBed }, samples.filter { $0.stage != .inBed })
             return (split(measured) + split(inBed)).compactMap(Sleep.init)
         }
@@ -71,9 +72,10 @@ public struct Sleep: Hashable, Sendable {
     }
 
     private func isBetter(than other: Sleep) -> Bool {
-        if hasStages != other.hasStages { return hasStages }
-        return (asleep, end.timeIntervalSince(start), other.source) > (other.asleep, other.end.timeIntervalSince(other.start), source)
+        (worth, end.timeIntervalSince(start), other.source) > (other.worth, other.end.timeIntervalSince(other.start), source)
     }
+
+    private var worth: TimeInterval { hasStages ? asleep * Self.stagesWorth : asleep }
 
     private static func split(_ samples: [SleepSample]) -> [[SleepSample]] {
         var sessions: [[SleepSample]] = []

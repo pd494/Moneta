@@ -48,12 +48,11 @@ struct GridPage: View {
         GeometryReader { proxy in
             let all = Self.slots(on: day, width: proxy.size.width, scaled: scaled).filter { $0.event != eventStore.lifted }
             if SleepOnGrid.look != .event {
-                ForEach(healthStore.sleep(on: day)) { entry in
-                    if case .sleep(let sleep) = entry {
-                        SleepOnGrid(entry: entry, sleep: sleep, day: day, width: proxy.size.width, scaled: scaled)
-                            .onTapGesture { eventStore.open(entry.row) }
-                            .speaks(entry.row)
-                    }
+                ForEach(healthStore.sleep(on: day), id: \.start) { sleep in
+                    let row = HealthEntry.sleep(sleep).row
+                    SleepOnGrid(sleep: sleep, day: day, width: proxy.size.width, scaled: scaled)
+                        .onTapGesture { eventStore.open(row) }
+                        .speaks(row)
                 }
             }
             ForEach(all.filter { !$0.folded }, id: \.event) { slot in
@@ -145,7 +144,7 @@ struct GridPage: View {
         let deepest = max(0, 1 - Double(EventPill.narrowest / width))
         let readable = Double(EventPill.readable / width)
         let fold = Double(EventPill.foldWidth / width)
-        let sleep = SleepOnGrid.look == .event ? healthStore.sleep(on: day).map(\.row) : []
+        let sleep = SleepOnGrid.look == .event ? healthStore.sleep(on: day).map { HealthEntry.sleep($0).row } : []
         let sorted = (eventStore.events(on: day) + healthStore.workouts(on: day) + sleep)
             .filter { !$0.inAllDayRow }
             .map { event in

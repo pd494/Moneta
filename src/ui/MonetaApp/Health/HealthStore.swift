@@ -10,8 +10,8 @@ import os
     private static let log = Logger(subsystem: "app.moneta.ios", category: "health")
     private static let margin: TimeInterval = 45 * 86_400
 
-    private(set) var shown = Set(HealthEntry.Kind.allCases.filter { (UserDefaults.standard.stringArray(forKey: shownKey) ?? []).contains($0.rawValue) })
-    private(set) var entries: [HealthEntry] = []
+    private(set) var shown = Set((UserDefaults.standard.stringArray(forKey: shownKey) ?? []).compactMap(HealthEntry.Kind.init(rawValue:)))
+    private(set) var entries: [HealthEntry] = [] { didSet { groupByDay() } }
     private(set) var checked = false
     var opened: HealthEntry?
     private var days: [Date: [HealthEntry]] = [:]
@@ -19,37 +19,32 @@ import os
     @ObservationIgnored private var loaded: DateInterval?
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var watching: [HealthEntry.Kind: HKObserverQuery] = [:]
+    @ObservationIgnored private var asked: [HealthEntry.Kind: Task<Void, Never>] = [:]
     private let reader = HealthReader()
 
     var available: Bool { EventStore.fixture != nil || HealthReader.available }
 
     func workouts(on day: Date) -> [CalendarEvent] { entries(on: day).filter { $0.kind == .workouts }.map(\.row) }
 
-    func sleep(on day: Date) -> [HealthEntry] { entries(on: day).filter { $0.kind == .sleep } }
+    func sleep(on day: Date) -> [Sleep] { entries(on: day).compactMap(\.asSleep) }
 
     func listed(on day: Date) -> [CalendarEvent] {
-        entries(on: day).filter { $0.kind == .workouts || Calendar.current.isDate($0.end, inSameDayAs: day) }.map(\.row)
+        entries(on: day).filter { $0.kind == .workouts || $0.ends(on: day) }.map(\.row)
     }
 
     private func entries(on day: Date) -> [HealthEntry] { days[Calendar.current.startOfDay(for: day)] ?? [] }
 
     func open(_ row: CalendarEvent) { opened = entries.first { $0.id == row.id } }
 
-    func show(_ kind: HealthEntry.Kind, _ on: Bool) async {
+    func show(_ kind: HealthEntry.Kind, _ on: Bool) {
         if on { shown.insert(kind) } else { shown.remove(kind) }
         UserDefaults.standard.set(shown.map(\.rawValue), forKey: Self.shownKey)
-        guard on else {
+        if on {
+            checked = false
+        } else {
             loading?.cancel()
-            keep(entries.filter { $0.kind != kind })
-            return refresh()
-        }
-        checked = false
-        if EventStore.fixture == nil {
-            do {
-                try await reader.ask(for: kind)
-            } catch {
-                Self.log.error("Asking for Apple Health failed: \(error.localizedDescription)")
-            }
+            stopWatching(kind)
+            entries.removeAll { $0.kind == kind }
         }
         refresh()
     }
@@ -62,47 +57,66 @@ import os
 
     func refresh() {
         guard !shown.isEmpty else { return }
-        watch()
         loading?.cancel()
         let shown = shown
         let interval = DateInterval(start: wanted.start - Self.margin, end: wanted.end + Self.margin)
         loaded = interval
         loading = Task {
-            do {
-                let found = try await read(shown, in: interval)
+            var found: [HealthEntry] = []
+            for kind in shown {
+                do {
+                    found += try await read(kind, in: interval)
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    Self.log.error("Reading \(kind.rawValue) failed: \(error.localizedDescription)")
+                    loaded = nil
+                    found += entries.filter { $0.kind == kind }
+                }
                 guard !Task.isCancelled else { return }
-                checked = true
-                if found != entries { keep(found) }
-            } catch is CancellationError {
+            }
+            checked = true
+            if found != entries { entries = found }
+        }
+    }
+
+    private func read(_ kind: HealthEntry.Kind, in interval: DateInterval) async throws -> [HealthEntry] {
+        #if DEBUG
+        if EventStore.fixture != nil { return HealthFixture.entries.filter { $0.kind == kind } }
+        #endif
+        await askOnce(for: kind)
+        try Task.checkCancellation()
+        watch(kind)
+        switch kind {
+        case .workouts: return try await reader.workouts(in: interval).map(HealthEntry.workout)
+        case .sleep: return try await reader.sleep(in: interval).map(HealthEntry.sleep)
+        }
+    }
+
+    private func askOnce(for kind: HealthEntry.Kind) async {
+        let asking = asked[kind] ?? Task {
+            do {
+                try await reader.ask(for: kind)
             } catch {
-                Self.log.error("Reading Apple Health failed: \(error.localizedDescription)")
-                if !Task.isCancelled { loaded = nil }
+                Self.log.error("Asking for \(kind.rawValue) failed: \(error.localizedDescription)")
+                asked[kind] = nil
             }
         }
+        asked[kind] = asking
+        await asking.value
     }
 
-    private func read(_ kinds: Set<HealthEntry.Kind>, in interval: DateInterval) async throws -> [HealthEntry] {
-        #if DEBUG
-        if EventStore.fixture != nil { return HealthFixture.entries.filter { kinds.contains($0.kind) } }
-        #endif
-        let workouts = try await kinds.contains(.workouts) ? reader.workouts(in: interval) : []
-        let sleep = try await kinds.contains(.sleep) ? reader.sleep(in: interval) : []
-        return workouts.map(HealthEntry.workout) + sleep.map(HealthEntry.sleep)
-    }
-
-    private func watch() {
-        guard EventStore.fixture == nil else { return }
-        for kind in shown where watching[kind] == nil {
-            watching[kind] = reader.watch(kind) { Task { @MainActor in healthStore.refresh() } }
+    private func watch(_ kind: HealthEntry.Kind) {
+        guard watching[kind] == nil else { return }
+        watching[kind] = reader.watch(kind) { failed in
+            Task { @MainActor in failed ? healthStore.stopWatching(kind) : healthStore.refresh() }
         }
     }
 
-    private func keep(_ entries: [HealthEntry]) {
-        self.entries = entries
-        arrange()
+    private func stopWatching(_ kind: HealthEntry.Kind) {
+        if let query = watching.removeValue(forKey: kind) { reader.stop(query) }
     }
 
-    func arrange() {
+    func groupByDay() {
         let calendar = Calendar.current
         var days: [Date: [HealthEntry]] = [:]
         for entry in entries {
@@ -118,9 +132,8 @@ import os
 
     func clear() {
         loading?.cancel()
-        watching.values.forEach(reader.stop)
+        watching.keys.forEach(stopWatching)
         UserDefaults.standard.removeObject(forKey: Self.shownKey)
-        (shown, watching, loaded, opened, checked) = ([], [:], nil, nil, false)
-        keep([])
+        (shown, loaded, opened, checked, entries) = ([], nil, nil, false, [])
     }
 }

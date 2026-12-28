@@ -9,22 +9,22 @@ struct SleepOnGrid: View {
 
     private static let labeled: CGFloat = 24
 
-    let entry: HealthEntry
     let sleep: Sleep
     let day: Date
     let width: CGFloat
     let scaled: CGFloat
+    private var entry: HealthEntry { .sleep(sleep) }
 
     var body: some View {
         let top = GridPage.hours(sleep.start, in: day), bottom = GridPage.hours(sleep.end, in: day)
         let height = max((bottom - top) * scaled - 2 * GridPage.gap, GridPage.shortest)
         let narrow = width < 80
-        shape(height, from: top)
+        SleepWave(steps: steps(from: top), vertical: true)
             .fill(entry.tone.faint.opacity(0.2))
             .frame(width: max(0, width - 2), height: height)
             .clipShape(.rect(cornerRadius: EventPill.radius(height), style: .continuous))
             .overlay(alignment: .bottomLeading) {
-                if height >= Self.labeled, Calendar.current.isDate(sleep.end, inSameDayAs: day) {
+                if height >= Self.labeled, entry.ends(on: day) {
                     Text(narrow ? HealthEntry.short(entry.length) : "\(entry.title) \(HealthEntry.short(entry.length))")
                         .font(.allo(narrow ? EventPill.narrowPoints : 12, weight: 600))
                         .foregroundStyle(entry.tone.label)
@@ -39,9 +39,9 @@ struct SleepOnGrid: View {
             .hotReload()
     }
 
-    private func shape(_ height: CGFloat, from top: Double) -> AnyShape {
-        guard Self.look == .wave, sleep.hasStages else { return AnyShape(Rectangle()) }
-        return AnyShape(SleepWave(steps: SleepWave.steps(of: sleep) { (GridPage.hours($0, in: day) - top) * scaled }, vertical: true))
+    private func steps(from top: Double) -> [SleepWave.Step] {
+        guard Self.look == .wave, sleep.hasStages else { return [] }
+        return SleepWave.steps(of: sleep) { (GridPage.hours($0, in: day) - top) * scaled }
     }
 }
 

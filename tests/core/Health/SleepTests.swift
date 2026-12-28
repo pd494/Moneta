@@ -35,6 +35,22 @@ private func sample(_ stage: SleepSample.Stage, _ start: String, _ end: String, 
     #expect(nights.map(\.source) == ["watch"])
 }
 
+@Test func aShortSleepWithStagesDoesNotReplaceAWholeNight() throws {
+    let nights = try Sleep.sessions(from: [
+        sample(.asleep, "2041-03-04 23:00", "2041-03-05 07:00", app: "ring"),
+        sample(.core, "2041-03-05 06:40", "2041-03-05 07:00"),
+    ])
+    #expect(nights.map(\.source) == ["ring"])
+}
+
+@Test func samplesWithoutLengthAreIgnored() throws {
+    let nights = try Sleep.sessions(from: [
+        sample(.asleep, "2041-03-04 23:00", "2041-03-04 23:00"),
+        sample(.asleep, "2041-03-04 23:15", "2041-03-04 23:15"),
+    ])
+    #expect(nights.isEmpty)
+}
+
 @Test func timeInBedShowsOnlyWithoutMeasuredSleep() throws {
     let nights = try Sleep.sessions(from: [sample(.inBed, "2041-03-04 22:00", "2041-03-05 06:00")])
     #expect(nights.map(\.onlyInBed) == [true])

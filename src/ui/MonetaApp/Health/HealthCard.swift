@@ -52,7 +52,7 @@ struct HealthCard: View {
     }
 
     private var length: String {
-        let length = EventForm.length(entry.end - entry.length, entry.end)
+        let length = Todo.length(HealthEntry.minutes(entry.length))
         guard case .sleep(let sleep) = entry, !sleep.onlyInBed else { return length }
         return length + " asleep"
     }
@@ -65,8 +65,8 @@ private struct WorkoutFigures: View {
     var body: some View {
         let energy = workout.calories.flatMap { $0 < 1 ? nil : Measurement(value: $0, unit: UnitEnergy.kilocalories).formatted(.measurement(width: .abbreviated, usage: .workout, numberFormatStyle: .number.precision(.fractionLength(0)))) }
         let heartRate = workout.heartRate.map { "\(Int($0.rounded())) bpm" }
-        let figures = [distance.map { Figure(name: "Distance", value: $0) }, energy.map { Figure(name: "Energy", value: $0) }, heartRate.map { Figure(name: "Heart rate", value: $0) }]
-        if figures.contains(where: { $0 != nil }) { FigureRow(figures: figures.compactMap(\.self)) }
+        let figures = [("Distance", distance), ("Energy", energy), ("Heart rate", heartRate)].compactMap { name, value in value.map { Figure(name: name, value: $0) } }
+        if !figures.isEmpty { FigureRow(figures: figures) }
     }
 }
 

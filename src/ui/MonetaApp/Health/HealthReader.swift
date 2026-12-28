@@ -2,7 +2,12 @@ import HealthKit
 import Moneta
 
 struct HealthReader: Sendable {
-    private static let distances = [HKQuantityType(.distanceWalkingRunning), HKQuantityType(.distanceCycling), HKQuantityType(.distanceSwimming)]
+    private static let distances = [
+        HKQuantityType(.distanceWalkingRunning), HKQuantityType(.distanceCycling), HKQuantityType(.distanceSwimming), HKQuantityType(.distanceWheelchair),
+        HKQuantityType(.distanceDownhillSnowSports), HKQuantityType(.distanceCrossCountrySkiing), HKQuantityType(.distanceRowing),
+        HKQuantityType(.distancePaddleSports), HKQuantityType(.distanceSkatingSports),
+    ]
+    private static let sleepAnalysis = HKCategoryType(.sleepAnalysis)
     private static let energy = HKQuantityType(.activeEnergyBurned)
     private static let heartRate = HKQuantityType(.heartRate)
 
@@ -13,7 +18,7 @@ struct HealthReader: Sendable {
     private static func sample(_ kind: HealthEntry.Kind) -> HKSampleType {
         switch kind {
         case .workouts: .workoutType()
-        case .sleep: HKCategoryType(.sleepAnalysis)
+        case .sleep: sleepAnalysis
         }
     }
 
@@ -22,9 +27,9 @@ struct HealthReader: Sendable {
         try await store.requestAuthorization(toShare: [], read: Set(details + [Self.sample(kind)]))
     }
 
-    func watch(_ kind: HealthEntry.Kind, changed: @escaping @Sendable () -> Void) -> HKObserverQuery {
+    func watch(_ kind: HealthEntry.Kind, changed: @escaping @Sendable (_ failed: Bool) -> Void) -> HKObserverQuery {
         let query = HKObserverQuery(sampleType: Self.sample(kind), predicate: nil) { _, done, error in
-            if error == nil { changed() }
+            changed(error != nil)
             done()
         }
         store.execute(query)
@@ -39,8 +44,7 @@ struct HealthReader: Sendable {
     }
 
     @concurrent func sleep(in interval: DateInterval) async throws -> [Sleep] {
-        let type = HKCategoryType(.sleepAnalysis)
-        let query = HKSampleQueryDescriptor(predicates: [.categorySample(type: type, predicate: Self.within(interval))], sortDescriptors: [SortDescriptor(\.startDate)])
+        let query = HKSampleQueryDescriptor(predicates: [.categorySample(type: Self.sleepAnalysis, predicate: Self.within(interval))], sortDescriptors: [SortDescriptor(\.startDate)])
         return Sleep.sessions(from: try await query.result(for: store).compactMap(Self.sleep))
     }
 

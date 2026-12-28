@@ -2,16 +2,9 @@ import Moneta
 import SwiftUI
 
 enum HealthEntry: Hashable, Identifiable {
-    enum Kind: String, CaseIterable { case workouts, sleep }
+    enum Kind: String { case workouts, sleep }
 
     case workout(Workout), sleep(Sleep)
-
-    static func tone(_ kind: Kind) -> Tone {
-        switch kind {
-        case .workouts: Tone(hex: "#2FB5A0")
-        case .sleep: Tone(hex: "#7A8BC9")
-        }
-    }
 
     var id: String {
         switch self {
@@ -27,7 +20,14 @@ enum HealthEntry: Hashable, Identifiable {
         }
     }
 
-    var tone: Tone { Self.tone(kind) }
+    var asSleep: Sleep? { if case .sleep(let sleep) = self { sleep } else { nil } }
+
+    var tone: Tone {
+        switch self {
+        case .workout: Tone(hex: "#2FB5A0")
+        case .sleep: Tone(hex: "#7A8BC9")
+        }
+    }
 
     var start: Date {
         switch self {
@@ -71,9 +71,13 @@ enum HealthEntry: Hashable, Identifiable {
         return distance.formatted(.measurement(width: .abbreviated, usage: .road, numberFormatStyle: .number.precision(.fractionLength(0...1))))
     }
 
+    func ends(on day: Date) -> Bool { Calendar.current.isDate(end - 1, inSameDayAs: day) }
+
     var row: CalendarEvent {
         CalendarEvent(id: id, title: title, start: start, end: end, tone: tone, detail: distance ?? Self.short(length), fromHealth: true)
     }
 
-    static func short(_ length: TimeInterval) -> String { CalendarEvent.duration(minutes: Int((length / 60).rounded())) }
+    static func short(_ length: TimeInterval) -> String { CalendarEvent.duration(minutes: minutes(length)) }
+
+    static func minutes(_ length: TimeInterval) -> Int { Int((length / 60).rounded()) }
 }

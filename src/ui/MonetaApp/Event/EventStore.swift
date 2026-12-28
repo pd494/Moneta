@@ -638,7 +638,7 @@ import os
 
     func zoneChanged() {
         NSTimeZone.resetSystemTimeZone()
-        healthStore.arrange()
+        healthStore.groupByDay()
         draw()
     }
 

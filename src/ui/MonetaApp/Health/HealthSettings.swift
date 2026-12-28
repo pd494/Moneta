@@ -29,6 +29,6 @@ struct HealthSettings: View {
     }
 
     private func row(_ kind: HealthEntry.Kind, _ title: String, note: String) -> some View {
-        SettingSwitch(title: title, note: note, on: Binding { healthStore.shown.contains(kind) } set: { on in Task { await healthStore.show(kind, on) } })
+        SettingSwitch(title: title, note: note, on: Binding { healthStore.shown.contains(kind) } set: { healthStore.show(kind, $0) })
     }
 }
