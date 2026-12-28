@@ -25,26 +25,31 @@ struct Agenda: View {
     @State private var reported: Date?
 
     var body: some View {
-        ScrollView {
-            if let plan {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if plan.range.lowerBound > -Self.furthest { more("Show earlier") { widen(plan.range.lowerBound - Self.step...plan.range.upperBound) } }
-                    ForEach(plan.days, id: \.self) { day in
-                        AgendaDay(day: day, planned: plan.events[day] ?? [], opensMonth: opensMonth(day, in: plan.days))
-                    }
-                    if plan.range.upperBound < Self.furthest { more("Show later") { widen(plan.range.lowerBound...plan.range.upperBound + Self.step) } }
-                }
-                .scrollTargetLayout()
-                .padding(.bottom, TabBar.clearance)
-            }
+        ZStack {
+            if let plan { list(plan) }
         }
-        .scrollPosition(id: $top, anchor: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { go(to: selected) }
         .onChange(of: eventStore.drawn.version) { if let plan { widen(plan.range) } }
         .onChange(of: top) { _, day in report(day) }
         .onChange(of: shown) { _, day in if day != reported { go(to: day) } }
         .offers(AgendaLook.design)
         .hotReload()
+    }
+
+    private func list(_ plan: Plan) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if plan.range.lowerBound > -Self.furthest { more("Show earlier") { widen(plan.range.lowerBound - Self.step...plan.range.upperBound) } }
+                ForEach(plan.days, id: \.self) { day in
+                    AgendaDay(day: day, planned: plan.events[day] ?? [], opensMonth: opensMonth(day, in: plan.days))
+                }
+                if plan.range.upperBound < Self.furthest { more("Show later") { widen(plan.range.lowerBound...plan.range.upperBound + Self.step) } }
+            }
+            .scrollTargetLayout()
+            .padding(.bottom, TabBar.clearance)
+        }
+        .scrollPosition(id: $top, anchor: .top)
     }
 
     private func more(_ title: String, action: @escaping () -> Void) -> some View {

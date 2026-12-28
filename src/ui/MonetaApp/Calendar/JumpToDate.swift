@@ -21,6 +21,7 @@ struct JumpToDate: View {
             .environment(\.calendar, calendar)
             .environment(\.colorScheme, .light)
             .presentationCompactAdaptation(.popover)
+            .presentationBackground(.white)
             .hotReload()
     }
 }
