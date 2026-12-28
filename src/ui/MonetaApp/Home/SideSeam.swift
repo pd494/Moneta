@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SideSeam: View {
     static let touch: CGFloat = 44
+    private static let strip: CGFloat = 28
     private static let grip: CGFloat = 120
 
     let panes: Panes
@@ -10,6 +11,7 @@ struct SideSeam: View {
 
     var body: some View {
         Color.clear
+            .frame(width: Self.strip)
             .contentShape(.rect)
             .allowsHitTesting(panes.isSplit)
             .overlay { handle }
@@ -22,7 +24,7 @@ struct SideSeam: View {
             .frame(width: 5, height: 36)
             .frame(width: Self.touch, height: Self.grip)
             .contentShape(.rect)
-            .offset(x: Seam.current == .sheet ? 10 * panes.opened : 0)
+            .offset(x: Seam.current.handleShift * panes.opened)
     }
 }
 

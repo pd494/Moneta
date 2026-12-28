@@ -11,7 +11,7 @@ struct SettingPage<Content: View>: View {
             VStack(alignment: .leading, spacing: 26) {
                 content
             }
-            .frame(maxWidth: 600, alignment: .leading)
+            .frame(maxWidth: .readable, alignment: .leading)
             .padding(.horizontal, Self.edge)
             .frame(maxWidth: .infinity)
             .padding(.top, 8)

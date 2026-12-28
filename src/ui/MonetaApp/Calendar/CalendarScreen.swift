@@ -35,8 +35,7 @@ struct CalendarScreen: View {
     @State private var jumping = false
     @State private var panes = Panes()
     @State private var space = PaneSpace()
-    @Environment(\.horizontalSizeClass) private var across
-    @Environment(\.verticalSizeClass) private var down
+    @Environment(\.roomy) private var roomy
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -98,7 +97,7 @@ struct CalendarScreen: View {
         GeometryReader { proxy in
             let insets = proxy.safeAreaInsets
             let size = CGSize(width: proxy.size.width + insets.leading + insets.trailing, height: proxy.size.height + insets.top + insets.bottom)
-            let space = PaneSpace(size: size, insets: insets, roomy: across == .regular && down == .regular, folded: proxy.isFolded)
+            let space = PaneSpace(size: size, insets: insets, roomy: roomy, halfFolded: proxy.isHalfFolded)
             let corner = Self.corner * panes.opened
             PaneLayout(page: panes.page, split: panes.split, divider: .current, space: space) {
                 pane(calendar.padding(.top, panes.inset(.calendar, in: space)), .calendar, corner: corner, in: space)
@@ -118,8 +117,8 @@ struct CalendarScreen: View {
         let first = space == PaneSpace()
         space = new
         if first || (old.size, old.roomy) != (new.size, new.roomy) {
-            if first || old.roomy || new.roomy { panes.fit(new) }
-        } else if new.folded, !old.folded {
+            if old.roomy || new.roomy { panes.fit(new) }
+        } else if new.halfFolded, !old.halfFolded {
             withAnimation(reduceMotion ? .fade : .settle) { panes.fold(at: new.center) }
         }
     }

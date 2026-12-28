@@ -53,7 +53,8 @@ import SwiftUI
     }
 
     func fit(_ space: PaneSpace) {
-        resting = nil
+        let held = resting ?? split
+        (resting, pulling) = (nil, false)
         guard space.roomy else {
             guard let small else { return }
             self.small = nil
@@ -62,7 +63,7 @@ import SwiftUI
             return
         }
         if small == nil {
-            small = Place(page: page, split: split, isSplit: isSplit)
+            small = Place(page: page, split: held, isSplit: isSplit)
             isSplit = !staysClosed
             if isSplit { page = Tab.calendar.rawValue }
         }
@@ -111,11 +112,11 @@ enum Seam: Int {
 
     var gap: CGFloat { self == .sheet ? 0 : 16 }
     var tuck: CGFloat { self == .sheet ? 28 : 0 }
+    var handleShift: CGFloat { self == .sheet ? 10 : 0 }
 }
 
 struct PaneLayout: Layout {
     private static let shortest: CGFloat = 160
-    private static let narrowest: CGFloat = 300
 
     var page: CGFloat
     var split: CGFloat
@@ -140,7 +141,7 @@ struct PaneLayout: Layout {
         for (view, frame) in zip(subviews, frames(in: bounds.size, bar: bar, raised: raised)) {
             view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
         }
-        let left = space.folded && space.beside ? bounds.width / 2 : space.insets.leading
+        let left = space.halfFolded && space.beside ? bounds.width / 2 : space.insets.leading
         let right = bounds.width - space.insets.trailing
         subviews[2].place(at: CGPoint(x: bounds.minX + (left + right) / 2, y: bounds.minY + bar), anchor: .center, proposal: ProposedViewSize(width: right - left, height: nil))
         guard subviews.count > 3 else { return }
@@ -168,7 +169,7 @@ struct PaneLayout: Layout {
 
     private func columns(in size: CGSize) -> (CGRect, CGRect) {
         let seam = size.width * (1 - split)
-        let left = max(seam - half, Self.narrowest + space.insets.leading), right = max(size.width - seam - half, Self.narrowest + space.insets.trailing)
+        let left = max(seam - half, PaneSpace.narrowest + space.insets.leading), right = max(size.width - seam - half, PaneSpace.narrowest + space.insets.trailing)
         return (CGRect(x: seam - half - left, y: 0, width: left + divider.tuck, height: size.height),
                 CGRect(x: seam + half, y: 0, width: right, height: size.height))
     }

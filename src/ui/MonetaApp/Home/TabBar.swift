@@ -31,7 +31,7 @@ struct TabBar: View {
     var body: some View {
         ZStack {
             if panes.opened > 0, !space.beside { seam.opacity(splitting).allowsHitTesting(panes.isSplit) }
-            if !space.beside { handle.offset(y: -(Self.height / 2 + 8.5) * (1 - panes.opened) + (Seam.current == .sheet ? 10 * panes.opened : 0)) }
+            if !space.beside { handle.offset(y: -(Self.height / 2 + 8.5) * (1 - panes.opened) + Seam.current.handleShift * panes.opened) }
             Group {
                 GlassTabs(panes: panes, day: day, enabled: !panes.pulling && !choosing)
                     .id(liveDesign.version)

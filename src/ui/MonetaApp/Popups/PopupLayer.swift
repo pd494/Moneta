@@ -6,14 +6,13 @@ struct PopupLayer: View {
     private static let gap: CGFloat = 6
 
     @AppStorage(Appearance.key) private var appearance = Appearance.system
-    @Environment(\.horizontalSizeClass) private var across
-    @Environment(\.verticalSizeClass) private var down
+    @Environment(\.roomy) private var roomy
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { proxy in popup(in: proxy.size) }
             .ignoresSafeArea()
-            .onGeometryChange(for: CGSize.self, of: \.size) { old, new in if old != .zero, old != new { popups.dismiss() } }
+            .onGeometryChange(for: CGSize.self, of: \.size) { popups.resized(to: $0) }
             .accessibilityAction(.escape) { popups.dismiss() }
             .preferredColorScheme(appearance.scheme)
             .hotReload()
@@ -36,7 +35,7 @@ struct PopupLayer: View {
         QuestionCard(question: question, low: low)
             .padding(.horizontal, low ? Self.side : 36)
             .modifier(CardPlace())
-            .environment(\.paneSpace, PaneSpace(size: screen, insets: popups.edges, roomy: across == .regular && down == .regular))
+            .environment(\.paneSpace, PaneSpace(size: screen, insets: popups.edges, roomy: roomy))
             .padding(.leading, popups.edges.leading)
             .padding(.trailing, popups.edges.trailing)
             .padding(.bottom, popups.keyboard > 0 ? popups.keyboard + Self.side : low ? 6 : 0)

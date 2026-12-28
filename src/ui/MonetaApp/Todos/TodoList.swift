@@ -41,7 +41,7 @@ struct TodoList: View {
         .task(id: pace) { await scrollAlong() }
         .task(id: provider) { if let provider { await issueStore.load(provider) } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-            keyboard = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.minY ?? .infinity
+            keyboard = note.keyboardTop ?? .infinity
         }
         .onChange(of: todoStore.added) { Task { await reveal() } }
         .hotReload()

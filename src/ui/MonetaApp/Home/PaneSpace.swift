@@ -1,23 +1,23 @@
 import SwiftUI
 
 struct PaneSpace: Equatable {
-    private static let narrowest: CGFloat = 300
-    private static let shortest: CGFloat = 124
-    private static let headroom: CGFloat = 12
+    static let narrowest: CGFloat = 300
+    private static let closest: CGFloat = 124
+    private static let margin: CGFloat = 12
     private static let tallCard: CGFloat = 500
 
     var size = CGSize.zero
     var insets = EdgeInsets()
     var roomy = false
-    var folded = false
+    var halfFolded = false
 
     var beside: Bool { roomy && size.width > size.height }
-    var top: CGFloat { max(insets.top, Self.headroom) }
-    var bar: CGFloat { max(insets.bottom, 12) + TabBar.height / 2 }
+    var top: CGFloat { max(insets.top, Self.margin) }
+    var bar: CGFloat { max(insets.bottom, Self.margin) + TabBar.height / 2 }
     var travel: CGFloat { beside ? size.width : size.height - bar - insets.top - TabBar.height / 2 - TabBar.grabber }
 
     var limits: ClosedRange<CGFloat> {
-        guard beside else { return Panes.lowest...max(Panes.lowest, 1 - Self.shortest / travel) }
+        guard beside else { return Panes.lowest...max(Panes.lowest, 1 - Self.closest / travel) }
         return (Self.narrowest + insets.trailing) / travel...1 - (Self.narrowest + insets.leading) / travel
     }
 
@@ -32,10 +32,16 @@ struct PaneSpace: Equatable {
 
 extension EnvironmentValues {
     @Entry var paneSpace = PaneSpace()
+
+    var roomy: Bool { horizontalSizeClass == .regular && verticalSizeClass == .regular }
+}
+
+extension CGFloat {
+    static let readable: CGFloat = 600
 }
 
 extension GeometryProxy {
-    var isFolded: Bool {
+    var isHalfFolded: Bool {
         if #available(iOS 27.1, *) { !reservedRegions(kind: .division).isEmpty } else { false }
     }
 }
