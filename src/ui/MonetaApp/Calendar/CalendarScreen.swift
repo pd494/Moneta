@@ -48,7 +48,7 @@ struct CalendarScreen: View {
             .guestQuestion()
             .overlay(alignment: .bottom) { toast }
             .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
-            .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.deleted)
+            .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.undoable)
             .background(Color.canvas)
             .hotReload()
     }
@@ -155,8 +155,8 @@ struct CalendarScreen: View {
 
     private var toast: some View {
         ZStack(alignment: .bottom) {
-            if let deleted = eventStore.deleted {
-                Toast(text: "Event deleted", shown: .seconds(5), trigger: deleted, undo: eventStore.undoDelete) { eventStore.deleted = nil }
+            if let undoable = eventStore.undoable {
+                Toast(text: undoable.text, shown: .seconds(5), trigger: undoable, undo: eventStore.undo) { eventStore.undoable = nil }
             } else if let message = eventStore.failure {
                 Toast(text: message, shown: .seconds(3), trigger: message) { eventStore.failure = nil }
             }

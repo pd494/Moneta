@@ -30,6 +30,7 @@ struct EventEditor: View {
     @State private var open: Panel?
     @State private var customRepeat = false
     @State private var typed = TypedSentence()
+    @State private var closing: EventStore.Sketch?
     @State private var guestQuery = ""
     @State private var placeQuery = ""
     @State private var titleHint = "New event"
@@ -93,7 +94,7 @@ struct EventEditor: View {
     }
 
     private var times: Binding<EventStore.Sketch> {
-        Binding { eventStore.sketch ?? opened.times } set: { new in
+        Binding { eventStore.sketch ?? closing ?? opened.times } set: { new in
             if eventStore.sketch != nil { eventStore.sketch = new }
         }
     }
@@ -452,6 +453,7 @@ struct EventEditor: View {
             return
         }
         let edit = finishedForm.edit(from: initial, rules: rules, times: times.wrappedValue, initialTimes: opened.times, new: opened.new)
+        closing = times.wrappedValue
         guard opened.new else { return eventStore.change(opened.event, edit, done: landed) }
         eventStore.create(opened.event, edit)
         dismiss()
