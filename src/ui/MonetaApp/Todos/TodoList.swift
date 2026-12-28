@@ -39,6 +39,7 @@ struct TodoList: View {
         .modifier(CarryHaptics())
         .onChange(of: todoStore.category.id) { position = ScrollPosition(edge: .top) }
         .task(id: pace) { await scrollAlong() }
+        .task(id: provider) { if let provider { await issueStore.load(provider) } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             keyboard = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.minY ?? .infinity
         }
@@ -166,7 +167,7 @@ struct TodoList: View {
                 .font(.symbol(14, weight: .bold))
                 .foregroundStyle(Color.violetInk)
                 .frame(width: 30, height: 30)
-                .background(Color.violet.opacity(0.1), in: .circle)
+                .background(Color.violetWash, in: .circle)
                 .frame(width: 44, height: 44, alignment: .trailing)
                 .contentShape(.rect)
         }
@@ -213,12 +214,13 @@ struct TodoList: View {
     private var quick: Animation? { reduceMotion ? nil : .change }
 
     private func lift(at point: CGPoint) {
+        var held: String?
         withAnimation(quick ?? .linear(duration: 0)) {
             guard todoStore.slide(from: point) else { return }
-            panes.adding = false
+            held = todoStore.sliding?.id
             position.scrollTo(y: max(-(todoStore.sliding?.lead ?? 0), 0))
         } completion: {
-            todoStore.settleSlide(animation: quick)
+            todoStore.settleSlide(held, animation: quick)
         }
     }
 
@@ -233,7 +235,7 @@ struct TodoList: View {
         let viewport = todoStore.layout.viewport
         guard viewport.contains(point), let origin = todoStore.carried?.origin.y ?? todoStore.sliding?.origin else { return 0 }
         if point.y < min(viewport.minY + Self.edge, origin - Self.nudge) { return -1 }
-        return point.y > max(viewport.maxY - TabBar.clearance, origin + Self.nudge) ? 1 : 0
+        return point.y > max(viewport.maxY - covered, origin + Self.nudge) ? 1 : 0
     }
 
     private var lead: CGFloat { max(todoStore.sliding?.lead ?? 0, 0) }
@@ -259,7 +261,7 @@ struct TodoList: View {
     private func scrollAlong() async {
         while pace != 0, !Task.isCancelled {
             let layout = todoStore.layout
-            let offset = layout.viewport.minY - layout.content.minY + lead, end = max(lead + layout.content.height + TabBar.clearance - layout.viewport.height, 0)
+            let offset = layout.viewport.minY - layout.content.minY + lead, end = max(lead + layout.content.height + covered - layout.viewport.height, 0)
             let next = min(max(offset + pace * Self.scrollStep, 0), end)
             if next != offset, todoStore.sliding?.settled != false { position.scrollTo(y: next) }
             try? await Task.sleep(for: .milliseconds(16))
@@ -287,7 +289,7 @@ struct TodoList: View {
             (place, frame) = (.category, todoStore.tabs[category] ?? .zero)
             todoStore.move(todo, to: category)
         } else {
-            let row = todoStore.layout.frame(of: todo.id).map { CGRect(origin: $0.origin, size: CGSize(width: CarriedTodo.size.width, height: $0.height)) }
+            let row = todoStore.isListed(todo) ? nil : todoStore.layout.frame(of: todo.id).map { CGRect(origin: $0.origin, size: CGSize(width: CarriedTodo.size.width, height: $0.height)) }
             (place, frame) = (.home, row ?? CGRect(origin: carried.origin, size: .zero))
             if let spot = carried.spot { todoStore.place(todo, at: spot) }
         }

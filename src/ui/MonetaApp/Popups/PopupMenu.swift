@@ -62,15 +62,17 @@ struct MenuCard: View {
         .frame(minWidth: 168)
         .fixedSize()
         .background {
-            RoundedRectangle(cornerRadius: Self.corner + Self.inset, style: .continuous)
+            shape
                 .fill(Color.raised)
-                .stroke(Color.cardInk.opacity(0.06), lineWidth: 0.5)
-                .shadow(color: .black.opacity(0.05), radius: 2, y: 1)
+                .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
                 .shadow(color: .black.opacity(0.12), radius: 16, y: 6)
         }
+        .rim(shape)
         .accessibilityElement(children: .contain)
         .hotReload()
     }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Self.corner + Self.inset, style: .continuous) }
 
     private func row(_ choice: PopupChoice) -> some View {
         Button { popups.close(then: choice.run) } label: {
