@@ -51,6 +51,19 @@ public struct LoadedCalendars: Sendable {
         return true
     }
 
+    public mutating func replace(_ calendar: CalendarListEntry) {
+        guard let index = calendars.firstIndex(where: { $0.id == calendar.id && $0.account == calendar.account }) else { return }
+        calendars[index] = calendar
+        let source = Source(account: calendar.account, calendar: calendar.id)
+        items[source] = items[source]?.map { $0.colored(byCalendar: calendar.backgroundColor) }
+    }
+
+    public mutating func drop(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        calendars.removeAll { ids.contains($0.id) }
+        items = items.filter { !ids.contains($0.key.calendar ?? "") }
+    }
+
     public mutating func apply(_ change: Change) {
         for event in change.removed + change.added {
             items[event.source]?.removeAll { $0.id == event.id }
@@ -145,14 +158,34 @@ public struct LoadedCalendars: Sendable {
         return Change(removed: [series] + exceptions.filter(following(event, in: seriesZone)), added: [earlier])
     }
 
-    public func answering(_ event: Event, scope: Scope, _ response: Event.Response) throws -> Change {
+    public func answering(_ event: Event, scope: Scope, _ response: Event.Response, comment: String? = nil) throws -> Change {
         if scope == .following { throw HTTPError(400, "an answer applies to one event or to the whole series", reason: "invalid") }
         guard scope == .all, let seriesID = event.recurringEventId, let series = stored(seriesID, near: event) else {
             let old = stored(event.id, near: event)
-            return Change(removed: old.map { [$0] } ?? [], added: [latest(event).answered(response)])
+            return Change(removed: old.map { [$0] } ?? [], added: [latest(event).answered(response, comment: comment)])
         }
         let invites = ([series] + exceptions(of: seriesID, near: event)).filter { $0.myAnswer != nil }
-        return Change(removed: invites, added: invites.map { $0.answered(response) })
+        return Change(removed: invites, added: invites.map { $0.answered(response, comment: comment) })
+    }
+
+    public func guestNews(of event: Event, scope: Scope, edit: EventEdit?, zone: TimeZone, now: Date = .now) -> GuestNews? {
+        let event = latest(event)
+        let added = (edit?.guests ?? []) + (edit?.optionalGuests ?? [])
+        let guests = event.otherGuests.count { $0.organizer != true } + added.count
+        let details = edit?.guestDetails ?? []
+        guard event.organizedByMe, guests > 0, edit == nil || !details.isEmpty else { return nil }
+        let end = max(lastEnd(of: event, scope: scope, zone: zone), edit?.end ?? edit?.start ?? .distantPast)
+        guard end > now || edit?.repeats == true || !added.isEmpty else { return nil }
+        return GuestNews(guests: guests, details: details)
+    }
+
+    private func lastEnd(of event: Event, scope: Scope, zone: TimeZone) -> Date {
+        let end = event.end.instant(in: zone)
+        guard scope != .this, let id = event.recurringEventId, let series = stored(id, near: event) else { return end }
+        let start = series.start.instant(in: zone)
+        let placement = Placement(start: start, zone: series.start.zone ?? zone, allDay: series.start.isDay)
+        let rules = RepeatRules(lines: series.recurrence ?? [], placement: placement).countedAsUntil()
+        return max(end, rules.end + series.end.instant(in: zone).timeIntervalSince(start))
     }
 
     public func latest(_ event: Event) -> Event {
@@ -160,6 +193,17 @@ public struct LoadedCalendars: Sendable {
         var event = event
         if let seriesID = event.recurringEventId, let series = stored(seriesID, near: event) { event.attendees = series.attendees }
         return event
+    }
+
+    public func event(_ alert: EventAlert, zone: TimeZone) -> Event? {
+        guard let item = items[alert.source]?.first(where: { $0.id == alert.event }), item.status != "cancelled" else { return nil }
+        guard item.recurrence?.isEmpty == false else { return item }
+        let exceptions = exceptions(of: item.id, near: item)
+        if let changed = exceptions.first(where: { $0.originalStartTime?.instant(in: zone) == alert.start }) {
+            return changed.status == "cancelled" ? nil : changed
+        }
+        let occurrences = Occurrences([item] + exceptions, zone: zone)
+        return occurrences.occurrences(in: DateInterval(start: alert.start, duration: 1)).first { $0.start == alert.start }.map(occurrences.event)
     }
 
     private func stored(_ id: String, near event: Event) -> Event? {
@@ -223,5 +267,5 @@ public struct LoadedCalendars: Sendable {
 }
 
 extension Event {
-    fileprivate var source: LoadedCalendars.Source { LoadedCalendars.Source(account: account, calendar: calendar) }
+    var source: LoadedCalendars.Source { LoadedCalendars.Source(account: account, calendar: calendar) }
 }

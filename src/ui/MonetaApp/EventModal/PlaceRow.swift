@@ -4,6 +4,7 @@ struct PlaceRow: View {
     @Binding var form: EventForm
     @Binding var query: String
     let meetLink: String?
+    let call: URL?
     let open: EventEditor.Panel?
     let owned: Bool
     let editable: Bool
@@ -15,7 +16,7 @@ struct PlaceRow: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if !editable {
-                if !form.location.isEmpty || form.meet {
+                if !form.location.isEmpty || form.meet || call != nil {
                     details
                 } else if owned {
                     AddRow(symbol: "mappin.and.ellipse", prompt: "Add a place") { edit { toggle(.place) } }
@@ -80,11 +81,12 @@ struct PlaceRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if !form.location.isEmpty { CopyText(text: form.location, font: .allo(15, weight: 600), accent: accent) }
                     if form.meet { CopyText(text: meetLink ?? "Google Meet", font: .allo(14, weight: 400), accent: accent) }
+                    if form.location.isEmpty, !form.meet, let call { CopyText(text: call.absoluteString, font: .allo(14, weight: 400), accent: accent) }
                 }
                 .padding(.top, 3)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if let meetLink, let url = URL(string: meetLink) {
-                    Link(destination: url) { Text("Join").pill(accent) }.frame(height: 24)
+                if let call {
+                    Link(destination: call) { Text("Join").pill(accent) }.frame(height: 24)
                 }
                 if !form.location.isEmpty, !form.location.hasPrefix("http"), let maps {
                     Link(destination: maps) {

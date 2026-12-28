@@ -1,11 +1,20 @@
 import DataDetection
 import Foundation
 
-package enum Priority: String, Codable {
+public enum Priority: String, Codable, Sendable, CaseIterable {
     case low, medium, high
 }
 
-package enum Due: Codable {
+struct FoundDate: Sendable {
+    let range: Range<String.Index>
+    let start: Date
+    let end: Date?
+    let allDay: Bool
+}
+
+public enum Due: Codable, Hashable, Sendable {
+    typealias Finder = @Sendable (_ text: String, _ zone: TimeZone, _ now: Date) async -> FoundDate?
+
     case day(DateComponents)
     case at(Date)
 
@@ -13,7 +22,7 @@ package enum Due: Codable {
         case day, at
     }
 
-    package func date(in zone: TimeZone) -> Date {
+    public func date(in zone: TimeZone) -> Date {
         switch self {
         case .day(let day): Calendar.gregorian(zone).date(from: day)!
         case .at(let date): date
@@ -34,7 +43,7 @@ package enum Due: Codable {
         self = found.due
     }
 
-    package init(from decoder: any Decoder) throws {
+    public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
         guard let text = try container.decodeIfPresent(String.self, forKey: .day) else {
             self = .at(try container.decode(Date.self, forKey: .at))
@@ -47,7 +56,7 @@ package enum Due: Codable {
         self = .day(DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 
-    package func encode(to encoder: any Encoder) throws {
+    public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: Key.self)
         switch self {
         case .day(let day): try container.encode(day.text, forKey: .day)
@@ -55,14 +64,16 @@ package enum Due: Codable {
         }
     }
 
-    static func first(in text: String, zone: TimeZone, now: Date) async -> (range: Range<String.Index>, due: Due, minutes: Int?)? {
+    static func first(
+        in text: String, zone: TimeZone, now: Date, find: Finder = detected
+    ) async -> (range: Range<String.Index>, due: Due, minutes: Int?)? {
         let calendar = Calendar.gregorian(zone)
         if let match = text.firstMatch(of: /\bin ([1-9]\d{0,2}) (minutes?|mins?|hours?|hrs?)\b/.ignoresCase()) {
             let minutes = Int(match.1)! * (match.2.lowercased().hasPrefix("h") ? 60 : 1)
             let later = calendar.dateInterval(of: .minute, for: now.addingTimeInterval(TimeInterval(minutes * 60)))!.start
             return (match.range, .at(later), nil)
         }
-        guard let detected = await firstEvent(in: text, zone: zone, now: now) else {
+        guard let detected = await find(text, zone, now) else {
             guard let match = text.firstMatch(of: /\bthis weekend\b|\bon the ([1-9]|[12]\d|3[01])(?:st|nd|rd|th)\b/.ignoresCase()) else { return nil }
             let target = match.1.map { DateComponents(day: Int($0)!) } ?? DateComponents(weekday: 7)
             let day = calendar.nextDate(after: calendar.startOfDay(for: now) - 1, matching: target, matchingPolicy: .strict)!
@@ -94,33 +105,33 @@ package enum Due: Codable {
         return (range, .at(date), Int(end.timeIntervalSince(detected.start) / 60))
     }
 
-    private static func firstEvent(in text: String, zone: TimeZone, now: Date) async -> (range: Range<String.Index>, start: Date, end: Date?, allDay: Bool)? {
+    @Sendable static func detected(in text: String, zone: TimeZone, now: Date) async -> FoundDate? {
         var options = DataDetector.Options()
         options.documentDate = now
         options.documentTimeZone = zone
         for await match in text.dataDetectorMatches(.calendarEvent, options: options) {
             guard let range = match.range, case .calendarEvent(let event) = match.details, let start = event.startDate else { continue }
-            return (range, start, event.endDate, event.allDay)
+            return FoundDate(range: range, start: start, end: event.endDate, allDay: event.allDay)
         }
         return nil
     }
 }
 
-package struct Repeat: Codable {
+public struct Repeat: Codable, Hashable, Sendable {
     package var kind = "schedule"
-    package var rule: String
+    public package(set) var rule: String
 
-    package init(rule: String) {
+    public init(rule: String) {
         self.rule = rule
     }
 
-    package init?(argument unit: String) {
+    public init?(argument unit: String) {
         var text = "every \(unit)"
         guard let found = Self.take(from: &text), text.isEmpty else { return nil }
         self = found
     }
 
-    package func next(after due: Due?, in zone: TimeZone, now: Date = .now, inclusive: Bool = false) throws -> Due {
+    public func next(after due: Due?, in zone: TimeZone, now: Date = .now, inclusive: Bool = false) throws -> Due {
         let calendar = Calendar.gregorian(zone)
         var fields: [String: String] = [:]
         for part in rule.split(separator: ";") {
@@ -241,23 +252,23 @@ package enum TodoGroup: String, CaseIterable {
 
 public struct Todo: Codable, Sendable, Identifiable {
     public package(set) var id: String
-    public package(set) var title: String
-    package var notes: String?
-    public package(set) var listId: String
+    public var title: String
+    public var notes: String?
+    public var listId: String
     package var orderKey: String
-    package var due: Due?
+    public var due: Due?
     package var deadline: Due?
-    public package(set) var estimateMinutes: Int?
-    package var priority: Priority?
-    package var `repeat`: Repeat?
+    public var estimateMinutes: Int?
+    public var priority: Priority?
+    public var `repeat`: Repeat?
     public package(set) var completedAt: Date?
-    package var parentId: String?
+    public var parentId: String?
     package var source: IssueSource?
 
     public var provider: String? { source?.provider }
 
-    public init(title: String, listId: String = "inbox") {
-        id = Self.newID()
+    public init(id: String = newID(), title: String, listId: String = "inbox") {
+        self.id = id
         self.title = title
         self.listId = listId
         orderKey = ""
@@ -266,6 +277,16 @@ public struct Todo: Codable, Sendable, Identifiable {
     public mutating func move(to list: String) {
         if listId != list { parentId = nil }
         listId = list
+    }
+
+    public mutating func take(_ new: Todo, over old: Todo) {
+        if new.title != old.title { title = new.title }
+        if new.notes != old.notes { notes = new.notes }
+        if new.listId != old.listId { move(to: new.listId) }
+        if new.due != old.due { due = new.due }
+        if new.estimateMinutes != old.estimateMinutes { estimateMinutes = new.estimateMinutes }
+        if new.priority != old.priority { priority = new.priority }
+        if new.repeat != old.repeat { `repeat` = new.repeat }
     }
 
     package func group(in zone: TimeZone, on now: Date = .now) -> TodoGroup {
@@ -278,36 +299,22 @@ public struct Todo: Codable, Sendable, Identifiable {
         return calendar.isDate(due, inSameDayAs: yesterday) ? .yesterday : .earlier
     }
 
+    public init(parsing text: String, lists: [(id: String, name: String)], in zone: TimeZone) async throws {
+        try await self.init(parsing: text, lists: lists.map { TodoList(id: $0.id, name: $0.name, orderKey: "") }, in: zone)
+    }
+
     package init(parsing text: String, lists: [TodoList], in zone: TimeZone, now: Date = .now) async throws {
         var rest = text
-        var estimate: Int?
-        if let match = rest.take(/\bfor ([1-9]\d{0,3}) ?(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\b/.ignoresCase()) {
-            estimate = Int(match.1)! * (match.2.lowercased().hasPrefix("h") ? 60 : 1)
-        }
         let list = TodoList.take(from: &rest, in: lists)
         let priority = rest.take(/(?:^|\s)!(low|medium|high)(?=\s|$)/.ignoresCase()).flatMap { Priority(rawValue: $0.1.lowercased()) }
-        let repeating = Repeat.take(from: &rest)
-        rest = rest.replacing(/(\b[a-z]+ )?\b(1[0-2]|[1-9])-(1[0-2]|[1-9])\b(?![\/\d])/.ignoresCase()) {
-            $0.1?.contains(/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/.ignoresCase()) == true ? String($0.0) : "\($0.1 ?? "")from \($0.2) to \($0.3)"
-        }
-        rest = rest.replacing(/(?:\bat )?\b(noon|midnight)\b/.ignoresCase()) { "at \($0.1)" }
-        rest = rest.replacing(/\bat (1[0-2]|[1-9])(:[0-5]\d)?(?![\w:]|\s*[ap]m\b)/.ignoresCase()) {
-            "at \($0.1)\($0.2 ?? "")" + (7..<12 ~= Int($0.1)! ? "am" : "pm")
-        }
-        var due: Due?
-        if let found = await Due.first(in: rest, zone: zone, now: now) {
-            rest.remove(found.range)
-            due = found.due
-            estimate = estimate ?? found.minutes
-        }
-        rest = rest.split(whereSeparator: \.isWhitespace).joined(separator: " ").trimmingCharacters(in: .init(charactersIn: " ,.:;-"))
+        let timing = await Timing(takenFrom: &rest, in: zone, now: now)
         if rest.isEmpty { throw HTTPError(400, "the text needs a title") }
-        if let repeating { due = try repeating.next(after: due, in: zone, now: now, inclusive: true) }
+        let due = try timing.repeating?.next(after: timing.due, in: zone, now: now, inclusive: true) ?? timing.due
         self.init(title: rest, listId: list?.id ?? "inbox")
         self.due = due
-        self.estimateMinutes = estimate
+        self.estimateMinutes = timing.minutes
         self.priority = priority
-        self.repeat = repeating
+        self.repeat = timing.repeating
     }
 
     func validate() throws {
@@ -319,6 +326,46 @@ public struct Todo: Codable, Sendable, Identifiable {
     public static func newID() -> String {
         String(UUID().uuidString.lowercased().replacing("-", with: "").prefix(12))
     }
+}
+
+struct Timing {
+    private(set) var due: Due?
+    private(set) var minutes: Int?
+    let repeating: Repeat?
+    private(set) var namesDay = false
+
+    init(takenFrom text: inout String, in zone: TimeZone, now: Date, find: Due.Finder = Due.detected) async {
+        var rest = text
+        if let match = rest.take(/\bfor ([1-9]\d{0,3}) ?(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\b/.ignoresCase()) {
+            minutes = Int(match.1)! * (match.2.lowercased().hasPrefix("h") ? 60 : 1)
+        }
+        repeating = Repeat.take(from: &rest)
+        var spelled: [(typed: String, full: String)] = []
+        func spell(_ typed: Substring, _ full: String) -> String {
+            spelled.append((String(typed), full))
+            return full
+        }
+        rest = rest.replacing(/(\b[a-z]+ )?\b(1[0-2]|[1-9])-(1[0-2]|[1-9])\b(?![\/\d])/.ignoresCase()) {
+            $0.1?.contains(/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/.ignoresCase()) == true ? String($0.0)
+                : spell($0.0, "\($0.1 ?? "")from \($0.2) to \($0.3)")
+        }
+        rest = rest.replacing(/(?:\bat )?\b(noon|midnight)\b/.ignoresCase()) { spell($0.0, "at \($0.1)") }
+        rest = rest.replacing(/\bat (1[0-2]|[1-9])(:[0-5]\d)?(?![\w:]|\s*[ap]m\b)/.ignoresCase()) {
+            spell($0.0, "at \($0.1)\($0.2 ?? "")" + (7..<12 ~= Int($0.1)! ? "am" : "pm"))
+        }
+        if let found = await Due.first(in: rest, zone: zone, now: now, find: find) {
+            let phrase = rest[found.range]
+            due = found.due
+            namesDay = phrase.contains(/\d\/\d|\d{4}|tonight/.ignoresCase())
+                || phrase.replacing(/noon|midnight|am|pm|to|from|at/.ignoresCase(), with: "").contains(where: \.isLetter)
+            minutes = minutes ?? found.minutes
+            rest.remove(found.range)
+        }
+        for word in spelled.reversed() { rest = rest.replacing(word.full, with: word.typed) }
+        text = rest.split(whereSeparator: \.isWhitespace).joined(separator: " ").trimmingCharacters(in: .init(charactersIn: " ,.:;-"))
+    }
+
+    var isEmpty: Bool { due == nil && minutes == nil && repeating == nil }
 }
 
 let maxEstimate = 1440
