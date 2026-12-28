@@ -62,7 +62,7 @@ struct DayEvents: View {
                 VStack(spacing: 4) {
                     ForEach(events, id: \.self) { event in
                         Button { open(event) } label: {
-                            EventPill(title: event.label, tone: event.tone, declined: event.declined, chip: true,
+                            EventPill(title: event.label, tone: event.tone, answer: event.answer, chip: true,
                                       size: CGSize(width: Self.width, height: Self.row))
                         }
                         .buttonStyle(PressStyle())
@@ -133,6 +133,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     private var covered: MonthPill?
     private let spotlight = UIView()
     private var autoscroll: CADisplayLink?
+    private var minutes: Task<Void, Never>?
     private let ticks = UISelectionFeedbackGenerator()
     private let thump = UIImpactFeedbackGenerator(style: .medium)
     private let soft = UIImpactFeedbackGenerator(style: .soft)
@@ -179,6 +180,23 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         guard let seen, placed else { return }
         if now.0 != seen.selected { reveal(now.0) }
         if now.1 != seen.shown { reveal(now.1) }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        minutes?.cancel()
+        minutes = window == nil ? nil : Task { [weak self] in
+            var today = calendar.startOfDay(for: .now)
+            while true {
+                try? await Task.sleep(for: .seconds(60 - Date.now.timeIntervalSince1970.truncatingRemainder(dividingBy: 60)))
+                guard !Task.isCancelled, let self else { return }
+                for row in rows.values { row.dim() }
+                guard !calendar.isDateInToday(today) else { continue }
+                today = calendar.startOfDay(for: .now)
+                for row in rows.values { row.restyle() }
+                setNeedsLayout()
+            }
+        }
     }
 
     override func layoutSubviews() {

@@ -1,3 +1,4 @@
+import Moneta
 import SwiftUI
 
 private let calendar = Calendar.autoupdatingCurrent
@@ -52,6 +53,10 @@ final class WeekRow: UIView {
 
     func pill(showing id: String, at start: Date) -> MonthPill? {
         pills.first { !$0.isHidden && $0.event?.id == id && $0.event?.start == start }
+    }
+
+    func dim() {
+        pills.forEach { $0.dim() }
     }
 
     func restyle() {
@@ -202,7 +207,6 @@ private final class DayMark: PixelView {
 final class MonthPill: PixelView {
     private static let radius: CGFloat = 4
     private static let fade = 0.25
-    private static let declined: CGFloat = 0.5
     private static let side: CGFloat = 4
     private static let barEdge: CGFloat = 3
     private static let barGap: CGFloat = 3
@@ -243,13 +247,28 @@ final class MonthPill: PixelView {
     func show(_ event: CalendarEvent) {
         guard event != self.event else { return }
         self.event = event
-        backgroundColor = UIColor(event.tone.block)
+        backgroundColor = switch event.answer {
+        case .needsAction: UIColor(Color.canvas)
+        case .tentative: UIColor(patternImage: event.tone.stripes)
+        case .accepted, .declined: UIColor(event.tone.block)
+        }
+        layer.borderWidth = event.answer == .needsAction ? Tone.outline : 0
+        layer.borderColor = UIColor(event.tone.faint).cgColor
         bar.backgroundColor = UIColor(event.tone.faint)
         clock.textColor = UIColor(event.tone.ink.opacity(0.6))
         let minutes = calendar.component(.minute, from: event.start) != 0
         clock.text = event.start.formatted(minutes ? .dateTime.hour().minute() : .dateTime.hour())
-        if showing { alpha = event.declined ? Self.declined : 1 }
+        dim()
         setNeedsLayout()
+    }
+
+    func dim() {
+        if showing { alpha = visible }
+    }
+
+    private var visible: CGFloat {
+        guard let event else { return 1 }
+        return event.declined ? 0.5 : event.end <= .now ? CalendarEvent.over : 1
     }
 
     func reveal(_ on: Bool, compact: Bool, animated: Bool) {
@@ -260,7 +279,7 @@ final class MonthPill: PixelView {
         }
         guard on != showing else { return }
         showing = on
-        let alpha: CGFloat = on ? event?.declined == true ? Self.declined : 1 : 0
+        let alpha = on ? visible : 0
         guard animated else {
             layer.removeAllAnimations()
             self.alpha = alpha

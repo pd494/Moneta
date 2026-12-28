@@ -2,15 +2,19 @@ import Moneta
 import SwiftUI
 
 struct CalendarEvent: Hashable, Identifiable {
+    static let over = 0.7
+
     let id: String
     let title: String
     var start: Date
     var end: Date
     var allDay = false
     let tone: Tone
-    var declined = false
+    var answer = Event.Response.accepted
     var calendar = ""
     var occurrence: Occurrences.Occurrence?
+
+    var declined: Bool { answer == .declined }
 
     var label: String { title.isEmpty ? "(No title)" : title }
 
@@ -31,6 +35,6 @@ extension CalendarEvent {
     init(_ event: Event, in zone: TimeZone) {
         let color = event.color ?? EventForm.hex(event.colorId)
         self.init(id: event.id, title: event.summary ?? "", start: event.start.instant(in: zone), end: event.end.instant(in: zone), allDay: event.start.isDay,
-                  tone: Tone(hex: color), declined: event.declined, calendar: event.calendar ?? "")
+                  tone: Tone(hex: color), answer: event.myAnswer ?? .accepted, calendar: event.calendar ?? "")
     }
 }
