@@ -10,7 +10,7 @@ struct SettingsCard: View {
     @State private var pageHeight: CGFloat = 0
     @State private var askingSignOut = false
     @State private var signingOut = false
-    @State private var signOutFailed = false
+    @State private var losingChanges = false
 
     var body: some View {
         Card(closing: closing, paged: page != nil, target: nil, pageHeight: pageHeight, leave: { _ in closing = true }, left: closed) {
@@ -39,7 +39,12 @@ struct SettingsCard: View {
             Button("Sign out", role: .destructive, action: leave)
             Button("Cancel", role: .cancel) {}
         }
-        .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
+        .alert("Some changes haven't been sent", isPresented: $losingChanges) {
+            Button("Sign out anyway", role: .destructive) { Task { await endSession() } }
+            Button("Stay", role: .cancel) { signingOut = false }
+        } message: {
+            Text("Google can't be reached. Signing out now loses them.")
+        }
         .hotReload()
     }
 
@@ -50,8 +55,13 @@ struct SettingsCard: View {
     private func leave() {
         signingOut = true
         Task {
-            signOutFailed = (try? await moneta.backend.signOut()) == nil
-            signingOut = false
+            await eventStore.finishSending()
+            if eventStore.hasUnsent { losingChanges = true } else { await endSession() }
         }
+    }
+
+    private func endSession() async {
+        if (try? await moneta.backend.signOut()) == nil { eventStore.failure = "Couldn't sign out. Try again." }
+        signingOut = false
     }
 }

@@ -133,6 +133,7 @@ struct OptionRow<Leading: View>: View {
 
 struct Choice: View {
     let title: String
+    var note: String?
     var detail: String?
     var dot: Color?
     var last = false
@@ -144,11 +145,16 @@ struct Choice: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 if let dot { Circle().fill(dot).frame(width: 10, height: 10) }
-                Text(title)
-                    .font(.text(15, weight: on ? 600 : 400))
-                    .foregroundStyle(Color.cardInk)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.text(15, weight: on ? 600 : 400))
+                        .foregroundStyle(Color.cardInk)
+                        .truncationMode(.middle)
+                    if let note {
+                        Text(note).font(.text(13, weight: 400, digits: true)).foregroundStyle(Color.muted)
+                    }
+                }
+                .lineLimit(1)
                 Spacer(minLength: 8)
                 if let detail {
                     Text(detail).font(.text(14, weight: 400, digits: true)).foregroundStyle(Color.muted).lineLimit(1)
@@ -159,7 +165,7 @@ struct Choice: View {
                     .opacity(on ? 1 : 0)
             }
             .padding(.horizontal, 6)
-            .frame(minHeight: 44)
+            .frame(minHeight: note == nil ? 44 : 54)
             .overlay(alignment: .bottom) { if !last { Hairline(inset: dot == nil ? 6 : 26) } }
             .contentShape(.rect)
         }

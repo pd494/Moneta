@@ -12,10 +12,11 @@ package struct LiveUpdates: Sendable {
     let backend: Backend
     let calendars: Calendars
 
-    package func watch(_ refresh: (JSON) async throws -> Void, onRetry: (any Error, Duration) -> Void) async throws {
+    package func watch(todos: (() async -> Void)? = nil, _ refresh: (JSON) async throws -> Void, onRetry: (any Error, Duration) -> Void) async throws {
         try await follow(backend.socketRequest(), onRetry: onRetry) { notice in
             let type = notice["type"]?.string
-            guard ["hello", "resync", "calendarsDirty"].contains(type) else { return }
+            if let todos, ["hello", "resync", "records"].contains(type) { await todos() }
+            guard ["hello", "resync", "calendarsDirty", "accountNeedsReauth"].contains(type) else { return }
             if type == "hello" || notice["calendars"]?.string == "list" {
                 try await register()
             }
@@ -35,7 +36,7 @@ package struct LiveUpdates: Sendable {
                 failures.append(error)
             }
         }
-        if failures.count == accounts.count { throw failures[0] }
+        if let failure = failures.first(where: Self.reconnects) ?? (failures.count == accounts.count ? failures.first : nil) { throw failure }
     }
 
     private func register(_ account: String) async throws {

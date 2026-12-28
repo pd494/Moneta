@@ -37,7 +37,7 @@ struct IssuePicker: View {
         HStack(spacing: 8) {
             Text(text).foregroundStyle(Color.muted)
             Spacer(minLength: 0)
-            Button { Task { await perform() } } label: { Text(action).foregroundStyle(Color.violet).frame(minHeight: 44).contentShape(.rect) }
+            Button { Task { await perform() } } label: { Text(action).foregroundStyle(Color.violetInk).frame(minHeight: 44).contentShape(.rect) }
                 .buttonStyle(PressStyle())
         }
         .font(.row)

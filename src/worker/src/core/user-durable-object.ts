@@ -43,6 +43,8 @@ export class UserDO extends DurableObject<Env> {
     pushDevice: (payload) => this.push.deliver(payload),
   });
 
+  private deletion: Promise<void> | undefined;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
@@ -136,7 +138,15 @@ export class UserDO extends DurableObject<Env> {
     return (await this.channels.stopAll(accountId)) && (await this.subscriptions.stopAll(accountId));
   }
 
-  async deleteUser(): Promise<void> {
+  deleteUser(): Promise<void> {
+    this.deletion ??= this.eraseUser().catch((error: unknown) => {
+      this.deletion = undefined;
+      throw error;
+    });
+    return this.deletion;
+  }
+
+  private async eraseUser(): Promise<void> {
     await this.bestEffort(Promise.all(this.vault.list().map(({ id }) => this.stopWatching(id))));
     await this.bestEffort(this.vault.revokeAll());
     this.endSessions();
@@ -161,6 +171,7 @@ export class UserDO extends DurableObject<Env> {
       for (const statement of SCHEMA) this.storage.sql.exec(statement);
       this.db.insert(user).values({ id: SINGLE_USER_ID, userKey, identity, createdAt: Date.now() }).onConflictDoNothing().run();
     });
+    this.deletion = undefined;
     await this.jobs.schedule("dailyCleanup", "", Date.now() + DAY_MS, {});
   }
 

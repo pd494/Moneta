@@ -15,6 +15,7 @@ const REAUTH_ERRORS: readonly string[] = ["invalid_grant", "bad_refresh_token"];
 
 type MintRefusal = Exclude<Refusal, "notCalendar">;
 type Account = typeof accounts.$inferSelect;
+type SealedRefresh = Pick<Account, "id" | "refreshCiphertext" | "refreshIv">;
 type SealedGrant = Pick<Account, "id" | "kind" | "email" | "refreshCiphertext" | "refreshIv">;
 const SUMMARY = { id: accounts.id, kind: accounts.kind, email: accounts.email, status: accounts.status } as const;
 
@@ -57,8 +58,10 @@ export class Vault {
   }
 
   async revokeAll(): Promise<void> {
+    const { id, kind, refreshCiphertext, refreshIv } = pendingAccounts;
+    const pending = this.user.db.select({ id, kind, refreshCiphertext, refreshIv }).from(pendingAccounts).all();
     const linked = this.user.db.select().from(accounts).all();
-    await Promise.all(linked.map((account) => this.revoke(account).catch((error: unknown) => logError("revoking a grant failed", { kind: account.kind }, error))));
+    await Promise.all([...linked, ...pending].map((account) => this.revoke(account).catch((error: unknown) => logError("revoking a grant failed", { kind: account.kind }, error))));
   }
 
   mint(id: AccountId, rejected?: string): Promise<Token | MintRefusal> {
@@ -70,12 +73,15 @@ export class Vault {
     return started;
   }
 
-  private async revoke(account: Account): Promise<void> {
+  private async revoke(account: SealedRefresh & Pick<Account, "kind">): Promise<void> {
     const oauth = new OAuth(this.user.env, account.kind);
-    if (account.kind !== "github") return oauth.revoke(await this.openRefresh(account));
-    const minted = await this.mint(account.id);
-    if (typeof minted === "string") throw new Error(minted);
-    return oauth.revoke(minted.accessToken);
+    const refreshToken = await this.openRefresh(account);
+    if (account.kind !== "github") return oauth.revoke(refreshToken);
+    const cached = this.minted.get(account.id);
+    if (cached !== undefined) return oauth.revoke(cached.accessToken);
+    const reply = await oauth.requestToken({ grant_type: "refresh_token", refresh_token: refreshToken });
+    if ("error" in reply) throw new Error(reply.error);
+    return oauth.revoke(reply.access_token);
   }
 
   private async sealGrant({ kind, email, refreshToken }: Grant): Promise<SealedGrant> {
@@ -134,7 +140,7 @@ export class Vault {
     return `${this.user.userKey()}:${id}`;
   }
 
-  private openRefresh({ id, refreshCiphertext, refreshIv }: Account): Promise<string> {
+  private openRefresh({ id, refreshCiphertext, refreshIv }: SealedRefresh): Promise<string> {
     return open({ key: this.user.env.VAULT_KEY, aad: this.aad(id), sealed: { ciphertext: refreshCiphertext, iv: refreshIv } });
   }
 

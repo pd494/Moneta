@@ -39,8 +39,7 @@ extension TodoStore {
     }
 
     func lead(of entries: [Entry]) -> String? {
-        let open = entries.filter { $0.todo.map { !isDone($0) } == true }
-        return (open.first { $0.section == .today } ?? open.first { $0.section == .undated } ?? open.first)?.id
+        entries.first { $0.todo.map { !isDone($0) } == true }?.id
     }
 
     func measured(_ id: String, _ frame: CGRect) {
@@ -75,7 +74,7 @@ extension TodoStore {
         guard let index = todos.firstIndex(where: { $0.id == todo.id }) else { return }
         let first = sections.first { $0.section == spot.section }?.todos.first { $0.id != todo.id }?.id
         var moved = todos, placed = moved.remove(at: index)
-        if spot.section != old { placed.due = spot.section == .today ? today(like: todo.due) : nil }
+        if spot.section != old { placed.due = spot.section == .today ? Due(.now, timeOf: todo.due) : nil }
         let due = placed.due
         let slot = spot.after.flatMap { after in moved.firstIndex { $0.id == after } }.map { $0 + 1 } ?? moved.firstIndex { $0.id == first } ?? index
         moved.insert(placed, at: slot)
@@ -85,7 +84,6 @@ extension TodoStore {
         save(failure: "Couldn't move the to-do.") {
             if due != todo.due { try await moneta.todos.edit(todo.id) { $0.due = due } }
             try await moneta.todos.reorder(todo.id, after: below)
-        } saved: { _ in
         } undo: { [self] in
             restore([todo.id], from: before)
         }
@@ -102,11 +100,5 @@ extension TodoStore {
         guard let group = sections.first(where: { $0.todos.contains { $0.id == todo.id } }),
               let index = group.todos.firstIndex(where: { $0.id == todo.id }) else { return nil }
         return Spot(section: group.section, after: index > 0 ? group.todos[index - 1].id : nil)
-    }
-
-    private func today(like due: Due?) -> Due {
-        guard let due, due.timed else { return Due(.now, timed: false) }
-        let time = Calendar.current.dateComponents([.hour, .minute], from: due.start)
-        return Due(Calendar.current.date(bySettingHour: time.hour!, minute: time.minute!, second: 0, of: .now)!, timed: true)
     }
 }

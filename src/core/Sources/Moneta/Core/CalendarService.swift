@@ -5,6 +5,8 @@ protocol CalendarService: Sendable {
 }
 
 extension CalendarService {
+    func on(_ account: String?) -> any CalendarService { AccountCalendars(backend: backend, account: account) }
+
     @discardableResult
     func request<T: Decodable>(
         _ method: String, _ path: String, query: [String: String] = [:], body: JSON? = nil, as type: T.Type = JSON.self

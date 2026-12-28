@@ -2,10 +2,19 @@ import Moneta
 import SwiftUI
 
 struct SettingsBoard: View {
+    private struct Picks: Equatable {
+        let shown: [String: Bool]
+        let home: String?
+        let weekStart: WeekStart
+        let appearance: Appearance
+    }
+
     let show: (SettingChoices.Page) -> Void
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.webAuthenticationSession) private var browser
+
+    private var snap: Animation? { reduceMotion ? nil : .snappy(duration: 0.22) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -30,16 +39,14 @@ struct SettingsBoard: View {
         .padding(.horizontal, 6)
         .padding(.top, 6)
         .padding(.bottom, 14)
-        .sensoryFeedback(.selection, trigger: eventStore.shown)
-        .sensoryFeedback(.selection, trigger: eventStore.home?.id)
-        .sensoryFeedback(.selection, trigger: eventStore.weekStart)
-        .sensoryFeedback(.selection, trigger: appearance)
+        .sensoryFeedback(.selection, trigger: Picks(shown: eventStore.shown, home: eventStore.home?.id, weekStart: eventStore.weekStart, appearance: appearance))
         .hotReload()
     }
 
     private func header(_ account: Account) -> some View {
         Button { show(.account(account)) } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
+                Face(guest: account.guest, size: 28)
                 Text(account.email).font(.rowValue).foregroundStyle(Color.cardInk).truncationMode(.middle)
                 Spacer(minLength: 0)
                 if account.status == .needsReauth { Text("Sign in again").font(.row).foregroundStyle(Color.nowLine).layoutPriority(1) }
@@ -57,7 +64,7 @@ struct SettingsBoard: View {
                 Image(systemName: "plus").font(.symbol(12, weight: .bold))
                 Text(accountStore.linking == kind ? "Adding account…" : "\(kind.name) account")
             }
-            .pill(.violet)
+            .pill(.violetInk)
         }
         .buttonStyle(PressStyle())
         .disabled(accountStore.linking != nil)
@@ -80,7 +87,7 @@ struct SettingsBoard: View {
         let on = eventStore.isShown(calendar)
         let tone = Tone(hex: calendar.backgroundColor)
         return Button {
-            withAnimation(.snappy(duration: 0.22)) { eventStore.toggle(calendar) }
+            withAnimation(snap) { eventStore.toggle(calendar) }
         } label: {
             Text(EventStore.label(calendar))
                 .font(.text(14, weight: 600))
@@ -98,7 +105,7 @@ struct SettingsBoard: View {
     private func swatch(_ calendar: CalendarListEntry, on: Bool) -> some View {
         let fill = Tone(hex: calendar.backgroundColor).faint
         return Button {
-            withAnimation(.snappy(duration: 0.22)) { eventStore.setHome(calendar) }
+            withAnimation(snap) { eventStore.setHome(calendar) }
         } label: {
             Circle()
                 .fill(fill)
@@ -114,9 +121,7 @@ struct SettingsBoard: View {
     }
 
     private var week: some View {
-        strip(eventStore.weekStart.week, picked: eventStore.weekStart, text: \.letter, name: \.name) { day in
-            withAnimation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.2)) { eventStore.setWeekStart(day) }
-        }
+        strip(WeekStart.allCases, picked: eventStore.weekStart, text: \.letter, name: \.name) { eventStore.setWeekStart($0) }
     }
 
     private func strip<Option: Hashable>(
@@ -125,10 +130,12 @@ struct SettingsBoard: View {
         HStack(spacing: 0) {
             ForEach(options, id: \.self) { option in
                 let on = option == picked
-                Button { pick(option) } label: {
+                Button { withAnimation(snap) { pick(option) } } label: {
                     Text(text(option))
                         .font(.text(14, weight: 600))
                         .foregroundStyle(on ? .white : Color.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .padding(.horizontal, 10)
                         .frame(minWidth: 34, minHeight: 34)
                         .background(on ? Color.violet : .clear, in: .capsule)

@@ -15,7 +15,6 @@ struct SettingChoices: View {
             }
         }
 
-        static func == (one: Page, other: Page) -> Bool { one.title == other.title }
     }
 
     let page: Page
@@ -40,7 +39,7 @@ struct SettingChoices: View {
 
     @ViewBuilder private func account(_ account: Account) -> some View {
         if accountStore.accounts.first(where: { $0.id == account.id })?.status == .needsReauth {
-            Button { Task { await accountStore.link(account.kind, with: browser) } } label: {
+            Button { Task { await accountStore.link(account.kind, email: account.kind.hasCalendars ? account.email : nil, with: browser) } } label: {
                 Text(accountStore.linking == account.kind ? "Signing in…" : "Sign in again").pill(.white, fill: .violet)
             }
             .buttonStyle(PressStyle())
@@ -58,7 +57,7 @@ struct SettingChoices: View {
                 .padding(.horizontal, 6)
         }
         if accountStore.removable(account) {
-            HoldToDelete(wide: .constant(true), name: "account", verb: "remove", delete: { remove(account) }, ask: { askingRemoval = true })
+            HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: { askingRemoval = true })
                 .padding(.top, 20)
                 .confirmationDialog("Remove this account?", isPresented: $askingRemoval, titleVisibility: .visible) {
                     Button("Remove account", role: .destructive) { remove(account) }
@@ -98,7 +97,7 @@ struct SettingChoices: View {
 
     private func options<Option: Hashable>(_ all: [Option], picked: Option, name: KeyPath<Option, String>, pick: @escaping (Option) -> Void) -> some View {
         ForEach(all, id: \.self) { option in
-            Choice(title: option[keyPath: name], on: option == picked, accent: .violet) {
+            Choice(title: option[keyPath: name], on: option == picked, accent: .violetInk) {
                 pick(option)
                 done()
             }
@@ -106,7 +105,7 @@ struct SettingChoices: View {
     }
 
     private func choice(_ calendar: CalendarListEntry, on: Bool, pick: @escaping () -> Void) -> some View {
-        Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, on: on, accent: .violet, action: pick)
+        Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, on: on, accent: .violetInk, action: pick)
     }
 
     private func remove(_ account: Account) {

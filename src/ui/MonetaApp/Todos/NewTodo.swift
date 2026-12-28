@@ -16,7 +16,7 @@ struct BlankTodo: View {
             HStack(spacing: 12) {
                 Image(systemName: "plus")
                     .font(.symbol(15, weight: .semibold))
-                    .foregroundStyle(panes.adding ? Color.violet : .hint)
+                    .foregroundStyle(panes.adding ? Color.violetInk : .hint)
                     .frame(width: TodoList.box, height: TodoList.box)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
@@ -58,11 +58,11 @@ struct BlankTodo: View {
         HStack(alignment: .top, spacing: 4) {
             Text(todo.said)
                 .font(.text(13, weight: 600))
-                .foregroundStyle(Color.violet)
+                .foregroundStyle(Color.violetInk)
                 .padding(.top, 4)
             Button { plain = true } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.symbol(9, weight: .bold))
                     .foregroundStyle(Color.hint)
                     .frame(width: 32, height: 24)
                     .contentShape(Rectangle().inset(by: -6))
@@ -84,10 +84,10 @@ struct BlankTodo: View {
     }
 
     private func add() {
-        guard !title.isEmpty else { return }
-        todoStore.add(title, plain: plain)
-        title = ""
-        plain = false
+        let typed = title.trimmingCharacters(in: .whitespacesAndNewlines), kept = plain
+        (title, plain) = ("", false)
+        guard !typed.isEmpty else { return }
+        todoStore.add(typed, plain: kept)
         added += 1
     }
 }

@@ -1,3 +1,4 @@
+import Moneta
 import SwiftUI
 
 private let calendar = Calendar.autoupdatingCurrent
@@ -36,6 +37,7 @@ final class WeekRow: UIView {
             more.clipsToBounds = true
             more.layer.cornerRadius = 4
             more.layer.cornerCurve = .continuous
+            more.accessibilityTraits = .button
             addSubview(more)
         }
     }
@@ -52,6 +54,10 @@ final class WeekRow: UIView {
 
     func pill(showing id: String, at start: Date) -> MonthPill? {
         pills.first { !$0.isHidden && $0.event?.id == id && $0.event?.start == start }
+    }
+
+    func dim() {
+        pills.forEach { $0.dim() }
     }
 
     func restyle() {
@@ -105,21 +111,23 @@ final class WeekRow: UIView {
             if crowded && lanes > 0 { lanes -= 1 } else { break }
         } while true
         var index = 0
-        func place(_ rect: CGRect, shown: Bool) {
+        var reachable: [[UIView]] = marks.map { [$0] }
+        func place(_ rect: CGRect, on day: Int, shown: Bool) {
             let item = pills[index]
             index += 1
             if shown || !item.isHidden { item.place(rect) }
             item.reveal(shown, compact: compact, animated: !fresh)
+            if shown { reachable[day].append(item) }
         }
         for bar in bars {
             place(CGRect(x: width * CGFloat(bar.first) + Self.inset, y: first + CGFloat(bar.lane) * pitch,
-                         width: width * CGFloat(bar.last - bar.first + 1) - 2 * Self.inset, height: Self.bar), shown: bar.lane < lanes)
+                         width: width * CGFloat(bar.last - bar.first + 1) - 2 * Self.inset, height: Self.bar), on: bar.first, shown: bar.lane < lanes)
         }
         var ends: [CGFloat] = []
         for (day, events) in timed.enumerated() {
             var y = first + CGFloat(used[day]) * pitch
             for slot in events.indices {
-                place(CGRect(x: width * CGFloat(day) + Self.inset, y: y, width: chip, height: tall[day][slot]), shown: slot < shownTimed[day])
+                place(CGRect(x: width * CGFloat(day) + Self.inset, y: y, width: chip, height: tall[day][slot]), on: day, shown: slot < shownTimed[day])
                 if slot < shownTimed[day] { y += tall[day][slot] + Self.gap }
             }
             ends.append(y)
@@ -134,8 +142,11 @@ final class WeekRow: UIView {
             indent.firstLineHeadIndent = MonthPill.lead
             mores[day].attributedText = count == 0 ? nil : NSAttributedString(string: fits ? full : "+\(count)", attributes: [.paragraphStyle: indent])
             mores[day].isHidden = count == 0
+            mores[day].accessibilityLabel = "\(count) more events"
             mores[day].frame = frame
+            if count > 0 { reachable[day].append(mores[day]) }
         }
+        accessibilityElements = reachable.flatMap(\.self)
     }
 
     private func load(_ week: Int) {
@@ -173,6 +184,8 @@ private final class DayMark: PixelView {
 
     init() {
         super.init(frame: .zero)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
         circle.layer.cornerRadius = Self.circle / 2
         circle.backgroundColor = UIColor(Color.violet)
         addSubview(circle)
@@ -188,6 +201,7 @@ private final class DayMark: PixelView {
         number.textColor = UIColor(today ? Color.white : Color.cardInk)
         number.font = .allo(Self.size, weight: today ? 700 : 600, digits: true)
         circle.isHidden = !today
+        accessibilityLabel = (today ? "Today, " : "") + date.formatted(.dateTime.weekday(.wide).month(.wide).day())
         setNeedsLayout()
     }
 
@@ -202,7 +216,6 @@ private final class DayMark: PixelView {
 final class MonthPill: PixelView {
     private static let radius: CGFloat = 4
     private static let fade = 0.25
-    private static let declined: CGFloat = 0.5
     private static let side: CGFloat = 4
     private static let barEdge: CGFloat = 3
     private static let barGap: CGFloat = 3
@@ -233,9 +246,12 @@ final class MonthPill: PixelView {
         layer.cornerRadius = Self.radius
         bar.layer.cornerCurve = .continuous
         clock.font = Self.time
+        isAccessibilityElement = true
+        accessibilityTraits = .button
         addSubview(label)
         addSubview(clock)
         addSubview(bar)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (pill: MonthPill, _) in pill.fill() }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -243,13 +259,35 @@ final class MonthPill: PixelView {
     func show(_ event: CalendarEvent) {
         guard event != self.event else { return }
         self.event = event
-        backgroundColor = UIColor(event.tone.block)
+        fill()
+        layer.borderWidth = event.answer == .needsAction ? Tone.outline : 0
+        layer.borderColor = UIColor(event.tone.faint).cgColor
         bar.backgroundColor = UIColor(event.tone.faint)
         clock.textColor = UIColor(event.tone.ink).withAlphaComponent(0.6)
-        let minutes = calendar.component(.minute, from: event.start) != 0
+        let minutes = Locale.autoupdatingCurrent.fullDayClock || calendar.component(.minute, from: event.start) != 0
         clock.text = event.start.formatted(minutes ? .dateTime.hour().minute() : .dateTime.hour())
-        if showing { alpha = event.declined ? Self.declined : 1 }
+        accessibilityLabel = event.label
+        accessibilityValue = event.spoken
+        dim()
         setNeedsLayout()
+    }
+
+    private func fill() {
+        guard let event else { return }
+        backgroundColor = switch event.answer {
+        case .needsAction: UIColor(Color.canvas)
+        case .tentative: UIColor(patternImage: event.tone.stripes(traitCollection.userInterfaceStyle == .dark ? .dark : .light))
+        case .accepted, .declined: UIColor(event.tone.block)
+        }
+    }
+
+    func dim() {
+        if showing { alpha = visible }
+    }
+
+    private var visible: CGFloat {
+        guard let event else { return 1 }
+        return event.declined ? 0.5 : event.end <= .now ? CalendarEvent.over : 1
     }
 
     func reveal(_ on: Bool, compact: Bool, animated: Bool) {
@@ -260,7 +298,7 @@ final class MonthPill: PixelView {
         }
         guard on != showing else { return }
         showing = on
-        let alpha: CGFloat = on ? event?.declined == true ? Self.declined : 1 : 0
+        let alpha = on ? visible : 0
         guard animated else {
             layer.removeAllAnimations()
             self.alpha = alpha

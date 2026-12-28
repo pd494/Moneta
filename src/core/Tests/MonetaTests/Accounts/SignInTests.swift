@@ -159,7 +159,7 @@ import Testing
         #expect(try await backend.accessToken(for: .google) == "token-for-mt_new")
     }
 
-    @Test(arguments: [204, 401]) func deletingTheAccountEndsTheSession(status: Int) async throws {
+    @Test(arguments: [(204, true), (401, false)]) func deletingTheAccountEndsTheSession(status: Int, deleted: Bool) async throws {
         let file = temporaryPath()
         defer { try? FileManager.default.removeItem(atPath: file) }
         let backend = Backend(url: URL(string: "https://\(StubbedServer.host)")!, sessionFile: file)
@@ -170,7 +170,8 @@ import Testing
         }
         URLProtocol.registerClass(StubbedServer.self)
         defer { URLProtocol.unregisterClass(StubbedServer.self) }
-        try await backend.deleteAccount()
+        let done: Void? = try? await backend.deleteAccount()
+        #expect((done != nil) == deleted)
         #expect(await backend.session == nil)
         #expect(!FileManager.default.fileExists(atPath: file))
     }

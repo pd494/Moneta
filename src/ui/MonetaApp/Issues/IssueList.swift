@@ -24,7 +24,7 @@ private struct IssueRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "plus")
                     .font(.symbol(12, weight: .bold))
-                    .foregroundStyle(Color.violet)
+                    .foregroundStyle(Color.violetInk)
                     .frame(width: 28, height: 28)
                     .background(Color.violet.opacity(0.1), in: .circle)
             }

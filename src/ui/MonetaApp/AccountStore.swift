@@ -49,8 +49,6 @@ extension WebAuthenticationSession {
 
     func removable(_ account: Account) -> Bool { account.id != calendarAccounts.first?.id }
 
-    func account(_ kind: AccountKind) -> Account? { accounts.first { $0.kind == kind } }
-
     func load() async {
         guard EventStore.fixture == nil else { return }
         let started = session
@@ -59,23 +57,25 @@ extension WebAuthenticationSession {
             guard session == started else { return }
             let changed = !accounts.isEmpty && Set(loaded.map(\.id)) != Set(accounts.map(\.id))
             accounts = loaded
+            accounts.forEach(contactBook.load)
             if changed { eventStore.accountsChanged() }
         } catch {
             Self.log.error("Loading accounts failed: \(error.localizedDescription)")
         }
     }
 
-    func link(_ kind: AccountKind, with browser: WebAuthenticationSession) async {
+    func link(_ kind: AccountKind, email: String? = nil, with browser: WebAuthenticationSession) async {
         guard linking == nil else { return }
         linking = kind
         defer { linking = nil }
         let started = session
         do {
-            let linked = try await moneta.backend.link(kind, returnURL: WebAuthenticationSession.returnURL) { start in
+            let linked = try await moneta.backend.link(kind, email: email, returnURL: WebAuthenticationSession.returnURL) { start in
                 try await browser.moneta(start)
             }
             guard session == started else { return }
             if let old = accounts.firstIndex(where: { $0.id == linked.id }) { accounts[old] = linked } else { accounts.append(linked) }
+            contactBook.load(linked)
             if kind.hasCalendars { eventStore.accountsChanged() } else { Task { await issueStore.load(kind) } }
         } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {
         } catch {
@@ -105,4 +105,8 @@ extension WebAuthenticationSession {
         session += 1
         accounts = []
     }
+}
+
+extension Account {
+    var guest: EventForm.Guest { EventForm.Guest(email: email, name: email) }
 }

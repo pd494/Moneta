@@ -12,8 +12,8 @@ struct SettingRow<Leading: View>: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 14) {
-                leading.frame(width: 26)
+            HStack(spacing: 12) {
+                leading.frame(width: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.row).foregroundStyle(Color.cardInk)
                     if let detail { Text(detail).font(.text(13, weight: 400)).foregroundStyle(urgent ? Color.nowLine : Color.muted) }
@@ -24,7 +24,7 @@ struct SettingRow<Leading: View>: View {
                     if let dot { Circle().fill(dot).frame(width: 10, height: 10) }
                     if let value { Text(value).font(.row).foregroundStyle(Color.muted) }
                     if let invite {
-                        Text(invite).pill(.violet, fill: .violet.opacity(0.1))
+                        Text(invite).pill(.violetInk, fill: .violet.opacity(0.1))
                     } else {
                         Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
                     }
@@ -32,7 +32,7 @@ struct SettingRow<Leading: View>: View {
             }
             .lineLimit(1)
             .padding(.horizontal, 6)
-            .frame(minHeight: 48)
+            .frame(minHeight: detail == nil ? 48 : 56)
             .contentShape(.rect)
         }
         .buttonStyle(RowPress())
@@ -62,8 +62,8 @@ struct ActionRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 14) {
-                SettingSymbol(name: symbol).frame(width: 26)
+            HStack(spacing: 12) {
+                SettingSymbol(name: symbol).frame(width: 36)
                 Text(title).font(.row).foregroundStyle(Color.cardInk)
                 Spacer(minLength: 0)
             }

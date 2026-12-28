@@ -43,7 +43,7 @@ struct DueRow: View {
             HStack(spacing: 8) {
                 quick("Today", 0)
                 quick("Tomorrow", 1)
-                if daysToMonday > 1 { quick("Next week", daysToMonday) }
+                if daysToNextWeek > 1 { quick("Next week", daysToNextWeek) }
                 Spacer(minLength: 0)
                 if due != nil {
                     Button { due = nil } label: { Image(systemName: "xmark").pill(Color.muted, fill: Color.chipFill) }
@@ -72,18 +72,12 @@ struct DueRow: View {
         let calendar = Calendar.current
         let day = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: .now))!
         let on = due.map { calendar.isDate($0.start, inSameDayAs: day) } == true
-        return Button { move(to: day) } label: { Text(name).pill(on ? accent : Color.chipInk, fill: on ? nil : Color.chipFill) }
+        return Button { due = Due(day, timeOf: due) } label: { Text(name).pill(on ? accent : Color.chipInk, fill: on ? nil : Color.chipFill) }
             .buttonStyle(PressStyle())
             .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func move(to day: Date) {
-        guard let due, due.timed else { return self.due = Due(day, timed: false) }
-        let clock = Calendar.current.dateComponents([.hour, .minute], from: due.start)
-        self.due = Due(Calendar.current.date(bySettingHour: clock.hour!, minute: clock.minute!, second: 0, of: day)!, timed: true)
-    }
-
-    private var daysToMonday: Int { (9 - Calendar.current.component(.weekday, from: .now) - 1) % 7 + 1 }
+    private var daysToNextWeek: Int { (eventStore.weekStart.rawValue - Calendar.current.component(.weekday, from: .now) + 6) % 7 + 1 }
 
     private var date: Binding<Date> {
         Binding { due?.start ?? .now } set: { due = Due($0, timed: due?.timed == true) }
@@ -216,7 +210,7 @@ struct StepRows: View {
     }
 
     private var blank: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
+        HStack(spacing: 14) {
             Image(systemName: steps.isEmpty ? "checklist" : "plus")
                 .font(.symbol(steps.isEmpty ? 16 : 13, weight: .bold))
                 .foregroundStyle(Color.soft)
@@ -264,8 +258,10 @@ struct TodoActions: View {
     var body: some View {
         HStack(spacing: 10) {
             ViewThatFits(in: .horizontal) {
-                chips(repeatText: form.repeats.short)
-                chips(repeatText: nil)
+                chips(repeats: true, priority: true)
+                chips(priority: true)
+                chips()
+                chips(length: false)
             }
             .opacity(deleting ? 0 : 1)
             .allowsHitTesting(!deleting)
@@ -280,11 +276,11 @@ struct TodoActions: View {
         .hotReload()
     }
 
-    private func chips(repeatText: String?) -> some View {
+    private func chips(repeats: Bool = false, length: Bool = true, priority: Bool = false) -> some View {
         HStack(spacing: 10) {
-            chip("arrow.trianglehead.2.clockwise", "Repeat", text: repeatText, tone: form.repeats == .never ? nil : tone, value: form.repeats.short ?? "Never") { toggle(.repeats) }
-            chip("timer", "Length", text: form.minutes.map(Todo.length), tone: form.minutes == nil ? nil : tone, value: form.minutes.map(Todo.length) ?? "Not set") { toggle(.length) }
-            chip(form.priority == nil ? "flag" : "flag.fill", "Priority", text: form.priority?.name, tone: form.priority?.tone, value: form.priority?.name ?? "None") {
+            chip("arrow.trianglehead.2.clockwise", "Repeat", text: repeats ? form.repeats.short : nil, tone: form.repeats == .never ? nil : tone, value: form.repeats.short ?? "Never") { toggle(.repeats) }
+            chip("timer", "Length", text: length ? form.minutes.map(Todo.length) : nil, tone: form.minutes == nil ? nil : tone, value: form.minutes.map(Todo.length) ?? "Not set") { toggle(.length) }
+            chip(form.priority == nil ? "flag" : "flag.fill", "Priority", text: priority ? form.priority?.name : nil, tone: form.priority?.tone, value: form.priority?.name ?? "None") {
                 edit { form.priority = next(after: form.priority) }
             }
         }

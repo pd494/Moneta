@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { decodeBase64Url, encodeBase64Url, hmacHex, open, pkceChallenge, randomSecret, seal } from "../core/crypto";
+import { logError } from "../core/log";
 import { Email, UserKey, type AccountKind } from "../core/protocol";
 import type { Env } from "../core/worker";
 
@@ -93,7 +94,7 @@ export class OAuth {
     if (response !== null && !response.ok) throw new Error(`revocation answered ${response.status}`);
   }
 
-  async authorizationUrl({ origin, returnUrl, flow }: { origin: string; returnUrl: string; flow: AuthorizationFlow }): Promise<string> {
+  async authorizationUrl({ origin, returnUrl, flow, email }: { origin: string; returnUrl: string; flow: AuthorizationFlow; email?: string | undefined }): Promise<string> {
     const verifier = randomSecret();
     const state: AuthorizationState = { ...flow, returnUrl, verifier, expiresAt: Date.now() + STATE_LIFETIME_MS };
     const sealed = await seal({ key: this.env.VAULT_KEY, aad: this.stateAad(), text: JSON.stringify(state) });
@@ -107,6 +108,7 @@ export class OAuth {
       state: `${encodeBase64Url(sealed.iv)}.${encodeBase64Url(sealed.ciphertext)}`,
       code_challenge: await pkceChallenge(verifier),
       code_challenge_method: "S256",
+      ...(email && { login_hint: email, prompt: "consent" }),
     }).toString();
     return url.href;
   }
@@ -139,7 +141,10 @@ export class OAuth {
     const grant = { kind: this.kind, email: account.email, refreshToken: reply.refresh_token };
     if (state.intent === "link") {
       const held = await this.env.USER.getByName(state.userKey).holdGrant(grant);
-      if (held === null) return { error: "account_deleted" };
+      if (held === null) {
+        await this.revoke(this.kind === "github" ? reply.access_token : reply.refresh_token).catch((error: unknown) => logError("revoking a grant failed", { kind: this.kind }, error));
+        return { error: "account_deleted" };
+      }
       return { account: held.id, code: held.code };
     }
     if (account.subject === null) return { error: "account_unreadable" };
