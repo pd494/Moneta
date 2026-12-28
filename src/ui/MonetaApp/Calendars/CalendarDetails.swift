@@ -37,8 +37,8 @@ struct CalendarDetails: View {
                 }
                 if let removal {
                     HoldToDelete(
-                        wide: .constant(true), verb: removal == .delete ? "delete" : "unsubscribe from",
-                        name: "calendar", delete: remove) { confirming = true }
+                        wide: .constant(true), verb: removal == .delete ? "delete" : "unsubscribe",
+                        name: removal == .delete ? "calendar" : "from calendar", delete: remove) { confirming = true }
                         .padding(.top, 28)
                     if removal == .delete { Caption("This deletes its events for everyone.") }
                 }
@@ -149,7 +149,6 @@ struct CalendarColors: View {
     var body: some View {
         let current = CalendarColor.named(chosen)
         LazyVGrid(columns: Self.columns, spacing: 0) {
-            if current == nil, let chosen { swatch(chosen, "Custom color", on: true) }
             ForEach(CalendarColor.all) { swatch($0.hex, $0.name, on: $0.id == current?.id) }
         }
         .sensoryFeedback(.selection, trigger: chosen)
