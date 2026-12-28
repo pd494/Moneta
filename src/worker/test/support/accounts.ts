@@ -43,12 +43,12 @@ export async function authorizationState(startPath: string): Promise<string> {
   return locationOf(await send(startPath)).searchParams.get("state") ?? "";
 }
 
-export function callback(kind: string, params: Record<string, string>): Promise<Response> {
-  return send(`/v1/oauth/${kind}/callback?${new URLSearchParams(params)}`);
+export function callback(kind: string, params: Record<string, string>, headers: Record<string, string> = {}): Promise<Response> {
+  return send(`/v1/oauth/${kind}/callback?${new URLSearchParams(params)}`, { headers });
 }
 
-export async function finishAuthorization(kind: AccountKind, state: string, replies: ProviderReplies): Promise<URLSearchParams> {
-  const response = await withProviders(replies, () => callback(kind, { code: AUTHORIZATION_CODE, state }));
+export async function finishAuthorization(kind: AccountKind, state: string, replies: ProviderReplies, headers: Record<string, string> = {}): Promise<URLSearchParams> {
+  const response = await withProviders(replies, () => callback(kind, { code: AUTHORIZATION_CODE, state }, headers));
   return locationOf(response).searchParams;
 }
 
