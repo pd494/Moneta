@@ -160,7 +160,9 @@ struct CalendarScreen: View {
                 case .day: DayView(selected: $selected)
                 case .threeDays, .week: WeekView(selected: $selected, step: mode.step).id([mode.rawValue, "\(mode.step)"])
                 case .agenda: Agenda(selected: selected, shown: $shown)
-                case .month: MonthView(selected: selected, shown: $shown) { open($0) }
+                case .month:
+                    MonthView(selected: selected, shown: $shown) { open($0) }
+                        .modifier(PaneSwipe(panes: panes, from: .calendar, mode: $mode) { _ in eventStore.opened == nil })
                 }
             }
             .id(eventStore.drawn.zone)

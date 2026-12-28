@@ -37,6 +37,8 @@ const ACCESS = { busy: "freeBusyReader", details: "reader", edit: "writer", mana
 type EmailKind = keyof typeof EMAIL_KINDS;
 type Access = keyof typeof ACCESS;
 const EMAIL_NAMES = Object.keys(EMAIL_KINDS) as EmailKind[];
+const ALL_DAY_REMINDERS = { sameDay9am: -540, dayBefore5pm: 420, dayBefore9am: 900, twoDaysBefore9am: 2340, weekBefore9am: 9540 } as const;
+const ALL_DAY_NAMES = Object.keys(ALL_DAY_REMINDERS) as (keyof typeof ALL_DAY_REMINDERS)[];
 const ACCESS_NAMES = Object.keys(ACCESS) as Access[];
 const EVERYONE = "everyone";
 
@@ -68,6 +70,7 @@ const Changes = Details.extend(OneCalendar.shape).extend({
   name: Name.optional().describe("For a calendar of someone else, only the user sees the new name."),
   shown: z.boolean().optional().describe("Whether the app shows its events."),
   reminders: ReminderMinutes.optional().describe("The reminders of its timed events, in minutes before the start."),
+  allDayReminders: z.array(z.enum(ALL_DAY_NAMES)).optional().describe("When the app alerts the user about its all-day events."),
   emails: z.array(z.enum(EMAIL_NAMES)).optional().describe("When Google emails the user about this calendar."),
 });
 const People = z.string().describe('An email, "group:" and the email of a group, "domain:" and a domain, or "everyone".');
@@ -174,7 +177,8 @@ export class Calendars {
 
   private async everywhere() {
     const lists = await Promise.all(this.google.accounts().map(async (account) => ({ account, calendars: await this.list(account) })));
-    return lists.flatMap(({ account, calendars }) => calendars.map((calendar) => this.shown(calendar, account)));
+    const allDay = this.user.settings.allDayReminders();
+    return lists.flatMap(({ account, calendars }) => calendars.map((calendar) => this.shown(calendar, account, allDay)));
   }
 
   private async create({ name, description, timeZone, color, ...input }: z.output<typeof Details> & z.output<typeof OnAccount> & { name: string }) {
@@ -203,6 +207,8 @@ export class Calendars {
     const has = (fields: object) => Object.values(fields).some((value) => value !== undefined);
     if (has(everyones)) await this.google.call(account, "PATCH", calendarPath(old.id), {}, everyones);
     if (has(own)) await this.google.call(account, "PATCH", listPath(old.id), {}, own);
+    const allDay = change.allDayReminders;
+    if (allDay) this.user.settings.setAllDayReminders(old.id, ALL_DAY_NAMES.filter((name) => allDay.includes(name)).map((name) => ALL_DAY_REMINDERS[name]));
     return this.shown(await this.entry(account, old.id), account);
   }
 
@@ -263,7 +269,7 @@ export class Calendars {
     return calendar.dataOwner === undefined ? calendar.id.endsWith("@group.calendar.google.com") : sameEmail(calendar.dataOwner, account.email);
   }
 
-  private shown(calendar: Entry, account: Account) {
+  private shown(calendar: Entry, account: Account, allDay = this.user.settings.allDayReminders()) {
     const emails = calendar.notificationSettings?.notifications?.map(({ type }) => type) ?? [];
     return {
       account: account.email,
@@ -277,6 +283,7 @@ export class Calendars {
       timeZone: calendar.timeZone,
       color: COLOR_NAMES.find((name) => CALENDAR_COLORS[name] === calendar.backgroundColor?.toLowerCase()) ?? calendar.backgroundColor,
       reminders: calendar.defaultReminders?.map(({ minutes }) => minutes) ?? [],
+      allDayReminders: ALL_DAY_NAMES.filter((name) => allDay[calendar.id]?.includes(ALL_DAY_REMINDERS[name])),
       emails: EMAIL_NAMES.filter((name) => emails.includes(EMAIL_KINDS[name])),
     };
   }

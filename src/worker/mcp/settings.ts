@@ -5,14 +5,17 @@ import { McpTools, type Tool } from "./mcp-tools";
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
 
-function isZone(id: string): boolean {
+const TimeZoneId = z.string().transform((id, context) => {
   try {
-    Temporal.Now.instant().toZonedDateTimeISO(id);
-    return true;
-  } catch {
-    return false;
-  }
-}
+    if (/^[A-Z]/i.test(id)) return Temporal.Now.instant().toZonedDateTimeISO(id).timeZoneId;
+  } catch {}
+  context.addIssue("not an IANA time zone");
+  return z.NEVER;
+});
+
+const HEALTH_KINDS = ["workouts", "sleep"] as const;
+const ALL_DAY_REMINDERS = "allDayAlerts";
+const AllDayReminders = z.record(z.string(), z.array(z.int()));
 
 const ShownEvents = z.object({ declined: z.boolean(), unanswered: z.boolean(), fromGmail: z.boolean() });
 const DynamicIsland = z.object({
@@ -24,8 +27,10 @@ const DynamicIsland = z.object({
 });
 const Values = z.object({
   defaultCalendar: z.string().nullable().describe("The id of the calendar for new events in the app. null in the answer means the main calendar."),
+  theme: z.enum(["system", "light", "dark"]),
+  timeZone: TimeZoneId.nullable().describe("The time zone the app shows. null follows the phone."),
   firstDayOfWeek: z.enum(WEEKDAYS),
-  secondTimeZone: z.string().refine(isZone, "not an IANA time zone").nullable(),
+  secondTimeZone: TimeZoneId.nullable(),
   customViewDays: z.int().min(2).max(6),
   weekends: z.boolean(),
   weekNumbers: z.boolean(),
@@ -41,6 +46,11 @@ const Values = z.object({
   guestsCanInviteOthers: z.boolean(),
   guestsCanSeeOtherGuests: z.boolean(),
   groupTodosByDate: z.boolean().describe("The All tab sorts to-dos by their due date first."),
+  alerts: z.boolean().describe("Whether the app alerts the user before events."),
+  alertSound: z.boolean(),
+  alertsOnlyForAnswered: z.boolean().describe("No alerts for invitations without a yes or a maybe."),
+  snoozeMinutes: z.literal([5, 10, 15, 30]),
+  healthOnCalendar: z.array(z.enum(HEALTH_KINDS)).transform((kinds) => HEALTH_KINDS.filter((kind) => kinds.includes(kind))).describe("What the calendar shows from Apple Health. The data stays on the phone."),
   dynamicIsland: DynamicIsland,
 });
 const Changes = Values.partial().extend({
@@ -54,6 +64,8 @@ type Name = keyof Values;
 
 const KEYS: Record<Name, string> = {
   defaultCalendar: "defaultCalendar",
+  theme: "appearance",
+  timeZone: "zone",
   firstDayOfWeek: "weekStart",
   secondTimeZone: "secondZone",
   customViewDays: "customDays",
@@ -71,11 +83,18 @@ const KEYS: Record<Name, string> = {
   guestsCanInviteOthers: "guestsCanInvite",
   guestsCanSeeOtherGuests: "guestsCanSeeOthers",
   groupTodosByDate: "todosByDate",
+  alerts: "alerts",
+  alertSound: "alertSound",
+  alertsOnlyForAnswered: "alertsAnsweredOnly",
+  snoozeMinutes: "snoozeMinutes",
+  healthOnCalendar: "health",
   dynamicIsland: "live",
 };
 const NAMES = Object.keys(KEYS) as Name[];
 const USUAL: Values = {
   defaultCalendar: null,
+  theme: "system",
+  timeZone: null,
   firstDayOfWeek: "monday",
   secondTimeZone: null,
   customViewDays: 3,
@@ -93,18 +112,15 @@ const USUAL: Values = {
   guestsCanInviteOthers: true,
   guestsCanSeeOtherGuests: true,
   groupTodosByDate: true,
+  alerts: true,
+  alertSound: true,
+  alertsOnlyForAnswered: false,
+  snoozeMinutes: 5,
+  healthOnCalendar: [],
   dynamicIsland: { kind: "all", minutesBefore: 15, showsTitle: false, tapJoins: false, hidden: [] },
 };
 
-function encoded(name: Name, value: unknown): string {
-  if (name === "defaultCalendar") return String(value);
-  if (name === "firstDayOfWeek") return String(WEEKDAYS.findIndex((day) => day === value) + 1);
-  return JSON.stringify(value);
-}
-
-function decoded(name: Name, text: string): unknown {
-  if (name === "defaultCalendar") return text;
-  if (name === "firstDayOfWeek") return WEEKDAYS[Number(text) - 1];
+function json(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
@@ -112,12 +128,28 @@ function decoded(name: Name, text: string): unknown {
   }
 }
 
+const isPlainText = (name: Name) => name === "defaultCalendar" || name === "theme";
+
+function encoded(name: Name, value: unknown): string {
+  if (isPlainText(name)) return String(value);
+  if (name === "firstDayOfWeek") return String(WEEKDAYS.findIndex((day) => day === value) + 1);
+  return JSON.stringify(value);
+}
+
+function decoded(name: Name, text: string): unknown {
+  if (isPlainText(name)) return text;
+  if (name === "firstDayOfWeek") return WEEKDAYS[Number(text) - 1];
+  return json(text);
+}
+
+const patch = (id: string, value: string): Patch => ({ patchId: crypto.randomUUID(), kind: "setting", id, set: { value } });
+
 export class Settings {
   readonly tools: Tool[] = [
     McpTools.tool({
       name: "list_settings",
       title: "List settings",
-      description: "Lists the app's settings that the user's devices share. The theme, the alerts and the time zone belong to each phone and are not here.",
+      description: "Lists the app's settings, which all the user's devices share. The settings of one calendar are in list_calendars.",
       input: z.object({}),
       annotations: { readOnlyHint: true },
       run: async () => this.all(),
@@ -135,7 +167,7 @@ export class Settings {
   constructor(private readonly user: UserDO) {}
 
   all(): Values {
-    const saved = new Map(this.user.records.live("setting").flatMap(({ id, body }) => ("value" in body && body.value !== undefined ? [[id, body.value] as const] : [])));
+    const saved = this.saved();
     const read = NAMES.flatMap((name) => {
       const text = saved.get(KEYS[name]);
       const value = Values.shape[name].safeParse(text === undefined ? undefined : decoded(name, text));
@@ -153,10 +185,20 @@ export class Settings {
       shownEvents: { ...old.shownEvents, ...changes.shownEvents },
       dynamicIsland: { ...old.dynamicIsland, ...changes.dynamicIsland },
     });
-    const patches = NAMES.filter((name) => encoded(name, next[name]) !== encoded(name, old[name])).map(
-      (name): Patch => ({ patchId: crypto.randomUUID(), kind: "setting", id: KEYS[name], set: { value: encoded(name, next[name]) } }),
-    );
-    this.user.records.write(patches);
+    this.user.records.write(NAMES.filter((name) => encoded(name, next[name]) !== encoded(name, old[name])).map((name) => patch(KEYS[name], encoded(name, next[name]))));
     return next;
+  }
+
+  allDayReminders(): z.output<typeof AllDayReminders> {
+    return AllDayReminders.safeParse(json(this.saved().get(ALL_DAY_REMINDERS) ?? "{}")).data ?? {};
+  }
+
+  setAllDayReminders(calendar: string, minutes: number[]): void {
+    const { [calendar]: _old, ...others } = this.allDayReminders();
+    this.user.records.write([patch(ALL_DAY_REMINDERS, JSON.stringify(minutes.length === 0 ? others : { ...others, [calendar]: minutes }))]);
+  }
+
+  private saved(): Map<string, string> {
+    return new Map(this.user.records.live("setting").flatMap(({ id, body }) => ("value" in body && body.value !== undefined ? [[id, body.value] as const] : [])));
   }
 }

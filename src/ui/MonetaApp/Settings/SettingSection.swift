@@ -48,7 +48,7 @@ struct SettingRows: View {
     }
 
     @ViewBuilder private func look(_ saved: Binding<Preferences.Saved>) -> some View {
-        ThemePicker(picked: $appearance)
+        ThemePicker(picked: Binding { appearance } set: { preferences.setTheme($0) })
         SettingGroup("Calendar") {
             SettingSwitch(title: "Weekends", on: saved.weekends)
             SettingSwitch(title: "Week numbers", on: saved.weekNumbers)

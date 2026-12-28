@@ -107,7 +107,7 @@ export class Todos {
       title: "Complete to-do",
       description: "Marks a to-do done, or open again with completed false. A repeating to-do moves to its next due date instead. A linked GitHub or Linear issue closes or opens with it. A pull request does not change.",
       input: Id.extend({ completed: z.boolean().default(true), timeZone: z.string().optional() }),
-      annotations: { destructiveHint: false },
+      annotations: { destructiveHint: true },
       run: (input) => this.complete(input),
     }),
     McpTools.tool({

@@ -9,7 +9,8 @@ import os
 @MainActor @Observable final class EventAlerts: NSObject {
     nonisolated static let refreshID = "app.moneta.ios.alerts"
     private static let refreshDelay: TimeInterval = 900
-    private static let refreshLimit = Duration.seconds(20)
+    private static let refreshLimit = Duration.seconds(15)
+    private static let settingsLimit = Duration.seconds(10)
     private static let log = Logger(subsystem: "app.moneta", category: "alerts")
 
     private enum Action: String { case join, snooze }
@@ -88,6 +89,7 @@ import os
             return await liveEvents.settle()
         }
         askForRefresh()
+        await todoStore.finishSending(within: Self.settingsLimit)
         guard saved else { return }
         plan()
         await planning?.value

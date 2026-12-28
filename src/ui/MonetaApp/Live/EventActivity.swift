@@ -21,3 +21,19 @@ extension EventActivity.ContentState {
 
     func isOver(stale: Bool) -> Bool { stale && started }
 }
+
+enum LiveDrawing {
+    private static let key = "liveEventsDrawn"
+    private static let kept: TimeInterval = 4 * 86400
+    private static var shared: UserDefaults? { UserDefaults(suiteName: WidgetSnapshot.group) }
+    private static var drawn: [String: Date] { shared?.dictionary(forKey: key) as? [String: Date] ?? [:] }
+
+    static func mark(_ event: LiveEvent) {
+        var drawn = drawn
+        guard drawn[event.id] == nil else { return }
+        drawn[event.id] = .now
+        shared?.set(drawn.filter { $0.value > .now - kept }, forKey: key)
+    }
+
+    static func happened(_ event: LiveEvent) -> Bool { drawn[event.id] != nil }
+}

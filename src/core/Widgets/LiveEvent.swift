@@ -2,7 +2,7 @@ import Foundation
 
 public struct LiveEvent: Codable, Hashable, Sendable, Identifiable {
     private static let mostText = 240
-    private static let mostLink = 2000
+    private static let mostLink = 1500
     private static let shortMove: TimeInterval = 4 * 3600
 
     public let spot: EventSpot
@@ -15,6 +15,7 @@ public struct LiveEvent: Codable, Hashable, Sendable, Identifiable {
 
     public var id: String { [spot.account ?? "", spot.calendar, spot.event, "\(Int(spot.start.timeIntervalSince1970))"].joined(separator: "|") }
     public var start: Date { spot.start }
+    public var priority: Double { Date.distantFuture.timeIntervalSince(end) }
 
     public init(spot: EventSpot, title: String, end: Date, color: String? = nil, place: String? = nil, call: URL? = nil, isTodo: Bool = false) {
         self.spot = spot
@@ -57,6 +58,10 @@ public struct LiveChoices: Codable, Equatable, Sendable {
     public init() {}
 
     public func appears(_ event: LiveEvent) -> Date { event.start - TimeInterval(minutesBefore * 60) }
+
+    public func front(of picked: [LiveEvent], at now: Date) -> LiveEvent? {
+        picked.filter { appears($0) <= now }.max { $0.priority < $1.priority } ?? picked.first
+    }
 
     public func allows(_ event: LiveEvent) -> Bool {
         (kind == .all || kind == .calls && event.call != nil) && !hidden.contains(event.spot.calendar)

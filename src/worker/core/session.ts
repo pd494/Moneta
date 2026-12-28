@@ -22,6 +22,7 @@ export class Session extends RpcTarget {
   }
 
   signOutEverywhere(): void {
+    this.user.disconnectAgents();
     this.user.endSessions();
   }
 
@@ -41,11 +42,8 @@ export class Session extends RpcTarget {
     return this.user.vault.mint(accountId, rejected);
   }
 
-  async removeAccount(accountId: AccountId): Promise<"removed" | Refusal> {
-    if (this.user.vault.find(accountId)?.kind === "apple") return "signsIn";
-    if (!(await this.user.stopWatching(accountId))) return "providerUnavailable";
-    this.user.vault.remove(accountId);
-    return "removed";
+  removeAccount(accountId: AccountId): Promise<"removed" | Refusal> {
+    return this.user.removeAccount(accountId);
   }
 
   async watch(accountId: AccountId, calendars: string[]): Promise<string[] | Refusal> {

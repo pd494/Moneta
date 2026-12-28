@@ -42,6 +42,12 @@ describe("GitHub issues", () => {
     expect(issues.map(({ ref }) => ref)).toEqual(["pd494/moneta#13", "pd494/moneta#12"]);
   });
 
+  it("searches for the words, not for GitHub's own search terms", async () => {
+    const calls = fakeProviders({ [`GET ${GITHUB}/search/issues`]: () => Response.json({ items: [] }) });
+    await agent.result("list_issues", { provider: "github", query: 'tab OR repo:a/b "bar' });
+    expect(calls.at(-1)?.url.searchParams.get("q")).toMatch(/^"tab" "OR" "repo:a\/b" "bar" is:/);
+  });
+
   it("becomes one to-do, and closes and opens with it", async () => {
     const added = await agent.result<{ id: string }>("add_todo", { issue: "pd494/moneta#12" });
     expect(added).toMatchObject({ title: "Fix the tab bar", issue: { state: "open" } });

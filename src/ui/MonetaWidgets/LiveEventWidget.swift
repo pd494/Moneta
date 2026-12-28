@@ -6,12 +6,14 @@ import WidgetKit
 struct LiveEventWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: EventActivity.self) { context in
+            let _ = LiveDrawing.mark(context.state.event)
             LockScreenEvent(state: context.state, stale: context.isStale)
                 .activityBackgroundTint(Color.card)
                 .activitySystemActionForegroundColor(Color.cardInk)
                 .widgetURL(context.state.link.url())
         } dynamicIsland: { context in
             let state = context.state
+            LiveDrawing.mark(state.event)
             let tone = state.event.tone
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {

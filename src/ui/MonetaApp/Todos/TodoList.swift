@@ -2,7 +2,6 @@ import Moneta
 import SwiftUI
 
 struct TodoList: View {
-    private static let adding = Design("New to-do", count: 2)
     static let side: CGFloat = 16
     static let box: CGFloat = 20
     static let row: CGFloat = 50
@@ -11,8 +10,6 @@ struct TodoList: View {
     private static let splitHeader: CGFloat = 32
     private static let title: CGFloat = 24
     private static let splitTitle: CGFloat = 17
-    private static let flick: CGFloat = 0.2
-    private static let flickSpeed: CGFloat = 400
     private static let edge: CGFloat = 40
     private static let pause: CGFloat = 14
     private static let nudge: CGFloat = 12
@@ -21,8 +18,6 @@ struct TodoList: View {
     let panes: Panes
     let space: PaneSpace
     @Binding var mode: CalendarMode
-    @State private var previousMode: CalendarMode?
-    @State private var width: CGFloat = 1
     @State private var position = ScrollPosition(edge: .top)
     @State private var pace: CGFloat = 0
     @State private var keyboard = CGFloat.infinity
@@ -34,15 +29,13 @@ struct TodoList: View {
             header
             CategoryTabs(panes: panes)
             BlankTodo(panes: panes)
-                .frame(height: Self.adding.pick == 0 || panes.adding ? nil : 0, alignment: .top)
+                .frame(height: panes.adding ? nil : 0, alignment: .top)
                 .clipped()
-                .accessibilityHidden(Self.adding.pick == 1 && !panes.adding)
+                .accessibilityHidden(!panes.adding)
             list(entries)
         }
         .animation(.fade, value: panes.adding)
-        .offers(Self.adding, when: panes.shows(.todos))
         .offers(IssueLook.design, when: panes.shows(.todos) && waiting != nil)
-        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
         .modifier(CarryHaptics())
         .onChange(of: todoStore.category.id) { position = ScrollPosition(edge: .top) }
         .task(id: pace) { await scrollAlong() }
@@ -65,7 +58,7 @@ struct TodoList: View {
                     empty
                 }
             }
-            .gesture(Pan(axis: .horizontal, begins: { !panes.isSplit && panes.tab == .todos && todoStore.carried == nil && todoStore.sliding == nil && !issueStore.strip.contains($0) }) { swipe($0, moved: $1, speed: $2) })
+            .modifier(PaneSwipe(panes: panes, from: .todos, mode: $mode) { todoStore.sliding == nil && !issueStore.strip.contains($0) })
     }
 
     private func rows(_ entries: [TodoStore.Entry]) -> some View {
@@ -87,9 +80,12 @@ struct TodoList: View {
         }
         .scrollTargetLayout()
         .coordinateSpace(.named(TodoStore.Layout.space))
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { todoStore.layout.content = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { old, content in
+            if pace != 0 { todoStore.sliding?.start += content.minY - old.minY }
+            todoStore.layout.content = content
+        }
         .gesture(LongPress(enabled: eventStore.opened == nil && todoStore.opened == nil, inWindow: true) { carry($0, to: $1) })
-        .padding(.top, max(todoStore.sliding?.lead ?? 0, 0))
+        .padding(.top, lead)
         .padding(.bottom, covered)
     }
 
@@ -140,7 +136,7 @@ struct TodoList: View {
         .overlay(alignment: .trailing) {
             HStack(spacing: 0) {
                 if todoStore.category.id == Category.all.id { grouping }
-                if Self.adding.pick == 1 { plus }
+                plus
             }
         }
         .padding(.horizontal, Self.side)
@@ -178,31 +174,6 @@ struct TodoList: View {
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel("New to-do")
-    }
-
-    private func swipe(_ state: UIGestureRecognizer.State, moved: CGFloat, speed: CGFloat) {
-        switch state {
-        case .began:
-            panes.begin()
-            previousMode = previousMode ?? mode
-            mode = .month
-        case .changed:
-            withTransaction(\.tracksVelocity, true) { panes.page = min(max(1 - moved / width, 0), 1) }
-        case .ended:
-            let flicked = panes.page == 1 && speed < -Self.flickSpeed
-            land(on: flicked || panes.page - speed / width * Self.flick < 0.5 ? .calendar : .todos)
-        default:
-            land(on: .todos)
-        }
-    }
-
-    private func land(on tab: Panes.Tab) {
-        if tab == .calendar { previousMode = nil }
-        withAnimation(reduceMotion ? .fade : .settle) { panes.page = tab.rawValue } completion: {
-            guard panes.page == 1, let previousMode else { return }
-            mode = previousMode
-            self.previousMode = nil
-        }
     }
 
     private func open(_ todo: Todo) {
@@ -265,6 +236,8 @@ struct TodoList: View {
         return point.y > max(viewport.maxY - TabBar.clearance, origin + Self.nudge) ? 1 : 0
     }
 
+    private var lead: CGFloat { max(todoStore.sliding?.lead ?? 0, 0) }
+
     private var covered: CGFloat {
         panes.adding ? max(todoStore.layout.viewport.maxY - keyboard, TabBar.clearance) : TabBar.clearance
     }
@@ -286,12 +259,9 @@ struct TodoList: View {
     private func scrollAlong() async {
         while pace != 0, !Task.isCancelled {
             let layout = todoStore.layout
-            let offset = layout.viewport.minY - layout.content.minY, end = max(layout.content.height + TabBar.clearance - layout.viewport.height, 0)
+            let offset = layout.viewport.minY - layout.content.minY + lead, end = max(lead + layout.content.height + TabBar.clearance - layout.viewport.height, 0)
             let next = min(max(offset + pace * Self.scrollStep, 0), end)
-            if next != offset {
-                position.scrollTo(y: next)
-                todoStore.sliding?.start -= next - offset
-            }
+            if next != offset { position.scrollTo(y: next) }
             try? await Task.sleep(for: .milliseconds(16))
             if let held = todoStore.sliding { todoStore.slide(to: held.finger, animation: quick) } else { aim() }
         }

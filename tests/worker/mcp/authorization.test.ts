@@ -1,11 +1,13 @@
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { callback, codeExchange, finishAuthorization, grantFor, signIn } from "../support/accounts";
 import { AGENT_REDIRECT, allow, authorizePath, connectAgent, decide, MCP_URL, openConsent, registerClient, type Consent } from "../support/agent";
 import { newPkce } from "../support/crypto";
 import { ORIGIN } from "../support/endpoints";
 import { authed, locationOf, postPatches, send, todo } from "../support/http";
+import { fakeProviders } from "../support/providers";
 
-const TOOLS = ["list_calendars", "list_events", "find_free_time", "create_event", "update_event", "delete_event", "list_todos", "add_todo", "update_todo", "complete_todo", "delete_todo", "schedule_todo", "list_categories", "create_category", "update_category", "delete_category", "reorder_todo", "duplicate_todo", "unschedule_todo", "restore_event", "duplicate_event", "answer_invitation", "create_calendar", "update_calendar", "delete_calendar", "subscribe_calendar", "unsubscribe_calendar", "list_calendar_sharing", "share_calendar", "find_contacts", "list_settings", "update_settings", "list_issues"];
+const TOOLS = ["list_calendars", "list_events", "find_free_time", "create_event", "update_event", "delete_event", "list_todos", "add_todo", "update_todo", "complete_todo", "delete_todo", "schedule_todo", "list_categories", "create_category", "update_category", "delete_category", "reorder_todo", "duplicate_todo", "unschedule_todo", "restore_event", "duplicate_event", "answer_invitation", "create_calendar", "update_calendar", "delete_calendar", "subscribe_calendar", "unsubscribe_calendar", "list_calendar_sharing", "share_calendar", "find_contacts", "list_settings", "update_settings", "list_issues", "list_accounts", "remove_account"];
 
 async function consentFor(clientName = "test agent"): Promise<Consent> {
   const clientId = await registerClient(AGENT_REDIRECT, clientName);
@@ -116,6 +118,28 @@ describe("MCP authorization", () => {
     const listTools = { jsonrpc: "2.0", id: 1, method: "tools/list" };
     const response = await send("/mcp", { method: "POST", headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" }, body: JSON.stringify(listTools) });
     expect(response.status).toBe(401);
+  });
+
+  it.each([
+    ["signing out everywhere", "/v1/sessions"],
+    ["deleting the account and signing in again", "/v1/me"],
+  ])("keeps an agent out after %s, even when the store still answers its old token", async (_name, path) => {
+    const grant = grantFor();
+    const session = await signIn(grant);
+    const { accessToken, refreshToken, clientId } = await connectAgent(grant);
+    const { keys } = await env.OAUTH_KV.list();
+    const kept = await Promise.all(keys.map(async ({ name }) => ({ name, value: (await env.OAUTH_KV.get(name)) ?? "" })));
+    fakeProviders({ "POST https://oauth2.googleapis.com/revoke": () => new Response() });
+    expect((await authed(session, path, "DELETE")).status).toBe(204);
+    await signIn(grant);
+    await Promise.all(kept.map(({ name, value }) => env.OAUTH_KV.put(name, value)));
+    const listTools = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+    const response = await send("/mcp", { method: "POST", headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" }, body: JSON.stringify(listTools) });
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toContain("resource_metadata");
+    const refreshed = await send("/token", { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: clientId, resource: MCP_URL }) });
+    expect(await refreshed.json()).toMatchObject({ error: "invalid_grant" });
+    expect((await (await connectAgent(grant)).tools()).tools.length).toBeGreaterThan(0);
   });
 
   it("refuses an unknown client and an unregistered redirect URI without a redirect", async () => {

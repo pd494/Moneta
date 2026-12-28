@@ -41,7 +41,7 @@ private struct TodoLine: View {
             check(done)
             HStack(spacing: 10) {
                 Text(todo.title)
-                    .font(.text(16, weight: 500))
+                    .font(.text(16, weight: 650))
                     .foregroundStyle(overdue ? Color.muted : .cardInk)
                     .strikethrough(done)
                     .lineLimit(3)
@@ -134,7 +134,7 @@ struct TodoHeader: View {
             if held { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.raised).shadow(color: .black.opacity(0.14), radius: 6, y: 2).padding(.horizontal, 6) }
         }
         .padding(.top, divided ? 10 : 0)
-        .overlay(alignment: .top) { if divided { Color.gridLine.frame(height: 1).padding(.top, 5) } }
+        .overlay(alignment: .top) { if divided { Hairline().padding(.top, 5) } }
         .offset(y: held ? sliding?.shift ?? 0 : 0)
         .contentShape(.rect)
         .onTapGesture { fold() }

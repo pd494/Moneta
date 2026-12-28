@@ -6,17 +6,48 @@ import os
 @MainActor let liveEvents = LiveEvents()
 
 @MainActor @Observable final class LiveEvents {
+    enum Status: Equatable {
+        case none, next(LiveEvent, Date), ready(LiveEvent), showing(LiveEvent), closed(LiveEvent), undrawn, failed(String)
+    }
+
     private static let log = Logger(subsystem: "app.moneta.ios", category: "live")
     private static let askedKey = "liveEventsAsked"
+    private static let askedByKey = "liveEventsAskedBy"
+    private static let drawingTime: TimeInterval = 5
+    private static let sampleTime = Duration.seconds(25)
     private static let quiet = "Quiet.wav"
-    private static let most = 5
+    private static let most = 4
     private static let reach: TimeInterval = 3 * 86400
 
     private(set) var allowed = ActivityAuthorizationInfo().areActivitiesEnabled
     @ObservationIgnored private var asked = UserDefaults.standard.dictionary(forKey: askedKey) as? [String: Date] ?? [:] {
         didSet { if asked != oldValue { UserDefaults.standard.set(asked, forKey: Self.askedKey) } }
     }
+    private(set) var status = Status.none
+    private(set) var sampling = false
+    @ObservationIgnored private var sampled: Status?
+    @ObservationIgnored private var left: Date?
+    @ObservationIgnored private var away: DateInterval?
     @ObservationIgnored private var planning: Task<Void, Never>?
+
+    init() {
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
+        guard UserDefaults.standard.string(forKey: Self.askedByKey) != build else { return }
+        UserDefaults.standard.set(build, forKey: Self.askedByKey)
+        UserDefaults.standard.removeObject(forKey: Self.askedKey)
+        asked = [:]
+    }
+
+    func moved(to phase: ScenePhase) {
+        switch phase {
+        case .background: left = .now
+        case .active:
+            if let left { away = Self.since(left) }
+            left = nil
+        default: break
+        }
+        plan()
+    }
 
     func plan() {
         guard Self.demo != nil || !eventStore.loaded.calendars.isEmpty && EventStore.fixture == nil else { return }
@@ -51,6 +82,42 @@ import os
         }
     }
 
+    func showAgain() {
+        sampled = nil
+        if case .closed(let event) = status {
+            asked[event.id] = nil
+        } else {
+            sample()
+        }
+        plan()
+    }
+
+    private func sample() {
+        guard !sampling else { return }
+        let now = Date.now
+        let event = LiveEvent.sample(from: now + TimeInterval(preferences.saved.live.minutesBefore * 60))
+        do {
+            let id = try begin(event, preferences.saved.live)
+            sampling = true
+            let background = UIApplication.shared.beginBackgroundTask()
+            Task {
+                try? await Task.sleep(for: Self.sampleTime)
+                await Self.end(id)
+                sampling = false
+                if missed(event, since: now) { settle(on: .undrawn) }
+                UIApplication.shared.endBackgroundTask(background)
+            }
+        } catch {
+            Self.log.error("Starting a sample failed: \(error.localizedDescription)")
+            settle(on: .failed(error.localizedDescription))
+        }
+    }
+
+    private func settle(on result: Status) {
+        sampled = result
+        status = result
+    }
+
     func event(_ id: String) -> LiveEvent? {
         Self.current.first { $0.content.state.event.id == id }?.content.state.event
     }
@@ -61,7 +128,7 @@ import os
     }
 
     private static var current: [Activity<EventActivity>] {
-        Activity<EventActivity>.activities.filter { [.active, .pending, .stale].contains($0.activityState) }
+        Activity<EventActivity>.activities.filter { [.active, .pending, .stale].contains($0.activityState) && !$0.content.state.event.isSample }
     }
 
     private func update() async {
@@ -78,17 +145,37 @@ import os
             await follow(activity, picked, choices, canStart: canStart)
         }
         guard canStart, !Task.isCancelled else { return }
+        if !sampling { for activity in Activity<EventActivity>.activities where activity.content.state.event.isSample { await Self.end(activity.id) } }
         let live = Set(Self.current.map(\.content.state.event.id))
-        for event in picked where !live.contains(event.id) && (asked[event.id] == nil || choices.appears(event) > now) {
+        let front = choices.front(of: picked, at: now)
+        var failure: Status?
+        for event in picked where !live.contains(event.id) && (asked[event.id] == nil || choices.appears(event) > now || !LiveDrawing.happened(event)) {
             do {
                 try start(event, choices)
                 asked[event.id] = event.end
             } catch {
                 Self.log.error("Starting a live event failed: \(error.localizedDescription)")
-                return
+                if event == front { failure = .failed(error.localizedDescription) }
             }
         }
+        status = sampled ?? failure ?? status(of: front, choices, at: now)
     }
+
+    private func status(of event: LiveEvent?, _ choices: LiveChoices, at now: Date) -> Status {
+        guard let event else { return .none }
+        let appears = choices.appears(event)
+        if appears > now { return .next(event, appears) }
+        guard Self.current.contains(where: { $0.content.state.event.id == event.id }) else { return .closed(event) }
+        if LiveDrawing.happened(event) { return .showing(event) }
+        return missed(event, since: appears) ? .undrawn : .ready(event)
+    }
+
+    private func missed(_ event: LiveEvent, since start: Date) -> Bool {
+        guard !LiveDrawing.happened(event), let away = left.map(Self.since) ?? away else { return false }
+        return away.end.timeIntervalSince(max(away.start, start)) >= Self.drawingTime
+    }
+
+    private static func since(_ start: Date) -> DateInterval { DateInterval(start: start, end: max(start, .now)) }
 
     private func follow(_ activity: Activity<EventActivity>, _ picked: [LiveEvent], _ choices: LiveChoices, canStart: Bool) async {
         let shown = activity.content.state.event
@@ -111,16 +198,16 @@ import os
         }
     }
 
+    private func begin(_ event: LiveEvent, _ choices: LiveChoices) throws -> String {
+        try Activity.request(attributes: EventActivity(appears: choices.appears(event)), content: Self.content(state(event, choices)), pushType: nil).id
+    }
+
     private func start(_ event: LiveEvent, _ choices: LiveChoices) throws {
         let appears = choices.appears(event)
-        let attributes = EventActivity(appears: appears)
-        let content = Self.content(state(event, choices))
-        if appears <= .now {
-            _ = try Activity.request(attributes: attributes, content: content, pushType: nil)
-        } else {
-            let alert = AlertConfiguration(title: "\(event.title)", body: "\(event.hours)", sound: .named(Self.quiet))
-            _ = try Activity.request(attributes: attributes, content: content, pushType: nil, style: .standard, alertConfiguration: alert, start: appears)
-        }
+        guard appears > .now else { return _ = try begin(event, choices) }
+        let alert = AlertConfiguration(title: "\(event.title)", body: "\(event.hours)", sound: .named(Self.quiet))
+        _ = try Activity.request(
+            attributes: EventActivity(appears: appears), content: Self.content(state(event, choices)), pushType: nil, style: .standard, alertConfiguration: alert, start: appears)
     }
 
     private func state(_ event: LiveEvent, _ choices: LiveChoices) -> EventActivity.ContentState {
@@ -129,7 +216,7 @@ import os
     }
 
     private nonisolated static func content(_ state: EventActivity.ContentState) -> ActivityContent<EventActivity.ContentState> {
-        ActivityContent(state: state, staleDate: state.started ? state.event.end : state.event.start, relevanceScore: state.event.start.timeIntervalSinceReferenceDate)
+        ActivityContent(state: state, staleDate: state.started ? state.event.end : state.event.start, relevanceScore: state.event.isSample ? .greatestFiniteMagnitude : state.event.priority)
     }
 
     @concurrent private static func end(_ id: String) async {
@@ -148,6 +235,18 @@ import os
                 title: row.label, end: row.end, color: event.color ?? EventForm.hex(event.colorId), place: event.placeName, call: event.callLink, isTodo: event.todo != nil)
         }
     }
+}
+
+extension LiveEvent {
+    private static let sampleID = "sample"
+
+    static func sample(from start: Date) -> LiveEvent {
+        LiveEvent(
+            spot: EventSpot(event: sampleID, calendar: "", account: nil, start: start), title: "Coffee with Maya", end: start + 1800,
+            color: "#6F63D9", call: URL(string: "https://meet.google.com"))
+    }
+
+    var isSample: Bool { spot.calendar.isEmpty && spot.event == Self.sampleID }
 }
 
 #if DEBUG

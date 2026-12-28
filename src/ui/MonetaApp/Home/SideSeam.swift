@@ -15,7 +15,7 @@ struct SideSeam: View {
             .overlay { handle }
             .overlay(alignment: .bottom) {
                 if Seam.current != .sheet, panes.opened > 0 {
-                    NewEventButton(size: CGSize(width: Self.touch, height: 56), action: newEvent)
+                    plus
                         .padding(.bottom, max(space.insets.bottom, 8))
                         .opacity(max(0, 2 * panes.opened - 1))
                         .allowsHitTesting(panes.isSplit)
@@ -23,6 +23,18 @@ struct SideSeam: View {
             }
             .modifier(SplitPull(panes: panes, space: space, axis: .horizontal))
             .hotReload()
+    }
+
+    private var plus: some View {
+        Button(action: newEvent) {
+            Image(systemName: "plus")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: Self.touch, height: 56)
+                .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel("New event")
     }
 
     private var handle: some View {
@@ -45,22 +57,5 @@ struct SplitHandle: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(panes.isSplit ? "Close the split" : "Show both")
             .accessibilityAction { panes.toggleSplit(at: space.center) }
-    }
-}
-
-struct NewEventButton: View {
-    let size: CGSize
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "plus")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: size.width, height: size.height)
-                .contentShape(.rect)
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel("New event")
     }
 }

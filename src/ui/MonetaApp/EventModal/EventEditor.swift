@@ -41,6 +41,8 @@ struct EventEditor: View {
     @State private var rowsHeight: CGFloat = 0
     @State private var closedRowsHeight: CGFloat = 0
     @State private var actionsHeight: CGFloat = 0
+    @State private var titleWidth: CGFloat = 0
+    @State private var deleting = false
     @State private var choicesHeight: CGFloat = 0
     @State private var rowsBelow = false
     @State private var choicesBelow = false
@@ -223,10 +225,8 @@ struct EventEditor: View {
                     }
                 }
                 if owned || !invited {
-                    EventActions(form: $form, owned: owned, new: opened.new, usual: initial.visibility, tone: tone, toggle: toggle, edit: edit, delete: delete) {
-                        popups.ask(PopupQuestion(title: "Delete this event?", choices: [PopupChoice(title: "Delete", destructive: true, run: delete)]))
-                    }
-                    .padding(.horizontal, 12)
+                    EventActions(form: $form, owned: owned, menu: editing ? nil : menu(Color.muted, fill: Color.chipFill), usual: initial.visibility, tone: tone, toggle: toggle, edit: edit)
+                        .padding(.horizontal, 12)
                 }
             }
             .padding(.bottom, footer)
@@ -277,19 +277,36 @@ struct EventEditor: View {
             }
             .typed(in: .text(Self.titleSize, weight: 600), tint: accent)
             .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { titleWidth = $0 }
+            .opacity(deleting && !editable ? 0 : 1)
             if editable {
                 save
-            } else {
+            } else if owned {
                 HStack(spacing: 8) {
-                    EventMenu(event: opened.event, times: times.wrappedValue, accent: accent, duplicate: duplicate)
-                    if owned { pencil }
+                    trash
+                    pencil
                 }
+            } else {
+                menu(accent)
             }
         }
     }
 
     private var save: some View {
         ReadyButton(title: opened.new ? "Create" : "Save", ready: changed, tone: tone) { finish() }
+    }
+
+    private func menu(_ ink: Color, fill: Color? = nil) -> EventMenu {
+        EventMenu(event: opened.event, times: times.wrappedValue, ink: ink, fill: fill, duplicate: duplicate)
+    }
+
+    private var trash: some View {
+        Color.clear.frame(width: 36, height: 34).overlay(alignment: .trailing) {
+            HoldToDelete(wide: $deleting, delete: delete) {
+                popups.ask(PopupQuestion(title: "Delete this event?", choices: [PopupChoice(title: "Delete", destructive: true, run: delete)]))
+            }
+            .frame(width: deleting ? titleWidth + 50 : 36)
+        }
     }
 
     private var pencil: some View {

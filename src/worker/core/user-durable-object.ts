@@ -5,6 +5,7 @@ import { LinkTickets, type SignInRefusal } from "../auth/account-link-tickets";
 import { Vault } from "../auth/token-vault";
 import { GoogleChannels } from "../push/google-channels";
 import { GraphSubscriptions } from "../push/graph-subscriptions";
+import { Accounts } from "../mcp/accounts";
 import { Calendars } from "../mcp/calendars";
 import { Categories } from "../mcp/categories";
 import { Contacts } from "../mcp/contacts";
@@ -16,16 +17,17 @@ import { Settings } from "../mcp/settings";
 import { Todos } from "../mcp/todos";
 import { Push } from "../push/device-push";
 import { Records } from "./todo-records";
-import { randomSecret, sha256 } from "./crypto";
+import { randomSecret, sameText, sha256 } from "./crypto";
 import { Jobs } from "./job-scheduler";
 import { logError } from "./log";
-import { formatTicket, sessionToken, SessionId, type AccountId, type OAuthKind, type ChannelId, type Grant, type GraphNotification, type SocketMessage, type UserKey } from "./protocol";
+import { formatTicket, sessionToken, SessionId, type AccountId, type OAuthKind, type ChannelId, type Grant, type GraphNotification, type Refusal, type SocketMessage, type UserKey } from "./protocol";
 import { SCHEMA, sessions, SINGLE_USER_ID, user } from "./schema";
 import { Session } from "./session";
 import type { Env } from "./worker";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SESSION_IDLE_MS = 90 * DAY_MS;
+const AGENT_PASS = "agentPass";
 const POLICY_VIOLATION = 1008;
 const PROVIDER_PATIENCE_MS = 5000;
 
@@ -40,6 +42,7 @@ export class UserDO extends DurableObject<Env> {
   readonly subscriptions = new GraphSubscriptions(this);
   readonly push = new Push(this);
   readonly google = new Google(this);
+  readonly accounts = new Accounts(this);
   readonly calendars = new Calendars(this);
   readonly contacts = new Contacts(this);
   readonly settings = new Settings(this);
@@ -97,14 +100,22 @@ export class UserDO extends DurableObject<Env> {
     return formatTicket(userKey, await this.tickets.issueSignInCode(challenge));
   }
 
-  async connectAgent(grant: Grant): Promise<boolean> {
-    if (!this.registered()) return false;
+  async connectAgent(grant: Grant): Promise<{ pass: string } | null> {
+    if (!this.registered()) return null;
     await this.vault.store(grant);
-    return true;
+    return { pass: this.agentPass() };
   }
 
-  serveMcp(request: Request): Promise<Response> {
-    return this.agentTools.serve(request);
+  disconnectAgents(): void {
+    this.storage.kv.put(AGENT_PASS, randomSecret());
+  }
+
+  async serveMcp(request: Request, pass: string): Promise<Response | null> {
+    return this.admitsAgent(pass) ? this.agentTools.serve(request) : null;
+  }
+
+  admitsAgent(pass: string): boolean {
+    return this.registered() && sameText(pass, this.agentPass());
   }
 
   async openSession(code: { secret: string; verifier: string }): Promise<{ session: string } | SignInRefusal> {
@@ -167,8 +178,17 @@ export class UserDO extends DurableObject<Env> {
     }
   }
 
-  async stopWatching(accountId: AccountId): Promise<boolean> {
+  private async stopWatching(accountId: AccountId): Promise<boolean> {
     return (await this.channels.stopAll(accountId)) && (await this.subscriptions.stopAll(accountId));
+  }
+
+  async removeAccount(accountId: AccountId): Promise<"removed" | Refusal> {
+    const kind = this.vault.find(accountId)?.kind;
+    if (kind === "apple") return "signsIn";
+    if (!(await this.stopWatching(accountId))) return "providerUnavailable";
+    this.vault.remove(accountId);
+    if (kind === "google") this.disconnectAgents();
+    return "removed";
   }
 
   deleteUser(): Promise<void> {
@@ -195,11 +215,16 @@ export class UserDO extends DurableObject<Env> {
     await Promise.race([work.catch(failed), scheduler.wait(PROVIDER_PATIENCE_MS)]);
   }
 
+  private agentPass(): string {
+    return this.storage.kv.get<string>(AGENT_PASS) ?? "";
+  }
+
   private registered(): boolean {
     return this.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user'").toArray().length > 0;
   }
 
   private async register(userKey: UserKey, identity: string): Promise<void> {
+    if (!this.registered()) this.disconnectAgents();
     this.storage.transactionSync(() => {
       for (const statement of SCHEMA) this.storage.sql.exec(statement);
       this.db.insert(user).values({ id: SINGLE_USER_ID, userKey, identity, createdAt: Date.now() }).onConflictDoNothing().run();
