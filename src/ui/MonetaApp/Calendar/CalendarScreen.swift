@@ -26,7 +26,7 @@ struct CalendarScreen: View {
             let insets = space.safeAreaInsets
             let height = space.size.height + insets.top + insets.bottom
             let corner = Self.corner * panes.opened
-            PaneLayout(page: panes.page, split: panes.split, fill: panes.fill, insets: insets) {
+            PaneLayout(page: panes.page, split: panes.split, insets: insets) {
                 calendar
                     .padding(.top, panes.inset(.calendar, top: insets.top))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -63,6 +63,12 @@ struct CalendarScreen: View {
                 EventEditor(opened: opened).id(opened.id)
             }
         }
+        .overlay {
+            if let opened = todoStore.opened {
+                TodoEditor(todo: opened).id(opened.id)
+            }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
         .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
         .scopeQuestion()
         .overlay(alignment: .bottom) { failure }
@@ -155,7 +161,7 @@ struct CalendarScreen: View {
     }
 
     private func rounded(_ tab: Panes.Tab, _ corner: CGFloat) -> UnevenRoundedRectangle {
-        let upper = tab == panes.upper
+        let upper = tab == panes.tab
         return UnevenRoundedRectangle(topLeadingRadius: upper ? 0 : corner, bottomLeadingRadius: upper ? corner : 0,
                                       bottomTrailingRadius: upper ? corner : 0, topTrailingRadius: upper ? 0 : corner, style: .continuous)
     }

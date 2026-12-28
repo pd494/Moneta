@@ -2,11 +2,12 @@ import SwiftUI
 
 struct Checkbox: View {
     let done: Bool
+    var ring = Color.muted.opacity(0.6)
     let toggle: () -> Void
 
     var body: some View {
         RoundedRectangle(cornerRadius: 4.2)
-            .strokeBorder(done ? Color.clear : Color.muted.opacity(0.6), lineWidth: 1.2)
+            .strokeBorder(done ? Color.clear : ring, lineWidth: 1.2)
             .background(done ? Color.violet : .clear, in: .rect(cornerRadius: 4.2))
             .overlay {
                 if done {

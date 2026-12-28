@@ -17,7 +17,7 @@ struct EventActions: View {
         HStack(spacing: 10) {
             if owned {
                 ViewThatFits(in: .horizontal) {
-                    chips(repeatText: form.repeatShort)
+                    chips(repeatText: form.repeats.short)
                     chips(repeatText: nil)
                 }
                 .onGeometryChange(for: CGFloat.self, of: \.size.width) { chipsWidth = $0 }
@@ -52,7 +52,7 @@ struct EventActions: View {
             chip(.alerts, alerts == 0 ? "bell" : "bell.fill", "Alerts", on: alerts > 0, badged: true, value: alerts == 0 ? "None" : form.alertText) {
                 Text("\(alerts)").font(.allo(10, weight: 700, digits: true))
             }
-            chip(.repeats, "arrow.trianglehead.2.clockwise", "Repeat", text: repeatText, on: form.repeats != .never, badged: repeatText == nil, value: form.repeatShort ?? "Never") {
+            chip(.repeats, "arrow.trianglehead.2.clockwise", "Repeat", text: repeatText, on: form.repeats != .never, badged: repeatText == nil, value: form.repeats.short ?? "Never") {
                 Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy))
             }
         }

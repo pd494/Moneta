@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HoldToDelete: View {
     @Binding var wide: Bool
+    var name = "event"
     let delete: () -> Void
     let ask: () -> Void
     @State private var holding = false
@@ -36,7 +37,7 @@ struct HoldToDelete: View {
         .sensoryFeedback(.impact(weight: .light), trigger: holding) { _, holding in holding }
         .sensoryFeedback(.success, trigger: deletions)
         .accessibilityElement()
-        .accessibilityLabel("Delete event")
+        .accessibilityLabel("Delete \(name)")
         .accessibilityHint("Touch and hold to delete")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { ask() }
