@@ -66,8 +66,6 @@ struct TimeGrid: View {
     private static let frame = Duration.milliseconds(16)
     private static let liftedShadow = (opacity: 0.18, radius: 12.0, y: 6.0)
     private static let restingShadow = (opacity: 0.08, radius: 4.0, y: 2.0)
-    private static let follow = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.14)
-    private static let snap = Animation.spring(duration: 0.25, bounce: 0.3)
 
     static func gutter(_ step: Int) -> CGFloat { step == 1 ? 58 : 67 }
     static func inset(_ step: Int) -> CGFloat { step == 1 ? 6 : 2 }
@@ -147,7 +145,7 @@ struct TimeGrid: View {
 
     private func allDayRow(_ bars: [AllDayRow.Bar], dates: [Date]) -> some View {
         let folds = AllDayRow.laneCount(bars) > AllDayRow.collapsedLanes
-        let toggle = { withAnimation(.spring(duration: 0.3, bounce: 0.15)) { allDayOpen.toggle() } }
+        let toggle = { withAnimation(.change) { allDayOpen.toggle() } }
         let lane: CGFloat = single ? 28 : 26
         let start: CGFloat = single ? 14 : gutter
         let end: CGFloat = single ? 14 : Self.trail(step)
@@ -186,7 +184,7 @@ struct TimeGrid: View {
         }
         .padding(.top, 2)
         .padding(.bottom, 4)
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.gridLine).frame(height: Self.line) }
+        .overlay(alignment: .bottom) { Hairline() }
         .background {
             if !single {
                 HStack(spacing: 0) {
@@ -200,24 +198,20 @@ struct TimeGrid: View {
     }
 
     private var grid: some View {
-        let fullDay = Locale.autoupdatingCurrent.fullDayClock
-        return ScrollView {
+        ScrollView {
             ZStack(alignment: .topLeading) {
                 ForEach(1...24, id: \.self) { index in
-                    Rectangle()
-                        .fill(Color.gridLine)
-                        .frame(height: Self.line)
-                        .padding(.leading, gutter)
+                    Hairline(inset: gutter)
                         .offset(y: CGFloat(index) * scaled - Self.line / 2)
                 }
                 ForEach(1..<24, id: \.self) { index in
-                    Text(fullDay ? "\(index):00" : "\(twelve(index)) \(index < 12 ? "AM" : "PM")")
-                        .font(.allo(11.5, weight: 600))
+                    Text(Locale.autoupdatingCurrent.clock(index, short: true))
+                        .font(.allo(12, weight: 600))
                         .foregroundStyle(Color.muted)
                         .frame(height: Self.label)
                         .overlay(alignment: .topLeading) {
                             if let second = secondHour(index) {
-                                Text(second).font(.allo(10, weight: 600)).foregroundStyle(Color.hint).fixedSize().offset(y: Self.label)
+                                Text(second).font(.allo(10, weight: 600)).foregroundStyle(Color.muted).fixedSize().offset(y: Self.label)
                             }
                         }
                         .offset(x: Self.edge, y: CGFloat(index) * scaled - Self.label / 2)
@@ -276,9 +270,7 @@ struct TimeGrid: View {
     private func secondHour(_ hour: Int) -> String? {
         guard let zone = preferences.secondZone,
               let moment = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: selected) else { return nil }
-        let whole = Calendar.current(in: zone).component(.minute, from: moment) == 0
-        let style = Date.FormatStyle(timeZone: zone).hour()
-        return moment.formatted(whole && !Locale.autoupdatingCurrent.fullDayClock ? style : style.minute())
+        return moment.clock(in: zone, short: true)
     }
 
     private func top(of start: Date) -> CGFloat {
@@ -286,7 +278,7 @@ struct TimeGrid: View {
     }
 
     private func reveal(_ start: Date) {
-        withAnimation(.smooth(duration: 0.35)) { position.scrollTo(y: min(top(of: start), furthest)) }
+        withAnimation(.settle) { position.scrollTo(y: min(top(of: start), furthest)) }
     }
 
     @ViewBuilder private var liftedBlock: some View {
@@ -317,9 +309,9 @@ struct TimeGrid: View {
             .overlay(alignment: .bottomLeading) { if drag.selected && last { handle(.end) } }
             .offset(x: gutter + CGFloat(day) * column + Self.inset(step) + inner * drag.left,
                     y: top * scaled + GridPage.gap)
-            .animation(Self.snap, value: drag.start)
-            .animation(Self.snap, value: drag.end)
-            .animation(Self.snap, value: drag.lifted)
+            .animation(.pop, value: drag.start)
+            .animation(.pop, value: drag.end)
+            .animation(.pop, value: drag.lifted)
             .transition(.asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: .identity))
             .accessibilityLabel(event.label)
     }
@@ -338,8 +330,8 @@ struct TimeGrid: View {
                 .gesture(eventStore.opened?.new == true ? resize(on: shown[day]) : nil)
                 .offset(x: left + Self.inset(step), y: top * scaled + GridPage.gap)
                 .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { eventStore.sketchFrame = $0 }
-                .animation(Self.follow, value: sketch.start)
-                .animation(Self.follow, value: sketch.end)
+                .animation(.follow, value: sketch.start)
+                .animation(.follow, value: sketch.end)
                 .transition(.identity)
                 .accessibilityHint(eventStore.opened == nil ? "" : "Drag its top or bottom edge to change the time")
         }
@@ -404,8 +396,8 @@ struct TimeGrid: View {
                 .scaleEffect(drag.lifted ? Self.lift : 1)
                 .shadow(color: .black.opacity(Self.liftedShadow.opacity), radius: Self.liftedShadow.radius, y: Self.liftedShadow.y)
                 .offset(x: width * CGFloat(first) + 2, y: CGFloat(drag.lane) * (height + 2))
-                .animation(Self.snap, value: drag.days)
-                .animation(Self.snap, value: drag.start)
+                .animation(.pop, value: drag.days)
+                .animation(.pop, value: drag.start)
                 .allowsHitTesting(false)
         }
     }
@@ -413,7 +405,7 @@ struct TimeGrid: View {
     private func held(_ state: UIGestureRecognizer.State, began: () -> Void, moved: () -> Void) {
         switch state {
         case .began:
-            withAnimation(.spring(duration: 0.3, bounce: 0.3)) { began() }
+            withAnimation(.pop) { began() }
         case .changed:
             moved()
         case .ended:
@@ -640,7 +632,7 @@ struct TimeGrid: View {
     private func turn(_ direction: Int) {
         guard let moving = drag else { return }
         let days = direction * step
-        withAnimation(.smooth(duration: 0.35)) { selected = shift(selected, days) }
+        withAnimation(.settle) { selected = shift(selected, days) }
         turns += 1
         drag?.turned += days
         guard moving.bar else {
@@ -696,7 +688,7 @@ struct TimeGrid: View {
 
     private func springBack() {
         guard let rule = drag?.rule, let row = drag?.row else { return }
-        withAnimation(Self.snap) {
+        withAnimation(.pop) {
             drag?.bar = row.inAllDayRow
             drag?.start = rule.start
             drag?.end = rule.end

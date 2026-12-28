@@ -29,7 +29,8 @@ struct EventMenu: View {
 
     private var when: String {
         let last = max(times.start, times.allDay ? times.end - 1 : times.end)
-        let days = Date.IntervalFormatStyle.interval.weekday().month().day()
-        return (times.start..<last).formatted(times.allDay ? days : days.hour().minute())
+        if times.allDay { return (times.start..<last).formatted(.interval.weekday().month().day()) }
+        let end = (Calendar.current.isDate(times.start, inSameDayAs: last) ? "" : EventForm.day(last) + ", ") + EventForm.clock(last)
+        return EventForm.day(times.start) + ", " + EventForm.clock(times.start) + " \u{2013} " + end
     }
 }

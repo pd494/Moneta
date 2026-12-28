@@ -159,6 +159,8 @@ func aCallLinkIsFoundInThePlaceAndTheNotes(_ details: String, _ link: String?) t
     let british = Locale(identifier: "en_GB"), american = Locale(identifier: "en_US")
     #expect([afternoon, midnight].map { $0.clock(in: newYork, locale: british) } == ["14:05", "0:00"])
     #expect([afternoon, midnight].map { $0.clock(in: newYork, locale: american) } == ["2:05 pm", "12:00 am"])
+    #expect([afternoon, midnight].map { $0.clock(in: newYork, locale: british, short: true) } == ["14:05", "0:00"])
+    #expect([afternoon, midnight].map { $0.clock(in: newYork, locale: american, short: true) } == ["2:05 pm", "12 am"])
 }
 
 @Test func anAllDayEventUsesTheAlertsOfItsCalendar() throws {

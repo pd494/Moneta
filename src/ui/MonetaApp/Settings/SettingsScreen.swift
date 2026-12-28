@@ -44,7 +44,7 @@ struct SettingsScreen: View {
             .onChanged { drag = max(0, $0.translation.width) }
             .onEnded { value in
                 if value.translation.width > Self.letGo || value.predictedEndTranslation.width > Self.letGo * 2 { return close() }
-                withAnimation(.spring(duration: 0.35)) { drag = 0 }
+                withAnimation(.settle) { drag = 0 }
             }
     }
 

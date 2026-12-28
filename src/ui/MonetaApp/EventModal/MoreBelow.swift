@@ -3,7 +3,7 @@ import SwiftUI
 extension View {
     func tracksMoreBelow(_ more: Binding<Bool>) -> some View {
         onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.containerSize.height < $0.contentSize.height - 12 } action: { _, below in
-            withAnimation(.easeOut(duration: 0.15)) { more.wrappedValue = below }
+            withAnimation(.fade) { more.wrappedValue = below }
         }
     }
 }

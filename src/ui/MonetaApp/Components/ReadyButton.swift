@@ -9,12 +9,12 @@ struct ReadyButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .pill(ready ? tone.onFaint : Color.hint, fill: ready ? tone.faint : .clear)
+                .pill(ready ? tone.onFaint : Color.muted, fill: ready ? tone.faint : .clear)
                 .overlay { Capsule().strokeBorder(Color.rowOff, lineWidth: ready ? 0 : 1.5) }
         }
         .buttonStyle(PressStyle())
         .disabled(!ready)
-        .animation(.easeOut(duration: 0.18), value: ready)
+        .animation(.fade, value: ready)
         .hotReload()
     }
 }

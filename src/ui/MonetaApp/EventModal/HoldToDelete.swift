@@ -21,7 +21,7 @@ struct HoldToDelete: View {
             ZStack {
                 wide ? Color.nowLine.opacity(0.1) : Color.chipFill
                 Color.nowLine.opacity(0.22)
-                    .animation(holding ? .linear(duration: 1) : .snappy(duration: 0.25)) {
+                    .animation(holding ? .linear(duration: 1) : .change) {
                         $0.scaleEffect(x: holding ? 1 : 0, anchor: .leading)
                     }
             }
@@ -33,7 +33,7 @@ struct HoldToDelete: View {
             guard !holding, wide else { return }
             try? await Task.sleep(for: .milliseconds(700))
             guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { wide = false }
+            withAnimation(reduceMotion ? nil : .change) { wide = false }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: holding) { _, holding in holding }
         .sensoryFeedback(.success, trigger: deletions)
@@ -47,13 +47,13 @@ struct HoldToDelete: View {
 
     private func press(_ down: Bool) {
         holding = down
-        if down { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { wide = true } }
+        if down { withAnimation(reduceMotion ? nil : .change) { wide = true } }
     }
 
     private func finish() {
         deletions += 1
         delete()
         holding = false
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { wide = false }
+        withAnimation(reduceMotion ? nil : .change) { wide = false }
     }
 }

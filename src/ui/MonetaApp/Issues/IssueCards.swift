@@ -83,18 +83,18 @@ struct IssueCards: View {
         case .ended where issues.count > 1 && (moved < -Self.far || speed < -Self.fast):
             leave(issue, by: -1)
         default:
-            withAnimation(.spring(duration: 0.35)) { pulled = nil }
+            withAnimation(.settle) { pulled = nil }
         }
     }
 
     private func leave(_ issue: Issue, by side: CGFloat) {
         guard !reduceMotion else { return settle(issue, by: side) }
-        withAnimation(.easeOut(duration: 0.18)) { pulled = (issue.id, side * (width + 40)) } completion: { settle(issue, by: side) }
+        withAnimation(.fade) { pulled = (issue.id, side * (width + 40)) } completion: { settle(issue, by: side) }
     }
 
     private func settle(_ issue: Issue, by side: CGFloat) {
         if side > 0 { return todoStore.add(Todo(issue)) }
-        withAnimation(.spring(duration: 0.35)) {
+        withAnimation(.settle) {
             issueStore.postpone(issue)
             pulled = nil
         }

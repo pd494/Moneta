@@ -199,7 +199,7 @@ private final class DayMark: PixelView {
         addSubview(number)
         for label in [other, weekNumber] {
             label.font = .allo(9, weight: 600, digits: true)
-            label.textColor = UIColor(Color.hint)
+            label.textColor = UIColor(Color.muted)
             addSubview(label)
         }
     }
@@ -242,7 +242,7 @@ final class MonthPill: PixelView {
     private static let bottom: CGFloat = 3
     private static let titleLines = 2
     private static let title = UIFont.allo(11, weight: 700)
-    private static let time = UIFont.allo(10.5, weight: 500, digits: true)
+    private static let time = UIFont.allo(11, weight: 500, digits: true)
 
     static func height(of event: CalendarEvent, width: CGFloat) -> CGFloat {
         let lines = PillText.lines(of: event.label, font: title, width: width - barEdge - Tone.barWidth - barGap - side, most: titleLines).count
@@ -282,8 +282,7 @@ final class MonthPill: PixelView {
         layer.borderColor = UIColor(event.tone.faint).cgColor
         bar.backgroundColor = UIColor(event.tone.faint)
         clock.textColor = UIColor(event.tone.ink).withAlphaComponent(0.6)
-        let minutes = Locale.autoupdatingCurrent.fullDayClock || calendar.component(.minute, from: event.start) != 0
-        clock.text = event.start.formatted(minutes ? .dateTime.hour().minute() : .dateTime.hour())
+        clock.text = event.start.clock(in: .current, short: true)
         accessibilityLabel = event.label
         accessibilityValue = event.spoken
         dim()

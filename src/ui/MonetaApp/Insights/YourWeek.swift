@@ -51,7 +51,7 @@ struct YourWeek: View {
             arrow("chevron.right", "Next week", by: 1)
         }
         .padding(.leading, 24)
-        .padding(.trailing, 12)
+        .padding(.trailing, 6)
         .padding(.top, 24)
         .padding(.bottom, 8)
     }
@@ -64,7 +64,7 @@ struct YourWeek: View {
     }
 
     private func arrow(_ symbol: String, _ label: String, by weeks: Int) -> some View {
-        Button { withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) { shown = week + weeks } } label: {
+        Button { withAnimation(reduceMotion ? nil : .change) { shown = week + weeks } } label: {
             Image(systemName: symbol)
                 .font(.symbol(15, weight: .bold))
                 .foregroundStyle(Color.chipInk)
@@ -101,6 +101,7 @@ private struct WeekSummary: View {
                     if insights.meetingHours + insights.focusHours > 0 { figures(insights) }
                     if !insights.people.isEmpty { WeekPeople(people: insights.people) }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 24)
                 .padding(.top, 8)
                 .padding(.bottom, 32)
@@ -157,7 +158,7 @@ private struct WeekSummary: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(hours > 0 ? hourText(hours) : "None")
                 .font(.text(17, weight: 600))
-                .foregroundStyle(hours > 0 ? Color.cardInk : Color.hint)
+                .foregroundStyle(hours > 0 ? Color.cardInk : Color.muted)
             Text(name).font(.text(13, weight: 400)).foregroundStyle(Color.muted)
         }
         .lineLimit(1)
@@ -253,7 +254,7 @@ private struct MeetingDays: View {
                 }
             }
         }
-        .animation(.easeOut(duration: 0.15), value: labeled)
+        .animation(.fade, value: labeled)
         .sensoryFeedback(.selection, trigger: picked)
         .hotReload()
     }

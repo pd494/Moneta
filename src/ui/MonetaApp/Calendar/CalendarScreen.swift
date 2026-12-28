@@ -40,15 +40,15 @@ struct CalendarScreen: View {
     var body: some View {
         screen
             .overlay { cards }
-            .animation(.easeOut(duration: 0.18), value: searching)
-            .animation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.35), value: settings)
+            .animation(.fade, value: searching)
+            .animation(.settle, value: settings)
             .modifier(Haptics(settings: settings))
             .modifier(AlertedEvents())
             .scopeQuestion()
             .guestQuestion()
             .overlay(alignment: .bottom) { toast }
-            .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
-            .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.undoable)
+            .animation(.pop, value: eventStore.failure)
+            .animation(.pop, value: eventStore.undoable)
             .background(Color.canvas)
             .hotReload()
     }
@@ -145,7 +145,7 @@ struct CalendarScreen: View {
             .id(eventStore.drawn.zone)
             .id(CalendarLook(preferences.saved))
             .id(mode == .day ? nil : eventStore.weekStart)
-            .animation(.easeOut(duration: 0.2), value: mode)
+            .animation(.fade, value: mode)
             .keyframeAnimator(initialValue: 1.0, trigger: jumps) { $0.opacity($1) } keyframes: { _ in
                 MoveKeyframe(0)
                 LinearKeyframe(1, duration: 0.15, timingCurve: .easeOut)
@@ -204,7 +204,7 @@ struct CalendarScreen: View {
     private func show(_ moment: Date) {
         let day = Calendar.current.startOfDay(for: moment)
         let pages = abs(selected.timeIntervalSince(day)) / 86400 / Double(mode.step)
-        withAnimation(mode.pages && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = day }
+        withAnimation(mode.pages && pages < 3 ? .settle : nil) { selected = day }
         if mode.pages && pages >= 3 { jumps += 1 }
         shown = moment
     }

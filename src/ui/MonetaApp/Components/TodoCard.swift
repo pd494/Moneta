@@ -80,7 +80,7 @@ struct TodoCard: View {
                 .foregroundStyle(block ? tone.ink : Color.cardInk)
             if let detail, !block {
                 Text(detail)
-                    .font(.allo(10.5, weight: 450))
+                    .font(.allo(11, weight: 450))
                     .foregroundStyle(Color.muted)
                     .padding(.leading, 6)
             }
@@ -88,7 +88,7 @@ struct TodoCard: View {
                 tone.length(duration)
             }
         }
-        .animation(.easeOut(duration: 0.15)) { $0.opacity(done ? 0.5 : 1) }
+        .animation(.fade) { $0.opacity(done ? 0.5 : 1) }
         .lineLimit(1)
         .fixedSize(horizontal: !block, vertical: true)
     }

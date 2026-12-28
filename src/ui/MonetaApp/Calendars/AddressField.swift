@@ -9,7 +9,7 @@ struct AddressField: View {
 
     var body: some View {
         Line(symbol: symbol, tint: typing.wrappedValue ? Color.violetInk : .soft) {
-            TextField("", text: $text, prompt: Text(prompt).font(.row).foregroundStyle(Color.hint), axis: .vertical)
+            TextField("", text: $text, prompt: Text(prompt).font(.row).foregroundStyle(Color.muted), axis: .vertical)
                 .font(.rowValue)
                 .foregroundStyle(Color.cardInk)
                 .tint(Color.violet)

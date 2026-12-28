@@ -52,7 +52,7 @@ struct CalendarSharing: View {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 88)
                 }
             }
-            .animation(.snappy(duration: 0.22), value: calendarStore.people(on: calendar)?.map(\.id))
+            .animation(.change, value: calendarStore.people(on: calendar)?.map(\.id))
         }
         .scrollDismissesKeyboard(.never)
         .onChange(of: typing) { _, typing in if typing { contactBook.load(asking: true) } }
@@ -66,7 +66,7 @@ struct CalendarSharing: View {
                 RoleMenu(role: role, choices: Role.shared, pick: { role = $0 }).transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.15), value: query.isEmpty)
+        .animation(.fade, value: query.isEmpty)
     }
 
     private var typed: String { query.trimmingCharacters(in: .whitespaces).lowercased() }

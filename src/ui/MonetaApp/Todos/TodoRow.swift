@@ -50,7 +50,7 @@ private struct TodoLine: View {
                     .padding(.vertical, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 TodoMarks(todo: todo)
-                TodoTime(todo: todo, faded: overdue)
+                TodoTime(todo: todo)
             }
             .opacity(done ? 0.45 : 1)
         }
@@ -82,14 +82,13 @@ private struct TodoMarks: View {
                 if let cadence = todo.cadence.short { Image(systemName: "arrow.trianglehead.2.clockwise").accessibilityLabel("Repeats, \(cadence)") }
             }
             .font(.symbol(11, weight: .semibold))
-            .foregroundStyle(Color.hint)
+            .foregroundStyle(Color.soft)
         }
     }
 }
 
 private struct TodoTime: View {
     let todo: Todo
-    let faded: Bool
 
     var body: some View {
         let block = eventStore.drawn.blocks[todo.id]
@@ -102,7 +101,7 @@ private struct TodoTime: View {
             }
         }
         .font(.text(13, weight: 500))
-        .foregroundStyle(faded ? Color.hint : .muted)
+        .foregroundStyle(Color.muted)
         .lineLimit(1)
         .fixedSize()
         .hotReload()
@@ -122,10 +121,10 @@ struct TodoHeader: View {
 
     var body: some View {
         let open = !todoStore.isFolded(category), sliding = todoStore.sliding, held = sliding?.id == category.id, divided = !first && sliding == nil
-        HStack(spacing: 6) {
-            CategoryIcon(category: category, size: 13).foregroundStyle(Color.muted)
+        HStack(spacing: 12) {
+            CategoryIcon(category: category, size: 13).foregroundStyle(Color.muted).frame(width: TodoList.box)
             Text(category.name).foregroundStyle(Color.cardInk)
-            if !open { Text(count, format: .number).foregroundStyle(Color.hint).transition(.opacity) }
+            if !open { Text(count, format: .number).foregroundStyle(Color.muted).transition(.opacity) }
             Spacer(minLength: 8)
             if sliding == nil { Chevron(open: open, accent: .soft).transition(.opacity) }
         }
@@ -158,11 +157,11 @@ struct TodoHeader: View {
     }
 
     private func fold() {
-        withAnimation(.snappy(duration: 0.25)) { todoStore.fold(category) }
+        withAnimation(.change) { todoStore.fold(category) }
     }
 
     private func move(to index: Int) {
-        withAnimation(.snappy(duration: 0.25)) { todoStore.reorder(category.id, to: index) }
+        withAnimation(.change) { todoStore.reorder(category.id, to: index) }
     }
 }
 
@@ -187,7 +186,7 @@ struct FinishedTodos: View {
 
 extension View {
     func rowDivider(_ shown: Bool = true) -> some View {
-        overlay(alignment: .bottom) { if shown { Color.gridLine.frame(height: 1).padding(.leading, TodoList.side + TodoList.box + 12) } }
+        overlay(alignment: .bottom) { if shown { Hairline(inset: TodoList.side + TodoList.box + 12).padding(.trailing, TodoList.side) } }
     }
 }
 
@@ -211,7 +210,7 @@ private struct FinishedTodo: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.symbol(14, weight: .semibold))
-                .foregroundStyle(Color.hint)
+                .foregroundStyle(Color.soft)
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }
