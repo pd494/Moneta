@@ -2,8 +2,6 @@ import Moneta
 import SwiftUI
 
 struct ProfileButton: View {
-    static let place = Design("Picture", count: 2)
-
     let open: () -> Void
 
     private var expired: Bool { accountStore.google.contains { $0.status == .needsReauth } }

@@ -1,88 +1,61 @@
 import SwiftUI
 
-@MainActor @Observable final class Design: Identifiable {
-    let name: String
-    let count: Int
-    private(set) var pick: Int
+@MainActor @Observable final class Design {
+    #if DEBUG
+    static let isOffered = true
+    #else
+    static let isOffered = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+    #endif
 
-    init(_ name: String, count: Int) {
-        self.name = name
-        self.count = count
-        pick = min(max(UserDefaults.standard.integer(forKey: "design.\(name)"), 0), count - 1)
+    let title: String
+    let names: [String]
+    private var saved: Int
+    var pick: Int { Self.isOffered ? saved : 0 }
+    var name: String { names[pick] }
+
+    init(_ title: String, names: [String]) {
+        self.title = title
+        self.names = names
+        saved = min(max(UserDefaults.standard.integer(forKey: "design.\(title)"), 0), names.count - 1)
     }
 
-    func step(by change: Int) {
-        pick = (pick + change + count) % count
-        UserDefaults.standard.set(pick, forKey: "design.\(name)")
-    }
-}
-
-@MainActor @Observable final class DesignBoard {
-    fileprivate(set) var shown: [Design] = []
-}
-
-@MainActor let designBoard = DesignBoard()
-
-extension View {
-    func offers(_ design: Design, when visible: Bool = true) -> some View {
-        onChange(of: visible, initial: true) { _, visible in
-            designBoard.shown.removeAll { $0 === design }
-            if visible { designBoard.shown.append(design) }
-        }
-        .onDisappear { designBoard.shown.removeAll { $0 === design } }
+    func next() {
+        saved = (saved + 1) % names.count
+        UserDefaults.standard.set(saved, forKey: "design.\(title)")
     }
 }
 
-struct DesignSwitch: View {
-    var only: Design?
-    @State private var turn = 0
+struct DesignArrow: View {
+    private static let named = Duration.seconds(1.5)
+
+    let design: Design
+    @State private var taps = 0
+    @State private var named = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let shown = only.map { [$0] } ?? designBoard.shown
-        ZStack {
-            if !shown.isEmpty { control(shown[turn % shown.count], of: shown.count) }
-        }
-        .animation(.easeOut(duration: 0.15), value: shown.map(\.name))
-        .hotReload()
-    }
-
-    private func control(_ design: Design, of others: Int) -> some View {
-        HStack(spacing: 0) {
-            arrow("chevron.left", "Previous", design, by: -1)
-            Button { turn += 1 } label: {
-                VStack(spacing: 0) {
-                    HStack(spacing: 2) {
-                        Text(design.name)
-                        if others > 1 { Image(systemName: "chevron.up.chevron.down").font(.system(size: 7, weight: .bold)) }
-                    }
-                    .font(.allo(9, weight: 600))
-                    .foregroundStyle(Color.muted)
-                    Text("\(design.pick + 1) of \(design.count)").font(.allo(12, weight: 700, digits: true)).foregroundStyle(Color.cardInk)
+        if Design.isOffered {
+            Button {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { design.next() }
+                taps += 1
+            } label: {
+                HStack(spacing: 4) {
+                    if named { Text(design.name).font(.text(13, weight: 500)).lineLimit(1).fixedSize().transition(.opacity) }
+                    Image(systemName: "chevron.right").font(.symbol(12, weight: .semibold))
                 }
-                .fixedSize()
-                .frame(minWidth: 34, minHeight: 40)
+                .foregroundStyle(Color.hint)
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                 .contentShape(.rect)
             }
             .buttonStyle(PressStyle())
-            .disabled(others < 2)
-            .accessibilityLabel("\(design.name), \(design.pick + 1) of \(design.count)")
-            .accessibilityHint(others > 1 ? "Shows the next choice" : "")
-            arrow("chevron.right", "Next", design, by: 1)
+            .accessibilityLabel("Next \(design.title) design")
+            .accessibilityValue(design.name)
+            .task(id: taps) {
+                guard taps > 0 else { return }
+                withAnimation(.easeOut(duration: 0.15)) { named = true }
+                try? await Task.sleep(for: Self.named)
+                if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { named = false } }
+            }
         }
-        .frame(height: 40)
-        .glassEffect(.regular, in: .capsule)
-        .transition(.opacity)
-    }
-
-    private func arrow(_ symbol: String, _ label: String, _ design: Design, by change: Int) -> some View {
-        Button { withAnimation(.snappy(duration: 0.25)) { design.step(by: change) } } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Color.violetInk)
-                .frame(width: 26, height: 40)
-                .contentShape(.rect)
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel("\(label) design for \(design.name)")
     }
 }

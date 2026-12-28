@@ -66,23 +66,13 @@ import SwiftUI
     }
 }
 
-enum Seam: Int {
-    case band, next, sheet
-
-    @MainActor static let design = Design("Divider", count: 3)
-    @MainActor static var current: Seam { Seam(rawValue: design.pick) ?? .band }
-
-    var gap: CGFloat { self == .sheet ? 0 : 32 }
-    var tuck: CGFloat { self == .sheet ? 28 : 0 }
-}
-
 struct PaneLayout: Layout {
     private static let shortest: CGFloat = 160
     private static let closest: CGFloat = 124
+    private static let gap: CGFloat = 32
 
     var page: CGFloat
     var split: CGFloat
-    let divider: Seam
     let insets: EdgeInsets
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
@@ -98,9 +88,9 @@ struct PaneLayout: Layout {
 
     static func highest(_ travel: CGFloat) -> CGFloat { 1 - closest / travel }
 
-    static func split(showing shown: CGFloat, of height: CGFloat, divider: Seam, insets: EdgeInsets) -> CGFloat {
+    static func split(showing shown: CGFloat, of height: CGFloat, insets: EdgeInsets) -> CGFloat {
         let travel = Self.travel(height, insets: insets)
-        return min((shown + divider.gap / 2 - foot(insets) - TabBar.height / 2) / travel, highest(travel))
+        return min((shown + gap / 2 - foot(insets) - TabBar.height / 2) / travel, highest(travel))
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -121,11 +111,11 @@ struct PaneLayout: Layout {
             return [CGRect(origin: CGPoint(x: -page * size.width, y: 0), size: size),
                     CGRect(origin: CGPoint(x: (1 - page) * size.width, y: 0), size: size)]
         }
-        let opened = min(split * 10, 1), half = divider.gap / 2 * opened
+        let opened = min(split * 10, 1), half = Self.gap / 2 * opened
         let hidden = (size.height + half - bar - raised) * (1 - opened)
         let seam = bar + hidden
         let above = max(seam - half, Self.shortest), below = max(size.height - seam - half, Self.shortest)
-        let upper = CGRect(x: 0, y: seam - half - above, width: size.width, height: above + divider.tuck)
+        let upper = CGRect(x: 0, y: seam - half - above, width: size.width, height: above)
         let lower = CGRect(x: 0, y: seam + half, width: size.width, height: below)
         return page < 0.5 ? [upper, lower] : [lower, upper]
     }

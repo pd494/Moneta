@@ -27,7 +27,7 @@ struct TabBar: View {
     var body: some View {
         ZStack {
             if panes.opened > 0 { seam.opacity(splitting).allowsHitTesting(panes.isSplit) }
-            handle.offset(y: -(Self.height / 2 + 8.5) * (1 - panes.opened) + (Seam.current == .sheet ? 10 * panes.opened : 0))
+            handle.offset(y: -(Self.height / 2 + 8.5) * (1 - panes.opened))
             Group {
                 GlassTabs(panes: panes, day: day, enabled: start == nil && !choosing)
                     .frame(width: Self.tabs)
@@ -68,10 +68,7 @@ struct TabBar: View {
         Color.clear
             .frame(height: 44)
             .contentShape(.rect)
-            .overlay(alignment: .leading) { if Seam.current == .next { next } }
-            .overlay(alignment: .trailing) {
-                if Seam.current != .sheet { plus }
-            }
+            .overlay(alignment: .trailing) { plus }
     }
 
     private var plus: some View {
@@ -88,28 +85,9 @@ struct TabBar: View {
         .accessibilityLabel("New event")
     }
 
-    private var next: some View {
-        TimelineView(.everyMinute) { now in
-            let event = eventStore.events(on: now.date).first { !$0.inAllDayRow && !$0.declined && $0.end > now.date }
-            HStack(spacing: 5) {
-                if let event {
-                    Text(event.start > now.date ? event.start.formatted(.dateTime.hour().minute()) : "Now").foregroundStyle(.white.opacity(0.7)).fixedSize()
-                    Text(event.label).foregroundStyle(.white)
-                } else {
-                    Text("Nothing left today").foregroundStyle(.white.opacity(0.7))
-                }
-            }
-            .font(.allo(12, weight: 600))
-            .lineLimit(1)
-            .accessibilityElement(children: .combine)
-        }
-        .frame(width: 130, alignment: .leading)
-        .padding(.leading, TodoList.side)
-    }
-
     private var handle: some View {
         Capsule()
-            .fill(Color.cardInk.opacity(0.25).mix(with: .white, by: Seam.current == .sheet ? 0 : max(0, 5 * panes.opened - 4)))
+            .fill(Color.cardInk.opacity(0.25).mix(with: .white, by: max(0, 5 * panes.opened - 4)))
             .frame(width: 36, height: 5)
             .frame(width: 120, height: 2 * Self.grabber)
             .contentShape(.rect)

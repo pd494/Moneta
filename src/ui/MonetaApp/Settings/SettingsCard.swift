@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SettingsCard: View {
-    private static let design = Design("Settings", count: 2)
+    private static let design = Design("Settings", names: ["List", "Board"])
 
     let closed: () -> Void
     @State private var page: SettingChoices.Page?
@@ -17,7 +17,7 @@ struct SettingsCard: View {
             HStack {
                 Text("Settings").font(.text(22, weight: 600)).foregroundStyle(Color.cardInk).accessibilityAddTraits(.isHeader)
                 Spacer()
-                DesignSwitch(only: Self.design)
+                DesignArrow(design: Self.design)
             }
         } rows: {
             if Self.design.pick == 0 { SettingsList(show: show) } else { SettingsBoard(show: show) }

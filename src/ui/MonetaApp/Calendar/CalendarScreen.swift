@@ -51,10 +51,7 @@ struct CalendarScreen: View {
 
     private var loaded: some View {
         layout
-            .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, panes.isSplit ? 11 : TabBar.height + TabBar.grabber) }
             .overlay { CarriedTodo() }
-            .offers(Seam.design, when: panes.isSplit)
-            .offers(ProfileButton.place, when: !panes.isSplit && panes.tab == .calendar)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
             .task(id: phase) { if phase == .active { await accountStore.load() } }
@@ -85,8 +82,7 @@ struct CalendarScreen: View {
             let insets = space.safeAreaInsets
             let height = space.size.height + insets.top + insets.bottom
             let corner = Self.corner * panes.opened
-            let divider = Seam.current
-            PaneLayout(page: panes.page, split: panes.split, divider: divider, insets: insets) {
+            PaneLayout(page: panes.page, split: panes.split, insets: insets) {
                 pane(calendar.padding(.top, panes.inset(.calendar, top: insets.top)), .calendar, corner: corner)
                 pane(TodoList(panes: panes, top: insets.top, mode: $mode), .todos, corner: corner)
                 TabBar(panes: panes, travel: PaneLayout.travel(height, insets: insets), newEvent: newEvent)
@@ -106,7 +102,6 @@ struct CalendarScreen: View {
             .frame(maxWidth: .infinity)
             .background(Color.canvas)
             .clipShape(rounded(tab, corner))
-            .background { edge(tab, corner) }
             .zIndex(panes.tab == tab ? 0 : 1)
             .modifier(Away(hidden: panes.isAway(tab)))
     }
@@ -159,7 +154,7 @@ struct CalendarScreen: View {
         let keyboard = max(0, height - end.minY)
         withAnimation(.timingCurve(0.38, 0.7, 0.125, 1, duration: duration)) {
             if keyboard > 0, panes.adding || panes.naming {
-                panes.lift(to: PaneLayout.split(showing: keyboard + TodoList.typingHeight, of: height, divider: .current, insets: insets))
+                panes.lift(to: PaneLayout.split(showing: keyboard + TodoList.typingHeight, of: height, insets: insets))
             } else {
                 panes.lower()
             }
@@ -203,14 +198,8 @@ struct CalendarScreen: View {
 
     private func rounded(_ tab: Panes.Tab, _ corner: CGFloat) -> UnevenRoundedRectangle {
         let upper = tab == panes.tab
-        let foot = upper && Seam.current != .sheet ? corner : 0
+        let foot = upper ? corner : 0
         return UnevenRoundedRectangle(topLeadingRadius: upper ? 0 : corner, bottomLeadingRadius: foot, bottomTrailingRadius: foot, topTrailingRadius: upper ? 0 : corner, style: .continuous)
-    }
-
-    @ViewBuilder private func edge(_ tab: Panes.Tab, _ corner: CGFloat) -> some View {
-        if Seam.current == .sheet, tab != panes.tab, panes.opened > 0 {
-            rounded(tab, corner).fill(Color.canvas).shadow(color: .black.opacity(0.14 * panes.opened), radius: 14, y: -2)
-        }
     }
 
     private var header: some View {
@@ -224,7 +213,6 @@ struct CalendarScreen: View {
     private var bar: some View {
         let title = mode.pages ? selected : shown
         return HStack(spacing: 8) {
-            if ProfileButton.place.pick == 1 { ProfileButton { settings = true } }
             Button { jumping = true } label: {
                 ViewThatFits(in: .horizontal) {
                     monthTitle(title, .wide)
@@ -289,7 +277,7 @@ struct CalendarScreen: View {
                 .padding(.vertical, 7)
                 .contentShape(.capsule)
             }
-            if ProfileButton.place.pick == 0 { ProfileButton { settings = true } }
+            ProfileButton { settings = true }
         }
     }
 

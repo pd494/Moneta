@@ -2,7 +2,6 @@ import Moneta
 import SwiftUI
 
 struct TodoList: View {
-    private static let adding = Design("New to-do", count: 2)
     static let side: CGFloat = 16
     static let box: CGFloat = 20
     static let row: CGFloat = 50
@@ -35,13 +34,9 @@ struct TodoList: View {
             header
             CategoryTabs(panes: panes)
             BlankTodo(panes: panes)
-                .frame(height: Self.adding.pick == 0 || panes.adding ? nil : 0, alignment: .top)
-                .clipped()
-                .accessibilityHidden(Self.adding.pick == 1 && !panes.adding)
             list(entries)
         }
         .animation(.easeOut(duration: 0.2), value: panes.adding)
-        .offers(Self.adding, when: panes.shows(.todos))
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
         .modifier(CarryHaptics())
         .onChange(of: todoStore.category.id) { position = ScrollPosition(edge: .top) }
@@ -118,7 +113,6 @@ struct TodoList: View {
         .overlay(alignment: .trailing) {
             HStack(spacing: 0) {
                 if todoStore.category.id == Category.all.id { grouping }
-                if Self.adding.pick == 1 { plus }
             }
             .padding(.trailing, -7)
         }
@@ -143,20 +137,6 @@ struct TodoList: View {
         .buttonStyle(PressStyle())
         .accessibilityLabel("Group to-dos")
         .accessibilityValue(todoStore.byDate ? "By category and date" : "By category only")
-    }
-
-    private var plus: some View {
-        Button { panes.adding = true } label: {
-            Image(systemName: "plus")
-                .font(.symbol(14, weight: .bold))
-                .foregroundStyle(Color.violetInk)
-                .frame(width: 30, height: 30)
-                .background(Color.violet.opacity(0.1), in: .circle)
-                .frame(width: 44, height: 44)
-                .contentShape(.rect)
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel("New to-do")
     }
 
     private func swipe(_ state: UIGestureRecognizer.State, moved: CGFloat, speed: CGFloat) {
