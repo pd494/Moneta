@@ -310,22 +310,8 @@ public struct Todo: Codable, Sendable, Identifiable {
         return calendar.isDate(due, inSameDayAs: yesterday) ? .yesterday : .earlier
     }
 
-    public init(parsing text: String, lists: [(id: String, name: String)], in zone: TimeZone) async throws {
-        try await self.init(parsing: text, lists: lists.map { TodoList(id: $0.id, name: $0.name, orderKey: "") }, in: zone)
-    }
-
     package init(parsing text: String, lists: [TodoList], in zone: TimeZone, now: Date = .now) async throws {
-        var rest = text
-        let list = TodoList.take(from: &rest, in: lists)
-        let priority = rest.take(/(?:^|\s)!(low|medium|high)(?=\s|$)/.ignoresCase()).flatMap { Priority(rawValue: $0.1.lowercased()) }
-        let timing = await Timing(takenFrom: &rest, in: zone, now: now)
-        if rest.isEmpty { throw HTTPError(400, "the text needs a title") }
-        let due = try timing.repeating?.next(after: timing.due, in: zone, now: now, inclusive: true) ?? timing.due
-        self.init(title: rest, listId: list?.id ?? "inbox")
-        self.due = due
-        self.estimateMinutes = timing.minutes
-        self.priority = priority
-        self.repeat = timing.repeating
+        self = try await TodoSentence(text, lists: lists, in: zone, now: now).todo
     }
 
     func validate() throws {
@@ -385,7 +371,7 @@ private let longestRepeatSearchDays = 2922
 let minutesPerDay = 1440
 
 extension String {
-    fileprivate mutating func take<Output>(_ regex: Regex<Output>) -> Regex<Output>.Match? {
+    mutating func take<Output>(_ regex: Regex<Output>) -> Regex<Output>.Match? {
         guard let match = firstMatch(of: regex) else { return nil }
         remove(match.range)
         return match

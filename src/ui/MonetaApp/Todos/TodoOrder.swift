@@ -3,15 +3,18 @@ import SwiftUI
 
 extension TodoStore {
     struct Entry: Identifiable {
-        let section: Section
+        let section: String
+        var category: Category?
         var todo: Todo?
+        var spaced = false
 
-        var id: String { todo?.id ?? section.rawValue }
+        var id: String { todo?.id ?? "section \(section)" }
     }
 
     struct Spot: Equatable {
-        let section: Section
+        let section: String
         let after: String?
+        let before: String?
     }
 
     struct Layout {
@@ -26,20 +29,16 @@ extension TodoStore {
     }
 
     var entries: [Entry] {
-        var groups = sections
-        if let carried, let spot = carried.spot, let target = groups.firstIndex(where: { $0.section == spot.section }) {
-            for index in groups.indices { groups[index].todos.removeAll { $0.id == carried.todo.id } }
-            let row = spot.after.flatMap { after in groups[target].todos.firstIndex { $0.id == after } }.map { $0 + 1 } ?? 0
-            groups[target].todos.insert(carried.todo, at: row)
+        let moved = carried.flatMap { carried in carried.spot.map { arranged(carried.todo, at: $0) } }
+        let sections = sections(of: moved ?? todos)
+        let headed = category.id == Category.all.id && sections.contains { $0.category != nil }
+        return sections.flatMap { section in
+            let header = headed ? [Entry(section: section.id, category: section.category)] : []
+            let undated = dated ? section.todos.firstIndex { rank($0) == .distantFuture } : nil
+            return header + section.todos.enumerated().map { index, todo in
+                Entry(section: section.id, todo: todo, spaced: index > 0 && index == undated)
+            }
         }
-        return groups.flatMap { group in
-            let header = groups.count > 1 || group.section != .undated ? [Entry(section: group.section)] : []
-            return header + group.todos.map { Entry(section: group.section, todo: $0) }
-        }
-    }
-
-    func lead(of entries: [Entry]) -> String? {
-        entries.first { $0.todo.map { !isDone($0) } == true }?.id
     }
 
     func measured(_ id: String, _ frame: CGRect) {
@@ -65,40 +64,50 @@ extension TodoStore {
             above = entry
         }
         guard let section = above?.section ?? others.first?.section, accepts(todo, in: section) else { return nil }
-        let spot = Spot(section: section, after: above?.todo?.id)
+        let rows = others.filter { $0.section == section }.compactMap(\.todo)
+        let row = above?.todo.flatMap { above in rows.firstIndex { $0.id == above.id } }.map { $0 + 1 } ?? 0
+        let spot = spot(for: todo, in: section, among: rows, at: row)
         return spot == home(of: todo) ? nil : spot
     }
 
     func place(_ todo: Todo, at spot: Spot) {
-        let before = todos, old = section(of: todo)
-        guard let index = todos.firstIndex(where: { $0.id == todo.id }) else { return }
-        let first = sections.first { $0.section == spot.section }?.todos.first { $0.id != todo.id }?.id
-        var moved = todos, placed = moved.remove(at: index)
-        if spot.section != old { placed.due = spot.section == .today ? Due(.now, timeOf: todo.due) : nil }
-        let due = placed.due
-        let slot = spot.after.flatMap { after in moved.firstIndex { $0.id == after } }.map { $0 + 1 } ?? moved.firstIndex { $0.id == first } ?? index
-        moved.insert(placed, at: slot)
+        let before = todos, list = spot.section == section(of: todo) ? nil : spot.section
+        let moved = arranged(todo, at: spot)
+        guard let index = moved.firstIndex(where: { $0.id == todo.id }) else { return }
         let family = family(of: todo)
-        let below = moved[(slot + 1)...].first { !family.contains($0.id) }?.id
+        let below = moved[(index + 1)...].first { !family.contains($0.id) }?.id
         todos = moved
         save(failure: "Couldn't move the to-do.") {
-            if due != todo.due { try await moneta.todos.edit(todo.id) { $0.due = due } }
+            if let list { try await moneta.todos.move(todo.id, to: list) }
             try await moneta.todos.reorder(todo.id, after: below)
         } undo: { [self] in
             restore([todo.id], from: before)
         }
     }
 
-    private func accepts(_ todo: Todo, in section: Section) -> Bool {
-        guard section == .today || section == .undated else { return false }
-        if self.section(of: todo) == section { return true }
-        let block = eventStore.drawn.blocks[todo.id]
-        return section == .today ? block.map(Calendar.current.isDateInToday) ?? true : todo.repeat == nil && block == nil
+    private func arranged(_ todo: Todo, at spot: Spot) -> [Todo] {
+        guard let index = todos.firstIndex(where: { $0.id == todo.id }) else { return todos }
+        var moved = todos, placed = moved.remove(at: index)
+        if spot.section != section(of: todo) { placed.move(to: spot.section) }
+        let after = spot.after.flatMap { id in moved.firstIndex { $0.id == id } }.map { $0 + 1 }
+        let before = spot.before.flatMap { id in moved.firstIndex { $0.id == id } }
+        moved.insert(placed, at: after ?? before ?? index)
+        return moved
+    }
+
+    private func spot(for todo: Todo, in section: String, among rows: [Todo], at row: Int) -> Spot {
+        let day = rank(todo)
+        let after = rows[..<row].last { rank($0) == day }?.id
+        return Spot(section: section, after: after, before: after == nil ? rows[row...].first { rank($0) == day }?.id : nil)
+    }
+
+    private func accepts(_ todo: Todo, in section: String) -> Bool {
+        section == self.section(of: todo) || lists.contains { $0.id == section } || section == Self.loose && todo.provider == nil
     }
 
     private func home(of todo: Todo) -> Spot? {
-        guard let group = sections.first(where: { $0.todos.contains { $0.id == todo.id } }),
-              let index = group.todos.firstIndex(where: { $0.id == todo.id }) else { return nil }
-        return Spot(section: group.section, after: index > 0 ? group.todos[index - 1].id : nil)
+        guard let section = sections.first(where: { $0.todos.contains { $0.id == todo.id } }),
+              let row = section.todos.firstIndex(where: { $0.id == todo.id }) else { return nil }
+        return spot(for: todo, in: section.id, among: section.todos.filter { $0.id != todo.id }, at: row)
     }
 }

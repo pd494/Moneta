@@ -108,7 +108,7 @@ struct SettingsBoard: View {
             Circle()
                 .fill(fill)
                 .frame(width: 26, height: 26)
-                .overlay { Circle().strokeBorder(Color.card, lineWidth: on ? 3 : 0) }
+                .overlay { Circle().strokeBorder(Color.canvas, lineWidth: on ? 3 : 0) }
                 .overlay { Circle().strokeBorder(fill, lineWidth: on ? 2 : 0).padding(-2) }
                 .frame(width: 40, height: 40)
                 .contentShape(.circle)

@@ -30,7 +30,7 @@ struct SettingsList: View {
                 SettingRow("Week starts on", symbol: "calendar", value: eventStore.weekStart.name) { show(.weekStart) }
             }
             section("App") {
-                SettingRow("Appearance", symbol: "circle.lefthalf.filled", value: appearance.name) { show(.appearance) }
+                SettingRow("Appearance", symbol: appearance.symbol, value: appearance.name) { show(.appearance) }
             }
         }
         .padding(.bottom, 14)

@@ -6,9 +6,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     private static var panelSettle: Duration { .milliseconds(350) }
     private static var side: CGFloat { 8 }
     private static var shortest: CGFloat { 420 }
-    private static var tallRise: Animation { .timingCurve(0.32, 0.72, 0, 1, duration: 0.32) }
 
-    var tall = false
     let closing: Bool
     let paged: Bool
     let target: String?
@@ -49,16 +47,13 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
         .hotReload()
     }
 
-    private var motion: Animation { reduceMotion ? .easeOut(duration: 0.25) : tall ? Self.tallRise : EventEditor.rise }
+    private var motion: Animation { reduceMotion ? .easeOut(duration: 0.25) : EventEditor.rise }
     private var entrance: CGFloat { shown || reduceMotion ? 0 : max(height, Self.shortest) + lift + 20 }
     private var lift: CGFloat { keyboard > 0 ? keyboard + Self.side : 6 }
     private var room: CGFloat { space.height > 0 ? space.height - lift - Self.side : .infinity }
     private var footer: CGFloat { keyboard > 0 ? 10 : 22 }
     private var content: CGFloat { headerHeight + rowsHeight + actionsHeight }
-    private var height: CGFloat {
-        if tall, space.height > 0 { return room }
-        return min(paged && pageHeight > 0 ? SlidingPage<EmptyView, EmptyView>.header + pageHeight + footer : content, room)
-    }
+    private var height: CGFloat { min(paged && pageHeight > 0 ? SlidingPage<EmptyView, EmptyView>.header + pageHeight + footer : content, room) }
 
     private var sheet: some View {
         ZStack(alignment: .top) {
@@ -69,13 +64,6 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
                 page(footer)
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                     .zIndex(1)
-                if tall {
-                    grabber
-                        .frame(height: 24, alignment: .top)
-                        .contentShape(.rect)
-                        .gesture(pull)
-                        .zIndex(2)
-                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
@@ -122,7 +110,12 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
 
     private var top: some View {
         VStack(alignment: .leading, spacing: 0) {
-            grabber
+            Capsule()
+                .fill(Color.grabber)
+                .frame(width: 36, height: 5)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 8)
+                .accessibilityHidden(true)
             header
                 .padding(.top, 8)
                 .fixedSize(horizontal: false, vertical: true)
@@ -134,15 +127,6 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
         .gesture(pull)
         .accessibilityElement(children: .contain)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
-    }
-
-    private var grabber: some View {
-        Capsule()
-            .fill(Color.grabber)
-            .frame(width: 36, height: 5)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 8)
-            .accessibilityHidden(true)
     }
 
     private var pull: some Gesture {
