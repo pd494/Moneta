@@ -4,6 +4,11 @@ import SwiftUI
 
 struct SignInScreen: View {
     private static let boardHeight: CGFloat = 420
+    #if DEBUG
+    private static let demo = UserDefaults.standard.bool(forKey: "signInDemo")
+    #else
+    private static let demo = false
+    #endif
 
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
     @Environment(\.scenePhase) private var phase
@@ -59,12 +64,13 @@ struct SignInScreen: View {
             .animation(.fade, value: failure)
             .padding(.bottom, 32)
         }
+        .padding(.top, 8)
         .background { Color.violet.ignoresSafeArea() }
         .environment(\.colorScheme, .light)
         .preferredColorScheme(.dark)
         .animation(.fade, value: offersApple)
         .task(id: phase) {
-            guard phase == .active, let kinds = try? await moneta.backend.signInKinds() else { return }
+            guard phase == .active, !Self.demo, let kinds = try? await moneta.backend.signInKinds() else { return }
             offersApple = kinds.contains(.apple)
         }
         .task(id: failure) {
@@ -97,6 +103,7 @@ struct SignInScreen: View {
         Task {
             defer { signingIn = false }
             do {
+                if Self.demo { throw URLError(.notConnectedToInternet) }
                 try await signIn()
             } catch ASWebAuthenticationSessionError.canceledLogin, ASAuthorizationError.canceled, is CancellationError {
             } catch {
