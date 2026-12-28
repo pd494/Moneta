@@ -5,6 +5,7 @@ struct BlankTodo: View {
     let panes: Panes
     @State private var title = ""
     @State private var added = 0
+    @State private var closed = 0
     @State private var read: TodoSentence?
     @State private var plain: [String] = []
     @FocusState private var typing: Bool
@@ -16,7 +17,7 @@ struct BlankTodo: View {
             HStack(spacing: 12) {
                 Image(systemName: "plus")
                     .font(.symbol(16, weight: .heavy))
-                    .foregroundStyle(panes.adding ? Color.violetInk : .cardInk)
+                    .foregroundStyle(Color.violetInk)
                     .frame(width: TodoList.box, height: TodoList.box)
                     .accessibilityHidden(true)
                 HStack(spacing: 10) {
@@ -26,6 +27,7 @@ struct BlankTodo: View {
                     .tints(read?.understood, in: $title, color: .violet.opacity(0.14), plain: $plain)
                     .focused($typing)
                     .allowsHitTesting(typing)
+                    .id(closed)
                     if let date = read?.guessedDate {
                         Text(date).font(.text(13, weight: 500)).foregroundStyle(Color.muted).lineLimit(1).fixedSize().transition(.opacity).accessibilityHidden(true)
                     }
@@ -35,7 +37,7 @@ struct BlankTodo: View {
             .padding(.horizontal, TodoList.side)
             .frame(minHeight: TodoList.row)
         }
-        .rowDivider()
+        .overlay(alignment: .bottom) { Hairline(inset: TodoList.side + TodoList.box + 12).padding(.trailing, TodoList.side) }
         .animation(.fade, value: read?.guessedDate)
         .task(id: [title] + plain) {
             guard !title.isEmpty else { return read = nil }
@@ -50,7 +52,9 @@ struct BlankTodo: View {
         .onChange(of: panes.adding) { _, adding in if adding { start() } else { stop() } }
         .onChange(of: typing) { _, typing in
             panes.adding = typing
-            if !typing { add() }
+            guard !typing else { return }
+            add()
+            closed += 1
         }
         .sensoryFeedback(.impact(weight: .light), trigger: added)
         .hotReload()

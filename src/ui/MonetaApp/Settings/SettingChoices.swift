@@ -3,12 +3,13 @@ import SwiftUI
 
 struct SettingChoices: View {
     enum Page: Hashable {
-        case accounts, connections, account(Account), section(SettingSection), calendars, home, zone, secondZone, liveCalendars, deletion
+        case accounts, connections, health, account(Account), section(SettingSection), calendars, home, zone, secondZone, liveCalendars, deletion
 
         var title: String {
             switch self {
             case .accounts: "Accounts"
             case .connections: "Connections"
+            case .health: "Health"
             case .account(let account): account.kind.hasCalendars ? "Account" : account.kind.name
             case .section(let section): section.title
             case .calendars: "Calendars"
@@ -37,6 +38,7 @@ struct SettingChoices: View {
             switch page {
             case .accounts: AccountsPage(show: show)
             case .connections: ConnectionsPage(show: show)
+            case .health: HealthSettings()
             case .account(let account): self.account(account)
             case .section(let section): SettingRows(section: section, show: show)
             case .calendars: EmptyView()

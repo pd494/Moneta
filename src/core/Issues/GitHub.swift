@@ -45,7 +45,8 @@ struct GitHub: Sendable {
         var page = 1
         while true {
             let reply = try await request(
-                "GET", "search/issues", query: ["q": q, "per_page": "100", "page": String(page), "sort": "updated"], as: GitHubSearch.self)
+                "GET", "search/issues", query: ["q": q, "advanced_search": "true", "per_page": "100", "page": String(page), "sort": "updated"],
+                as: GitHubSearch.self)
             found += reply.items.map(\.issue)
             if reply.items.count < 100 || page == 10 { return found }
             page += 1

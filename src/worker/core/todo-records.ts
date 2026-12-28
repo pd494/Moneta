@@ -1,5 +1,5 @@
 import { and, eq, gt, isNull, like, lt, max } from "drizzle-orm";
-import { DEFAULT_LIST, type Patch, type RecordBody, type RecordKind, type SessionId, type StoredRecord } from "./protocol";
+import { DEFAULT_LIST, Patches, type Patch, type RecordBody, type RecordKind, type SessionId, type StoredRecord } from "./protocol";
 import { RecordSeal } from "./record-seal";
 import { appliedPatches, records } from "./schema";
 import type { UserDO } from "./user-durable-object";
@@ -20,6 +20,10 @@ export class Records {
     const changed = this.opened(this.rowsAfter(before).all());
     if (changed.length > 0) this.user.broadcast({ type: "records", seq: this.currentSeq(), records: changed }, writerSession);
     return acks;
+  }
+
+  write(patches: readonly Patch[]): void {
+    this.apply(Patches.shape.patches.element.array().parse(patches), Date.now(), null);
   }
 
   currentSeq(): number {

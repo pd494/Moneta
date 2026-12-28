@@ -3,13 +3,11 @@ import SwiftUI
 
 struct TodoRow: View {
     let todo: Todo
-    var lined = true
     let open: (Todo) -> Void
 
     var body: some View {
         let done = todoStore.isDone(todo)
         TodoLine(todo: todo)
-            .rowDivider(lined)
             .contentShape(.rect)
             .opacity(todoStore.carried?.todo.id == todo.id ? 0.25 : 1)
             .onTapGesture { open(todo) }
@@ -43,7 +41,7 @@ private struct TodoLine: View {
             check(done)
             HStack(spacing: 10) {
                 Text(todo.title)
-                    .font(.text(16, weight: 500))
+                    .font(.text(16, weight: 650))
                     .foregroundStyle(overdue ? Color.muted : .cardInk)
                     .strikethrough(done)
                     .lineLimit(3)
@@ -133,7 +131,7 @@ struct TodoHeader: View {
         .padding(.horizontal, TodoList.side)
         .frame(height: Self.height)
         .background {
-            if held { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.card).shadow(color: .black.opacity(0.14), radius: 6, y: 2).padding(.horizontal, 6) }
+            if held { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.raised).shadow(color: .black.opacity(0.14), radius: 6, y: 2).padding(.horizontal, 6) }
         }
         .padding(.top, divided ? 10 : 0)
         .overlay(alignment: .top) { if divided { Color.gridLine.frame(height: 1).padding(.top, 5) } }
@@ -184,19 +182,13 @@ struct FinishedTodos: View {
     }
 }
 
-extension View {
-    func rowDivider(_ shown: Bool = true) -> some View {
-        overlay(alignment: .bottom) { if shown { Hairline(inset: TodoList.side + TodoList.box + 12).padding(.trailing, TodoList.side) } }
-    }
-}
-
 private struct FinishedTodo: View {
     let todo: Todo
     let open: (Todo) -> Void
 
     var body: some View {
         HStack(spacing: 0) {
-            TodoRow(todo: todo, lined: false, open: open)
+            TodoRow(todo: todo, open: open)
             button("arrow.uturn.backward", "Restore") { todoStore.toggle(todo) }
             button("trash", "Delete") {
                 popups.ask(PopupQuestion(title: "Delete this to-do?", choices: [PopupChoice(title: "Delete", destructive: true) { todoStore.delete(todo) }]))
