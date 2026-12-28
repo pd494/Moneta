@@ -287,7 +287,7 @@ extension Todo {
     func todo(of issue: Issue) -> Todo? { todos.first { $0.issue?.id == issue.id } }
 
     func add(_ todo: Todo) {
-        if let issue = todo.issue, self.todo(of: issue) != nil { return }
+        if let issue = todo.issue, todos.contains(where: { $0.issue?.id == issue.id }) { return }
         if category.list == nil, category.provider == nil || category.provider != todo.provider { selected = Category.all.id }
         withAnimation(.settle) {
             folded.remove(category(of: todo).id)
