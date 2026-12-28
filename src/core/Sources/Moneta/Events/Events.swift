@@ -75,6 +75,10 @@ public struct Events: Sendable {
         return stream
     }
 
+    public func watchCalendars() async throws {
+        try await LiveUpdates(backend: google.backend, calendars: calendars).register()
+    }
+
     private func syncAccount(
         _ account: String, into cache: EventCache, recolored: Task<Bool, Never>, arrived: @escaping @Sendable (Arrival) -> Void
     ) async -> (any Error)? {

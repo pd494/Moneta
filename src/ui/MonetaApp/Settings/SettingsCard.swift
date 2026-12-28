@@ -4,7 +4,7 @@ struct SettingsCard: View {
     private static let design = Design("Settings", count: 2)
 
     let closed: () -> Void
-    @State private var page: SettingsList.Page?
+    @State private var page: SettingChoices.Page?
     @State private var closing = false
     @State private var pageBelow = false
     @State private var pageHeight: CGFloat = 0
@@ -20,7 +20,7 @@ struct SettingsCard: View {
                 DesignSwitch(only: Self.design)
             }
         } rows: {
-            if Self.design.pick == 0 { SettingsList(show: show) } else { SettingsBoard() }
+            if Self.design.pick == 0 { SettingsList(show: show) } else { SettingsBoard(show: show) }
         } actions: {
             signOut
         } page: { footer in
@@ -30,6 +30,7 @@ struct SettingsCard: View {
                 }
             }
         }
+        .task { await accountStore.load() }
         .sensoryFeedback(.selection, trigger: page)
         .alert("Sign out of Moneta?", isPresented: $askingSignOut) {
             Button("Sign out", role: .destructive, action: leave)
@@ -54,7 +55,7 @@ struct SettingsCard: View {
         .disabled(signingOut)
     }
 
-    private func show(_ next: SettingsList.Page?) {
+    private func show(_ next: SettingChoices.Page?) {
         withAnimation(.snappy(duration: 0.3)) { page = next }
     }
 

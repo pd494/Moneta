@@ -37,7 +37,7 @@ struct CalendarRow: View {
             .allowsHitTesting(editable)
             if open == .calendar {
                 VStack(spacing: 0) {
-                    ForEach(eventStore.writable, id: \.id) { calendar in
+                    ForEach(eventStore.writable.filter { new || $0.account == entry?.account }, id: \.id) { calendar in
                         Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, on: calendar.id == form.calendar, accent: accent) {
                             choose(calendar)
                         }

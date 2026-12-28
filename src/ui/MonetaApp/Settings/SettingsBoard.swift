@@ -2,16 +2,19 @@ import Moneta
 import SwiftUI
 
 struct SettingsBoard: View {
+    let show: (SettingChoices.Page) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
-        let calendars = eventStore.loaded.calendars
         VStack(alignment: .leading, spacing: 24) {
-            if !calendars.isEmpty {
-                section("Calendars", value: "\(calendars.count(where: eventStore.isShown)) of \(calendars.count)") {
-                    Wrap { ForEach(calendars, id: \.id, content: pill) }
+            ForEach(accountStore.google) { account in
+                VStack(alignment: .leading, spacing: 10) {
+                    header(account)
+                    Wrap { ForEach(eventStore.calendars(of: account), id: \.id, content: pill) }
                 }
             }
+            addAccount
             if let home = eventStore.home {
                 section("New events go to", value: EventStore.label(home)) {
                     Wrap(spacing: 2) { ForEach(eventStore.writable, id: \.id) { swatch($0, on: $0.id == home.id) } }.padding(.leading, -5)
@@ -26,6 +29,33 @@ struct SettingsBoard: View {
         .sensoryFeedback(.selection, trigger: eventStore.home?.id)
         .sensoryFeedback(.selection, trigger: eventStore.weekStart)
         .hotReload()
+    }
+
+    private func header(_ account: Account) -> some View {
+        Button { show(.account(account)) } label: {
+            HStack(spacing: 8) {
+                Text(account.email).font(.rowValue).foregroundStyle(Color.cardInk).truncationMode(.middle)
+                Spacer(minLength: 0)
+                if account.status == .needsReauth { Text("Sign in again").font(.row).foregroundStyle(Color.nowLine).layoutPriority(1) }
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.soft)
+            }
+            .lineLimit(1)
+            .contentShape(.rect.inset(by: -8))
+        }
+        .buttonStyle(PressStyle())
+    }
+
+    private var addAccount: some View {
+        Button { Task { await accountStore.link(.google, with: browser) } } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "plus").font(.system(size: 12, weight: .bold))
+                Text(accountStore.linking == .google ? "Adding account…" : "Google account")
+            }
+            .pill(.violet)
+        }
+        .buttonStyle(PressStyle())
+        .disabled(accountStore.linking != nil)
+        .accessibilityLabel("Add Google account")
     }
 
     private func section(_ title: String, value: String, @ViewBuilder content: () -> some View) -> some View {

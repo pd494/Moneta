@@ -3,6 +3,7 @@ import SwiftUI
 struct HoldToDelete: View {
     @Binding var wide: Bool
     var name = "event"
+    var verb = "delete"
     let delete: () -> Void
     let ask: () -> Void
     @State private var holding = false
@@ -12,7 +13,7 @@ struct HoldToDelete: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "trash").font(.system(size: 14, weight: .bold))
-            if wide { Text("Hold to delete").font(.allo(14, weight: 600)).fixedSize().transition(.opacity) }
+            if wide { Text("Hold to \(verb)").font(.allo(14, weight: 600)).fixedSize().transition(.opacity) }
         }
         .foregroundStyle(Color.nowLine)
         .frame(maxWidth: wide ? .infinity : 36, minHeight: 34, maxHeight: 34)
@@ -37,8 +38,8 @@ struct HoldToDelete: View {
         .sensoryFeedback(.impact(weight: .light), trigger: holding) { _, holding in holding }
         .sensoryFeedback(.success, trigger: deletions)
         .accessibilityElement()
-        .accessibilityLabel("Delete \(name)")
-        .accessibilityHint("Touch and hold to delete")
+        .accessibilityLabel("\(verb.capitalized) \(name)")
+        .accessibilityHint("Touch and hold to \(verb)")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { ask() }
         .hotReload()
