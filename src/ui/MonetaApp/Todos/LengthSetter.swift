@@ -4,7 +4,7 @@ import SwiftUI
 struct LengthSetter: View {
     @MainActor static let design = Design("Length", count: 3)
     static let longest = 240
-    private static let step = 5
+    static let step = 5
     private static let quick = [15, 30, 60, 120]
 
     @Binding var minutes: Int?
@@ -24,7 +24,8 @@ struct LengthSetter: View {
             .accessibilityLabel("Length")
             .accessibilityValue(minutes.map(Todo.length) ?? "Not set")
             .accessibilityAdjustableAction { direction in
-                minutes = Self.snapped(Double((minutes ?? 0) + (direction == .increment ? Self.step : -Self.step)))
+                let now = minutes ?? 0
+                if direction == .decrement || now < Self.longest { minutes = Self.snapped(Double(now + (direction == .increment ? Self.step : -Self.step))) }
             }
             picks
             DesignSwitch(only: Self.design)
@@ -77,7 +78,7 @@ private struct LengthText: View {
 private struct LengthDial: View {
     private static let size: CGFloat = 216
     private static let band: CGFloat = 30
-    private static let hub: CGFloat = 24
+    private static let hub: CGFloat = 56
 
     @Binding var minutes: Int?
     let tone: Tone
@@ -137,15 +138,15 @@ private struct LengthDial: View {
                 guard let angle else { return }
                 let moved = remainder(now - angle, 2 * .pi)
                 let next = min(max(amount + moved / (2 * .pi) * 60, 0), Double(LengthSetter.longest))
+                if LengthSetter.snapped(next) != LengthSetter.snapped(amount) { minutes = LengthSetter.snapped(next) }
                 turned = next
-                minutes = LengthSetter.snapped(next)
             }
     }
 }
 
 private struct LengthRuler: View {
     private static let gap: CGFloat = 13
-    private static let marks = Array(stride(from: 0, through: LengthSetter.longest, by: 5))
+    private static let marks = Array(stride(from: 0, through: LengthSetter.longest, by: LengthSetter.step))
 
     @Binding var minutes: Int?
     let tone: Tone
@@ -229,13 +230,13 @@ private struct LengthBlock: View {
             }
             block
                 .frame(height: max(28, amount / 60 * Self.hour), alignment: .top)
+                .contentShape(Rectangle().inset(by: -14))
+                .highPriorityGesture(pull)
                 .padding(.leading, Self.labels)
                 .offset(y: 8)
         }
         .frame(height: 4 * Self.hour + 24, alignment: .top)
         .padding(.trailing, 6)
-        .contentShape(.rect)
-        .highPriorityGesture(pull)
         .onChange(of: held) { _, held in
             if !held {
                 from = nil
@@ -275,8 +276,8 @@ private struct LengthBlock: View {
                 from = start
                 guard value.translation.height != 0 else { return }
                 let next = min(max(start + value.translation.height / Self.hour * 60, 0), Double(LengthSetter.longest))
+                if LengthSetter.snapped(next) != LengthSetter.snapped(amount) { minutes = LengthSetter.snapped(next) }
                 pulled = next
-                minutes = LengthSetter.snapped(next)
             }
     }
 }
