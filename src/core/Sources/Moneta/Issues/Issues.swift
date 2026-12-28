@@ -1,7 +1,7 @@
 import Foundation
 
-public struct Issue: Encodable, Equatable, Identifiable, Sendable {
-    public enum Kind: String, Encodable, Sendable {
+public struct Issue: Codable, Equatable, Identifiable, Sendable {
+    public enum Kind: String, Codable, Sendable {
         case githubIssue, githubPullRequest, linearIssue
     }
 

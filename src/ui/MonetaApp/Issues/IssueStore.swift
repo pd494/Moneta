@@ -19,6 +19,7 @@ import os
     @ObservationIgnored var frames: [String: CGRect] = [:]
     @ObservationIgnored var strip = CGRect.zero
     @ObservationIgnored private var session = 0
+    private let cache = IssueCache(database)
 
     #if DEBUG
     private static let fixture = EventStore.fixture == nil ? [:] : IssueFixture.assigned
@@ -48,16 +49,39 @@ import os
     }
 
     func load(_ provider: AccountKind) async {
-        guard EventStore.fixture == nil, accountStore.account(provider)?.status == .active else { return }
+        guard EventStore.fixture == nil, let account = accountStore.account(provider), account.status == .active else { return }
         let started = session
         failed.remove(provider)
+        await showSaved(provider)
         do {
             let found = try await moneta.issues.assigned(in: provider)
-            if session == started { assigned[provider] = found }
+            guard session == started, accountStore.account(provider)?.id == account.id else { return }
+            assigned[provider] = found
+            cache.keep(found, of: account.id)
         } catch {
             Self.log.error("Loading \(provider.rawValue) issues failed: \(error.localizedDescription)")
             if session == started { failed.insert(provider) }
         }
+    }
+
+    func showSaved() async {
+        for provider in Self.providers { await showSaved(provider) }
+    }
+
+    private func showSaved(_ provider: AccountKind) async {
+        guard EventStore.fixture == nil, assigned[provider] == nil, let account = accountStore.account(provider) else { return }
+        let started = session
+        do {
+            let saved = try await cache.issues(of: account.id)
+            if session == started, assigned[provider] == nil, accountStore.account(provider)?.id == account.id { assigned[provider] = saved }
+        } catch {
+            Self.log.error("Reading saved \(provider.rawValue) issues failed: \(error.localizedDescription)")
+        }
+    }
+
+    func forget(_ account: Account) {
+        assigned[account.kind] = nil
+        cache.forget(account.id)
     }
 
     func postpone(_ issue: Issue) {
@@ -67,6 +91,7 @@ import os
 
     func clear() {
         session += 1
+        cache.clear()
         (assigned, failed, later, frames) = ([:], [], [], [:])
     }
 }
