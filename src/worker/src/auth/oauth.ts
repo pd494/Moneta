@@ -59,7 +59,7 @@ function idTokenOf<Claims extends z.ZodType>(claims: Claims) {
 const GoogleIdToken = idTokenOf(
   z.object({ sub: z.string(), email: Email, email_verified: z.boolean().optional() }).refine((claims) => claims.email_verified !== false, "google email is not verified"),
 );
-const MicrosoftIdToken = idTokenOf(z.object({ oid: z.string(), email: Email }));
+const MicrosoftIdToken = idTokenOf(z.object({ tid: z.string(), oid: z.string(), email: Email }));
 
 const AuthorizationFlow = z.discriminatedUnion("intent", [
   z.object({ intent: z.literal("signin"), returnUrl: z.string(), challenge: z.string() }),
@@ -201,8 +201,8 @@ export class OAuth {
         return { email, subject: sub };
       }
       case "microsoft": {
-        const { email, oid } = MicrosoftIdToken.parse(reply.id_token);
-        return { email, subject: oid };
+        const { email, tid, oid } = MicrosoftIdToken.parse(reply.id_token);
+        return { email, subject: `${tid}:${oid}` };
       }
       case "github":
         return { email: await this.readGithubEmail(reply.access_token), subject: null };
