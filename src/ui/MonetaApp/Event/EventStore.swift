@@ -556,6 +556,8 @@ import os
         clearCache()
     }
 
+    func finishDrawing() async { await drawing?.value }
+
     private func draw() {
         redraw = true
         guard drawing == nil else { return }

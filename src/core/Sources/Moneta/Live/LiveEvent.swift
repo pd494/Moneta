@@ -2,6 +2,7 @@ import Foundation
 
 public struct LiveEvent: Codable, Hashable, Sendable, Identifiable {
     private static let longestTitle = 120
+    private static let shortMove: TimeInterval = 4 * 3600
 
     public let spot: EventSpot
     public let title: String
@@ -22,6 +23,13 @@ public struct LiveEvent: Codable, Hashable, Sendable, Identifiable {
         self.place = place.map { String($0.prefix(Self.longestTitle)) }
         self.call = call
         self.isTodo = isTodo
+    }
+
+    public func moved(in events: [LiveEvent]) -> LiveEvent? {
+        events.first { event in
+            (event.spot.event, event.spot.calendar, event.spot.account) == (spot.event, spot.calendar, spot.account)
+                && event.start != start && abs(event.start.timeIntervalSince(start)) <= Self.shortMove
+        }
     }
 }
 

@@ -32,7 +32,7 @@ struct LiveEventWidget: Widget {
                     .padding(.top, 6)
                 }
             } compactLeading: {
-                CompactLeading(state: state)
+                if #available(iOS 27, *) { CompactLeading(state: state) } else { LiveLeading(state: state) }
             } compactTrailing: {
                 LiveClock(state: state, over: context.isStale, size: 14).foregroundStyle(.white)
             } minimal: {
@@ -44,6 +44,7 @@ struct LiveEventWidget: Widget {
     }
 }
 
+@available(iOS 27, *)
 private struct CompactLeading: View {
     let state: EventActivity.ContentState
     @Environment(\.isDynamicIslandLimitedInWidth) private var narrow

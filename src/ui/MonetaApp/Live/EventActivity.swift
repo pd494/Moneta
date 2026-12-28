@@ -10,7 +10,6 @@ struct EventActivity: ActivityAttributes {
         let tapJoins: Bool
     }
 
-    let id: String
     let appears: Date
 }
 

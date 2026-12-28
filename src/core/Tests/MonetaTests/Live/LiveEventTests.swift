@@ -40,6 +40,13 @@ private func picked(_ events: [LiveEvent], _ limit: Int = 5, _ change: (inout Li
     #expect(choices.appears(event("review", 45, 90)) == now + 15 * 60)
 }
 
+@Test func aShortMoveKeepsTheSameLiveEvent() {
+    let old = event("review", 10, 40)
+    let later = event("review", 40, 70)
+    #expect(old.moved(in: [event("lunch", 40, 70), event("review", 40, 70, calendar: "work"), later]) == later)
+    #expect(old.moved(in: [old, event("review", 1450, 1480)]) == nil)
+}
+
 @Test func linksCarryAnyEventID() {
     let id = event("a&b=c|d é/?#", 0, 30, calendar: "team+x@example.com").id
     #expect(WidgetLink(WidgetLink.join(id).url()) == .join(id))

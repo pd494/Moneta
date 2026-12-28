@@ -28,6 +28,12 @@ import os
         }
     }
 
+    func refresh() async {
+        await eventStore.finishDrawing()
+        plan()
+        await planning?.value
+    }
+
     func clear() {
         let last = planning
         last?.cancel()
@@ -39,7 +45,7 @@ import os
     }
 
     func event(_ id: String) -> LiveEvent? {
-        Activity<EventActivity>.activities.first { $0.attributes.id == id }?.content.state.event
+        Activity<EventActivity>.activities.first { $0.content.state.event.id == id }?.content.state.event
     }
 
     func join(_ id: String) {
@@ -54,10 +60,9 @@ import os
         let now = Date.now
         asked = asked.filter { $0.value > now }
         let picked = choices.pick(Self.most, of: Self.demo ?? upcoming(from: now), at: now)
-        let wanted = Dictionary(picked.map { ($0.id, $0) }) { $1 }
         let canStart = UIApplication.shared.applicationState == .active
         for activity in Activity<EventActivity>.activities {
-            await follow(activity, wanted[activity.attributes.id], choices, canStart: canStart)
+            await follow(activity, picked, choices, canStart: canStart)
         }
         guard canStart, !Task.isCancelled else { return }
         for event in picked where asked[event.id] == nil {
@@ -71,26 +76,28 @@ import os
         }
     }
 
-    private func follow(_ activity: Activity<EventActivity>, _ event: LiveEvent?, _ choices: LiveChoices, canStart: Bool) async {
-        let id = activity.attributes.id
-        guard let event else {
+    private func follow(_ activity: Activity<EventActivity>, _ picked: [LiveEvent], _ choices: LiveChoices, canStart: Bool) async {
+        let shown = activity.content.state.event
+        let pending = activity.activityState == .pending
+        guard let event = picked.first(where: { $0.id == shown.id }) ?? (pending ? nil : shown.moved(in: picked.filter { asked[$0.id] == nil })) else {
             await activity.end(nil, dismissalPolicy: .immediate)
-            asked[id] = nil
+            asked[shown.id] = nil
             return
         }
         let next = content(event, choices)
-        if activity.activityState == .pending {
+        if pending {
             guard canStart, activity.content.state != next.state || activity.attributes.appears != choices.appears(event) else { return }
             await activity.end(nil, dismissalPolicy: .immediate)
-            asked[id] = nil
+            asked[shown.id] = nil
         } else if activity.content.state != next.state {
             await activity.update(next)
+            if event.id != shown.id { (asked[shown.id], asked[event.id]) = (nil, event.end) }
         }
     }
 
     private func start(_ event: LiveEvent, _ choices: LiveChoices) throws {
         let appears = choices.appears(event)
-        let attributes = EventActivity(id: event.id, appears: appears)
+        let attributes = EventActivity(appears: appears)
         let content = content(event, choices)
         if appears <= .now {
             _ = try Activity.request(attributes: attributes, content: content, pushType: nil)
