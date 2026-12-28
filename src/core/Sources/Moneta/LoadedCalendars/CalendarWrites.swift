@@ -1,68 +1,184 @@
-@MainActor public final class CalendarWrites {
-    public typealias Change = LoadedCalendars.Change
+import Foundation
+import GRDB
+import os
 
-    private struct Write {
-        let change: Change
-        var call: Task<Void, Never>?
+private let log = Logger(subsystem: "app.moneta", category: "events")
+
+@MainActor public final class CalendarWrites {
+    private struct Entry {
+        let write: EventWrite
         var unconfirmed: Set<LoadedCalendars.Source>
+        var call: Task<Void, Never>?
+        var sent = false
+        var held = false
+        var failures = 0
     }
 
-    private var writes: [Int: Write] = [:]
+    private static let failureLimit = 5
 
-    public init() {}
+    private var entries: [Int: Entry] = [:]
+    private var last = 0
+    private var retry: Task<Void, Never>?
+    private let queue: DatabaseQueue
+    private let retryDelay: Duration
+    private let send: @MainActor (EventWrite) async throws -> Void
+    private let done: @MainActor (EventWrite, (any Error)?) -> Void
 
-    public var changes: [Change] { writes.keys.sorted().compactMap { writes[$0]?.change } }
+    public init(
+        _ database: LocalDatabase, retryDelay: Duration = .seconds(30),
+        send: @escaping @MainActor (EventWrite) async throws -> Void,
+        done: @escaping @MainActor (EventWrite, (any Error)?) -> Void
+    ) {
+        queue = database.queue
+        self.retryDelay = retryDelay
+        self.send = send
+        self.done = done
+        readUnfinished()
+    }
 
-    public var sent: Set<Int> { Set(writes.filter { $0.value.call == nil }.keys) }
+    nonisolated static func createTable(_ db: Database) throws {
+        try db.execute(sql: "CREATE TABLE eventWrite (id INTEGER PRIMARY KEY, data BLOB NOT NULL, sent BOOLEAN NOT NULL DEFAULT FALSE)")
+    }
 
-    @discardableResult public func enqueue(
-        _ change: Change, at version: Int,
-        call: @escaping @MainActor () async throws -> Void,
-        complete: @escaping @MainActor ((any Error)?) -> Void
-    ) -> Task<Void, Never> {
-        let previous = writes.values.compactMap { change.overlaps($0.change) ? $0.call : nil }
-        let task = Task {
-            for task in previous { await task.value }
-            guard !Task.isCancelled else { return }
-            do {
-                try await call()
-                guard !Task.isCancelled else { return }
-                writes[version]?.call = nil
-                complete(nil)
-            } catch {
-                guard !Task.isCancelled else { return }
-                writes[version] = nil
-                cancelDependents(of: change, after: version)
-                complete(error)
+    public var changes: [LoadedCalendars.Change] { entries.keys.sorted().compactMap { entries[$0]?.write.change } }
+
+    public var sent: Set<Int> { Set(entries.filter(\.value.sent).keys) }
+
+    @discardableResult public func add(_ write: EventWrite, heldFor delay: Duration? = nil) -> Int {
+        last += 1
+        let id = last
+        entries[id] = Entry(write: write, unconfirmed: write.change.sources, held: delay != nil)
+        save { try $0.execute(sql: "INSERT INTO eventWrite (id, data) VALUES (?, ?)", arguments: [id, try JSONEncoder().encode(write)]) }
+        if let delay {
+            Task {
+                try? await Task.sleep(for: delay)
+                entries[id]?.held = false
+                resume()
             }
         }
-        writes[version] = Write(change: change, call: task, unconfirmed: change.sources)
-        return task
+        resume()
+        return id
+    }
+
+    public func resume() {
+        for (id, entry) in entries.sorted(by: { $0.key < $1.key }) where !entry.sent && !entry.held && entry.call == nil && !waits(id) {
+            entries[id]?.call = Task { await attempt(id, entry.write) }
+        }
+    }
+
+    public func releaseHeld() {
+        for id in entries.keys { entries[id]?.held = false }
+        resume()
+    }
+
+    public func withdraw(_ id: Int) -> Bool {
+        guard let entry = entries[id], !entry.sent, entry.call == nil else { return false }
+        drop(id)
+        return true
     }
 
     public func confirm(_ sent: Set<Int>, by arrival: Events.Arrival) -> Bool {
-        let before = writes.count
-        for version in sent {
-            guard var write = writes[version] else { continue }
-            write.unconfirmed = write.unconfirmed.filter { !arrival.settles($0) }
-            writes[version] = write.unconfirmed.isEmpty ? nil : write
+        var confirmed = false
+        for id in sent {
+            guard var entry = entries[id] else { continue }
+            entry.unconfirmed = entry.unconfirmed.filter { !arrival.settles($0) }
+            entries[id] = entry
+            if entry.unconfirmed.isEmpty {
+                remove(id)
+                confirmed = true
+            }
         }
-        return writes.count != before
-    }
-
-    private func cancelDependents(of change: Change, after version: Int) {
-        var failed = [change]
-        for key in writes.keys.sorted() where key > version {
-            guard let next = writes[key], failed.contains(where: next.change.overlaps) else { continue }
-            next.call?.cancel()
-            writes[key] = nil
-            failed.append(next.change)
-        }
+        return confirmed
     }
 
     public func cancelAll() {
-        writes.values.forEach { $0.call?.cancel() }
-        writes = [:]
+        retry?.cancel()
+        retry = nil
+        entries.values.forEach { $0.call?.cancel() }
+        entries = [:]
+        save { try $0.execute(sql: "DELETE FROM eventWrite") }
+    }
+
+    private func waits(_ id: Int) -> Bool {
+        guard let change = entries[id]?.write.change else { return false }
+        return entries.contains { $0.key < id && !$0.value.sent && $0.value.write.change.overlaps(change) }
+    }
+
+    private func attempt(_ id: Int, _ write: EventWrite) async {
+        do {
+            try await send(write)
+            guard !Task.isCancelled else { return }
+            entries[id]?.call = nil
+            entries[id]?.sent = true
+            save { try $0.execute(sql: "UPDATE eventWrite SET sent = TRUE WHERE id = ?", arguments: [id]) }
+            done(write, nil)
+            resume()
+        } catch {
+            guard !Task.isCancelled else { return }
+            entries[id]?.call = nil
+            entries[id]?.failures += 1
+            guard worthRetrying(error, failures: entries[id]?.failures ?? 0) else {
+                drop(id)
+                done(write, error)
+                return resume()
+            }
+            log.info("Keeping a change to send later: \(error.localizedDescription)")
+            retryLater()
+        }
+    }
+
+    private func worthRetrying(_ error: any Error, failures: Int) -> Bool {
+        isOffline(error) || (error as? HTTPError).map { $0.status >= 500 && failures < Self.failureLimit } == true
+    }
+
+    private func retryLater() {
+        guard retry == nil else { return }
+        retry = Task {
+            try? await Task.sleep(for: retryDelay)
+            guard !Task.isCancelled else { return }
+            retry = nil
+            resume()
+        }
+    }
+
+    private func drop(_ id: Int) {
+        guard let entry = entries[id] else { return }
+        var dropped = [entry.write.change]
+        remove(id)
+        for (key, next) in entries.sorted(by: { $0.key < $1.key }) where key > id && dropped.contains(where: next.write.change.overlaps) {
+            next.call?.cancel()
+            remove(key)
+            dropped.append(next.write.change)
+        }
+    }
+
+    private func remove(_ id: Int) {
+        entries[id] = nil
+        save { try $0.execute(sql: "DELETE FROM eventWrite WHERE id = ?", arguments: [id]) }
+    }
+
+    private func readUnfinished() {
+        do {
+            for row in try queue.read({ try Row.fetchAll($0, sql: "SELECT id, data, sent FROM eventWrite") }) {
+                let id: Int = row["id"]
+                last = max(last, id)
+                do {
+                    let write = try JSONDecoder().decode(EventWrite.self, from: row["data"])
+                    entries[id] = Entry(write: write, unconfirmed: write.change.sources, sent: row["sent"])
+                } catch {
+                    log.error("Dropped an unreadable change: \(error.localizedDescription)")
+                    remove(id)
+                }
+            }
+        } catch {
+            log.error("Reading unsent changes failed: \(error.localizedDescription)")
+        }
+    }
+
+    private func save(_ update: @escaping @Sendable (Database) throws -> Void) {
+        queue.asyncWrite(update) { _, result in
+            if case .failure(let error) = result { log.error("Saving an unsent change failed: \(error.localizedDescription)") }
+        }
     }
 }
 

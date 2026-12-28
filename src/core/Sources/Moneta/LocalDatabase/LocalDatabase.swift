@@ -46,6 +46,7 @@ public struct LocalDatabase: Sendable {
     private static func migrated(_ queue: DatabaseQueue) throws -> DatabaseQueue {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("events", migrate: EventCache.createTables)
+        migrator.registerMigration("eventWrites", migrate: CalendarWrites.createTable)
         try migrator.migrate(queue)
         return queue
     }

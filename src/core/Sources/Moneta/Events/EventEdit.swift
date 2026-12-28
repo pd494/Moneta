@@ -1,12 +1,12 @@
 import Foundation
 
-public enum Notify: String, Sendable {
+public enum Notify: String, Codable, Sendable {
     case all, external, none
 
     var updates: String { self == .external ? "externalOnly" : rawValue }
 }
 
-public struct EventEdit: Sendable {
+public struct EventEdit: Codable, Sendable {
     public var id: String?
     public var title: String?
     public var description: String?

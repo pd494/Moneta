@@ -6,7 +6,7 @@ public struct LoadedCalendars: Sendable {
         let calendar: String?
     }
 
-    public struct Change: Sendable {
+    public struct Change: Codable, Sendable {
         public let removed: [Event]
         public let added: [Event]
 

@@ -1,6 +1,6 @@
 import Foundation
 
-public enum Scope: String, Sendable {
+public enum Scope: String, Codable, Sendable {
     case this, following, all
 }
 
@@ -181,30 +181,45 @@ struct RepeatingEvents {
 
         let destination = edit.calendar ?? calendar
         let (body, changed) = try await newSeriesFields(for: split, startingAt: instance)
-        try await setRecurrence(earlierRules, of: split.series, in: calendar, notify: edit.notify)
-
         var cloneID = split.edit.id
+        var shortened = false
         do {
-            let series = try await events.call("POST", destination, body: .object(body), write: true, notify: edit.notify)
+            let series = try await saveClone(body, in: destination, notify: edit.notify)
             cloneID = series.id
             try await copyExceptions(from: split, to: series, in: destination, changed: changed)
+            shortened = true
+            try await setRecurrence(earlierRules, of: split.series, in: calendar, notify: edit.notify)
             return series
         } catch {
-            var failure = error
+            let failure = error
+            if shortened {
+                do {
+                    try await setRecurrence(split.series.recurrence ?? [], of: split.series, in: calendar, notify: edit.notify)
+                } catch {
+                    throw savedError(failure, "Could not restore series \(split.series.id) in \(calendar): \(error.localizedDescription)")
+                }
+            }
             if let cloneID {
                 do {
                     try await events.removeEventResource(cloneID, in: destination, notify: edit.notify)
                 } catch where Events.gone(error) {
                 } catch {
-                    failure = savedError(failure, "Could not delete clone \(cloneID) in \(destination): \(error.localizedDescription)")
+                    throw savedError(failure, "Could not delete clone \(cloneID) in \(destination): \(error.localizedDescription)")
                 }
             }
-            do {
-                try await setRecurrence(split.series.recurrence ?? [], of: split.series, in: calendar, notify: edit.notify)
-            } catch {
-                failure = savedError(failure, "Could not restore series \(split.series.id) in \(calendar): \(error.localizedDescription)")
-            }
             throw failure
+        }
+    }
+
+    private func saveClone(_ body: [String: JSON], in calendar: String, notify: Notify) async throws -> Event {
+        do {
+            return try await events.call("POST", calendar, body: .object(body), write: true, notify: notify)
+        } catch let error as HTTPError where error.status == 409 {
+            guard let id = body["id"]?.string else { throw error }
+            var fields = body
+            fields["id"] = nil
+            fields["status"] = .string("confirmed")
+            return try await events.update(id, in: calendar, fields: fields, notify: notify)
         }
     }
 

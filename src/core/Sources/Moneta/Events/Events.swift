@@ -140,7 +140,13 @@ public struct Events: Sendable {
     }
 
     public func edit(_ id: String, in calendar: String, scope: Scope = .this, _ edit: EventEdit) async throws -> Event {
-        let instance = try await live(id, in: calendar)
+        let instance: Event
+        do {
+            instance = try await live(id, in: calendar)
+        } catch where scope == .following && Self.gone(error) {
+            guard let split = edit.id, let following = try? await live(split, in: edit.calendar ?? calendar) else { throw error }
+            return following
+        }
         guard let seriesID = instance.recurringEventId else {
             if scope == .this { return try await patch(instance, in: calendar, edit) }
             return try await repeating.applyToSeries(edit, dragged: instance, onto: instance, in: calendar)
