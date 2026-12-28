@@ -30,9 +30,8 @@ struct QuestionCard: View {
         .padding(.top, 22)
         .padding(.bottom, question.choices.count > 1 ? 10 : 20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.card, in: shape)
+        .background { shape.fill(Color.card).shadow(color: .black.opacity(0.18), radius: 22, y: 14) }
         .contentShape(shape)
-        .shadow(color: .black.opacity(0.18), radius: 22, y: 14)
         .gesture(pull)
         .accessibilityElement(children: .contain)
     }
