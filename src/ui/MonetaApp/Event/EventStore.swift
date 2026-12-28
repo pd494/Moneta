@@ -47,12 +47,21 @@ import os
         let scopes: [Scope]
     }
 
+    struct GuestQuestion {
+        let event: Event
+        let action: Action
+        let scope: Scope
+        let news: GuestNews
+        let done: (Int?) -> Void
+    }
+
     private(set) var loaded = LoadedCalendars()
     @ObservationIgnored private var synced = LoadedCalendars()
     private(set) var shown = UserDefaults.standard.dictionary(forKey: shownKey) as? [String: Bool] ?? [:]
     private(set) var drawn = Drawn() { didSet { weeks = [:] } }
     var opened: Opened?
     var asking: Question?
+    var askingGuests: GuestQuestion?
     var failure: String?
     var deleted: Int?
     var lifted: CalendarEvent?
@@ -261,7 +270,7 @@ import os
 
     private func perform(_ action: Action, on event: Event, scopes: [Scope], done: @escaping (Int?) -> Void) {
         if event.recurringEventId == nil {
-            done(save(event, action, scope: .this))
+            confirm(action, on: event, scope: .this, done: done)
         } else {
             asking = Question(event: event, action: action, done: done, scopes: scopes)
         }
@@ -270,18 +279,42 @@ import os
     func answer(_ scope: Scope?) {
         guard let question = asking else { return }
         asking = nil
-        question.done(scope.flatMap { save(question.event, question.action, scope: $0) })
+        guard let scope else { return question.done(nil) }
+        confirm(question.action, on: question.event, scope: scope, done: question.done)
     }
 
-    private func save(_ event: Event, _ action: Action, scope: Scope) -> Int? {
+    private func confirm(_ action: Action, on event: Event, scope: Scope, done: @escaping (Int?) -> Void) {
+        if let news = guestNews(of: action, on: event, scope: scope) {
+            askingGuests = GuestQuestion(event: event, action: action, scope: scope, news: news, done: done)
+        } else {
+            done(save(event, action, scope: scope))
+        }
+    }
+
+    private func guestNews(of action: Action, on event: Event, scope: Scope) -> GuestNews? {
+        switch action {
+        case .edit(let edit): loaded.guestNews(of: event, scope: scope, edit: edit, zone: drawn.zone)
+        case .delete: loaded.guestNews(of: event, scope: scope, edit: nil, zone: drawn.zone)
+        case .respond: nil
+        }
+    }
+
+    func answerGuests(_ notify: Notify?) {
+        guard let question = askingGuests else { return }
+        askingGuests = nil
+        question.done(notify.flatMap { save(question.event, question.action, scope: question.scope, notify: $0) })
+    }
+
+    private func save(_ event: Event, _ action: Action, scope: Scope, notify: Notify = .none) -> Int? {
         guard let calendar = event.calendar else { return nil }
         switch action {
         case .edit(var edit):
             if scope == .following { edit.id = Self.newID }
+            if notify != .none { edit.notify = notify }
             return commit(.edit(event.id, calendar: calendar, scope: scope, edit)) { try $0.editing(event, scope: scope, edit, zone: $1) }
         case .delete:
             writes.releaseHeld()
-            return commit(.delete(event.id, calendar: calendar, scope: scope, notify: .none), heldFor: Self.undoTime) { try $0.deleting(event, scope: scope, zone: $1) }
+            return commit(.delete(event.id, calendar: calendar, scope: scope, notify: notify), heldFor: Self.undoTime) { try $0.deleting(event, scope: scope, zone: $1) }
         case .respond(let response):
             return commit(.respond(event.id, calendar: calendar, scope: scope, response, comment: nil)) { loaded, _ in
                 try loaded.answering(event, scope: scope, response)
@@ -435,6 +468,7 @@ import os
         drawn = Drawn()
         opened = nil
         asking = nil
+        askingGuests = nil
         deleted = nil
         lifted = nil
         sketch = nil

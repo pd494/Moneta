@@ -26,6 +26,7 @@ struct CalendarScreen: View {
             .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
             .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
             .scopeQuestion()
+            .guestQuestion()
             .overlay(alignment: .bottom) { toast }
             .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
             .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)

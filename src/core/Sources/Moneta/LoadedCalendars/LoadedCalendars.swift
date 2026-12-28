@@ -156,6 +156,25 @@ public struct LoadedCalendars: Sendable {
         return Change(removed: invites, added: invites.map { $0.answered(response) })
     }
 
+    public func guestNews(of event: Event, scope: Scope, edit: EventEdit?, zone: TimeZone, now: Date = .now) -> GuestNews? {
+        let event = latest(event)
+        let guests = event.otherGuests.count { $0.organizer != true }
+        let details = edit?.guestDetails ?? []
+        guard event.organizedByMe, guests > 0, edit == nil || !details.isEmpty, (edit?.notify ?? Notify.none) == Notify.none else { return nil }
+        let end = max(lastEnd(of: event, scope: scope, zone: zone), edit?.end ?? edit?.start ?? .distantPast)
+        guard end > now || edit?.repeats == true else { return nil }
+        return GuestNews(guests: guests, details: details)
+    }
+
+    private func lastEnd(of event: Event, scope: Scope, zone: TimeZone) -> Date {
+        let end = event.end.instant(in: zone)
+        guard scope != .this, let id = event.recurringEventId, let series = stored(id, in: event.calendar) else { return end }
+        let start = series.start.instant(in: zone)
+        let placement = Placement(start: start, zone: series.start.zone ?? zone, allDay: series.start.isDay)
+        let rules = RepeatRules(lines: series.recurrence ?? [], placement: placement).countedAsUntil()
+        return max(end, rules.end + series.end.instant(in: zone).timeIntervalSince(start))
+    }
+
     public func latest(_ event: Event) -> Event {
         if let stored = stored(event.id, near: event) { return stored }
         var event = event
