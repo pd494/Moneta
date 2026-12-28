@@ -361,6 +361,14 @@ import os
         return Calendar.current.dateComponents(in: drawn.zone, from: block.start.instant(in: drawn.zone))
     }
 
+    func planned(_ todo: Todo) -> Due? {
+        block(of: todo).map { Due($0.start.instant(in: .current), timed: !$0.start.isDay) }
+    }
+
+    func unblock(_ todo: Todo) {
+        if let block = block(of: todo) { delete(block) { _ in } }
+    }
+
     func block(_ todo: Todo, at start: Date) {
         let end = start + length(of: todo)
         var edit = EventEdit()

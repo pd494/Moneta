@@ -23,13 +23,14 @@ struct TodoEditor: View {
 
     init(todo: Todo) {
         self.todo = todo
-        let form = TodoForm(todo, steps: todoStore.steps(of: todo))
+        let form = TodoForm(todo, steps: todoStore.steps(of: todo), planned: eventStore.planned(todo))
         _initial = State(initialValue: form)
         _form = State(initialValue: form)
     }
 
     private var changed: Bool { finishedForm != initial }
     private var current: Todo { todoStore.todos.first { $0.id == todo.id } ?? todo }
+    private var planned: Bool { todo.due == nil && initial.due != nil }
     private var done: Bool { todoStore.isDone(current) }
     private var category: Category { todoStore.category(of: todo, in: form.list) }
     private var options: [Category] { todoStore.lists.map { todoStore.category(of: todo, in: $0.id) } }
@@ -78,7 +79,7 @@ struct TodoEditor: View {
     @ViewBuilder private var rows: some View {
         if let issue = todo.issue { IssueLink(issue: issue) }
         StepRows(steps: $form.steps, next: $nextStep, open: $stepsOpen, editable: editing, accent: accent, focus: $focus, edit: edit)
-        DueRow(due: $form.due, block: eventStore.drawn.blocks[todo.id], open: open == .due, editable: editing, accent: accent, toggle: { toggle(.due) })
+        DueRow(due: $form.due, block: planned ? nil : eventStore.drawn.blocks[todo.id], open: open == .due, editable: editing, accent: accent, toggle: { toggle(.due) })
         if options.count > 1 {
             CategoryRow(list: $form.list, category: category, options: options, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })
         }
@@ -182,7 +183,11 @@ struct TodoEditor: View {
                 focus = .title
                 return
             }
-            todoStore.change(todo, to: form.todo(from: todo, initial: initial), steps: form.steps)
+            let changes = form.todo(from: todo, initial: initial)
+            todoStore.change(todo, to: changes, steps: form.steps)
+            if planned, form.due != initial.due {
+                if let due = form.due, due.timed { eventStore.block(changes, at: due.start) } else { eventStore.unblock(todo) }
+            }
         }
         closing = true
     }
