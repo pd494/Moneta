@@ -4,6 +4,8 @@ struct SettingPage<Content: View>: View {
     private static var edge: CGFloat { 16 }
 
     let title: String
+    var sky = Color.ground
+    var floor = Color.ground
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -18,9 +20,9 @@ struct SettingPage<Content: View>: View {
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
-        .background(Color.ground)
+        .background { VStack(spacing: 0) { sky; floor }.ignoresSafeArea() }
         .background { SwipeBack() }
-        .toolbarBackground(Color.ground, for: .navigationBar)
+        .toolbarBackground(sky, for: .navigationBar)
         .toolbarBackgroundVisibility(.visible, for: .navigationBar)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)

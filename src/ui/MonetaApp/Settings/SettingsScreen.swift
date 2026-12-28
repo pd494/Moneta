@@ -35,9 +35,14 @@ struct SettingsScreen: View {
     }
 
     private var choices: some View {
-        SettingPage(title: "Settings") { SettingsList(signingOut: signingOut, show: show, leave: askToLeave) }
+        SettingPage(title: "Settings", sky: covered ? .paleViolet : .ground, floor: covered ? .card : .ground) {
+            SettingsList(signingOut: signingOut, show: show, leave: askToLeave)
+        }
+        .overlay(alignment: .bottomLeading) { DesignSwitch(only: SettingsList.design).padding(.leading, 12) }
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Back", systemImage: "chevron.left", action: close) } }
     }
+
+    private var covered: Bool { SettingsList.design.pick == 1 }
 
     private var pull: some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)

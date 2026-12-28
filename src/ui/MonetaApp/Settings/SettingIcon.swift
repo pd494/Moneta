@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum SettingIcon {
+enum SettingIcon: Hashable {
     case accounts, connections, health, appearance, calendars, events, alerts, island, time, leave
 
     static let size: CGFloat = 32

@@ -8,6 +8,8 @@ struct ProfileCard: View {
         let name = contactBook.name(of: account.guest)
         VStack(alignment: .leading, spacing: 0) {
             WeekBlocks()
+                .padding(18)
+                .background(LinearGradient(colors: [.paleViolet, .paleViolet.opacity(0.4)], startPoint: .top, endPoint: .bottom))
             HStack(spacing: 14) {
                 ProfileFace(size: 52)
                 VStack(alignment: .leading, spacing: 2) {
@@ -38,7 +40,7 @@ struct AccountFace: View {
     }
 }
 
-private struct WeekBlocks: View {
+struct WeekBlocks: View {
     private static let rows = 6
     private static let row: CGFloat = 14
     private static let gap: CGFloat = 6
@@ -52,8 +54,6 @@ private struct WeekBlocks: View {
                     column(Self.blocks(of: week[place], first: first, hoursPerRow: hoursPerRow)).opacity(Calendar.current.isDateInToday(days[place]) ? 1 : 0.5)
                 }
             }
-            .padding(18)
-            .background(LinearGradient(colors: [.paleViolet, .paleViolet.opacity(0.4)], startPoint: .top, endPoint: .bottom))
             .accessibilityHidden(true)
             .hotReload()
         }

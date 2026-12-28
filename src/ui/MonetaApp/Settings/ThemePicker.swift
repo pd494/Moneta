@@ -16,7 +16,9 @@ struct ThemePicker: View {
         let on = theme == picked
         return Button { picked = theme } label: {
             VStack(spacing: 10) {
-                preview(theme)
+                ThemeSketch(theme: theme)
+                    .frame(height: 88)
+                    .settingCard(corner: 18)
                     .padding(3)
                     .overlay { RoundedRectangle(cornerRadius: 21, style: .continuous).strokeBorder(Color.violetInk, lineWidth: 2.5).opacity(on ? 1 : 0) }
                 Text(theme.name).font(.text(14, weight: 600)).foregroundStyle(on ? Color.violetInk : Color.muted)
@@ -27,15 +29,19 @@ struct ThemePicker: View {
         .accessibilityAddTraits(on ? .isSelected : [])
         .animation(.easeOut(duration: 0.15), value: on)
     }
+}
 
-    private func preview(_ theme: Appearance) -> some View {
+struct ThemeSketch: View {
+    let theme: Appearance
+
+    var body: some View {
         ZStack {
             if theme != .dark { sketch(.light) }
             if theme == .dark { sketch(.dark) }
             if theme == .system { sketch(.dark).clipShape(LowerCorner()) }
         }
-        .frame(height: 88)
-        .settingCard(corner: 18)
+        .accessibilityHidden(true)
+        .hotReload()
     }
 
     private func sketch(_ scheme: ColorScheme) -> some View {
