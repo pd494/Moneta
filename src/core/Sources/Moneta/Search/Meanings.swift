@@ -7,7 +7,7 @@ struct Meanings: Sendable {
         return Meanings { word in
             embedding.withLock { $0?.contains(word) } ?? true
         } near: { word in
-            embedding.withLock { $0?.neighbors(for: word, maximumCount: 25, maximumDistance: 1, distanceType: .cosine).map(\.0) } ?? []
+            embedding.withLock { $0?.neighbors(for: word, maximumCount: 25, distanceType: .cosine).filter { $0.1 < 1 }.map(\.0) } ?? []
         }
     }()
 
