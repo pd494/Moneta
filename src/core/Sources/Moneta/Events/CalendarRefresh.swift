@@ -14,9 +14,9 @@ import os
         return true
     }
 
-    public func watch(_ events: Events, refresh: @escaping () async throws -> Void) async throws {
+    public func watch(_ events: Events, todos: @escaping () async -> Void, refresh: @escaping () async throws -> Void) async throws {
         let updates = LiveUpdates(backend: events.google.backend, calendars: events.calendars)
-        try await watch(subscribe: updates.watch, refresh: refresh)
+        try await watch(subscribe: { try await updates.watch(todos: todos, $0, onRetry: $1) }, refresh: refresh)
     }
 
     func watch(

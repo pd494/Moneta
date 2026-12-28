@@ -302,7 +302,7 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         try await seed("old", syncToken: nil)
         var cached = LoadedCalendars()
         do {
-            try await CalendarRefresh().watch(moneta.events) {
+            try await CalendarRefresh().watch(moneta.events, todos: {}) {
                 cached = try await self.load()
                 throw CancellationError()
             }
@@ -436,6 +436,16 @@ private func day(_ id: String, color: String? = nil) -> String {
     #"{"id":"\#(id)",\#(color.map { #""colorId":"\#($0)","# } ?? "")"start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}}"#
 }
 
+func sentData(of request: URLRequest) -> Data {
+    guard let stream = request.httpBodyStream else { return request.httpBody ?? Data() }
+    stream.open()
+    defer { stream.close() }
+    var data = Data()
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    while stream.hasBytesAvailable, case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 { data.append(buffer, count: count) }
+    return data
+}
+
 private final class FakeServers: URLProtocol {
     static let backend = "fake.moneta.example.com"
     nonisolated(unsafe) static var reply: @Sendable (URLRequest) -> (Int, String) = { _ in (404, "") }
@@ -451,15 +461,7 @@ private final class FakeServers: URLProtocol {
         }
     }
 
-    static func body(of request: URLRequest) -> String {
-        guard let stream = request.httpBodyStream else { return String(decoding: request.httpBody ?? Data(), as: UTF8.self) }
-        stream.open()
-        defer { stream.close() }
-        var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 4096)
-        while stream.hasBytesAvailable, case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 { data.append(buffer, count: count) }
-        return String(decoding: data, as: UTF8.self)
-    }
+    static func body(of request: URLRequest) -> String { String(decoding: sentData(of: request), as: UTF8.self) }
 
     override class func canInit(with request: URLRequest) -> Bool { [backend, "www.googleapis.com"].contains(request.url?.host()) }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }

@@ -74,6 +74,8 @@ extension Todo {
     @ObservationIgnored private var saving = 0
     @ObservationIgnored private var changes = 0
     @ObservationIgnored private var stale = false
+    @ObservationIgnored private var syncing: Task<Void, Never>?
+    @ObservationIgnored private var outdated = true
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var last: Task<Void, Never>?
     @ObservationIgnored var reading: Task<Void, Never>?
@@ -113,26 +115,50 @@ extension Todo {
             return
         }
         #endif
-        guard saving == 0 else { return stale = true }
-        if status == .failed { status = .loading }
-        stale = false
-        let started = session, before = changes
-        do {
-            let loaded = try await moneta.todos.everything()
-            guard session == started else { return }
-            guard changes == before else { return await load() }
-            lists = loaded.lists.filter { $0.id != "inbox" }.enumerated().map { index, list in
-                let look = looks[list.id] ?? Self.look(at: index)
-                if looks[list.id] == nil { looks[list.id] = look }
-                return .list(id: list.id, name: list.name, look: look)
-            }
-            todos = loaded.todos.reversed()
-            finished = [:]
-            status = .loaded
-        } catch {
-            if session == started, status == .loading { status = .failed }
-            Self.log.error("Loading to-dos failed: \(error.localizedDescription)")
+        guard saving == 0, syncing == nil else { return stale = true }
+        let started = session
+        let task = Task {
+            repeat {
+                stale = false
+                await sync()
+            } while stale && saving == 0
+            if session == started { syncing = nil }
         }
+        syncing = task
+        await task.value
+    }
+
+    private func sync() async {
+        if status == .failed { status = .loading }
+        let started = session
+        do {
+            if status == .loading, try await moneta.todos.saved { try await show() }
+            let synced = try await moneta.todos.sync()
+            guard session == started else { return }
+            for error in synced.refused { Self.log.error("A to-do change was refused: \(error.localizedDescription)") }
+            if !synced.refused.isEmpty { eventStore.failure = "Couldn't save a to-do change." }
+            if synced.changed { outdated = true }
+            if outdated { try await show() }
+        } catch {
+            if session == started, status == .loading, !Task.isCancelled { status = .failed }
+            Self.log.error("Syncing to-dos failed: \(error.localizedDescription)")
+        }
+    }
+
+    private func show() async throws {
+        let started = session, before = changes
+        let loaded = try await moneta.todos.everything()
+        guard session == started else { return }
+        guard changes == before, saving == 0 else { return outdated = true }
+        lists = loaded.lists.filter { $0.id != "inbox" }.enumerated().map { index, list in
+            let look = looks[list.id] ?? Self.look(at: index)
+            if looks[list.id] == nil { looks[list.id] = look }
+            return .list(id: list.id, name: list.name, look: look)
+        }
+        todos = loaded.todos.reversed()
+        finished = [:]
+        outdated = false
+        status = .loaded
     }
 
     func add(_ todo: Todo) {
@@ -276,6 +302,9 @@ extension Todo {
         reading = nil
         saving = 0
         stale = false
+        syncing?.cancel()
+        syncing = nil
+        outdated = true
         status = .loading
         todos = []
         opened = nil
@@ -285,6 +314,11 @@ extension Todo {
         finished = [:]
         carried = nil
         dropped = nil
+        do {
+            try moneta.todos.clear()
+        } catch {
+            Self.log.error("Clearing the saved to-dos failed: \(error.localizedDescription)")
+        }
     }
 
     func save<Saved: Sendable>(failure: String, _ call: @escaping @Sendable () async throws -> Saved, saved: @escaping @MainActor (Saved) -> Void,
@@ -294,7 +328,7 @@ extension Todo {
         changes += 1
         let started = session
         last = Task { [last] in
-            await last?.value
+            await withTaskCancellationHandler { await last?.value } onCancel: { last?.cancel() }
             guard session == started else { return }
             do {
                 let result = try await call()
@@ -304,11 +338,11 @@ extension Todo {
                 guard session == started else { return }
                 eventStore.failure = failure
                 withAnimation(.spring(duration: 0.3)) { undo() }
-                stale = true
+                outdated = true
             }
             guard session == started else { return }
             saving -= 1
-            if saving == 0, stale { await load() }
+            if saving == 0 { Task { await load() } }
         }
     }
 }
