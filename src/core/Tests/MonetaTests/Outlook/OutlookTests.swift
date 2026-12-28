@@ -55,6 +55,7 @@ private let meeting = occurrence("one", "singleInstance", "2027-03-15T13:00:00.0
     #expect(listed.syncToken == nil)
     let events = try listed.items.map(Event.init)
     #expect(events.map(\.id) == ["one", "series", "moved", "OID.series.2027-03-15"])
+    #expect(events.dropFirst().allSatisfy { $0.iCalUID == "uid" })
     #expect(events[2].originalStartTime?.instant(in: .gmt) == at("2027-03-16 09:00", newYork))
     #expect(events[3].originalStartTime?.instant(in: .gmt) == at("2027-03-15 09:00", newYork))
     let shown = calls(graph).first!
@@ -249,8 +250,9 @@ func routesOutlookLacksSayTheyAreNotSupported(path: String) async {
 
 @Test func theServiceFollowsTheKindOfTheAccountAndGraphErrorsKeepTheirCode() async throws {
     let backend = Backend(url: URL(string: "https://fake.example.com")!, sessionFile: "/tmp/no-session")
-    #expect(backend.calendarService(for: .microsoft).kind == .microsoft)
-    #expect(backend.calendarService(for: .google).kind == .google)
+    func service(_ kind: AccountKind) -> any CalendarService { Account(id: "a", kind: kind, email: "me@example.com", status: .active).calendars(from: backend) }
+    #expect(service(.microsoft) is Outlook)
+    #expect((service(.google) as? Google)?.account == "a")
     let error = failure(404, Data(#"{"error":{"code":"ErrorItemNotFound","message":"Gone"}}"#.utf8), provider: "Outlook")
     #expect(error.errorDescription == "Outlook: 404 ErrorItemNotFound: Gone")
 }

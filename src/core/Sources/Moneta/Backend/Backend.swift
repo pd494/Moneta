@@ -4,6 +4,8 @@ import Security
 
 public enum AccountKind: String, Codable, Sendable {
     case google, microsoft, github, linear
+
+    public var hasCalendars: Bool { self == .google || self == .microsoft }
 }
 
 public struct Account: Codable, Identifiable, Sendable {
@@ -85,9 +87,9 @@ public actor Backend {
         return try await accounts()
     }
 
-    public nonisolated func signIn(returnURL: String, browse: (URL) async throws -> URL) async throws {
+    public nonisolated func signIn(with kind: AccountKind = .google, returnURL: String, browse: (URL) async throws -> URL) async throws {
         let verifier = Self.makeVerifier()
-        let start = url.appending(path: "v1/oauth/google/start").appending(queryItems: [
+        let start = url.appending(path: "v1/oauth/\(kind.rawValue)/start").appending(queryItems: [
             URLQueryItem(name: "intent", value: "signin"),
             URLQueryItem(name: "return", value: returnURL),
             URLQueryItem(name: "challenge", value: Self.challenge(for: verifier)),
@@ -149,22 +151,37 @@ public actor Backend {
         }
     }
 
-    func account(for kind: AccountKind) async throws -> Account {
-        if let account = linked?.first(where: { $0.kind == kind }) { return account }
-        guard let account = try await accounts().first(where: { $0.kind == kind }) else { throw HTTPError(404, "no \(kind.rawValue) account is linked") }
+    func calendarAccounts() async throws -> [Account] {
+        let known = if let linked { linked } else { try await accounts() }
+        let calendars = known.filter(\.kind.hasCalendars)
+        if calendars.isEmpty { throw Self.missing("calendar") }
+        return calendars
+    }
+
+    func calendarAccount(_ id: String?) async throws -> Account {
+        let accounts = try await calendarAccounts()
+        guard let id else { return accounts.first { $0.kind == .google } ?? accounts[0] }
+        guard let account = accounts.first(where: { $0.id == id }) else { throw Self.missing("such calendar") }
         return account
     }
 
-    func accessToken(for kind: AccountKind, replacing rejected: String? = nil) async throws -> String {
-        if let account = linked?.first(where: { $0.kind == kind }), let cached = tokens[account.id], cached.value != rejected, cached.expires > .now.addingTimeInterval(60) {
+    private static func missing(_ kind: String) -> HTTPError {
+        HTTPError(404, "no \(kind) account is linked")
+    }
+
+    func accessToken(for kind: AccountKind, account id: String? = nil, replacing rejected: String? = nil) async throws -> String {
+        func wanted(_ account: Account) -> Bool { account.kind == kind && (id == nil || account.id == id) }
+        if let account = linked?.first(where: wanted), let cached = tokens[account.id], cached.value != rejected, cached.expires > .now.addingTimeInterval(60) {
             return cached.value
         }
-        guard let account = try await accounts().first(where: { $0.kind == kind }) else { throw HTTPError(404, "no \(kind.rawValue) account is linked") }
+        let known = try await accounts()
+        guard let account = known.first(where: wanted) else { throw Self.missing(kind.rawValue) }
+        let onlyCalendars = kind.hasCalendars && known.count { $0.kind.hasCalendars } == 1
         let sent = try bearer()
         let minted: Minted
         do {
             minted = try await request("POST", "v1/accounts/\(account.id)/token", body: rejected.map { ["rejected": .string($0)] }, as: Minted.self)
-        } catch let error as HTTPError where error.status == 409 && kind == .google {
+        } catch let error as HTTPError where error.status == 409 && onlyCalendars {
             _ = try? await send("DELETE", url.appending(path: "v1/session"), bearer: sent, as: JSON?.self)
             try endSession(sent)
             throw Self.signedOut

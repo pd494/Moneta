@@ -3,6 +3,10 @@ import Foundation
 package struct Calendars: Sendable {
     let google: any CalendarService
 
+    func on(_ account: String?) -> Calendars {
+        Calendars(google: AccountCalendars(backend: google.backend, account: account))
+    }
+
     package func list() async throws -> [CalendarListEntry] {
         try await google.list("users/me/calendarList", query: ["showHidden": "true", "maxResults": "250"], as: CalendarListEntry.self)
     }

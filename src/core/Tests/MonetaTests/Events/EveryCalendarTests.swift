@@ -235,6 +235,143 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         #expect(FakeServers.calls.filter { $0.contains("calendarList") }.count == 2)
     }
 
+    func serveTwoAccounts(secondToken: Int = 200) {
+        FakeServers.reply = { request in
+            let second = request.value(forHTTPHeaderField: "Authorization") == "Bearer t2"
+            return switch request.url!.path() {
+            case "/v1/me":
+                (200, #"{"accounts":[{"id":"a1","kind":"google","email":"a@b.c","status":"active"},{"id":"g","kind":"github","email":"a","status":"active"},{"id":"a2","kind":"google","email":"d@e.f","status":"active"}]}"#)
+            case "/v1/accounts/a2/token": (secondToken, #"{"accessToken":"t2","expiresAt":32503680000000}"#)
+            case "/calendar/v3/users/me/calendarList": (200, #"{"items":[{"id":"\#(second ? "job" : "work")","summary":"Main"}]}"#)
+            case "/calendar/v3/colors": (200, #"{"calendar":{},"event":{}}"#)
+            case "/calendar/v3/calendars/work/events" where !second: (200, #"{"items":[\#(day("mine"))]}"#)
+            case "/calendar/v3/calendars/job/events" where second: (200, #"{"items":[\#(day("theirs"))]}"#)
+            case "/v1/accounts/a1/watch", "/v1/accounts/a2/watch": (200, "{}")
+            default: FakeServers.backendReply(request)
+            }
+        }
+    }
+
+    @Test func everyGoogleAccountLoadsWithItsOwnToken() async throws {
+        serveTwoAccounts()
+        let loaded = try await load()
+        #expect(loaded.calendars.map(\.account) == ["a1", "a2"])
+        #expect(loaded.events.map(\.id) == ["mine", "theirs"])
+        #expect(loaded.events.map(\.account) == ["a1", "a2"])
+    }
+
+    @Test func anAccountThatNeedsANewSignInKeepsItsEventsAndTheOthersLoad() async throws {
+        serveTwoAccounts()
+        try await load()
+        serveTwoAccounts(secondToken: 409)
+        try await moneta.backend.store("mt_user")
+        #expect(try await load().events.map(\.id) == ["mine", "theirs"])
+        #expect(await moneta.backend.session == "mt_user")
+    }
+
+    @Test func theOnlyGoogleAccountThatNeedsANewSignInSignsOut() async throws {
+        FakeServers.reply = { request in
+            request.url!.path() == "/v1/accounts/a1/token" ? (409, "") : FakeServers.backendReply(request)
+        }
+        await #expect(throws: HTTPError.self) { try await load() }
+        #expect(await moneta.backend.session == nil)
+    }
+
+    @Test func anUnlinkedAccountLeavesWithItsEvents() async throws {
+        serveTwoAccounts()
+        try await load()
+        serveWork { _ in (200, #"{"items":[\#(day("mine"))]}"#) }
+        try await moneta.backend.store("mt_user")
+        let loaded = try await load()
+        #expect(loaded.calendars.map(\.account) == ["a1"])
+        #expect(loaded.events.map(\.id) == ["mine"])
+    }
+
+    @Test func liveUpdatesWatchEveryGoogleAccount() async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        serveTwoAccounts()
+        try await moneta.liveUpdates.register()
+        #expect(FakeServers.calls.filter { $0.hasSuffix("/watch") }.count == 2)
+        serveTwoAccounts(secondToken: 409)
+        try await moneta.backend.store("mt_user")
+        FakeServers.calls = []
+        try await moneta.liveUpdates.register()
+        #expect(FakeServers.calls.filter { $0.hasSuffix("/watch") }.count == 1)
+    }
+
+    func serveGoogleAndOutlook(token: @escaping @Sendable (_ account: String, _ body: String) -> (Int, String)) {
+        let shared = #""iCalUID":"shared","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}"#
+        let times = #""start":{"dateTime":"2027-01-01T00:00:00.0000000","timeZone":"UTC"},"end":{"dateTime":"2027-01-02T00:00:00.0000000","timeZone":"UTC"}"#
+        FakeServers.reply = { request in
+            let bearer = request.value(forHTTPHeaderField: "Authorization") ?? ""
+            let path = request.url!.path()
+            return switch path {
+            case "/v1/me":
+                (200, #"{"accounts":[{"id":"a1","kind":"google","email":"a@example.com","status":"active"},{"id":"o1","kind":"microsoft","email":"b@example.com","status":"active"},{"id":"o2","kind":"microsoft","email":"c@example.com","status":"active"}]}"#)
+            case "/v1/accounts/a1/watch", "/v1/accounts/o1/watch", "/v1/accounts/o2/watch": (200, "{}")
+            case _ where path.hasPrefix("/v1/accounts/"): token(request.url!.pathComponents[3], FakeServers.body(of: request))
+            case "/calendar/v3/users/me/calendarList": (200, #"{"items":[{"id":"work","summary":"Work","accessRole":"owner"}]}"#)
+            case "/calendar/v3/colors": (200, #"{"calendar":{},"event":{}}"#)
+            case "/calendar/v3/calendars/work/events": (200, #"{"items":[{"id":"mine",\#(shared)}]}"#)
+            case _ where path.hasPrefix("/v1.0/") && !["Bearer o1", "Bearer o2"].contains(bearer): (401, "")
+            case "/v1.0/me/calendars": (200, #"{"value":[{"id":"\#(bearer.suffix(2))-main","name":"Calendar","isDefaultCalendar":true,"canEdit":true}]}"#)
+            case "/v1.0/me/calendars/o1-main/events" where bearer.hasSuffix("o1"):
+                (200, #"{"value":[{"id":"copy","iCalUId":"shared","type":"singleInstance","isAllDay":true,\#(times)}]}"#)
+            case "/v1.0/me/calendars/o2-main/events" where bearer.hasSuffix("o2"):
+                (200, #"{"value":[{"id":"other","iCalUId":"other","type":"singleInstance","isAllDay":true,\#(times)}]}"#)
+            default: (404, "")
+            }
+        }
+    }
+
+    @Test func everyOutlookAccountLoadsBesideGoogleAndASharedEventShowsOnce() async throws {
+        serveGoogleAndOutlook { account, _ in (200, #"{"accessToken":"\#(account)","expiresAt":32503680000000}"#) }
+        let loaded = try await load()
+        #expect(loaded.calendars.map(\.id) == ["work", "o1-main", "o2-main"])
+        #expect(loaded.events.map(\.id) == ["mine", "copy", "other"])
+        #expect(loaded.events.map(\.account) == ["a1", "o1", "o2"])
+        #expect(loaded.events(shownIn: ["work", "o1-main", "o2-main"]).map(\.id) == ["mine", "other"])
+    }
+
+    @Test func eachOutlookAccountRenewsItsOwnRejectedToken() async throws {
+        serveGoogleAndOutlook { account, body in
+            (200, #"{"accessToken":"\#(account == "o1" && !body.contains("stale") ? "stale" : account)","expiresAt":32503680000000}"#)
+        }
+        #expect(try await load().events.map(\.id) == ["mine", "copy", "other"])
+        #expect(FakeServers.calls.filter { $0.hasSuffix("/accounts/o2/token") }.count == 1)
+    }
+
+    @Test(arguments: ["a1", "o1", "o2"]) func anAccountThatFailsLeavesTheOthersLoadedAndWatched(failing: String) async throws {
+        serveGoogleAndOutlook { account, _ in
+            account == failing ? (409, "") : (200, #"{"accessToken":"\#(account)","expiresAt":32503680000000}"#)
+        }
+        #expect(try await load().calendars.map(\.account) == ["a1", "o1", "o2"].filter { $0 != failing })
+        #expect(await moneta.backend.session == "mt_user")
+        FakeServers.calls = []
+        URLProtocol.registerClass(FakeServers.self)
+        defer { URLProtocol.unregisterClass(FakeServers.self) }
+        try await moneta.liveUpdates.register()
+        #expect(FakeServers.calls.filter { $0.hasSuffix("/watch") }.count == 2)
+    }
+
+    @Test func aChangeGoesToTheServiceOfItsAccount() async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        serveGoogleAndOutlook { account, _ in (200, #"{"accessToken":"\#(account)","expiresAt":32503680000000}"#) }
+        await #expect(throws: HTTPError.self) { try await moneta.events.on("o2").delete("other", in: "o2-main") }
+        #expect(FakeServers.calls.contains { $0.contains("graph.microsoft.com") })
+        #expect(!FakeServers.calls.contains { $0.contains("googleapis.com") })
+        await #expect { try await moneta.events.on("gone").delete("other", in: "o2-main") } throws: { ($0 as? HTTPError)?.status == 404 }
+        #expect(!FakeServers.calls.contains { $0.contains("googleapis.com") })
+    }
+
     func serveWork(colors: Int = 200, _ events: @escaping @Sendable (_ query: String) -> (Int, String)) {
         FakeServers.reply = { request in
             switch request.url!.path() {
@@ -267,8 +404,10 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         defer { URLProtocol.unregisterClass(FakeServers.self) }
         var arrivals = 0
         for try await arrival in moneta.events.everyCalendar(cachedIn: cache) {
-            if case .calendars = arrival { continue }
-            arrivals += 1
+            switch arrival {
+            case .accounts, .calendars: continue
+            case .events, .changes: arrivals += 1
+            }
         }
         #expect(arrivals == 0)
         #expect(try await syncToken == "s2")
@@ -355,7 +494,7 @@ private final class FakeServers: URLProtocol {
         return String(decoding: data, as: UTF8.self)
     }
 
-    override class func canInit(with request: URLRequest) -> Bool { [backend, "www.googleapis.com"].contains(request.url?.host()) }
+    override class func canInit(with request: URLRequest) -> Bool { [backend, "www.googleapis.com", "graph.microsoft.com"].contains(request.url?.host()) }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 

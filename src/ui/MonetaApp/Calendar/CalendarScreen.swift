@@ -1,4 +1,3 @@
-import Moneta
 import SwiftUI
 
 enum CalendarMode: String, CaseIterable {
@@ -14,31 +13,72 @@ struct CalendarScreen: View {
     @AppStorage("calendarMode") private var mode = CalendarMode.month
     @State private var selected = Calendar.current.startOfDay(for: .now)
     @State private var shown = Date.now
-    @State private var signOutFailed = false
-    @State private var signingOut = false
+    @State private var settings = false
     @State private var jumps = 0
     @State private var panes = Panes()
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        screen
+            .overlay { cards }
+            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
+            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
+            .sensoryFeedback(.impact(weight: .light), trigger: settings) { _, open in open }
+            .scopeQuestion()
+            .overlay(alignment: .bottom) { failure }
+            .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
+            .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
+            .background(Color.canvas)
+            .environment(\.colorScheme, .light)
+            .hotReload()
+    }
+
+    private var screen: some View {
+        layout
+            .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, 11) }
+            .overlay { CarriedTodo() }
+            .offers(Divider.design, when: panes.isSplit)
+            .task(id: phase) { if phase == .active { await eventStore.load() } }
+            .task(id: phase) { if phase == .active { await todoStore.load() } }
+            .task(id: phase) { if phase == .active { await accountStore.load() } }
+            .task {
+                for await _ in NotificationCenter.default.notifications(named: .NSSystemTimeZoneDidChange) {
+                    let day = Calendar.current.dateComponents(in: eventStore.drawn.zone, from: selected)
+                    eventStore.zoneChanged()
+                    selected = Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day))!
+                }
+            }
+            .ignoresSafeArea(.keyboard)
+            .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { (panes.adding, panes.naming) = (false, false) } }
+            .onChange(of: mode) { old, _ in if old == .month { selectShownMonth() } }
+            .onChange(of: eventStore.weekStart) { if mode == .month { selectShownMonth() } }
+    }
+
+    private var layout: some View {
         GeometryReader { space in
             let insets = space.safeAreaInsets
             let height = space.size.height + insets.top + insets.bottom
             let corner = Self.corner * panes.opened
-            PaneLayout(page: panes.page, split: panes.split, fill: panes.fill, insets: insets) {
+            let divider = Divider.current
+            PaneLayout(page: panes.page, split: panes.split, divider: divider, insets: insets) {
                 calendar
                     .padding(.top, panes.inset(.calendar, top: insets.top))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .background(Color.canvas)
                     .clipShape(rounded(.calendar, corner))
+                    .background { edge(.calendar, corner) }
+                    .zIndex(panes.tab == .calendar ? 0 : 1)
                     .modifier(Away(hidden: panes.isAway(.calendar)))
                 TodoList(panes: panes, top: insets.top, mode: $mode)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .background(Color.canvas)
                     .clipShape(rounded(.todos, corner))
+                    .background { edge(.todos, corner) }
+                    .zIndex(panes.tab == .todos ? 0 : 1)
                     .modifier(Away(hidden: panes.isAway(.todos)))
                 TabBar(panes: panes, travel: PaneLayout.travel(height, insets: insets), newEvent: newEvent)
+                    .zIndex(2)
             }
             .background(Color.violet)
             .ignoresSafeArea()
@@ -46,43 +86,12 @@ struct CalendarScreen: View {
                 followKeyboard(note, height: height, insets: insets)
             }
         }
-        .overlay { CarriedTodo() }
-        .task(id: phase) { if phase == .active { await eventStore.load() } }
-        .task(id: phase) { if phase == .active { await todoStore.load() } }
-        .task {
-            for await _ in NotificationCenter.default.notifications(named: .NSSystemTimeZoneDidChange) {
-                let day = Calendar.current.dateComponents(in: eventStore.drawn.zone, from: selected)
-                eventStore.zoneChanged()
-                selected = Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day))!
-            }
-        }
-        .ignoresSafeArea(.keyboard)
-        .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { (panes.adding, panes.naming) = (false, false) } }
-        .overlay {
-            if let opened = eventStore.opened {
-                EventEditor(opened: opened).id(opened.id)
-            }
-        }
-        .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
-        .scopeQuestion()
-        .overlay(alignment: .bottom) { failure }
-        .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
-        .onChange(of: mode) { old, _ in
-            if old == .month, !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) {
-                selected = Calendar.current.dateInterval(of: .month, for: shown)!.start
-            }
-        }
-        .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
-        .background(Color.canvas)
-        .environment(\.colorScheme, .light)
-        .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
-        .alert("Sign out of Moneta?", isPresented: $signingOut) {
-            Button("Sign out", role: .destructive) {
-                Task { signOutFailed = (try? await moneta.backend.signOut()) == nil }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
-        .hotReload()
+    }
+
+    @ViewBuilder private var cards: some View {
+        if let opened = eventStore.opened { EventEditor(opened: opened).id(opened.id) }
+        if let opened = todoStore.opened { TodoEditor(todo: opened).id(opened.id) }
+        if settings { SettingsCard { settings = false } }
     }
 
     private var calendar: some View {
@@ -96,6 +105,7 @@ struct CalendarScreen: View {
                 }
             }
             .id(eventStore.drawn.zone)
+            .id(eventStore.weekStart)
             .animation(.easeOut(duration: 0.2), value: mode)
             .keyframeAnimator(initialValue: 1.0, trigger: jumps) { $0.opacity($1) } keyframes: { _ in
                 MoveKeyframe(0)
@@ -128,7 +138,7 @@ struct CalendarScreen: View {
         let keyboard = max(0, height - end.minY)
         withAnimation(.timingCurve(0.38, 0.7, 0.125, 1, duration: duration)) {
             if keyboard > 0, panes.adding || panes.naming {
-                panes.lift(to: PaneLayout.split(showing: keyboard + TodoList.typingHeight, of: height, insets: insets))
+                panes.lift(to: PaneLayout.split(showing: keyboard + TodoList.typingHeight, of: height, divider: .current, insets: insets))
             } else {
                 panes.lower()
             }
@@ -139,6 +149,11 @@ struct CalendarScreen: View {
         selected = Calendar.current.startOfDay(for: day)
         shown = day
         mode = .day
+    }
+
+    private func selectShownMonth() {
+        guard !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) else { return }
+        selected = Calendar.current.dateInterval(of: .month, for: shown)!.start
     }
 
     private func newEvent() {
@@ -155,9 +170,15 @@ struct CalendarScreen: View {
     }
 
     private func rounded(_ tab: Panes.Tab, _ corner: CGFloat) -> UnevenRoundedRectangle {
-        let upper = tab == panes.upper
-        return UnevenRoundedRectangle(topLeadingRadius: upper ? 0 : corner, bottomLeadingRadius: upper ? corner : 0,
-                                      bottomTrailingRadius: upper ? corner : 0, topTrailingRadius: upper ? 0 : corner, style: .continuous)
+        let upper = tab == panes.tab
+        let foot = upper && Divider.current != .sheet ? corner : 0
+        return UnevenRoundedRectangle(topLeadingRadius: upper ? 0 : corner, bottomLeadingRadius: foot, bottomTrailingRadius: foot, topTrailingRadius: upper ? 0 : corner, style: .continuous)
+    }
+
+    @ViewBuilder private func edge(_ tab: Panes.Tab, _ corner: CGFloat) -> some View {
+        if Divider.current == .sheet, tab != panes.tab, panes.opened > 0 {
+            rounded(tab, corner).fill(Color.canvas).shadow(color: .black.opacity(0.14 * panes.opened), radius: 14, y: -2)
+        }
     }
 
     private var header: some View {
@@ -198,14 +219,7 @@ struct CalendarScreen: View {
                 Picker("View", selection: $mode) {
                     ForEach(CalendarMode.allCases, id: \.self) { Text($0.rawValue) }
                 }
-                if !eventStore.loaded.calendars.isEmpty {
-                    Menu("Calendars", systemImage: "calendar") {
-                        ForEach(eventStore.loaded.calendars, id: \.id, content: calendarToggle)
-                    }
-                }
-                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                    signingOut = true
-                }
+                Button("Settings", systemImage: "gearshape") { settings = true }
             } label: {
                 HStack(spacing: 4) {
                     Text(mode.rawValue)
@@ -223,17 +237,6 @@ struct CalendarScreen: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 1)
-    }
-
-    private func calendarToggle(_ calendar: CalendarListEntry) -> some View {
-        Toggle(isOn: Binding { eventStore.isShown(calendar) } set: { _ in eventStore.toggle(calendar) }) {
-            Label {
-                Text(EventStore.label(calendar))
-            } icon: {
-                Image(uiImage: UIImage(systemName: "circle.fill")!.withTintColor(UIColor(Tone(hex: calendar.backgroundColor).faint), renderingMode: .alwaysOriginal))
-            }
-        }
-        .menuActionDismissBehavior(.disabled)
     }
 }
 

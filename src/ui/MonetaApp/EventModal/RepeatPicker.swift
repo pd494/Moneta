@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct RepeatPicker: View {
-    @Binding var form: EventForm
+    @Binding var repeats: EventForm.Repeat
     @Binding var customizing: Bool
     let start: Date
     let accent: Color
@@ -10,7 +10,7 @@ struct RepeatPicker: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            if customizing, let every = form.every {
+            if customizing, let every = repeats.every {
                 editor(every).padding(.horizontal, 6).padding(.bottom, 8).transition(slide(.trailing))
             } else {
                 choices.transition(slide(.leading))
@@ -23,13 +23,13 @@ struct RepeatPicker: View {
     private var choices: some View {
         VStack(spacing: 0) {
             ForEach(options, id: \.self) { option in
-                Choice(title: form.repeatText(option, start: start), on: form.repeats == option, accent: accent) {
-                    form.repeats = option
+                Choice(title: option.text(start: start), on: repeats == option, accent: accent) {
+                    repeats = option
                     picked()
                 }
             }
-            Choice(title: "Custom\u{2026}", last: true, on: form.every != nil, accent: accent) {
-                if form.every == nil { form.repeats = .every(EventForm.Every(days: [Calendar.current.component(.weekday, from: start) - 1])) }
+            Choice(title: "Custom\u{2026}", last: true, on: repeats.every != nil, accent: accent) {
+                if repeats.every == nil { repeats = .every(EventForm.Every(days: [Calendar.current.component(.weekday, from: start) - 1])) }
                 withAnimation(.snappy(duration: 0.22)) { customizing = true }
             }
         }
@@ -40,11 +40,11 @@ struct RepeatPicker: View {
     }
 
     private var options: [EventForm.Repeat] {
-        [.never] + EventForm.presets.map(EventForm.Repeat.preset) + (form.repeats == .custom ? [.custom] : [])
+        [.never] + EventForm.presets.map(EventForm.Repeat.preset) + (repeats == .custom ? [.custom] : [])
     }
 
     private func editor(_ every: EventForm.Every) -> some View {
-        let binding = Binding { every } set: { new in form.repeats = .every(new) }
+        let binding = Binding { every } set: { new in repeats = .every(new) }
         let units = EventForm.Every.Unit.allCases
         let count = Binding { every.count } set: { binding.wrappedValue.count = min(max($0, 1), 99) }
         return VStack(alignment: .leading, spacing: 16) {
@@ -74,7 +74,7 @@ struct RepeatPicker: View {
             .font(.row)
             if every.unit == .week {
                 HStack(spacing: 0) {
-                    ForEach(0..<7, id: \.self) { day in
+                    ForEach(eventStore.weekStart.week.map { $0.rawValue - 1 }, id: \.self) { day in
                         let on = every.days.contains(day)
                         Button {
                             if on { binding.wrappedValue.days.remove(day) } else { binding.wrappedValue.days.insert(day) }

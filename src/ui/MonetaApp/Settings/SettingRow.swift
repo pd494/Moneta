@@ -1,0 +1,51 @@
+import SwiftUI
+
+struct SettingRow<Leading: View>: View {
+    let title: String
+    var detail: String?
+    var urgent = false
+    var value: String?
+    var dot: Color?
+    let open: () -> Void
+    @ViewBuilder let leading: Leading
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 14) {
+                leading.frame(width: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.row).foregroundStyle(Color.cardInk)
+                    if let detail { Text(detail).font(.allo(13, weight: 400)).foregroundStyle(urgent ? Color.nowLine : Color.muted) }
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    if let dot { Circle().fill(dot).frame(width: 10, height: 10) }
+                    if let value { Text(value).font(.row).foregroundStyle(Color.muted) }
+                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.soft)
+                }
+            }
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .frame(minHeight: 48)
+            .contentShape(.rect)
+        }
+        .buttonStyle(RowPress())
+        .hotReload()
+    }
+}
+
+extension SettingRow where Leading == SettingSymbol {
+    init(_ title: String, symbol: String, value: String, dot: Color? = nil, open: @escaping () -> Void) {
+        self.init(title: title, value: value, dot: dot, open: open) { SettingSymbol(name: symbol) }
+    }
+}
+
+struct SettingSymbol: View {
+    let name: String
+    var ink = Color.soft
+
+    var body: some View {
+        Image(systemName: name).font(.system(size: 16, weight: .bold)).foregroundStyle(ink).hotReload()
+    }
+}

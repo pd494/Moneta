@@ -22,19 +22,43 @@ public struct LoadedCalendars: Sendable {
     private static let defaultLength = 60
 
     public private(set) var calendars: [CalendarListEntry] = []
+    private var accounts: [String?] = []
+    private var listed: [CalendarListEntry] = [] {
+        didSet {
+            let best = Dictionary(listed.map { ($0.id, $0) }) { ($1.accessRole ?? .none) > ($0.accessRole ?? .none) ? $1 : $0 }
+            calendars = listed.filter { best[$0.id]?.account == $0.account }
+        }
+    }
     private var items: [Source: [Event]] = [:]
 
     public init() {}
 
-    public var events: [Event] { items.values.flatMap(\.self) }
+    public var events: [Event] { events(in: calendars) }
+
+    public func events(shownIn shown: Set<String>) -> [Event] {
+        let sources = calendars.filter { shown.contains($0.id) }
+        let events = events(in: sources)
+        guard Set(sources.map(\.account)).count > 1 else { return events }
+        return SharedEvents(events, accounts: accounts, writable: Set(calendars.filter(\.writable).map(\.id))).shownOnce
+    }
+
+    private func events(in calendars: [CalendarListEntry]) -> [Event] {
+        calendars.flatMap { items[Source(account: $0.account, calendar: $0.id)] ?? [] }
+    }
 
     @discardableResult public mutating func add(_ arrival: Events.Arrival) -> Bool {
         switch arrival {
-        case .calendars(let listed, let account):
-            let listed = listed.map { $0.owned(by: account) }
-            guard listed != calendars.filter({ $0.account == account }) else { return false }
-            calendars = calendars.filter { $0.account != account } + listed
-            let colors = Dictionary(listed.map { ($0.id, $0.backgroundColor) }) { $1 }
+        case .accounts(let ids):
+            guard ids != accounts else { return false }
+            accounts = ids
+            listed = ids.flatMap { id in listed.filter { $0.account == id } }
+            items = items.filter { ids.contains($0.key.account ?? "") }
+        case .calendars(let entries, let account):
+            let entries = entries.map { $0.owned(by: account) }
+            guard entries != listed.filter({ $0.account == account }) else { return false }
+            if !accounts.contains(account) { accounts.append(account) }
+            listed = accounts.flatMap { id in id == account ? entries : listed.filter { $0.account == id } }
+            let colors = Dictionary(entries.map { ($0.id, $0.backgroundColor) }) { $1 }
             items = items.filter { $0.key.account != account || colors[$0.key.calendar ?? ""] != nil }
             for source in items.keys where source.account == account {
                 items[source] = items[source]?.map { $0.colored(byCalendar: colors[source.calendar ?? ""] ?? nil) }

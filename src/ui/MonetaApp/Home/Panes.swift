@@ -10,55 +10,39 @@ import SwiftUI
     }
 
     static let settle = Animation.spring(duration: 0.36, bounce: 0.08)
-    static let underBar: CGFloat = 28
+    static let headroom: CGFloat = 8
     static let lowest: CGFloat = 0.22
 
     var page: CGFloat = 0
     var split: CGFloat = 0
-    private(set) var fill: CGFloat = 0
     private(set) var isSplit = false
     var adding = false
     var naming = false
     @ObservationIgnored private var resting: CGFloat?
 
-    var upper: Tab { page < 0.5 ? .calendar : .todos }
-    var tab: Tab { fill > 0.5 ? upper.other : upper }
-    var opened: CGFloat { min(max(split * 10, 0), 1) * (1 - fill) }
+    var tab: Tab { page < 0.5 ? .calendar : .todos }
+    var opened: CGFloat { min(max(split * 10, 0), 1) }
 
     func shows(_ tab: Tab) -> Bool { opened > 0.5 || self.tab == tab }
 
-    func isAway(_ tab: Tab) -> Bool { fill == 1 ? tab == upper : split <= 0 && page == tab.other.rawValue }
+    func isAway(_ tab: Tab) -> Bool { split <= 0 && page == tab.other.rawValue }
 
     func inset(_ tab: Tab, top: CGFloat) -> CGFloat {
-        tab == upper ? top : top + (Self.underBar - top) * opened
+        tab == self.tab ? top : top + (Self.headroom - top) * opened
     }
 
     func begin() {
         (adding, naming) = (false, false)
         resting = nil
-        unfill()
     }
 
-    private func unfill() {
-        guard fill == 1 else { return }
-        page = upper.other.rawValue
-        split = 0
-        fill = 0
-    }
-
-    func release(toward aim: CGFloat, edge: CGFloat) {
-        isSplit = aim >= Self.lowest && aim <= 1 - edge
-        if isSplit {
-            split = min(max(split, Self.lowest), 1 - edge)
-        } else if aim < Self.lowest {
-            split = 0
-        } else {
-            fill = 1
-        }
+    func release(toward aim: CGFloat, highest: CGFloat) {
+        isSplit = aim >= Self.lowest
+        split = isSplit ? min(max(split, Self.lowest), highest) : 0
     }
 
     func lift(to height: CGFloat) {
-        guard isSplit, adding || naming, upper == .calendar, height > split else { return }
+        guard isSplit, adding || naming, tab == .calendar, height > split else { return }
         resting = resting ?? split
         split = height
     }
@@ -78,25 +62,33 @@ import SwiftUI
     func go(to tab: Tab) {
         guard !isSplit else { return }
         if tab == .calendar { (adding, naming) = (false, false) }
-        unfill()
         Task { withAnimation(Self.settle) { page = tab.rawValue } }
     }
 }
 
+enum Divider: Int {
+    case band, next, sheet
+
+    @MainActor static let design = Design("Divider", count: 3)
+    @MainActor static var current: Divider { Divider(rawValue: design.pick) ?? .band }
+
+    var seam: CGFloat { self == .sheet ? 0 : 32 }
+    var tuck: CGFloat { self == .sheet ? 28 : 0 }
+}
+
 struct PaneLayout: Layout {
-    private static let gap: CGFloat = 8
     private static let shortest: CGFloat = 160
     private static let reveal: CGFloat = 120
     private static let highest: CGFloat = 0.85
 
     var page: CGFloat
     var split: CGFloat
-    var fill: CGFloat
+    let divider: Divider
     let insets: EdgeInsets
 
-    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
-        get { AnimatablePair(page, AnimatablePair(split, fill)) }
-        set { (page, split, fill) = (newValue.first, newValue.second.first, newValue.second.second) }
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(page, split) }
+        set { (page, split) = (newValue.first, newValue.second) }
     }
 
     private static func foot(_ insets: EdgeInsets) -> CGFloat { max(insets.bottom, 12) }
@@ -105,8 +97,8 @@ struct PaneLayout: Layout {
         height - foot(insets) - insets.top - TabBar.height - TabBar.grabber
     }
 
-    static func split(showing shown: CGFloat, of height: CGFloat, insets: EdgeInsets) -> CGFloat {
-        min((shown + gap / 2 - foot(insets) - TabBar.height / 2) / travel(height, insets: insets), highest)
+    static func split(showing shown: CGFloat, of height: CGFloat, divider: Divider, insets: EdgeInsets) -> CGFloat {
+        min((shown + divider.seam / 2 - foot(insets) - TabBar.height / 2) / travel(height, insets: insets), highest)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -119,7 +111,7 @@ struct PaneLayout: Layout {
         for (view, frame) in zip(subviews, frames(in: bounds.size, bar: rest - raised, raised: raised)) {
             view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
         }
-        subviews[2].place(at: CGPoint(x: bounds.midX, y: bounds.minY + rest - raised * (1 - fill)), anchor: .center, proposal: .unspecified)
+        subviews[2].place(at: CGPoint(x: bounds.midX, y: bounds.minY + rest - raised), anchor: .center, proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 
     private func frames(in size: CGSize, bar: CGFloat, raised: CGFloat) -> [CGRect] {
@@ -127,11 +119,11 @@ struct PaneLayout: Layout {
             return [CGRect(origin: CGPoint(x: -page * size.width, y: 0), size: size),
                     CGRect(origin: CGPoint(x: (1 - page) * size.width, y: 0), size: size)]
         }
-        let half = Self.gap / 2
+        let half = divider.seam / 2 * min(split * 10, 1)
         let hidden = (size.height + half - bar - raised) * (1 - min(raised / Self.reveal, 1))
-        let seam = max((bar + hidden) * (1 - fill) - half * fill, -half)
+        let seam = bar + hidden
         let above = max(seam - half, Self.shortest), below = max(size.height - seam - half, Self.shortest)
-        let upper = CGRect(x: 0, y: seam - half - above, width: size.width, height: above)
+        let upper = CGRect(x: 0, y: seam - half - above, width: size.width, height: above + divider.tuck)
         let lower = CGRect(x: 0, y: seam + half, width: size.width, height: below)
         return page < 0.5 ? [upper, lower] : [lower, upper]
     }

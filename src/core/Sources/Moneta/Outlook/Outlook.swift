@@ -11,8 +11,6 @@ struct Outlook: CalendarService {
     let backend: Backend
     let graph: Graph
 
-    var kind: AccountKind { .microsoft }
-
     func answer<T: Decodable>(_ method: String, _ path: String, query: [String: String], body: JSON?, as type: T.Type) async throws -> T {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -175,7 +173,7 @@ struct Outlook: CalendarService {
 
     private static func exceptions(of master: OutlookEvent) -> [OutlookEvent] {
         (master.raw["exceptionOccurrences"]?.list ?? []).map { exception in
-            var raw = exception
+            var raw = exception.setting("iCalUId", to: master.raw["iCalUId"])
             if raw["seriesMasterId"]?.filled == nil { raw = raw.setting("seriesMasterId", to: master.raw["id"]) }
             if raw["originalStart"]?.filled == nil, let slot = raw["occurrenceId"]?.string.flatMap(master.cancelledSlot) {
                 raw = raw.setting("originalStart", to: .string(slot.formatted(.iso8601)))
@@ -313,7 +311,7 @@ struct Outlook: CalendarService {
 }
 
 extension Outlook {
-    init(backend: Backend) {
-        self.init(backend: backend, graph: Graph(backend: backend))
+    init(backend: Backend, account: String) {
+        self.init(backend: backend, graph: Graph(backend: backend, account: account))
     }
 }

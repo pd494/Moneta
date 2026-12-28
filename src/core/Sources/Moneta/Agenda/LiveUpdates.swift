@@ -2,7 +2,6 @@ import Foundation
 import os
 
 private let log = Logger(subsystem: "app.moneta", category: "live updates")
-
 private let watchLimit = 200
 private let heartbeat = Duration.seconds(20)
 private let resyncEvery = Duration.seconds(300)
@@ -25,20 +24,24 @@ package struct LiveUpdates: Sendable {
     }
 
     func register() async throws {
-        let accounts = try await backend.accounts()
-        guard let google = accounts.first(where: { $0.kind == .google }) else { throw HTTPError(404, "no Google account is linked") }
-        try await register(google)
-        guard let microsoft = accounts.first(where: { $0.kind == .microsoft }), microsoft.status == .active else { return }
-        do {
-            try await register(microsoft)
-        } catch {
-            log.error("Watching Outlook calendars failed: \(error.localizedDescription)")
+        _ = try await backend.accounts()
+        var failures: [any Error] = []
+        let accounts = try await backend.calendarAccounts()
+        for account in accounts {
+            do {
+                try await register(account.id)
+            } catch {
+                log.error("Watching account \(account.id) failed: \(error.localizedDescription)")
+                failures.append(error)
+            }
         }
+        if failures.count == accounts.count { throw failures[0] }
     }
 
-    private func register(_ account: Account) async throws {
-        let ids = try await calendars.on(account.kind).list().filter { $0.accessRole != .freeBusyReader }.prefix(watchLimit).map { JSON.string($0.id) }
-        _ = try await backend.request("POST", "v1/accounts/\(account.id)/watch", body: ["calendars": .array(ids)], as: JSON.self)
+    private func register(_ account: String) async throws {
+        let listed = try await calendars.on(account).list()
+        let ids = listed.filter { $0.accessRole != .freeBusyReader }.prefix(watchLimit).map { JSON.string($0.id) }
+        _ = try await backend.request("POST", "v1/accounts/\(account)/watch", body: ["calendars": .array(ids)], as: JSON.self)
     }
 
     static func reconnects(after error: any Error) -> Bool {

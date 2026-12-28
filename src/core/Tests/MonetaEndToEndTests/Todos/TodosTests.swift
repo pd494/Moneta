@@ -224,7 +224,8 @@ struct TodosTests {
 
                 #expect(try await body("todo", parent.id)["listId"] as? String == to.id)
                 #expect(try await body("todo", child.id)["listId"] as? String == to.id)
-                #expect(moved.orderKey > sibling.orderKey)
+                #expect(moved.orderKey == parent.orderKey)
+                #expect(try await storedOrder(in: to) == [parent.id, child.id, sibling.id])
                 #expect(try await moneta.todos.all(in: from.id).isEmpty)
                 #expect(try await moneta.todos.all(in: to.id).count == 3)
             }

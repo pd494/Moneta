@@ -81,7 +81,7 @@ describe("starting an authorization", () => {
       code_challenge_method: "S256",
       scope: GOOGLE_SCOPE,
       access_type: "offline",
-      prompt: "consent",
+      prompt: "select_account consent",
       redirect_uri: `${ORIGIN}/v1/oauth/google/callback`,
     });
     expect(searchParams.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);

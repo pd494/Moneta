@@ -19,9 +19,27 @@ extension AccountKind {
 @MainActor @Observable final class AccountStore {
     private static let log = Logger(subsystem: "app.moneta.ios", category: "accounts")
 
-    private(set) var accounts: [Account] = []
+    private static let savedKey = "accounts"
+
+    private(set) var accounts = fixture ?? saved {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(accounts), forKey: Self.savedKey) }
+    }
     private(set) var linking: AccountKind?
     @ObservationIgnored private var session = 0
+
+    private static var saved: [Account] {
+        UserDefaults.standard.data(forKey: savedKey).flatMap { try? JSONDecoder().decode([Account].self, from: $0) } ?? []
+    }
+
+    #if DEBUG
+    private static let fixture = EventStore.fixture == nil ? nil : CardFixture.accounts
+    #else
+    private static let fixture: [Account]? = nil
+    #endif
+
+    var google: [Account] { accounts.filter { $0.kind == .google } }
+
+    func removable(_ account: Account) -> Bool { account.id != google.first?.id }
 
     func account(_ kind: AccountKind) -> Account? { accounts.first { $0.kind == kind } }
 
@@ -30,7 +48,10 @@ extension AccountKind {
         let started = session
         do {
             let loaded = try await moneta.backend.accounts()
-            if session == started { accounts = loaded }
+            guard session == started else { return }
+            let changed = !accounts.isEmpty && Set(loaded.map(\.id)) != Set(accounts.map(\.id))
+            accounts = loaded
+            if changed { eventStore.accountsChanged() }
         } catch {
             Self.log.error("Loading accounts failed: \(error.localizedDescription)")
         }
@@ -46,7 +67,8 @@ extension AccountKind {
                 try await browser.authenticate(using: start, callback: .customScheme("moneta"), additionalHeaderFields: [:])
             }
             guard session == started else { return }
-            accounts = accounts.filter { $0.id != linked.id } + [linked]
+            if let old = accounts.firstIndex(where: { $0.id == linked.id }) { accounts[old] = linked } else { accounts.append(linked) }
+            if kind == .google { eventStore.accountsChanged() }
         } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {
         } catch {
             Self.log.error("Linking \(kind.rawValue) failed: \(error.localizedDescription)")
@@ -57,11 +79,13 @@ extension AccountKind {
     func unlink(_ account: Account) async {
         let started = session
         do {
-            try await moneta.backend.unlink(account.id)
-            if session == started { accounts.removeAll { $0.id == account.id } }
+            if EventStore.fixture == nil { try await moneta.backend.unlink(account.id) }
+            guard session == started else { return }
+            accounts.removeAll { $0.id == account.id }
+            if account.kind == .google { eventStore.accountsChanged() }
         } catch {
             Self.log.error("Unlinking \(account.kind.rawValue) failed: \(error.localizedDescription)")
-            eventStore.failure = "Couldn't disconnect \(account.kind.name)."
+            eventStore.failure = "Couldn't remove \(account.kind.name)."
         }
     }
 
