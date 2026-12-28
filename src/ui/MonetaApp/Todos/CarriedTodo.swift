@@ -180,7 +180,7 @@ private struct TodoBlock: View, Animatable {
         if moving.monthly {
             MonthPillFace(event: moving.event, size: target.size, compact: moving.compact).frame(width: target.width, height: target.height)
         } else {
-            EventPill(title: moving.event.label, tone: moving.event.tone, detail: moving.detail, todo: moving.event.todo, size: target.size)
+            EventBlock(event: moving.event, detail: moving.detail, size: target.size)
         }
     }
 
