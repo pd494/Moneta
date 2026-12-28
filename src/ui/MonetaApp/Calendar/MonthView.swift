@@ -158,6 +158,11 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
 
     required init?(coder: NSCoder) { nil }
 
+    override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        let sideways = recognizer === panGestureRecognizer && PanDelegate.isSideways(panGestureRecognizer.velocity(in: nil))
+        return !sideways && super.gestureRecognizerShouldBegin(recognizer)
+    }
+
     private var shortest: CGFloat { full.width * Self.compactRow }
     private var zooms: ClosedRange<CGFloat> { min(1, shortest / expanded)...1 }
     private var expanded: CGFloat { max(full.height / Self.weeksShown, shortest) }
@@ -262,7 +267,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         }
         guard !pinching else { return }
         let top = days(of: months.week(at: contentOffset.y + months.height / 2), step: 7)
-        let day = top.first(where: calendar.isDateInToday) ?? top[6]
+        let day = top.first { calendar.isDate($0, inSameDayAs: parent.selected) } ?? top.first(where: calendar.isDateInToday) ?? top[6]
         if !calendar.isDate(parent.shown, equalTo: day, toGranularity: .month) { parent.shown = day }
     }
 
