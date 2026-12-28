@@ -18,6 +18,7 @@ struct CaptureTests {
     }
 
     func write(_ capture: Capture, in zone: TimeZone, then check: (Object) async throws -> Void) async throws {
+        try #require(capture.guests.isEmpty, "Live tests never add guests")
         let event = try await google.moneta.events.create(in: testCalendar, capture.event(in: zone))
         let path = google.eventPath(event.id)
         do {
