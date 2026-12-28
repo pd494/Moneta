@@ -335,12 +335,17 @@ struct EventForm: Equatable {
         if calendar.isDateInToday(date) { return "Today" }
         if calendar.isDateInTomorrow(date) { return "Tomorrow" }
         if calendar.isDateInYesterday(date) { return "Yesterday" }
-        return calendar.isDate(date, equalTo: .now, toGranularity: .year) ? day(date)
-            : date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
+        return day(date)
     }
 
     static func day(_ date: Date, in zone: TimeZone = .current) -> String {
-        date.formatted(Date.FormatStyle(timeZone: zone).weekday(.abbreviated).month(.abbreviated).day())
+        let style = Date.FormatStyle(timeZone: zone).weekday(.abbreviated).month(.abbreviated).day()
+        return date.formatted(isInAnotherYear(date) ? style.year() : style)
+    }
+
+    private static func isInAnotherYear(_ date: Date) -> Bool {
+        let halfYear: TimeInterval = 182 * 24 * 60 * 60
+        return abs(date.timeIntervalSinceNow) > halfYear && !Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
     }
 }
 
