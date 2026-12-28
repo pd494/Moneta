@@ -14,12 +14,17 @@ struct SettingsScreen: View {
         NavigationStack(path: $pages) {
             choices
                 .navigationDestination(for: SettingChoices.Page.self) { page in
-                    ScrollView {
-                        SettingChoices(page: page) { pages.removeAll() }
-                            .padding(.horizontal, Self.edge)
-                            .padding(.vertical, 12)
+                    if page == .calendars {
+                        CalendarsView()
+                    } else {
+                        ScrollView {
+                            SettingChoices(page: page, show: show) { pages.removeLast() }
+                                .padding(.horizontal, Self.edge)
+                                .padding(.vertical, 12)
+                        }
+                        .scrollDismissesKeyboard(.interactively)
+                        .calendarPage(page.title)
                     }
-                    .calendarPage(page.title)
                 }
         }
         .tint(Color.cardInk)
@@ -38,7 +43,7 @@ struct SettingsScreen: View {
     private var choices: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if Self.design.pick == 0 { SettingsList(show: show) } else { SettingsBoard(show: show) }
+                SettingsList(spread: Self.design.pick == 1, show: show)
                 ActionRow(symbol: "rectangle.portrait.and.arrow.right", title: signingOut ? "Signing out…" : "Sign out", busy: signingOut) { askToLeave() }
                 ActionRow(symbol: "trash", title: "Delete account") { show(.deletion) }
                 Text("That's all. Back to your day.")

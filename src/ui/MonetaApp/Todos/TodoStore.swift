@@ -130,6 +130,8 @@ extension Todo {
         eventStore.sketch = nil
     }
 
+    var finishedCount: Int { todos.count(where: isDone) }
+
     func isDone(_ todo: Todo) -> Bool { finished[todo.id] ?? (todo.completedAt != nil) }
 
     func load() async {

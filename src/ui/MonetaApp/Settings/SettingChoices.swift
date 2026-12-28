@@ -3,14 +3,16 @@ import SwiftUI
 
 struct SettingChoices: View {
     enum Page: Hashable {
-        case account(Account), home, weekStart, appearance, deletion
+        case account(Account), section(SettingSection), calendars, home, zone, secondZone, deletion
 
         var title: String {
             switch self {
             case .account(let account): account.email
+            case .section(let section): section.title
+            case .calendars: "Calendars"
             case .home: "New events"
-            case .weekStart: "Week starts on"
-            case .appearance: "Appearance"
+            case .zone: "Time zone"
+            case .secondZone: "Second time zone"
             case .deletion: "Delete account"
             }
         }
@@ -21,17 +23,19 @@ struct SettingChoices: View {
     }
 
     let page: Page
+    let show: (Page) -> Void
     let done: () -> Void
-    @AppStorage(Appearance.key) private var appearance = Appearance.system
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             switch page {
             case .account(let account): self.account(account)
+            case .section(let section): SettingRows(section: section, show: show)
+            case .calendars: EmptyView()
             case .home: home
-            case .weekStart: weekStart
-            case .appearance: looks
+            case .zone: SettingZone(second: false, done: done)
+            case .secondZone: SettingZone(second: true, done: done)
             case .deletion: AccountDeletion()
             }
         }
@@ -78,23 +82,6 @@ struct SettingChoices: View {
                     eventStore.setHome(calendar)
                     done()
                 }
-            }
-        }
-    }
-
-    private var weekStart: some View {
-        options(WeekStart.allCases, picked: eventStore.weekStart, name: \.name, pick: eventStore.setWeekStart)
-    }
-
-    private var looks: some View {
-        options(Appearance.allCases, picked: appearance, name: \.name) { appearance = $0 }
-    }
-
-    private func options<Option: Hashable>(_ all: [Option], picked: Option, name: KeyPath<Option, String>, pick: @escaping (Option) -> Void) -> some View {
-        ForEach(all, id: \.self) { option in
-            Choice(title: option[keyPath: name], on: option == picked, accent: .violetInk) {
-                pick(option)
-                done()
             }
         }
     }

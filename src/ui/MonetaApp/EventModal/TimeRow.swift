@@ -167,7 +167,7 @@ struct TimeRow: View {
             (changed.start, changed.end) = timedRange
         } else {
             changed.start = calendar.date(bySettingHour: Self.morning, minute: 0, second: 0, of: times.start)!.keepingWallTime(from: .current, to: zones.start)
-            changed.end = changed.start + 3600
+            changed.end = changed.start + preferences.eventLength
         }
         times = changed
     }

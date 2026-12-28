@@ -23,7 +23,7 @@ func window(around page: Int) -> ClosedRange<Int> {
 }
 
 @MainActor private func lead(_ step: Int) -> Int {
-    step == CalendarMode.threeDays.step ? daysSinceAnchor(.now) % step : 0
+    step == 7 || step == 1 ? 0 : daysSinceAnchor(.now) % step
 }
 
 @MainActor func start(of page: Int, step: Int) -> Date {
@@ -37,6 +37,11 @@ func window(around page: Int) -> ClosedRange<Int> {
 @MainActor func days(of page: Int, step: Int) -> [Date] {
     let first = start(of: page, step: step)
     return (0..<step).map { Calendar.current.date(byAdding: .day, value: $0, to: first)! }
+}
+
+@MainActor func columns(of page: Int, step: Int) -> [Date] {
+    let days = days(of: page, step: step)
+    return step == 7 && !preferences.saved.weekends ? days.filter { !Calendar.current.isDateInWeekend($0) } : days
 }
 
 struct TimeGrid: View {
@@ -91,9 +96,9 @@ struct TimeGrid: View {
     private var furthest: CGFloat { max(24 * scaled + TabBar.clearance - viewport.height, 0) }
     private var single: Bool { step == 1 }
     private var gutter: CGFloat { Self.gutter(step) }
-    private var column: CGFloat { (viewport.width - gutter - Self.trail(step)) / CGFloat(step) }
+    private var column: CGFloat { (viewport.width - gutter - Self.trail(step)) / CGFloat(shown.count) }
     private var inner: CGFloat { column - Self.inset(step) }
-    private var shown: [Date] { days(of: page(containing: selected, step: step), step: step) }
+    private var shown: [Date] { columns(of: page(containing: selected, step: step), step: step) }
 
     private func settle(finger: CGFloat) {
         guard let start = pinch else { return }
@@ -146,7 +151,7 @@ struct TimeGrid: View {
         let lane: CGFloat = single ? 28 : 26
         let start: CGFloat = single ? 14 : gutter
         let end: CGFloat = single ? 14 : Self.trail(step)
-        let width = (viewport.width - start - end) / CGFloat(step)
+        let width = (viewport.width - start - end) / CGFloat(dates.count)
         let collapsed = folds && !allDayOpen
         return HStack(alignment: .top, spacing: 0) {
             Color.clear.frame(width: start, height: lane).overlay(alignment: .trailing) {
@@ -185,7 +190,7 @@ struct TimeGrid: View {
         .background {
             if !single {
                 HStack(spacing: 0) {
-                    ForEach(0..<step, id: \.self) { _ in
+                    ForEach(dates, id: \.self) { _ in
                         Rectangle().fill(Color.gridLine).frame(width: Self.line).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -210,6 +215,11 @@ struct TimeGrid: View {
                         .font(.allo(11.5, weight: 600))
                         .foregroundStyle(Color.muted)
                         .frame(height: Self.label)
+                        .overlay(alignment: .topLeading) {
+                            if let second = secondHour(index) {
+                                Text(second).font(.allo(10, weight: 600)).foregroundStyle(Color.hint).fixedSize().offset(y: Self.label)
+                            }
+                        }
                         .offset(x: Self.edge, y: CGFloat(index) * scaled - Self.label / 2)
                 }
                 ScrollView(.horizontal) {
@@ -261,6 +271,14 @@ struct TimeGrid: View {
         .onChange(of: page(containing: selected, step: step), initial: true) { _, page in
             eventStore.look(at: DateInterval(start: start(of: page, step: step), end: start(of: page + 1, step: step)))
         }
+    }
+
+    private func secondHour(_ hour: Int) -> String? {
+        guard let zone = preferences.saved.secondZone.flatMap(TimeZone.init(identifier:)),
+              let moment = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: selected) else { return nil }
+        let whole = Calendar.current(in: zone).component(.minute, from: moment) == 0
+        let style = Date.FormatStyle(timeZone: zone).hour()
+        return moment.formatted(whole && !Locale.autoupdatingCurrent.fullDayClock ? style : style.minute())
     }
 
     private func top(of start: Date) -> CGFloat {
@@ -407,7 +425,7 @@ struct TimeGrid: View {
 
     private func spot(_ point: CGPoint) -> (day: Date, hour: Double, fraction: Double) {
         let x = point.x - gutter
-        let index = min(max(Int((x / column).rounded(.down)), 0), step - 1)
+        let index = min(max(Int((x / column).rounded(.down)), 0), shown.count - 1)
         return (shown[index], point.y / scaled, (x - CGFloat(index) * column - Self.inset(step)) / inner)
     }
 
@@ -467,7 +485,7 @@ struct TimeGrid: View {
                 && slot.top <= hour && hour <= max(slot.bottom, slot.top + Double(GridPage.shortest / scaled))
         }
         guard let hit else {
-            let held = EventDrag.held(at: time, calendar: .current)
+            let held = EventDrag.held(at: time, calendar: .current, length: preferences.eventLength)
             drag = GridDrag(rule: EventDrag(start: held.start, end: held.end, handle: .end, at: time), origin: point)
             eventStore.sketch = EventStore.Sketch(start: held.start, end: held.end, allDay: false, tone: eventStore.homeTone)
             pops += 1
@@ -565,7 +583,7 @@ struct TimeGrid: View {
 
     private func allDayHold(at point: CGPoint, bars: [AllDayRow.Bar], width: CGFloat, lane: CGFloat, collapsed: Bool, dates: [Date]) {
         guard drag == nil, eventStore.opened == nil else { return }
-        let day = min(max(Int((point.x / width).rounded(.down)), 0), step - 1)
+        let day = min(max(Int((point.x / width).rounded(.down)), 0), dates.count - 1)
         let row = Int((point.y / (lane + 2)).rounded(.down))
         let hit = bars.first { $0.lane == row && $0.first <= day && day <= $0.last && (!collapsed || $0.lane < AllDayRow.collapsedLanes) }
         guard let hit else {
@@ -587,13 +605,15 @@ struct TimeGrid: View {
         if row.allDay, below > 0 { return trackGrid(CGPoint(x: barFrame.minX + point.x - onScreen.minX, y: below + offset)) }
         climb(nil)
         moving.point = point
-        let day = min(max(Int((point.x / width).rounded(.down)), 0), step - 1)
         let calendar = Calendar.current
+        let dates = shown
+        let day = min(max(Int((point.x / width).rounded(.down)), 0), dates.count - 1)
+        let moved = calendar.dateComponents([.day], from: dates[moving.grab], to: dates[day]).day!
         let first = calendar.startOfDay(for: moving.rule.start)
         let lead = calendar.dateComponents([.day], from: shown[0], to: first).day!
         let length = calendar.dateComponents([.day], from: first, to: moving.rule.end.addingTimeInterval(-1)).day! + 1
-        moving.days = min(max(day - moving.grab + moving.turned, min(-lead, moving.turned)), max(step - length - lead, moving.turned))
-        edge(point.x < 0 ? -1 : point.x > width * CGFloat(step) - Self.edgeZone ? 1 : 0, when: true)
+        moving.days = min(max(moved + moving.turned, min(-lead, moving.turned)), max(step - length - lead, moving.turned))
+        edge(point.x < 0 ? -1 : point.x > width * CGFloat(dates.count) - Self.edgeZone ? 1 : 0, when: true)
         (moving.start, moving.end) = (shift(moving.rule.start, moving.days), shift(moving.rule.end, moving.days))
         switchRow(&moving, bar: true)
     }
