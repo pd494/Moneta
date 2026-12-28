@@ -37,33 +37,10 @@ func accountID(_ kind: String, backend: URL, session: String) async throws -> St
     return try #require(account?["id"] as? String)
 }
 
-func mint(_ kind: String) async throws -> String {
-    let environment = ProcessInfo.processInfo.environment
-    let backend = try #require(environment["MONETA_BACKEND"].flatMap { URL(string: $0) })
-    let session = try #require(await Backend(url: backend, sessionFile: environment["MONETA_SESSION_FILE"]).session)
-    let account = try await accountID(kind, backend: backend, session: session)
-    let minted = try await request("POST", backend.appending(path: "v1/accounts/\(account)/token"), bearer: session).object
-    return try #require(minted["accessToken"] as? String)
-}
-
 actor Made {
     var ids: [String] = []
 
     func add(_ id: String) { ids.append(id) }
-}
-
-func hub(_ token: String, _ method: String, _ path: String, _ body: Object? = nil) async throws -> (status: Int, object: Object) {
-    let text = try body.map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }
-    return try await request(method, URL(string: "https://api.github.com/" + path)!, bearer: token, body: text)
-}
-
-func graph(_ token: String, _ query: String, _ variables: Object = [:]) async throws -> Object {
-    let body = try JSONSerialization.data(withJSONObject: ["query": query, "variables": variables])
-    let reply = try await request(
-        "POST", URL(string: "https://api.linear.app/graphql")!, bearer: token, body: String(decoding: body, as: UTF8.self)
-    ).object
-    try #require(reply["errors"] == nil, "Linear answered \(reply["errors"] ?? "")")
-    return try #require(reply["data"] as? Object)
 }
 
 struct Google {
