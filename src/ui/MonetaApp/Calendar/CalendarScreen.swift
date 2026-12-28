@@ -49,7 +49,7 @@ struct CalendarScreen: View {
             .hotReload()
     }
 
-    private var screen: some View {
+    private var loaded: some View {
         layout
             .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, panes.isSplit ? 11 : TabBar.height + TabBar.grabber) }
             .overlay { CarriedTodo() }
@@ -59,6 +59,10 @@ struct CalendarScreen: View {
             .task(id: phase) { if phase == .active { await todoStore.load() } }
             .task(id: phase) { if phase == .active { await accountStore.load() } }
             .onChange(of: phase) { if phase == .background { eventStore.finishInBackground() } }
+    }
+
+    private var screen: some View {
+        loaded
             .task {
                 for await _ in NotificationCenter.default.notifications(named: .NSSystemTimeZoneDidChange) {
                     let day = Calendar.current.dateComponents(in: eventStore.drawn.zone, from: selected)

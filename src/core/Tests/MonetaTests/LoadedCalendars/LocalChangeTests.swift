@@ -192,6 +192,14 @@ private func withExceptions() throws -> LoadedCalendars {
     #expect(calendars.events.allSatisfy { $0.calendar == "home" })
 }
 
+@Test(arguments: [(3, 1, ["03-14", "03-15", "03-16"]), (2, 2, ["03-14", "03-16"])])
+func aNewRepeatFromTheDayTheClockSkipsStartsOnThatDay(count: Int, every: Int, days: [String]) throws {
+    var calendars = loaded(try stored(#"{"id":"s","summary":"Backup","start":\#(timed("2027-03-12 02:30")),"end":\#(timed("2027-03-12 03:00")),"recurrence":["RRULE:FREQ=DAILY;COUNT=6"]}"#))
+    let sunday = try occurrence(calendars, on: "2027-03-14")
+    calendars.apply(try calendars.editing(sunday, scope: .following, edit { $0.id = "next"; $0.recurrence = ["RRULE:FREQ=DAILY;INTERVAL=\(every);COUNT=\(count)"] }, zone: newYork))
+    #expect(starts(calendars, "2027-03-14", "2027-04-01") == days.map { "Backup \($0)T03:30:00" })
+}
+
 @Test func aSplitWithoutANewIdIsRefused() throws {
     let calendars = loaded(try daily())
     #expect(throws: HTTPError.self) {

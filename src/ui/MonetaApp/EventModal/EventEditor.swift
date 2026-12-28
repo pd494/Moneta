@@ -250,8 +250,8 @@ struct EventEditor: View {
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 10)
+        .background { Color.clear.contentShape(.rect).onTapGesture { dropKeyboard() } }
         .contentShape(.rect)
-        .onTapGesture { dropKeyboard() }
         .gesture(dismissDrag)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { header in
             withAnimation(headerHeight > 0 ? .snappy(duration: 0.22) : nil) { headerHeight = header }
