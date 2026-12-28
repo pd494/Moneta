@@ -166,7 +166,7 @@ struct TodoList: View {
                 .font(.symbol(14, weight: .bold))
                 .foregroundStyle(Color.violetInk)
                 .frame(width: 30, height: 30)
-                .background(Color.violet.opacity(0.1), in: .circle)
+                .background(Color.violetWash, in: .circle)
                 .frame(width: 44, height: 44, alignment: .trailing)
                 .contentShape(.rect)
         }

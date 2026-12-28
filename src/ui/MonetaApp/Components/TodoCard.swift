@@ -85,7 +85,7 @@ struct TodoCard: View {
                     .padding(.leading, 6)
             }
             if block {
-                tone.length(duration)
+                tone.length(duration, ink: tone.ink)
             }
         }
         .animation(.fade) { $0.opacity(done ? 0.5 : 1) }
