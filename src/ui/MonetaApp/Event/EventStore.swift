@@ -50,6 +50,11 @@ import os
         let scopes: [Scope]
     }
 
+    struct Undoable: Hashable {
+        let id: Int
+        let text: String
+    }
+
     struct GuestQuestion {
         let event: Event
         let action: Action
@@ -69,7 +74,7 @@ import os
     var askingGuests: GuestQuestion?
     var failure: String?
     var mailing: EventWrite?
-    var deleted: Int?
+    var undoable: Undoable?
     var lifted: CalendarEvent?
     var sketch: Sketch?
     var sketchFrame: CGRect?
@@ -371,10 +376,13 @@ import os
         case .edit(var edit):
             if scope == .following { edit.id = Self.newID }
             if let notify { edit.notify = notify }
-            return commit(.edit(event.id, calendar: calendar, scope: scope, edit)) { try $0.editing(event, scope: scope, edit, zone: $1) }
+            return commit(.edit(event.id, calendar: calendar, scope: scope, edit), undo: "Event changed") {
+                try $0.editing(event, scope: scope, edit, zone: $1)
+            }
         case .delete:
-            writes.releaseHeld()
-            return commit(.delete(event.id, calendar: calendar, scope: scope, notify: notify ?? .none), heldFor: Self.undoTime) { try $0.deleting(event, scope: scope, zone: $1) }
+            return commit(.delete(event.id, calendar: calendar, scope: scope, notify: notify ?? .none), undo: "Event deleted") {
+                try $0.deleting(event, scope: scope, zone: $1)
+            }
         case .respond(let response, let comment):
             return commit(.respond(event.id, calendar: calendar, scope: scope, response, comment: comment)) { loaded, _ in
                 try loaded.answering(event, scope: scope, response, comment: comment)
@@ -388,10 +396,10 @@ import os
         redrawLoaded()
     }
 
-    func undoDelete() {
-        guard let id = deleted else { return }
-        deleted = nil
-        if writes.withdraw(id) { redrawLoaded() }
+    func undo() {
+        guard let undoable else { return }
+        self.undoable = nil
+        if writes.withdraw(undoable.id) { redrawLoaded() }
     }
 
     func finishInBackground() {
@@ -426,7 +434,7 @@ import os
     }
 
     private func commit(
-        _ call: EventWrite.Call, heldFor delay: Duration? = nil, _ planned: (LoadedCalendars, TimeZone) throws -> LoadedCalendars.Change
+        _ call: EventWrite.Call, undo text: String? = nil, _ planned: (LoadedCalendars, TimeZone) throws -> LoadedCalendars.Change
     ) -> Int? {
         let change: LoadedCalendars.Change
         do {
@@ -437,8 +445,9 @@ import os
             draw()
             return nil
         }
-        let id = writes.add(EventWrite(call, change: change), heldFor: delay)
-        if delay != nil { deleted = id }
+        writes.releaseHeld()
+        let id = writes.add(EventWrite(call, change: change), heldFor: text.map { _ in Self.undoTime })
+        undoable = text.map { Undoable(id: id, text: $0) }
         redrawLoaded()
         return version
     }
@@ -535,7 +544,7 @@ import os
     var hasUnsent: Bool { writes.hasUnsent }
 
     func finishSending(within limit: Duration = .seconds(5)) async {
-        deleted = nil
+        undoable = nil
         writes.releaseHeld()
         await writes.finishSending(within: limit)
     }
@@ -564,7 +573,7 @@ import os
         opened = nil
         asking = nil
         askingGuests = nil
-        deleted = nil
+        undoable = nil
         lifted = nil
         sketch = nil
         clearCache()

@@ -186,6 +186,15 @@ private func withExceptions() throws -> LoadedCalendars {
     #expect(starts(calendars, "2027-01-06", "2027-01-09") == ["Sync 01-06T09:00:00", "Demo 01-08T09:00:00"])
 }
 
+@Test func renamingAllAlsoRenamesAMovedOccurrenceThatKeptItsTitle() throws {
+    var calendars = loaded(try daily())
+    let second = try occurrence(calendars, on: "2027-01-05")
+    calendars.apply(try calendars.editing(second, scope: .this, edit { $0.start = ny("2027-01-06 11:00"); $0.location = "Room 9" }, zone: newYork))
+    calendars.apply(try calendars.editing(try occurrence(calendars, on: "2027-01-04"), scope: .all, edit { $0.title = "Sync"; $0.location = "Hall" }, zone: newYork))
+    #expect(starts(calendars, "2027-01-04", "2027-01-07") == ["Sync 01-04T09:00:00", "Sync 01-06T09:00:00", "Sync 01-06T11:00:00"])
+    #expect(calendars.events.compactMap(\.location).sorted() == ["Hall", "Room 9"])
+}
+
 @Test func movingAllToAnotherCalendarLeavesNoExceptionsBehind() throws {
     var calendars = try withExceptions()
     calendars.apply(try calendars.editing(try occurrence(calendars, on: "2027-01-04"), scope: .all, edit { $0.calendar = "home" }, zone: newYork))

@@ -380,7 +380,7 @@ struct RepeatingEvents {
         return result
     }
 
-    private static let overridable = Events.copied.subtracting(["start", "end", "recurrence"]).union(["attendees", "extendedProperties"])
+    static let overridable = Events.copied.subtracting(["start", "end", "recurrence"]).union(["attendees", "extendedProperties"])
 
     static func overrides(of item: [String: JSON], from master: [String: JSON]) -> [String: JSON] {
         var result: [String: JSON] = [:]
