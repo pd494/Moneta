@@ -168,7 +168,7 @@ public struct LoadedCalendars: Sendable {
 
     private func lastEnd(of event: Event, scope: Scope, zone: TimeZone) -> Date {
         let end = event.end.instant(in: zone)
-        guard scope != .this, let id = event.recurringEventId, let series = stored(id, in: event.calendar) else { return end }
+        guard scope != .this, let id = event.recurringEventId, let series = stored(id, near: event) else { return end }
         let start = series.start.instant(in: zone)
         let placement = Placement(start: start, zone: series.start.zone ?? zone, allDay: series.start.isDay)
         let rules = RepeatRules(lines: series.recurrence ?? [], placement: placement).countedAsUntil()
@@ -180,6 +180,17 @@ public struct LoadedCalendars: Sendable {
         var event = event
         if let seriesID = event.recurringEventId, let series = stored(seriesID, near: event) { event.attendees = series.attendees }
         return event
+    }
+
+    public func event(_ alert: EventAlert, zone: TimeZone) -> Event? {
+        guard let item = items[alert.source]?.first(where: { $0.id == alert.event }), item.status != "cancelled" else { return nil }
+        guard item.recurrence?.isEmpty == false else { return item }
+        let exceptions = exceptions(of: item.id, near: item)
+        if let changed = exceptions.first(where: { $0.originalStartTime?.instant(in: zone) == alert.start }) {
+            return changed.status == "cancelled" ? nil : changed
+        }
+        let occurrences = Occurrences([item] + exceptions, zone: zone)
+        return occurrences.occurrences(in: DateInterval(start: alert.start, duration: 1)).first { $0.start == alert.start }.map(occurrences.event)
     }
 
     private func stored(_ id: String, near event: Event) -> Event? {
@@ -243,5 +254,5 @@ public struct LoadedCalendars: Sendable {
 }
 
 extension Event {
-    fileprivate var source: LoadedCalendars.Source { LoadedCalendars.Source(account: account, calendar: calendar) }
+    var source: LoadedCalendars.Source { LoadedCalendars.Source(account: account, calendar: calendar) }
 }

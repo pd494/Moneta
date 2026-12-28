@@ -310,9 +310,7 @@ struct EventForm: Equatable {
     }
 
     static func clock(_ date: Date, in zone: TimeZone = .current) -> String {
-        let parts = Calendar.current(in: zone).dateComponents([.hour, .minute], from: date)
-        let hour = parts.hour!
-        return String(format: "%d:%02d %@", (hour + 11) % 12 + 1, parts.minute!, hour < 12 ? "am" : "pm")
+        date.clock(in: zone)
     }
 
     static func length(_ start: Date, _ end: Date) -> String {

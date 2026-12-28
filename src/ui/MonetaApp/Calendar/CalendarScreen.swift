@@ -25,6 +25,7 @@ struct CalendarScreen: View {
             .overlay { cards }
             .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
             .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
+            .modifier(AlertedEvents())
             .scopeQuestion()
             .guestQuestion()
             .overlay(alignment: .bottom) { toast }

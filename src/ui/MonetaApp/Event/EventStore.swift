@@ -136,7 +136,10 @@ import os
     }
 
     func open(_ row: CalendarEvent) {
-        guard let event = event(row) else { return }
+        if let event = event(row) { open(event, as: row) }
+    }
+
+    func open(_ event: Event, as row: CalendarEvent) {
         let times = Sketch(start: row.start, end: row.end, allDay: row.allDay, tone: row.tone, title: row.title)
         sketch = times
         opened = Opened(event: event, times: times)

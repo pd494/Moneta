@@ -1,0 +1,18 @@
+import SwiftUI
+
+struct AlertedEvents: ViewModifier {
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        let tapped = eventStore.opened == nil ? eventAlerts.tapped.flatMap { eventStore.loaded.event($0, zone: eventStore.drawn.zone) } : nil
+        content
+            .onChange(of: ObjectIdentifier(eventStore.drawn.occurrences)) { eventAlerts.plan() }
+            .onChange(of: phase) { if phase == .active { eventAlerts.plan() } }
+            .onChange(of: eventStore.opened == nil) { _, closed in if closed { eventAlerts.cardClosed() } }
+            .onChange(of: tapped?.id, initial: true) {
+                guard let tapped else { return }
+                eventAlerts.tapped = nil
+                eventStore.open(tapped, as: CalendarEvent(tapped, in: eventStore.drawn.zone))
+            }
+    }
+}

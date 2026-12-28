@@ -106,10 +106,7 @@ struct EventEditor: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Dim(shown: shown, hole: opened.new && !opened.reveals) {
-                if !opened.new { guestQuery = "" }
-                close(save: !opened.new)
-            }
+            Dim(shown: shown, hole: opened.new && !opened.reveals, tap: leave)
                 .ignoresSafeArea()
             card
                 .padding(.horizontal, Self.side)
@@ -129,6 +126,7 @@ struct EventEditor: View {
             if opened.new { focus = .title }
         }
         .onChange(of: reopened) { _, again in if again { reopen() } }
+        .onChange(of: eventAlerts.tapped) { _, tapped in if tapped != nil { leave() } }
         .onChange(of: form.title) { _, title in eventStore.sketch?.title = title }
         .onChange(of: firstDay) { old, new in form.follow(from: old, to: new, initial: initial) }
         .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }
@@ -375,6 +373,11 @@ struct EventEditor: View {
         guard page == .repeats, customRepeat else { return toggle(page) }
         keepTyping()
         withAnimation(.snappy(duration: 0.22)) { customRepeat = false }
+    }
+
+    private func leave() {
+        if !opened.new { guestQuery = "" }
+        close(save: !opened.new)
     }
 
     private func close(save: Bool) {
