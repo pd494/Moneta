@@ -8,8 +8,7 @@ enum CardFixture {
     static var accounts: [Account] {
         let accounts = [("me", "me@example.com", "active"), ("job", "aleksandra.wisniewska@northwind-industries.example.com", "active"), ("school", "sam@school.example.com", "needsReauth")]
         let json = accounts.prefix(several ? 3 : 1).map { ["id": $0, "kind": "google", "email": $1, "status": $2] }
-        let linked = [("github", "example"), ("linear", "me@example.com")].map { ["id": $0, "kind": $0, "email": $1, "status": "active"] }
-        return try! JSONDecoder().decode([Account].self, from: JSONSerialization.data(withJSONObject: json + (IssueFixture.on ? linked : [])))
+        return try! JSONDecoder().decode([Account].self, from: JSONSerialization.data(withJSONObject: json + IssueFixture.accounts))
     }
 
     private static var job: [[String: Any]] {
