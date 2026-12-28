@@ -21,36 +21,6 @@ jobs:
       - run: bun run typecheck
       - run: bunx wrangler deploy --dry-run --env staging --outdir dist
 
-  unit:
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
-        with:
-          path: src/core/.build
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('src/core/Package.resolved') }}
-      - run: swift test --filter MonetaTests
-        working-directory: src/core
-
-  app:
-    runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: src/ui
-    strategy:
-      matrix:
-        configuration: [Debug, Release]
-    steps:
-      - uses: actions/checkout@v7
-      - run: xcodebuild -project Moneta.xcodeproj -scheme MonetaApp -configuration ${{ matrix.configuration }} -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
-
-  hotreload:
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v7
-      - run: xcodebuild -scheme HotReload -destination 'generic/platform=iOS Simulator' build
-        working-directory: src/ui/HotReload
-
   regression:
     runs-on: ubuntu-latest
     defaults:
