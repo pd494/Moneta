@@ -37,18 +37,18 @@ private struct TodoLine: View {
     let todo: Todo
 
     var body: some View {
-        let done = todoStore.isDone(todo)
+        let done = todoStore.isDone(todo), overdue = todoStore.isOverdue(todo)
         HStack(spacing: 0) {
             check(done)
             HStack(spacing: 10) {
                 Text(todo.title)
                     .font(.allo(16, weight: 500))
-                    .foregroundStyle(Color.cardInk)
+                    .foregroundStyle(overdue ? Color.muted : .cardInk)
                     .strikethrough(done)
                     .padding(.vertical, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 TodoMarks(todo: todo)
-                TodoTime(todo: todo)
+                TodoTime(todo: todo, faded: overdue)
             }
             .opacity(done ? 0.45 : 1)
         }
@@ -87,6 +87,7 @@ private struct TodoMarks: View {
 
 private struct TodoTime: View {
     let todo: Todo
+    let faded: Bool
 
     var body: some View {
         let block = eventStore.drawn.blocks[todo.id]
@@ -99,7 +100,7 @@ private struct TodoTime: View {
             }
         }
         .font(.allo(13, weight: 500))
-        .foregroundStyle(block == nil && todoStore.isOverdue(todo) ? Color.nowLine : .muted)
+        .foregroundStyle(faded ? Color.hint : .muted)
         .lineLimit(1)
         .fixedSize()
         .hotReload()

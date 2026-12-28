@@ -36,8 +36,9 @@ extension TodoStore {
     }
 
     func isOverdue(_ todo: Todo) -> Bool {
-        guard !isDone(todo), let day = day(todo) else { return false }
-        return day < Calendar.current.startOfDay(for: .now)
+        let today = Calendar.current.startOfDay(for: .now)
+        guard !isDone(todo), let day = day(todo), day < today else { return false }
+        return eventStore.drawn.blocks[todo.id].map { $0 < today } ?? true
     }
 
     private func top(of todos: [Todo]) -> [Todo] {
