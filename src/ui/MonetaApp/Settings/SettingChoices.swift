@@ -3,13 +3,14 @@ import SwiftUI
 
 struct SettingChoices: View {
     enum Page: Equatable {
-        case account(Account), home, weekStart
+        case account(Account), home, weekStart, deletion
 
         var title: String {
             switch self {
             case .account(let account): account.email
             case .home: "New events"
             case .weekStart: "Week starts on"
+            case .deletion: "Delete account"
             }
         }
 
@@ -27,6 +28,7 @@ struct SettingChoices: View {
             case .account(let account): self.account(account)
             case .home: home
             case .weekStart: weekStart
+            case .deletion: AccountDeletion()
             }
         }
         .sensoryFeedback(.selection, trigger: eventStore.shown)

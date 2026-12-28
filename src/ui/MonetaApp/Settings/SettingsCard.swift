@@ -22,7 +22,10 @@ struct SettingsCard: View {
         } rows: {
             if Self.design.pick == 0 { SettingsList(show: show) } else { SettingsBoard(show: show) }
         } actions: {
-            signOut
+            VStack(spacing: 0) {
+                ActionRow(symbol: "rectangle.portrait.and.arrow.right", title: signingOut ? "Signing out…" : "Sign out", busy: signingOut) { askingSignOut = true }
+                ActionRow(symbol: "trash", title: "Delete account") { show(.deletion) }
+            }
         } page: { footer in
             if let page {
                 SlidingPage(title: page.title, footer: footer, moreBelow: $pageBelow, height: $pageHeight, back: { show(nil) }) {
@@ -38,21 +41,6 @@ struct SettingsCard: View {
         }
         .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
         .hotReload()
-    }
-
-    private var signOut: some View {
-        Button { askingSignOut = true } label: {
-            HStack(spacing: 14) {
-                SettingSymbol(name: "rectangle.portrait.and.arrow.right").frame(width: 26)
-                Text(signingOut ? "Signing out…" : "Sign out").font(.row).foregroundStyle(Color.cardInk)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 6)
-            .frame(minHeight: 48)
-            .contentShape(.rect)
-        }
-        .buttonStyle(RowPress())
-        .disabled(signingOut)
     }
 
     private func show(_ next: SettingChoices.Page?) {

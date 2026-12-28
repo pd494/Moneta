@@ -43,9 +43,31 @@ extension SettingRow where Leading == SettingSymbol {
 
 struct SettingSymbol: View {
     let name: String
-    var ink = Color.soft
 
     var body: some View {
-        Image(systemName: name).font(.system(size: 16, weight: .bold)).foregroundStyle(ink).hotReload()
+        Image(systemName: name).font(.system(size: 16, weight: .bold)).foregroundStyle(Color.soft).hotReload()
+    }
+}
+
+struct ActionRow: View {
+    let symbol: String
+    let title: String
+    var busy = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                SettingSymbol(name: symbol).frame(width: 26)
+                Text(title).font(.row).foregroundStyle(Color.cardInk)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6)
+            .frame(minHeight: 48)
+            .contentShape(.rect)
+        }
+        .buttonStyle(RowPress())
+        .disabled(busy)
+        .hotReload()
     }
 }
