@@ -7,7 +7,6 @@ import {
   type AccountId,
   type ChannelId,
   type DeviceToken,
-  type RecordBody,
   type RecordKind,
   type SessionId,
   type SubscriptionId,
@@ -33,7 +32,7 @@ export const records = sqliteTable(
   {
     kind: text().$type<RecordKind>().notNull(),
     id: text().notNull(),
-    body: text({ mode: "json" }).$type<RecordBody>().notNull(),
+    body: text().notNull(),
     seq: integer().notNull(),
     deletedAt: integer(),
   },
