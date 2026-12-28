@@ -385,7 +385,7 @@ struct TimeGrid: View {
         let above = edge == .start
         return Circle()
             .fill(Color.card)
-            .stroke(drag?.tone.faint ?? .violet, lineWidth: 2)
+            .stroke(drag?.tone.faint ?? .violetInk, lineWidth: 2)
             .frame(width: Self.handle, height: Self.handle)
             .frame(width: Self.handleTouch, height: Self.handleTouch, alignment: above ? .bottom : .top)
             .contentShape(.rect)
