@@ -130,11 +130,34 @@ private func calendar(_ events: Event...) -> LoadedCalendars {
     #expect(await read("Lunch with Dana", contacts: [], loaded: loaded) == nil)
 }
 
-@Test func anOfferIsTheSameUntilOtherWordsAreRead() async throws {
+private func words(_ found: EventSentence?) -> [String] { found.map { read in read.phrases.map { String(read.text[$0]) } } ?? [] }
+
+@Test func theUsedWordsAreMarkedWhereTheyWereTyped() async {
+    let friday = finder("Friday at noon", "2027-01-01 12:00"), noon = finder("at noon", "2026-12-29 12:00")
+    #expect(words(await read("Lunch with Sam Friday at noon at Blue Bottle", friday)) == ["Friday at noon", "at Blue Bottle"])
+    #expect(words(await read("Lunch at noon at Blue Bottle", noon)) == ["at noon", "at Blue Bottle"])
+    #expect(words(await read("Friday at noon, lunch with Sam", friday)) == ["Friday at noon"])
+    #expect(words(await read("Gym every tuesday for 30m")) == ["every tuesday for 30m"])
+    #expect(words(await read("Lunch with Sam")) == [])
+}
+
+@Test func plainWordsStayInTheTitle() async {
     let friday = finder("Friday", "2027-01-01", allDay: true)
-    let first = try #require(await read("Dentist Friday", friday))
-    let longer = try #require(await read("Dentist Friday checkup", friday))
-    let timed = try #require(await read("Dentist Friday at 5pm", finder("Friday at 5pm", "2027-01-01 17:00")))
-    #expect(first.offersSame(as: longer))
-    #expect(!first.offersSame(as: timed))
+    func read(_ text: String, plain: String...) async -> EventSentence? {
+        await EventSentenceReader(LoadedCalendars(), contacts: [], findDate: friday, findNames: { _ in [] }).read(text, plain: plain, card: card, in: newYork, now: monday)
+    }
+    #expect(await read("Friday review", plain: "Friday") == nil)
+    let place = await read("Coffee at Blue Bottle Friday, with Jo", plain: "Friday")
+    #expect(place?.title == "Coffee Friday, with Jo" && place?.place == "Blue Bottle" && place?.times == nil)
+    #expect(words(place) == ["at Blue Bottle"])
+    let day = await read("Coffee at Blue Bottle Friday", plain: "at Blue Bottle")
+    #expect(day?.title == "Coffee at Blue Bottle" && day?.place == nil && day?.times?.start == at("2027-01-01 14:00", newYork))
+}
+
+@Test func aToDoMarksItsWordsToo() async throws {
+    let lists = [TodoList(id: "w", name: "Work", orderKey: "")]
+    let all = try await TodoSentence("Water plants every day for 10m !high @work", lists: lists, in: newYork, now: monday)
+    #expect(all.phrases.map { String(all.text[$0]) } == ["@work", "!high", "every day for 10m"])
+    let some = try await TodoSentence("Water plants every day for 10m", plain: ["every day for 10m"], lists: lists, in: newYork, now: monday)
+    #expect(some.phrases.isEmpty && some.todo.title == some.text && some.todo.repeat == nil && some.todo.estimateMinutes == nil)
 }
