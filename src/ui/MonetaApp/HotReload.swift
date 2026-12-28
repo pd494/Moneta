@@ -11,6 +11,14 @@ final class HotReload {
             MainActor.assumeIsolated { HotReload.shared.count += 1 }
         }
     }
+
+    /// Only a build made by `src/ui/HotReload/phone.ts` contains this framework.
+    static func listen() {
+        guard let folder = Bundle.main.privateFrameworksPath,
+              let image = dlopen(folder + "/PhoneReload.framework/PhoneReload", RTLD_NOW),
+              let start = dlsym(image, "phonereload_start") else { return }
+        unsafeBitCast(start, to: (@convention(c) () -> Void).self)()
+    }
 }
 
 @MainActor extension View {
