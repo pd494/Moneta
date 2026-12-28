@@ -470,6 +470,8 @@ import os
 
     func saveAndMail(_ write: EventWrite) {
         mailing = nil
+        undoable = nil
+        writes.releaseHeld()
         writes.add(write)
         redrawLoaded()
     }

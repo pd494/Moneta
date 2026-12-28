@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let log = Logger(subsystem: "app.moneta", category: "events")
 
 public enum Scope: String, Codable, Sendable {
     case this, following, all
@@ -83,13 +86,12 @@ struct SeriesSplit {
 
     func retained(on series: Event, changed: Set<String>, zone: TimeZone) throws -> [Date: [String: JSON]] {
         guard let last = exceptions.last, let rules = series.recurrence, !rules.isEmpty else { return [:] }
-        let placement = Placement(start: series.start.instant(in: zone), zone: zone, allDay: series.start.isDay)
-        var slots = RepeatRules(lines: rules, placement: placement).occurrences(through: last.slot)
+        var slots = series.slots(through: last.slot, in: zone)
         slots.subtract(RepeatRules.dateLines("EXDATE", in: rules, zone: zone))
 
         var pending: [Date: [String: JSON]] = [:]
         for exception in exceptions where slots.contains(exception.slot) {
-            guard exception.item.originalStartTime?.isDay == placement.allDay else { continue }
+            guard exception.item.originalStartTime?.isDay == series.start.isDay else { continue }
             guard pending[exception.slot] == nil else { throw HTTPError(409, "ambiguous exception") }
             pending[exception.slot] = fields(for: exception, on: series, changed: changed, zone: zone)
         }
@@ -128,6 +130,12 @@ struct SeriesSplit {
 }
 
 extension Event {
+    func slots(through last: Date?, in zone: TimeZone) -> Set<Date> {
+        guard let last, let recurrence, !recurrence.isEmpty else { return [] }
+        let placement = Placement(start: start.instant(in: zone), zone: zone, allDay: start.isDay)
+        return RepeatRules(lines: recurrence, placement: placement).occurrences(through: last)
+    }
+
     func duration(in zone: TimeZone) -> Int {
         let from = start.instant(in: zone)
         let to = end.instant(in: zone)
@@ -305,22 +313,30 @@ struct RepeatingEvents {
         _ edit: EventEdit, dragged instance: Event, onto series: Event, in calendar: String, seeded: [String: JSON] = [:]
     ) async throws -> Event {
         let zone = try await events.zone(of: series.start)
-        let seriesStart = series.start.instant(in: zone)
         var edit = Self.seriesEdit(edit, dragged: instance, onto: series, in: zone)
         let moves = edit.start != nil || edit.allDay != nil || edit.startZone != nil
         var oldCancelled: [Date] = []
+        var anyChanged = false
         if moves, series.recurrence?.isEmpty == false {
-            let cancelled = try await exceptions(of: series, in: calendar).filter { $0.event.status == "cancelled" }
+            let exceptions = try await exceptions(of: series, in: calendar)
+            let cancelled = exceptions.filter { $0.event.status == "cancelled" }
+            anyChanged = cancelled.count < exceptions.count
             let originals = cancelled.map { $0.event.originalStartTime!.instant(in: zone) }
             if let last = originals.max() {
-                let placement = Placement(start: seriesStart, zone: zone, allDay: series.start.isDay)
-                let slots = RepeatRules(lines: series.recurrence ?? [], placement: placement).occurrences(through: last)
+                let slots = series.slots(through: last, in: zone)
                 oldCancelled = originals.filter(slots.contains)
                 edit.excluding += oldCancelled
             }
         }
         let patched = try await events.patch(series, in: calendar, edit, seeded: seeded)
         let place = patched.calendar ?? calendar
+        if anyChanged {
+            do {
+                try await alignEnds(of: patched, in: place, notify: edit.notify)
+            } catch {
+                log.error("Lining up the changed occurrences failed: \(error.localizedDescription)")
+            }
+        }
         if moves, patched.recurrence?.isEmpty == false, let first = oldCancelled.min(), let last = oldCancelled.max() {
             let local = Calendar.gregorian(zone)
             let excluded = Set(RepeatRules.dateLines("EXDATE", in: patched.recurrence ?? [], zone: patched.start.zone ?? zone))
@@ -331,6 +347,16 @@ struct RepeatingEvents {
             }
         }
         return patched
+    }
+
+    private func alignEnds(of series: Event, in calendar: String, notify: Notify) async throws {
+        let zone = try await events.zone(of: series.start)
+        for (item, _) in try await exceptions(of: series, in: calendar) where item.status != "cancelled" {
+            let start = item.start.instant(in: zone)
+            guard item.start.isDay == series.start.isDay, start == item.originalStartTime?.instant(in: zone),
+                item.duration(in: zone) != series.duration(in: zone) else { continue }
+            _ = try await events.update(item.id, in: calendar, fields: ["end": series.starting(at: start, in: zone, rules: []).end.wire], notify: notify)
+        }
     }
 
     func split(_ instance: Event, of seriesID: String, in calendar: String, _ edit: EventEdit? = nil) async throws -> SeriesSplit {
