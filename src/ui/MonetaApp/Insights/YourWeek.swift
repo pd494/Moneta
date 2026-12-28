@@ -78,7 +78,7 @@ struct YourWeek: View {
 }
 
 private struct WeekSummary: View {
-    private static let mostSlices = 6
+    private static let mostCalendars = 6
 
     let week: Int
     let current: Int
@@ -89,7 +89,7 @@ private struct WeekSummary: View {
         let mine = Set(eventStore.loaded.calendars.filter(\.owned).map(\.id))
         let insights = WeekInsights(drawn.occurrences, days: days, calendar: .current, calendars: mine)
         ScrollView {
-            if insights.slices.isEmpty {
+            if insights.calendars.isEmpty {
                 Text("A quiet week. Nothing planned.")
                     .font(.allo(17, weight: 600))
                     .foregroundStyle(Color.muted)
@@ -97,7 +97,7 @@ private struct WeekSummary: View {
             } else {
                 VStack(alignment: .leading, spacing: 32) {
                     headline(insights)
-                    WeekColors(parts: parts(of: insights.slices))
+                    if insights.calendars.count > 1 { WeekCalendars(parts: parts(of: insights.calendars)) }
                     if insights.meetingHours > 0 { MeetingDays(days: days, hours: insights.meetingHoursByDay) }
                     if insights.meetingHours + insights.focusHours > 0 { figures(insights) }
                     if !insights.people.isEmpty { WeekPeople(people: insights.people) }
@@ -136,16 +136,14 @@ private struct WeekSummary: View {
         return "\(hourText(abs(change))) \(change < 0 ? "less" : "more") than \(before)"
     }
 
-    private func parts(of slices: [WeekInsights.Slice]) -> [WeekColors.Part] {
-        let named = slices.count > Self.mostSlices ? Array(slices.prefix(Self.mostSlices - 1)) : slices
-        let other = slices.dropFirst(named.count).reduce(0) { $0 + $1.hours }
-        let parts = named.map { slice in
-            let calendar = eventStore.loaded.calendars.first { $0.id == slice.calendar }
-            let color = slice.color ?? EventForm.hex(slice.colorId) ?? calendar?.backgroundColor
-            let name = slice.colorId.map { EventForm.color($0)?.name ?? "Another color" } ?? calendar.map(EventStore.label) ?? "Calendar"
-            return WeekColors.Part(id: slice.id, name: name, color: Tone(hex: color).faint, hours: slice.hours)
+    private func parts(of calendars: [(id: String, hours: Double)]) -> [WeekCalendars.Part] {
+        let named = calendars.count > Self.mostCalendars ? Array(calendars.prefix(Self.mostCalendars - 1)) : calendars
+        let other = calendars.dropFirst(named.count).reduce(0) { $0 + $1.hours }
+        let parts = named.map { id, hours in
+            let calendar = eventStore.loaded.calendars.first { $0.id == id }
+            return WeekCalendars.Part(id: id, name: calendar.map(EventStore.label) ?? "Calendar", color: Tone(hex: calendar?.backgroundColor).faint, hours: hours)
         }
-        return other > 0 ? parts + [WeekColors.Part(id: "other", name: "Other", color: .rowOff, hours: other)] : parts
+        return other > 0 ? parts + [WeekCalendars.Part(id: "other", name: "Other", color: .rowOff, hours: other)] : parts
     }
 
     private func figures(_ insights: WeekInsights) -> some View {
@@ -202,7 +200,7 @@ private struct HoursRow<Leading: View>: View {
     }
 }
 
-private struct WeekColors: View {
+private struct WeekCalendars: View {
     struct Part: Identifiable {
         let id: String
         let name: String
@@ -217,7 +215,7 @@ private struct WeekColors: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("Your time")
+            SectionTitle("Calendars")
             GeometryReader { space in
                 let room = space.size.width - (Self.gap + Self.thinnest) * CGFloat(parts.count) + Self.gap
                 let total = parts.reduce(0) { $0 + $1.hours }

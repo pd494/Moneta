@@ -93,7 +93,7 @@ struct EventActions: View {
         .sensoryFeedback(.selection, trigger: form.busy)
     }
 
-    private static func hides(_ visibility: Event.Visibility) -> Bool { visibility == .private || visibility == .confidential }
+    static func hides(_ visibility: Event.Visibility) -> Bool { visibility == .private || visibility == .confidential }
 
     private var privacy: some View {
         let hidden = Self.hides(form.visibility)
