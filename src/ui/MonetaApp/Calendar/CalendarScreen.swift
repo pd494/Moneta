@@ -267,11 +267,18 @@ private struct Away: ViewModifier {
 }
 
 private struct Haptics: ViewModifier {
+    private var event: String? {
+        guard let opened = eventStore.opened, !opened.new else { return nil }
+        return opened.id
+    }
+
     func body(content: Content) -> some View {
         content
-            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in
-                old == nil && new != nil && eventStore.opened?.new == false
-            }
-            .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
+            .sensoryFeedback(.impact(weight: .light), trigger: event, condition: appears)
+            .sensoryFeedback(.error, trigger: eventStore.failure, condition: replaces)
     }
+
+    nonisolated private func appears(_ old: String?, _ new: String?) -> Bool { old == nil && new != nil }
+
+    nonisolated private func replaces(_ old: String?, _ new: String?) -> Bool { new != nil }
 }
