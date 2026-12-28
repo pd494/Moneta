@@ -91,12 +91,7 @@ extension Graph {
             func attempt(_ token: String) async throws -> JSON {
                 try await send(method, url, query: query, bearer: token, provider: "Outlook", body: body, headers: ["Prefer": prefer], as: JSON.self)
             }
-            let token = try await backend.accessToken(for: .microsoft, account: account)
-            do {
-                return try await attempt(token)
-            } catch let error as HTTPError where error.status == 401 {
-                return try await attempt(backend.accessToken(for: .microsoft, account: account, replacing: token))
-            }
+            return try await backend.authorized(.microsoft, account: account, attempt)
         }
     }
 }

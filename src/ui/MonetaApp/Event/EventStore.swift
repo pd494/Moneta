@@ -342,7 +342,7 @@ import os
         } complete: { [self] error in
             if let error {
                 Self.log.error("Saving a change failed: \(error.localizedDescription)")
-                if Events.wouldMailGuests(error) {
+                if Events.wouldMailGuests(error), mailing == nil {
                     mailing = { [self] in _ = commit(failure: message, notify: .all, planned, call: call) }
                 } else {
                     failure = message

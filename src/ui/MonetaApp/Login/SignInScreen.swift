@@ -63,8 +63,8 @@ struct SignInScreen: View {
         Task {
             defer { signingIn = false }
             do {
-                try await moneta.backend.signIn(with: kind, returnURL: "moneta://auth") { start in
-                    try await webAuthenticationSession.authenticate(using: start, callback: .customScheme("moneta"), additionalHeaderFields: [:])
+                try await moneta.backend.signIn(with: kind, returnURL: WebAuthenticationSession.returnURL) { start in
+                    try await webAuthenticationSession.moneta(start)
                 }
             } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {
             } catch {

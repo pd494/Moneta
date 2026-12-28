@@ -34,6 +34,10 @@ struct OutlookEvent {
         return dayStart(of: original) ?? original
     }
 
+    static let freeStates: Set<String?> = ["free", "workingElsewhere"]
+
+    var cancelledSlots: [Date] { cancelledOccurrences.compactMap(cancelledSlot) }
+
     func cancelledSlot(_ occurrence: String) -> Date? {
         guard let placement, let day = Self.utc(occurrence.suffix(10) + "T00:00:00") else { return nil }
         let start = placement.wall(placement.start)
@@ -70,7 +74,7 @@ struct OutlookEvent {
             event["organizer"] = organizer
             event["attendees"] = attendees
             if raw["hideAttendees"] == .bool(true) { event["guestsCanSeeOtherGuests"] = .bool(false) }
-            if ["free", "workingElsewhere"].contains(showAs) { event["transparency"] = .string("transparent") }
+            if Self.freeStates.contains(showAs) { event["transparency"] = .string("transparent") }
             if showAs == "oof" { event["eventType"] = .string("outOfOffice") }
             switch raw["sensitivity"]?.string {
             case "private", "personal": event["visibility"] = .string("private")

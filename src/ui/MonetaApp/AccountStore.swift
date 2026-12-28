@@ -16,6 +16,14 @@ extension AccountKind {
     }
 }
 
+extension WebAuthenticationSession {
+    static let returnURL = "moneta://auth"
+
+    func moneta(_ start: URL) async throws -> URL {
+        try await authenticate(using: start, callback: .customScheme("moneta"), additionalHeaderFields: [:])
+    }
+}
+
 @MainActor @Observable final class AccountStore {
     private static let log = Logger(subsystem: "app.moneta.ios", category: "accounts")
 
@@ -63,8 +71,8 @@ extension AccountKind {
         defer { linking = nil }
         let started = session
         do {
-            let linked = try await moneta.backend.link(kind, returnURL: "moneta://auth") { start in
-                try await browser.authenticate(using: start, callback: .customScheme("moneta"), additionalHeaderFields: [:])
+            let linked = try await moneta.backend.link(kind, returnURL: WebAuthenticationSession.returnURL) { start in
+                try await browser.moneta(start)
             }
             guard session == started else { return }
             if let old = accounts.firstIndex(where: { $0.id == linked.id }) { accounts[old] = linked } else { accounts.append(linked) }

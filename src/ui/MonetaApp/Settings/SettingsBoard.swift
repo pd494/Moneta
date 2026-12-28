@@ -15,10 +15,7 @@ struct SettingsBoard: View {
                     Wrap { ForEach(eventStore.calendars(of: account), id: \.id, content: pill) }
                 }
             }
-            Wrap {
-                addAccount(.google)
-                addAccount(.microsoft)
-            }
+            Wrap { ForEach(AccountKind.withCalendars, id: \.self, content: addAccount) }
             Connections(show: show).padding(.horizontal, -6)
             if let home = eventStore.home {
                 section("New events go to", value: EventStore.label(home)) {

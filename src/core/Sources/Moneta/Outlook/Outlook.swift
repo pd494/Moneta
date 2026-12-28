@@ -97,7 +97,7 @@ struct Outlook: CalendarService {
 
     static func busy(_ items: [JSON]) -> [JSON] {
         items.compactMap { item in
-            guard !["free", "workingElsewhere"].contains((item["showAs"] ?? item["status"])?.string), item["isCancelled"] != .bool(true),
+            guard !OutlookEvent.freeStates.contains((item["showAs"] ?? item["status"])?.string), item["isCancelled"] != .bool(true),
                 let start = OutlookEvent.instant(item["start"]), let end = OutlookEvent.instant(item["end"])
             else { return nil }
             return ["start": .string(start.formatted(.iso8601)), "end": .string(end.formatted(.iso8601))]
@@ -247,7 +247,7 @@ struct Outlook: CalendarService {
         if !body.fields.isEmpty {
             event = try await saved(graph.call("PATCH", Self.event(id, in: calendar), body: body.json), body)
         }
-        let cancelled = body.excluded + (before.map { master in master.cancelledOccurrences.compactMap(master.cancelledSlot) } ?? [])
+        let cancelled = body.excluded + (before?.cancelledSlots ?? [])
         try await redo(exceptions, cancelled: cancelled, of: event, in: calendar)
         return try event.google
     }
@@ -297,7 +297,7 @@ struct Outlook: CalendarService {
     }
 
     private func invites(_ event: OutlookEvent, in calendar: String) async throws -> Bool {
-        if event.hasGuests || !event.isMaster { return event.hasGuests }
+        guard event.isMaster, !event.hasGuests else { return event.hasGuests }
         return try await occurrences(of: [event], in: calendar).flatMap(Self.exceptions).contains(where: \.hasGuests)
     }
 
@@ -311,7 +311,7 @@ struct Outlook: CalendarService {
         let html = try await graph.call("GET", Self.event(id, in: calendar), query: ["$select": "body"], bodyFormat: .html)
         var body = try OutlookEventBody(source.google.fields, current: nil, dayZone: .current)
         if let text = html["body"], !source.isOnline { body.replaceBody(text) }
-        let cancelled = master.map { master in master.cancelledOccurrences.compactMap(master.cancelledSlot) } ?? []
+        let cancelled = master?.cancelledSlots ?? []
         let copy = try await create(body, in: destination, cancelled: cancelled, exceptions: exceptions)
         try await graph.call("DELETE", Self.event(id, in: calendar))
         return try copy.google

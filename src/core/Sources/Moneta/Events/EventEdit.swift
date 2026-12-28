@@ -50,7 +50,6 @@ public struct EventEdit: Sendable {
     public var notify = Notify.none
 
     public func notifying(_ notify: Notify) -> EventEdit {
-        guard notify != .none else { return self }
         var edit = self
         edit.notify = notify
         return edit

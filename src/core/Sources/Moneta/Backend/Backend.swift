@@ -5,7 +5,8 @@ import Security
 public enum AccountKind: String, Codable, Sendable {
     case google, microsoft, github, linear
 
-    public var hasCalendars: Bool { self == .google || self == .microsoft }
+    public static let withCalendars = [google, microsoft]
+    public var hasCalendars: Bool { Self.withCalendars.contains(self) }
 }
 
 public struct Account: Codable, Equatable, Identifiable, Sendable {
@@ -184,8 +185,8 @@ public actor Backend {
     func calendarAccount(_ id: String?) async throws -> Account {
         let accounts = try await calendarAccounts()
         guard let id else {
-            let ranked = accounts.filter { $0.status == .active } + accounts
-            return ranked.first { $0.kind == .google && $0.status == .active } ?? ranked[0]
+            let active = accounts.filter { $0.status == .active }
+            return active.first { $0.kind == .google } ?? active.first ?? accounts[0]
         }
         guard let account = accounts.first(where: { $0.id == id }) else { throw Self.missing("such calendar") }
         return account

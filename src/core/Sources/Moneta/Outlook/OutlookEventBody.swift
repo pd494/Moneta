@@ -89,7 +89,7 @@ struct OutlookEventBody {
 
     private mutating func setAvailability(_ google: [String: JSON]) {
         let transparency = google["transparency"]?.string
-        let wasFree = ["free", "workingElsewhere"].contains(current?.raw["showAs"]?.string)
+        let wasFree = OutlookEvent.freeStates.contains(current?.raw["showAs"]?.string)
         let shown: String? = switch google["eventType"]?.string {
         case "outOfOffice": "oof"
         case "workingLocation": "workingElsewhere"

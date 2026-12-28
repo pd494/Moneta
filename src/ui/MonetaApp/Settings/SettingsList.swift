@@ -15,7 +15,7 @@ struct SettingsList: View {
                     Face(guest: EventForm.Guest(email: account.email, name: account.email), size: 26)
                 }
             }
-            ForEach([AccountKind.google, .microsoft], id: \.self) { kind in
+            ForEach(AccountKind.withCalendars, id: \.self) { kind in
                 ActionRow(symbol: "plus", title: accountStore.linking == kind ? "Adding account…" : "Add \(kind.name) account", busy: accountStore.linking != nil) {
                     Task { await accountStore.link(kind, with: browser) }
                 }
