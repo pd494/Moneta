@@ -24,10 +24,13 @@ private func loaded(_ events: Event...) -> LoadedCalendars {
 
 private func saved(_ loaded: LoadedCalendars) async throws -> LoadedCalendars {
     let cache = EventCache(LocalDatabase())
-    var events = loaded.events
-    for index in events.indices { events[index].account = "a1" }
-    _ = try await cache.keep([work, home], account: "a1")
-    try await cache.apply(LoadedCalendars.Change(removed: [], added: events))
+    let entries = try await cache.keep([work, home], account: "a1")
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    for entry in entries {
+        let items = try loaded.events.filter { $0.calendar == entry.id }.map { try JSONDecoder().decode([String: JSON].self, from: encoder.encode($0)) }
+        _ = try await cache.save(items, in: entry, syncToken: nil, replacing: true)
+    }
     return try await cache.read()
 }
 
@@ -58,7 +61,7 @@ private func edit(_ configure: (inout EventEdit) -> Void) -> EventEdit {
     return edit
 }
 
-@Test func aCreatedEventAppearsWithItsCalendarColorAndUndoRemovesIt() throws {
+@Test func aCreatedEventAppearsWithItsCalendarColor() throws {
     var calendars = loaded()
     let change = try calendars.creating(edit { $0.id = "new"; $0.title = "Plan"; $0.start = ny("2027-01-05 10:00"); $0.end = ny("2027-01-05 11:15") }, in: "home", zone: newYork)
     calendars.apply(change)
@@ -67,8 +70,6 @@ private func edit(_ configure: (inout EventEdit) -> Void) -> EventEdit {
     #expect(made.color == "#f691b2")
     #expect(made.start.instant(in: newYork) == ny("2027-01-05 10:00"))
     #expect(made.end.instant(in: newYork) == ny("2027-01-05 11:15"))
-    calendars.apply(change.reversed)
-    #expect(calendars.events.isEmpty)
 }
 
 @Test func aBlockedTodoKeepsItsTodoAfterCreatingAndMoving() throws {
@@ -91,13 +92,11 @@ private func edit(_ configure: (inout EventEdit) -> Void) -> EventEdit {
     #expect(made.end.instant(in: newYork) == ny("2027-01-06"))
 }
 
-@Test func aMovedEventRollsBackToItsOldTimeAndTitle() throws {
+@Test func aMovedEventTakesItsNewTimeAndTitle() throws {
     var calendars = loaded(try single())
     let change = try calendars.editing(try single(), scope: .this, edit { $0.title = "Late lunch"; $0.start = ny("2027-01-05 14:00"); $0.end = ny("2027-01-05 15:30") }, zone: newYork)
     calendars.apply(change)
     #expect(starts(calendars, "2027-01-04", "2027-01-06") == ["Late lunch 01-05T14:00:00"])
-    calendars.apply(change.reversed)
-    #expect(starts(calendars, "2027-01-04", "2027-01-06") == ["Lunch 01-04T12:00:00"])
 }
 
 @Test func aCalendarChangeMovesTheEventAndTakesTheNewColor() throws {
@@ -109,14 +108,12 @@ private func edit(_ configure: (inout EventEdit) -> Void) -> EventEdit {
     #expect(moved.color == "#f691b2")
 }
 
-@Test func thisOccurrenceMovesAloneAndUndoBringsItBack() throws {
+@Test func thisOccurrenceMovesAlone() throws {
     var calendars = loaded(try daily())
     let tuesday = try occurrence(calendars, on: "2027-01-05")
     let change = try calendars.editing(tuesday, scope: .this, edit { $0.start = ny("2027-01-05 11:00"); $0.end = ny("2027-01-05 11:30") }, zone: newYork)
     calendars.apply(change)
     #expect(starts(calendars, "2027-01-04", "2027-01-07") == ["Standup 01-04T09:00:00", "Standup 01-05T11:00:00", "Standup 01-06T09:00:00"])
-    calendars.apply(change.reversed)
-    #expect(starts(calendars, "2027-01-04", "2027-01-07") == ["Standup 01-04T09:00:00", "Standup 01-05T09:00:00", "Standup 01-06T09:00:00"])
 }
 
 @Test func allOccurrencesShiftByTheDraggedAmount() throws {
@@ -133,8 +130,6 @@ private func edit(_ configure: (inout EventEdit) -> Void) -> EventEdit {
     calendars.apply(change)
     #expect(starts(calendars, "2027-01-04", "2027-01-08") == ["Standup 01-04T09:00:00", "Standup 01-05T09:00:00", "Sync 01-06T15:00:00", "Sync 01-07T15:00:00"])
     #expect(calendars.events.contains { $0.id == "next" })
-    calendars.apply(change.reversed)
-    #expect(starts(calendars, "2027-01-04", "2027-01-08").allSatisfy { $0.hasPrefix("Standup") && $0.hasSuffix("09:00:00") })
 }
 
 @Test func deletingOneOccurrenceLeavesTheOthers() throws {
@@ -142,8 +137,6 @@ private func edit(_ configure: (inout EventEdit) -> Void) -> EventEdit {
     let change = try calendars.deleting(try occurrence(calendars, on: "2027-01-05"), scope: .this, zone: newYork)
     calendars.apply(change)
     #expect(starts(calendars, "2027-01-04", "2027-01-07") == ["Standup 01-04T09:00:00", "Standup 01-06T09:00:00"])
-    calendars.apply(change.reversed)
-    #expect(starts(calendars, "2027-01-04", "2027-01-07").count == 3)
 }
 
 @Test func deletingFollowingEndsTheSeriesBeforeThatDay() throws {
@@ -385,55 +378,73 @@ func segmentScopesAndMoves(pattern: String, bound: String) async throws {
 }
 
 @MainActor @Test(arguments: [false, true])
-func queuedTailWritesWaitForTheSplitAndRollBackTogether(fails: Bool) async throws {
-    var calendars = loaded(try daily(), try single())
-    let original = starts(calendars, "2027-01-04", "2027-01-10")
+func queuedTailWritesWaitForTheSplitAndFailTogether(fails: Bool) async throws {
+    let synced = loaded(try daily(), try single())
     let writes = CalendarWrites()
+    var shown: LoadedCalendars {
+        var shown = synced
+        for change in writes.changes { shown.apply(change) }
+        return shown
+    }
     let gate = AsyncStream<Void>.makeStream()
     let started = AsyncStream<Void>.makeStream()
     var calls: [String] = []
-    var rollbacks: [String] = []
     func submit(_ change: LoadedCalendars.Change, _ name: String, _ version: Int) -> Task<Void, Never> {
-        calendars.apply(change)
-        return writes.enqueue(change, at: version) {
+        writes.enqueue(change, at: version) {
             calls.append(name)
             if name == "split" {
                 started.continuation.finish()
                 for await _ in gate.stream {}
                 if fails { throw URLError(.notConnectedToInternet) }
             }
-        } complete: { error, undo in
+        } complete: { error in
             if error != nil { #expect(fails) }
-            for change in undo {
-                rollbacks.append(change.removed.last?.summary ?? "")
-                calendars.apply(change)
-            }
         }
     }
-    let split = try calendars.editing(occurrence(calendars, on: "2027-01-06"), scope: .following,
+    let split = try shown.editing(occurrence(shown, on: "2027-01-06"), scope: .following,
         edit { $0.id = "tail"; $0.title = "Planning" }, zone: newYork)
     let first = submit(split, "split", 1)
     for await _ in started.stream {}
-    let tail = try occurrence(calendars, on: "2027-01-07")
-    let second = submit(try calendars.editing(tail, scope: .this, edit { $0.title = "Renamed" }, zone: newYork), "tail", 2)
-    let unrelated = try calendars.editing(single(), scope: .this, edit { $0.location = "Office" }, zone: newYork)
+    let tail = try occurrence(shown, on: "2027-01-07")
+    let second = submit(try shown.editing(tail, scope: .this, edit { $0.title = "Renamed" }, zone: newYork), "tail", 2)
+    let unrelated = try shown.editing(single(), scope: .this, edit { $0.location = "Office" }, zone: newYork)
     await submit(unrelated, "other", 3).value
     #expect(calls == ["split", "other"])
+    #expect(writes.sent == [3])
     gate.continuation.finish()
     await first.value
     await second.value
-    #expect(writes.changes.isEmpty)
-    #expect(calendars.events.first { $0.id == "one" }?.location == "Office")
+    #expect(shown.events.first { $0.id == "one" }?.location == "Office")
     if fails {
         #expect(calls == ["split", "other"])
-        #expect(rollbacks == ["Renamed", "Planning"])
-        #expect(starts(calendars, "2027-01-04", "2027-01-10") == original)
-        #expect(!calendars.events.contains { $0.id == "tail" || $0.recurringEventId == "tail" })
+        #expect(starts(shown, "2027-01-05", "2027-01-08") == starts(synced, "2027-01-05", "2027-01-08"))
+        #expect(!shown.events.contains { $0.id == "tail" || $0.recurringEventId == "tail" })
     } else {
         #expect(calls == ["split", "other", "tail"])
-        #expect(rollbacks.isEmpty)
-        #expect(try occurrence(calendars, on: "2027-01-07").summary == "Renamed")
+        #expect(try occurrence(shown, on: "2027-01-07").summary == "Renamed")
     }
+}
+
+@MainActor @Test func aSentChangeShowsUntilEveryCalendarItTouchesHasSynced() async throws {
+    var synced = loaded(try single())
+    let writes = CalendarWrites()
+    await writes.enqueue(try synced.editing(single(), scope: .this, edit { $0.calendar = "home" }, zone: newYork), at: 1) {} complete: { _ in }.value
+    let sent = writes.sent
+    await writes.enqueue(try synced.creating(edit { $0.id = "later"; $0.start = ny("2027-01-05 10:00") }, in: "work", zone: newYork), at: 2) {} complete: { _ in }.value
+    let left = Events.Arrival.changes([], deleted: ["one"], calendar: "work", account: nil)
+    synced.add(left)
+    #expect(!writes.confirm(sent, by: left))
+    #expect(writes.changes.count == 2)
+    #expect(writes.confirm(sent, by: .changes([], deleted: [], calendar: "home", account: nil)))
+    #expect(writes.changes.map { $0.added.map(\.id) } == [["later"]])
+}
+
+@MainActor @Test func aSentChangeToACalendarThatIsGoneIsForgotten() async throws {
+    let writes = CalendarWrites()
+    await writes.enqueue(try loaded().creating(edit { $0.id = "new"; $0.start = ny("2027-01-05 10:00") }, in: "home", zone: newYork), at: 1) {} complete: { _ in }.value
+    #expect(!writes.confirm(writes.sent, by: .calendars([work, home])))
+    #expect(writes.confirm(writes.sent, by: .calendars([work])))
+    #expect(writes.changes.isEmpty)
 }
 
 @Test(arguments: ["04", "05"])
@@ -667,25 +678,21 @@ private func answers(_ loaded: LoadedCalendars) throws -> [Event.Response?] {
 }
 
 @Test(arguments: [Event.Response.accepted, .declined, .tentative])
-func anAnswerShowsAtOnceLeavesOtherGuestsAloneAndUndoRestoresIt(response: Event.Response) throws {
+func anAnswerShowsAtOnceAndLeavesOtherGuestsAlone(response: Event.Response) throws {
     let event = try invite()
     var calendars = loaded(event)
     let change = try calendars.answering(event, scope: .this, response)
     calendars.apply(change)
     #expect(calendars.latest(event).myAnswer == response)
     #expect(calendars.latest(event).attendees?.first?.responseStatus == .accepted)
-    calendars.apply(change.reversed)
-    #expect(calendars.latest(event).myAnswer == .needsAction)
 }
 
-@Test func answeringOneOccurrenceLeavesTheOthersWaitingAndUndoRestoresIt() throws {
+@Test func answeringOneOccurrenceLeavesTheOthersWaiting() throws {
     var calendars = loaded(try dailyInvite())
     let tuesday = try occurrence(calendars, on: "2027-01-05")
     let change = try calendars.answering(tuesday, scope: .this, .accepted)
     calendars.apply(change)
     #expect(try answers(calendars) == [.needsAction, .accepted, .needsAction])
-    calendars.apply(change.reversed)
-    #expect(calendars.latest(tuesday).myAnswer == .needsAction)
 }
 
 @Test func answeringEveryOccurrenceReplacesEarlierSingleAnswers() throws {

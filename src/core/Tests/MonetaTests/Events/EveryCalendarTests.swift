@@ -260,17 +260,15 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         #expect(eventCalls.map { $0.contains("syncToken=s1") } == [false, true])
     }
 
-    @Test func aLoadWithNoChangesSendsNoEvents() async throws {
+    @Test func aLoadWithNoChangesReportsTheCalendarAsSynced() async throws {
         serveWork { _ in (200, #"{"items":[],"nextSyncToken":"s2"}"#) }
         try await seed("a", syncToken: "s1")
         URLProtocol.registerClass(FakeServers.self)
         defer { URLProtocol.unregisterClass(FakeServers.self) }
-        var arrivals = 0
-        for try await arrival in moneta.events.everyCalendar(cachedIn: cache) {
-            if case .calendars = arrival { continue }
-            arrivals += 1
-        }
-        #expect(arrivals == 0)
+        var loaded = try await cache.read()
+        var changed: [Bool] = []
+        for try await arrival in moneta.events.everyCalendar(cachedIn: cache) { changed.append(loaded.add(arrival)) }
+        #expect(changed == [true, false])
         #expect(try await syncToken == "s2")
         #expect(try await cache.read().events.map(\.id) == ["a"])
     }

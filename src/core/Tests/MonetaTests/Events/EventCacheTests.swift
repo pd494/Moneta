@@ -36,7 +36,7 @@ struct EventCacheTests {
 
     @discardableResult func save(_ items: [[String: JSON]], in entry: CalendarListEntry? = nil, syncToken: String = "t", replacing: Bool = false) async throws -> LoadedCalendars {
         var loaded = try await cache.read()
-        if let arrival = try await cache.save(items, in: entry ?? work, syncToken: syncToken, replacing: replacing) { loaded.add(arrival) }
+        loaded.add(try await cache.save(items, in: entry ?? work, syncToken: syncToken, replacing: replacing))
         let saved = try await cache.read()
         #expect(saved.events.map(\.id).sorted() == loaded.events.map(\.id).sorted())
         return saved
@@ -96,22 +96,6 @@ struct EventCacheTests {
     @Test func anEventThatNoLongerDecodesDisappearsAndTheOthersStay() async throws {
         try await save([titled("a"), titled("b")], replacing: true)
         #expect(try await save([item(#"{"id":"a","start":{"date":"soon"}}"#)]).events.map(\.id) == ["b"])
-    }
-
-    @Test func aLocalChangeIsStoredWithItsTimes() async throws {
-        let loaded = try await save([weekly("s"), titled("a")], replacing: true)
-        var edit = EventEdit()
-        edit.id = "new"
-        edit.title = "Planning"
-        edit.start = at("2027-01-05 10:00", newYork)
-        edit.end = at("2027-01-05 11:15", newYork)
-        try await cache.apply(loaded.creating(edit, in: "work", zone: newYork))
-        try await cache.apply(loaded.deleting(#require(loaded.events.first { $0.id == "a" }), scope: .this, zone: newYork))
-        let saved = try await cache.read()
-        #expect(saved.events.map(\.id).sorted() == ["new", "s"])
-        let made = try #require(saved.events.first { $0.id == "new" })
-        #expect(made.start.instant(in: newYork) == edit.start && made.end.instant(in: newYork) == edit.end)
-        #expect(made.start.zone == newYork && made.color == "#111111")
     }
 
     @Test func clearingRemovesEverything() async throws {
