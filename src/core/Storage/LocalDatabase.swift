@@ -64,11 +64,11 @@ public struct LocalDatabase: Sendable {
     private static func migrated(_ queue: DatabaseQueue) throws -> DatabaseQueue {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("events", migrate: EventCache.createTables)
-        migrator.registerMigration("eventWrites", migrate: CalendarWrites.createTable)
+        migrator.registerMigration("eventWrites") { try CalendarWrites.createTable(CalendarWrites.table, in: $0) }
         migrator.registerMigration("todos", migrate: TodoCache.createTables)
         migrator.registerMigration("accounts", migrate: EventCache.createAccountTable)
         migrator.registerMigration("owner") { try $0.execute(sql: "CREATE TABLE owner (person TEXT NOT NULL)") }
-        migrator.registerMigration("calendarChanges", migrate: CalendarChanges.createTable)
+        migrator.registerMigration("calendarChanges") { try CalendarChanges.createTable(CalendarChanges.table, in: $0) }
         migrator.registerMigration("issues", migrate: IssueCache.createTable)
         try migrator.migrate(queue)
         return queue
