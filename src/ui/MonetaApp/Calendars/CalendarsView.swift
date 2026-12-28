@@ -6,7 +6,7 @@ struct CalendarsSheet: View {
         NavigationStack { CalendarsView() }
             .tint(Color.cardInk)
             .overlay(alignment: .bottom) { failure }
-            .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
+            .animation(.pop, value: eventStore.failure)
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
             .hotReload()
@@ -34,7 +34,7 @@ struct CalendarsView: View {
                 }
             }
         }
-        .animation(.snappy(duration: 0.25), value: listed.map(\.id) + arriving.map(\.id))
+        .animation(.change, value: listed.map(\.id) + arriving.map(\.id))
         .hotReload()
     }
 
@@ -115,7 +115,7 @@ struct ColorDot: View {
                     .opacity(checked ? 1 : 0)
             }
             .frame(width: size, height: size)
-            .animation(.easeOut(duration: 0.15), value: checked)
+            .animation(.fade, value: checked)
             .hotReload()
     }
 }

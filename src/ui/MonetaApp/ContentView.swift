@@ -17,7 +17,7 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(appearance.scheme)
-        .animation(.spring(duration: 0.4), value: signedIn)
+        .animation(.settle, value: signedIn)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification), perform: popups.followKeyboard)
         .onChange(of: dynamicTypeSize) { textSize.update() }
         .task {

@@ -16,7 +16,7 @@ struct RepeatEnds: View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 keepTyping()
-                withAnimation(.snappy(duration: 0.22)) { open.toggle() }
+                withAnimation(.change) { open.toggle() }
             } label: {
                 HStack(spacing: 10) {
                     Text("Ends").font(.row).foregroundStyle(Color.cardInk)
@@ -71,7 +71,7 @@ struct RepeatEnds: View {
 
     private func pick(_ end: RepeatEnd) {
         keepTyping()
-        withAnimation(.snappy(duration: 0.22)) { ends = end }
+        withAnimation(.change) { ends = end }
     }
 
     private func wheel(_ lastDay: Date) -> some View {

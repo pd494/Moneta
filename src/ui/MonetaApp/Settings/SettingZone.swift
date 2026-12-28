@@ -31,7 +31,7 @@ struct ZoneSearchList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Line(symbol: "magnifyingglass") {
-                TextField("", text: $query, prompt: Text("Search city or country").font(.row).foregroundStyle(Color.hint))
+                TextField("", text: $query, prompt: Text("Search city or country").font(.row).foregroundStyle(Color.muted))
                     .font(.rowValue)
                     .foregroundStyle(Color.cardInk)
                     .tint(.violet)

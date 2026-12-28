@@ -85,7 +85,7 @@ import SwiftUI
 
     private func show(_ next: EventSentence?) {
         guard next != offer else { return }
-        withAnimation(.snappy(duration: 0.22)) { offer = next }
+        withAnimation(.change) { offer = next }
     }
 
     @concurrent private static func reader(_ loaded: LoadedCalendars, _ contacts: [Contact]) async -> EventSentenceReader {
@@ -116,7 +116,7 @@ struct SentenceRow: View {
         .onAppear { contactBook.load(asking: false) }
         .task(id: contactBook.people.count) { await typed.meetPeople() }
         .task(id: ask) { await typed.read(ask) }
-        .onChange(of: typed.offer) { withAnimation(.snappy(duration: 0.22)) { typed.fill(&form, &times) } }
+        .onChange(of: typed.offer) { withAnimation(.change) { typed.fill(&form, &times) } }
         .hotReload()
     }
 
@@ -130,7 +130,7 @@ struct SentenceRow: View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(people, id: \.email) { person in
-                    Button { withAnimation(.snappy(duration: 0.22)) { form.guests.append(person) } } label: {
+                    Button { withAnimation(.change) { form.guests.append(person) } } label: {
                         Label("Add \(person.name)", systemImage: "person.badge.plus").pill(Color.chipInk, fill: Color.chipFill)
                     }
                     .buttonStyle(PressStyle())

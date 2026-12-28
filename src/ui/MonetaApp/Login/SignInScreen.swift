@@ -27,7 +27,7 @@ struct SignInScreen: View {
                 }
                 .disabled(signingIn)
                 SignInButton(title: "Continue with Outlook", primary: false, action: { signIn(with: .microsoft) }) {
-                    Image(systemName: "envelope.fill").font(.system(size: 13.5, weight: .semibold))
+                    Image(systemName: "envelope.fill").font(.system(size: 14, weight: .semibold))
                 }
                 .disabled(signingIn)
             }
@@ -45,7 +45,7 @@ struct SignInScreen: View {
                         .transition(.blurReplace)
                 }
             }
-            .animation(.easeOut(duration: 0.2), value: failure)
+            .animation(.fade, value: failure)
         }
         .background { Color.violet.ignoresSafeArea() }
         .environment(\.colorScheme, .light)

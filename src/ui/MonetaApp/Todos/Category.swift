@@ -140,7 +140,7 @@ struct CategoryTabs: View {
         .hotReload()
     }
 
-    private var quick: Animation? { reduceMotion ? nil : .snappy(duration: 0.25) }
+    private var quick: Animation? { reduceMotion ? nil : .change }
 
     @ViewBuilder private var last: some View {
         if panes.naming {
@@ -157,7 +157,7 @@ struct CategoryTabs: View {
                 Text("Category")
             }
             .font(.text(14, weight: 600))
-            .foregroundStyle(Color.hint)
+            .foregroundStyle(Color.muted)
             .padding(.horizontal, 12)
             .frame(height: 44)
             .contentShape(.rect)
@@ -204,7 +204,7 @@ struct CategoryTabs: View {
                 .foregroundStyle(lit ? category.tone.faint : Color.soft)
             Text(category.short).foregroundStyle(lit ? category.tone.ink : Color.muted)
             if count > 0 {
-                Text(count, format: .number).foregroundStyle(lit ? category.tone.ink.opacity(0.6) : Color.hint)
+                Text(count, format: .number).foregroundStyle(lit ? category.tone.ink.opacity(0.6) : Color.muted)
             }
         }
         .font(.text(14, weight: 600))
@@ -217,7 +217,7 @@ struct CategoryTabs: View {
             if target { Capsule().fill(category.tone.block) }
         }
         .scaleEffect(target && !reduceMotion ? 1.12 : 1)
-        .animation(.spring(duration: 0.3, bounce: 0.45), value: target)
+        .animation(.pop, value: target)
         .scaleEffect(lifted && !reduceMotion ? 1.06 : 1)
         .frame(height: 44)
         .contentShape(.rect)
@@ -276,7 +276,7 @@ struct CategoryTabs: View {
         guard var landed = held, landed.lifted else { return }
         landed.lifted = false
         landed.shift = rest(at: landed.slot, from: landed.from)
-        withAnimation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.3), completionCriteria: .removed) { held = landed } completion: {
+        withAnimation(reduceMotion ? nil : .pop, completionCriteria: .removed) { held = landed } completion: {
             if held?.lifted == false { commit() }
         }
     }
@@ -369,7 +369,7 @@ private struct NewCategory: View {
     private func finish() {
         let typed = name
         name = ""
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { panes.naming = false }
+        withAnimation(reduceMotion ? nil : .change) { panes.naming = false }
         todoStore.addCategory(typed, look: look)
     }
 }

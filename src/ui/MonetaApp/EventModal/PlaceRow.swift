@@ -111,7 +111,7 @@ struct PlaceRow: View {
     }
 
     private var meet: some View {
-        Button { withAnimation(.snappy(duration: 0.22)) { form.meet.toggle() } } label: {
+        Button { withAnimation(.change) { form.meet.toggle() } } label: {
             HStack(spacing: 6) {
                 Image(systemName: form.meet ? "video.fill" : "video").font(.symbol(12, weight: .bold))
                 Text("Meet")

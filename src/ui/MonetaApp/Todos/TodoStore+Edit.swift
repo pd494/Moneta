@@ -98,7 +98,7 @@ extension TodoStore {
             todo.parentId = old.id
             return todo
         }
-        withAnimation(.spring(duration: 0.3)) {
+        withAnimation(.settle) {
             todos.removeAll { removed.contains($0.id) }
             for index in todos.indices {
                 if todos[index].id == old.id { todos[index].take(new, over: old) }
@@ -119,7 +119,7 @@ extension TodoStore {
 
     func delete(_ todo: Todo) {
         let before = todos, family = family(of: todo)
-        withAnimation(.spring(duration: 0.3)) { todos.removeAll { family.contains($0.id) } }
+        withAnimation(.settle) { todos.removeAll { family.contains($0.id) } }
         save(failure: "Couldn't delete the to-do.") {
             try await moneta.todos.delete(todo.id)
         } undo: { [self] in

@@ -42,8 +42,8 @@ struct EventActions: View {
                     .padding(.leading, deleting ? 0 : chipsWidth + 10)
             }
         }
-        .animation(.snappy(duration: 0.22), value: form.reminders.count)
-        .animation(.snappy(duration: 0.22), value: form.repeats)
+        .animation(.change, value: form.reminders.count)
+        .animation(.change, value: form.repeats)
         .padding(.horizontal, 6)
         .padding(.top, 20)
         .padding(.bottom, 6)
@@ -68,7 +68,7 @@ struct EventActions: View {
                 Image(systemName: symbol)
                 if let text { Text(text) }
             }
-            .pill(on ? tone.label : Color.hint, fill: on ? tone.fill : Color.chipFill)
+            .pill(on ? tone.label : Color.muted, fill: on ? tone.fill : Color.chipFill)
             .overlay(alignment: .topTrailing) {
                 if on, badged {
                     badge()
@@ -87,10 +87,10 @@ struct EventActions: View {
     }
 
     private var busy: some View {
-        Button { edit { withAnimation(.snappy(duration: 0.22)) { form.busy.toggle() } } } label: {
+        Button { edit { withAnimation(.change) { form.busy.toggle() } } } label: {
             Text(form.busy ? "Busy" : "Free")
                 .contentTransition(.opacity)
-                .pill(form.busy ? .red : Color.free, fill: Color.chipFill)
+                .pill(Color.chipInk, fill: Color.chipFill)
         }
         .buttonStyle(PressStyle())
         .sensoryFeedback(.selection, trigger: form.busy)
@@ -102,7 +102,7 @@ struct EventActions: View {
         let hidden = Self.hides(form.visibility)
         let other: Event.Visibility = hidden ? .public : .private
         return Button {
-            edit { withAnimation(.snappy(duration: 0.22)) { form.visibility = Self.hides(usual) == hidden ? other : usual } }
+            edit { withAnimation(.change) { form.visibility = Self.hides(usual) == hidden ? other : usual } }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: hidden ? "lock.fill" : "lock.open.fill")
@@ -110,7 +110,7 @@ struct EventActions: View {
                     .contentTransition(.symbolEffect(.replace))
                 if named { Text(hidden ? "Private" : "Public").contentTransition(.opacity) }
             }
-            .pill(hidden ? Color.violetInk : Color.open, fill: Color.chipFill)
+            .pill(Color.chipInk, fill: Color.chipFill)
         }
         .buttonStyle(PressStyle())
         .sensoryFeedback(.selection, trigger: hidden)

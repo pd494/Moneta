@@ -50,7 +50,7 @@ struct IssueHeader: View {
     var body: some View {
         HStack(spacing: 6) {
             Text("Assigned to you").foregroundStyle(Color.muted)
-            Text(count, format: .number).foregroundStyle(Color.hint)
+            Text(count, format: .number).foregroundStyle(Color.muted)
         }
         .font(.text(13, weight: 700))
         .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
