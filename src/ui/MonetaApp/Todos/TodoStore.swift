@@ -75,11 +75,7 @@ extension Todo {
         set {
             let old = groupsByDate
             groupsByDate = newValue
-            save(failure: "Couldn't save the setting.") {
-                try await moneta.todos.saveSetting(Self.byDateKey, newValue ? "true" : "false")
-            } undo: { [self] in
-                groupsByDate = old
-            }
+            saveSetting(Self.byDateKey, newValue ? "true" : "false") { [self] in groupsByDate = old }
         }
     }
     private var groupsByDate = UserDefaults.standard.object(forKey: TodoStore.byDateKey) as? Bool ?? true {
@@ -96,6 +92,8 @@ extension Todo {
     private var finished: [String: Bool] = [:]
     private(set) var hasUnsent = false
     @ObservationIgnored private var unshared: [String] = []
+    @ObservationIgnored private var unsharedSettings: [String: String] = [:]
+    @ObservationIgnored private var sharedSettings: Set<String> = []
     @ObservationIgnored private var styled: Set<String> = []
     @ObservationIgnored private var toggles: [String: Int] = [:]
     private(set) var status = Status.loading
@@ -192,7 +190,10 @@ extension Todo {
             if !synced.refused.isEmpty { eventStore.failure = "Couldn't save a to-do change." }
             if synced.changed { outdated = true }
             if outdated { try await show() }
-            if !outdated { shareLooks() }
+            if !outdated {
+                shareLooks()
+                shareSettings()
+            }
         } catch {
             if session == started, status == .loading, !Task.isCancelled { status = .failed }
             Self.log.error("Syncing to-dos failed: \(error.localizedDescription)")
@@ -211,6 +212,11 @@ extension Todo {
             return .list(id: list.id, name: list.name, look: look)
         }
         if let byDate = settings[Self.byDateKey] { groupsByDate = byDate == "true" }
+        preferences.follow(settings)
+        eventStore.follow(settings)
+        var mine = preferences.settings.merging(eventStore.settings) { $1 }
+        if !groupsByDate { mine[Self.byDateKey] = "false" }
+        unsharedSettings = mine.filter { settings[$0.key] == nil }
         todos = loaded.todos.reversed()
         finished = [:]
         outdated = false
@@ -223,6 +229,18 @@ extension Todo {
             if let look = looks[id] { sendLook(look, of: id, replacing: look) }
         }
         unshared = []
+    }
+
+    private func shareSettings() {
+        for (id, value) in unsharedSettings where sharedSettings.insert(id).inserted { saveSetting(id, value) {} }
+        unsharedSettings = [:]
+    }
+
+    func saveSetting(_ id: String, _ value: String, undo: @escaping @MainActor () -> Void) {
+        unsharedSettings[id] = nil
+        save(failure: "Couldn't save the setting.") {
+            try await moneta.todos.saveSetting(id, value)
+        } undo: { undo() }
     }
 
     private func sendLook(_ look: Category.Look, of id: String, replacing old: Category.Look) {
@@ -413,6 +431,8 @@ extension Todo {
         lists = [.inbox]
         looks = [:]
         unshared = []
+        unsharedSettings = [:]
+        sharedSettings = []
         styled = []
         hasUnsent = false
         groupsByDate = true

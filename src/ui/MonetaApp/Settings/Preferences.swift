@@ -29,6 +29,9 @@ import SwiftUI
     }
 
     private static let key = "preferences"
+    private static let phoneOnly: Set = ["zone", "alerts", "alertSound", "alertsAnsweredOnly", "snoozeMinutes", "allDayAlerts"]
+
+    @ObservationIgnored private var following = false
 
     var saved = Preferences.stored {
         didSet {
@@ -40,6 +43,7 @@ import SwiftUI
             }
             if saved.snoozeMinutes != oldValue.snoozeMinutes { eventAlerts.listen() }
             eventStore.preferencesChanged()
+            if !following { send(changedFrom: oldValue) }
         }
     }
 
@@ -51,19 +55,62 @@ import SwiftUI
 
     var secondZone: TimeZone? { saved.secondZone.flatMap(TimeZone.init(identifier:)) }
 
-    func clear() { saved = Saved() }
+    var settings: [String: String] {
+        let usual = Self.settings(in: Saved())
+        return Self.settings(in: saved).filter { usual[$0.key] != $0.value }
+    }
+
+    func clear() { follow(Saved()) }
+
+    func follow(_ settings: [String: String]) {
+        var latest = saved
+        for (key, value) in settings where !Self.phoneOnly.contains(key) { latest = Self.setting(key, to: value, in: latest) ?? latest }
+        follow(latest)
+    }
+
+    private func follow(_ latest: Saved) {
+        following = true
+        saved = latest
+        following = false
+    }
+
+    private func send(changedFrom old: Saved) {
+        let before = Self.settings(in: old), after = Self.settings(in: saved)
+        for key in Set(before.keys).union(after.keys) where before[key] != after[key] {
+            todoStore.saveSetting(key, after[key] ?? "null") { [self] in follow([key: before[key] ?? "null"]) }
+        }
+    }
+
+    private static func settings(in saved: Saved) -> [String: String] {
+        guard let all = fields(of: saved) else { return [:] }
+        return all.filter { !phoneOnly.contains($0.key) }.compactMapValues { value in
+            (try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed, .sortedKeys])).map { String(decoding: $0, as: UTF8.self) }
+        }
+    }
+
+    private static func setting(_ key: String, to value: String, in saved: Saved) -> Saved? {
+        guard var all = fields(of: saved), let sent = try? JSONSerialization.jsonObject(with: Data(value.utf8), options: .fragmentsAllowed) else { return nil }
+        all[key] = sent
+        return self.saved(from: all)
+    }
+
+    private static func fields(of saved: Saved) -> [String: Any]? {
+        (try? JSONEncoder().encode(saved)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    }
+
+    private static func saved(from fields: [String: Any]) -> Saved? {
+        (try? JSONSerialization.data(withJSONObject: fields)).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
+    }
 
     func useZone() { TimeZone.use(saved.zone) }
 
     private static var stored: Saved {
         let usual = Saved()
         guard let data = UserDefaults.standard.data(forKey: key),
-              let encoded = try? JSONEncoder().encode(usual),
-              let defaults = try? JSONSerialization.jsonObject(with: encoded) as? [String: Any],
-              let kept = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let merged = try? JSONSerialization.data(withJSONObject: defaults.merging(kept) { $1 })
+              let defaults = fields(of: usual),
+              let kept = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return usual }
-        return (try? JSONDecoder().decode(Saved.self, from: merged)) ?? usual
+        return saved(from: defaults.merging(kept) { $1 }) ?? usual
     }
 }
 
