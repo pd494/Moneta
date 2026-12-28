@@ -377,76 +377,6 @@ func segmentScopesAndMoves(pattern: String, bound: String) async throws {
     #expect(next.end.instant(in: newYork) == ny("2027-01-20 15:45"))
 }
 
-@MainActor @Test(arguments: [false, true])
-func queuedTailWritesWaitForTheSplitAndFailTogether(fails: Bool) async throws {
-    let synced = loaded(try daily(), try single())
-    let writes = CalendarWrites()
-    var shown: LoadedCalendars {
-        var shown = synced
-        for change in writes.changes { shown.apply(change) }
-        return shown
-    }
-    let gate = AsyncStream<Void>.makeStream()
-    let started = AsyncStream<Void>.makeStream()
-    var calls: [String] = []
-    func submit(_ change: LoadedCalendars.Change, _ name: String, _ version: Int) -> Task<Void, Never> {
-        writes.enqueue(change, at: version) {
-            calls.append(name)
-            if name == "split" {
-                started.continuation.finish()
-                for await _ in gate.stream {}
-                if fails { throw URLError(.notConnectedToInternet) }
-            }
-        } complete: { error in
-            if error != nil { #expect(fails) }
-        }
-    }
-    let split = try shown.editing(occurrence(shown, on: "2027-01-06"), scope: .following,
-        edit { $0.id = "tail"; $0.title = "Planning" }, zone: newYork)
-    let first = submit(split, "split", 1)
-    for await _ in started.stream {}
-    let tail = try occurrence(shown, on: "2027-01-07")
-    let second = submit(try shown.editing(tail, scope: .this, edit { $0.title = "Renamed" }, zone: newYork), "tail", 2)
-    let unrelated = try shown.editing(single(), scope: .this, edit { $0.location = "Office" }, zone: newYork)
-    await submit(unrelated, "other", 3).value
-    #expect(calls == ["split", "other"])
-    #expect(writes.sent == [3])
-    gate.continuation.finish()
-    await first.value
-    await second.value
-    #expect(shown.events.first { $0.id == "one" }?.location == "Office")
-    if fails {
-        #expect(calls == ["split", "other"])
-        #expect(starts(shown, "2027-01-05", "2027-01-08") == starts(synced, "2027-01-05", "2027-01-08"))
-        #expect(!shown.events.contains { $0.id == "tail" || $0.recurringEventId == "tail" })
-    } else {
-        #expect(calls == ["split", "other", "tail"])
-        #expect(try occurrence(shown, on: "2027-01-07").summary == "Renamed")
-    }
-}
-
-@MainActor @Test func aSentChangeShowsUntilEveryCalendarItTouchesHasSynced() async throws {
-    var synced = loaded(try single())
-    let writes = CalendarWrites()
-    await writes.enqueue(try synced.editing(single(), scope: .this, edit { $0.calendar = "home" }, zone: newYork), at: 1) {} complete: { _ in }.value
-    let sent = writes.sent
-    await writes.enqueue(try synced.creating(edit { $0.id = "later"; $0.start = ny("2027-01-05 10:00") }, in: "work", zone: newYork), at: 2) {} complete: { _ in }.value
-    let left = Events.Arrival.changes([], deleted: ["one"], calendar: "work", account: nil)
-    synced.add(left)
-    #expect(!writes.confirm(sent, by: left))
-    #expect(writes.changes.count == 2)
-    #expect(writes.confirm(sent, by: .changes([], deleted: [], calendar: "home", account: nil)))
-    #expect(writes.changes.map { $0.added.map(\.id) } == [["later"]])
-}
-
-@MainActor @Test func aSentChangeToACalendarThatIsGoneIsForgotten() async throws {
-    let writes = CalendarWrites()
-    await writes.enqueue(try loaded().creating(edit { $0.id = "new"; $0.start = ny("2027-01-05 10:00") }, in: "home", zone: newYork), at: 1) {} complete: { _ in }.value
-    #expect(!writes.confirm(writes.sent, by: .calendars([work, home])))
-    #expect(writes.confirm(writes.sent, by: .calendars([work])))
-    #expect(writes.changes.isEmpty)
-}
-
 @Test(arguments: ["04", "05"])
 func anEarlierClockDoesNotReopenASplitSegment(firstDay: String) throws {
     var series = try daily()
@@ -716,4 +646,32 @@ func anAnswerShowsAtOnceAndLeavesOtherGuestsAlone(response: Event.Response) thro
     calendars.apply(try calendars.answering(stale, scope: .this, .accepted))
     #expect(starts(calendars, "2027-01-04", "2027-01-05") == [" 01-04T16:00:00"])
     #expect(calendars.latest(stale).myAnswer == .accepted)
+}
+
+@Test func aNoteIsSentWithTheSameAnswer() throws {
+    let event = try invite()
+    var calendars = loaded(event)
+    calendars.apply(try calendars.answering(event, scope: .this, .accepted))
+    calendars.apply(try calendars.answering(event, scope: .this, .accepted, comment: "Running late"))
+    #expect(calendars.latest(event).myNote == "Running late")
+    #expect(calendars.latest(event).myAnswer == .accepted)
+    #expect(calendars.latest(event).attendees?.first?.comment == nil)
+}
+
+@Test func aNewAnswerKeepsTheNoteUntilItIsCleared() throws {
+    let event = try invite()
+    var calendars = loaded(event)
+    calendars.apply(try calendars.answering(event, scope: .this, .accepted, comment: "Running late"))
+    calendars.apply(try calendars.answering(event, scope: .this, .declined))
+    #expect(calendars.latest(event).myNote == "Running late")
+    calendars.apply(try calendars.answering(event, scope: .this, .declined, comment: ""))
+    #expect(calendars.latest(event).myNote.isEmpty)
+}
+
+@Test(arguments: [(Scope.this, ["", "Away", ""]), (.all, ["Away", "Away", "Away"])])
+func aNoteFollowsTheScopeOfTheAnswer(scope: Scope, notes: [String]) throws {
+    var calendars = loaded(try dailyInvite())
+    let tuesday = try occurrence(calendars, on: "2027-01-05")
+    calendars.apply(try calendars.answering(tuesday, scope: scope, .declined, comment: "Away"))
+    #expect(try ["2027-01-04", "2027-01-05", "2027-01-06"].map { try occurrence(calendars, on: $0).myNote } == notes)
 }

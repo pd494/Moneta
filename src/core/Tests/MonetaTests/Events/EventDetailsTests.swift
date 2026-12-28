@@ -149,3 +149,17 @@ func onRefusesAnEntryThatIsNotADayCode(text: String, bad: String) async throws {
     let single = try decode(Event.self, #"{"id":"x","status":"cancelled","summary":"Plan","start":{"date":"2034-01-01"},"end":{"date":"2034-01-02"}}"#)
     #expect(single.line(in: newYork).hasSuffix("Plan (cancelled)"))
 }
+
+@Test func notesReadAsPlainText() throws {
+    let cases = [
+        ("<p>One</p><b>Two</b> &amp; three<br>four<BR />five", "One\nTwo & three\nfour\nfive"), ("a < b <> c", "a < b <> c"),
+        ("  plain  ", "plain"), ("<ul><li>one</li><li>two</li></ul>", "one\ntwo"), ("&lt;b&gt;", "<b>"), ("", ""),
+        ("Ask <Jo> about <b>it</b>", "Ask <Jo> about it"), (#"<a href="https://x.com/doc?a=1&amp;b=2" target="_blank">Agenda</a> first"#, "Agenda (https://x.com/doc?a=1&b=2) first"),
+        (#"See <a href="https://x.com/">https://x.com/</a>, <a href='https://y.com/'>y.com</a>"#, "See https://x.com/, y.com"),
+        (#"<A HREF="mailto:sam@example.com"><span>sam@example.com</span></A>"#, "sam@example.com"),
+    ]
+    for (html, text) in cases {
+        let event = try Event(["id": .string("x"), "description": .string(html), "start": ["date": .string("2027-01-01")], "end": ["date": .string("2027-01-02")]])
+        #expect(event.notes == text)
+    }
+}

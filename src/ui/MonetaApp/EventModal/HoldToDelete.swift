@@ -2,8 +2,8 @@ import SwiftUI
 
 struct HoldToDelete: View {
     @Binding var wide: Bool
-    var name = "event"
     var verb = "delete"
+    var name = "event"
     let delete: () -> Void
     let ask: () -> Void
     @State private var holding = false
