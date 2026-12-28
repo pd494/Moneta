@@ -13,6 +13,10 @@ import os
     static let providers: [AccountKind] = [.github, .linear]
     private static let log = Logger(subsystem: "app.moneta.ios", category: "issues")
 
+    var grouping = UserDefaults.standard.string(forKey: "issueGrouping").flatMap(IssueGrouping.init) ?? .place {
+        didSet { UserDefaults.standard.set(grouping.rawValue, forKey: "issueGrouping") }
+    }
+
     private var assigned: [AccountKind: [Issue]] = fixture
     private var failed: Set<AccountKind> = []
     private var later: [String] = []
@@ -26,6 +30,8 @@ import os
     #else
     private static let fixture: [AccountKind: [Issue]] = [:]
     #endif
+
+    func grouping(for provider: AccountKind) -> IssueGrouping { IssueGrouping.choices(for: provider).contains(grouping) ? grouping : .place }
 
     func status(of provider: AccountKind) -> Status? {
         guard let account = accountStore.account(provider) else { return nil }
@@ -98,7 +104,21 @@ import os
 }
 
 extension Issue {
-    var detail: String { state == "open" ? id : "\(id) · \(state)" }
+    var detail: String { described(id) }
+
+    var shortDetail: String { described(provider == .github ? String(id.dropFirst(place.count)) : id) }
+
+    private func described(_ id: String) -> String { state == "open" ? id : "\(id) · \(state)" }
+}
+
+extension IssueGrouping {
+    func title(for provider: AccountKind) -> String {
+        switch self {
+        case .place: provider == .github ? "By repository" : "By team"
+        case .state: "By status"
+        case .kind: "By type"
+        }
+    }
 }
 
 extension Issue.Kind {

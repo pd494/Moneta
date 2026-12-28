@@ -49,7 +49,10 @@ extension TodoStore {
         return Set(issues.map(\.id))
     }
 
-    func isListed(_ todo: Todo) -> Bool { todo.issue.map { listed.contains($0.id) } ?? false }
+    func isListed(_ todo: Todo) -> Bool {
+        guard let issue = todo.issue, todos.contains(where: { $0.id == todo.id }) else { return false }
+        return listed.contains(issue.id)
+    }
 
     func measured(_ id: String, _ frame: CGRect) {
         if layout.category != category.id { (layout.category, layout.rows) = (category.id, [:]) }
