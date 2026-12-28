@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Email, LocalTime } from "../core/protocol";
 import type { UserDO } from "../core/user-durable-object";
 import { Zone } from "../core/zone";
+import { isWritable } from "./calendars";
 import { COLOR_NAMES, COLORS } from "./colors";
 import { sameEmail, segment, type Account } from "./google";
 import { McpTools, type Tool } from "./mcp-tools";
@@ -54,19 +55,6 @@ const GoogleEvent = z.looseObject({
 const Exception = z.looseObject({ id: z.string(), status: z.string(), recurringEventId: z.string().optional(), originalStartTime: Moment.optional() });
 const LiveEvents = z.array(z.looseObject({ status: z.string() })).transform((items) => items.filter(({ status }) => status !== "cancelled")).pipe(z.array(GoogleEvent));
 const EventPage = z.object({ items: LiveEvents, nextPageToken: z.string().optional() });
-const CalendarPage = z.object({
-  items: z.array(
-    z.object({
-      id: z.string(),
-      summary: z.string(),
-      summaryOverride: z.string().optional(),
-      accessRole: z.string(),
-      primary: z.boolean().optional(),
-      selected: z.boolean().optional(),
-      timeZone: z.string().optional(),
-    }),
-  ),
-});
 const Setting = z.object({ value: z.string() });
 const FreeBusy = z.object({
   calendars: z.record(z.string(), z.object({ busy: z.array(z.object({ start: z.string(), end: z.string() })), errors: z.array(z.unknown()).optional() })),
@@ -137,7 +125,6 @@ const isRepeating = ({ recurrence }: GoogleEvent) => recurrence !== undefined &&
 const membership = (guests: GoogleEvent["attendees"]) => guests?.map(({ email, optional, displayName }) => ({ email, optional, displayName }));
 const defined = (fields: Record<string, unknown>) => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 const picked = (event: Record<string, unknown>, fields: string[]) => Object.fromEntries(fields.flatMap((field) => (event[field] === undefined ? [] : [[field, event[field]]])));
-const isWritable = ({ accessRole }: { accessRole: string }) => accessRole === "owner" || accessRole === "writer";
 const byStart = (a: { start: LocalTime }, b: { start: LocalTime }) => a.start.localeCompare(b.start);
 
 function checkSpan(start: LocalTime, end: LocalTime): void {
@@ -166,14 +153,6 @@ function refuseWholeSeries(event: GoogleEvent): void {
 
 export class GoogleCalendar {
   readonly tools: Tool[] = [
-    McpTools.tool({
-      name: "list_calendars",
-      title: "List calendars",
-      description: "Lists the calendars of every Google account in Moneta.",
-      input: z.object({}),
-      annotations: { readOnlyHint: true },
-      run: () => this.calendars(),
-    }),
     McpTools.tool({
       name: "list_events",
       title: "List events",
@@ -258,13 +237,17 @@ export class GoogleCalendar {
     const zones = this.zonesOf(event, { start: zone, end: zone });
     const [start, end] = [this.moved(event.start, zones.start, zone), this.moved(event.end, zones.end, zone)];
     checkSpan(start, end);
+    const settings = this.user.settings.all();
+    const hasGuests = event.guests !== undefined && event.guests.length > 0;
+    const usual = hasGuests && picked(settings, ["guestsCanModify", "guestsCanInviteOthers", "guestsCanSeeOtherGuests"]);
     const body = {
-      ...options({ ...event, busy: event.busy ?? (Zone.isDay(event.start) ? false : undefined) }),
+      ...usual,
+      ...defined(options({ ...event, busy: event.busy ?? (Zone.isDay(event.start) ? false : undefined) })),
       start: this.when(start, zone, zones.start),
       end: this.when(end, zone, zones.end),
       recurrence: event.recurrence,
       attendees: event.guests?.map((email) => ({ email })),
-      conferenceData: event.meet ? newMeet() : undefined,
+      conferenceData: (event.meet ?? (hasGuests && settings.addMeetWithGuests)) ? newMeet() : undefined,
       extendedProperties: properties && { shared: properties },
     };
     const created = await this.google.call(account, "POST", eventsPath(event.calendar), writeQuery(event.notifyGuests), body);
@@ -309,7 +292,7 @@ export class GoogleCalendar {
   async blocks(todoId: string): Promise<CalendarEvent[]> {
     const found = await Promise.all(
       this.google.accounts().filter(({ status }) => status === "active").map(async (account) => {
-        const [zone, calendars] = await Promise.all([this.zone(undefined, account.email), this.calendarList(account)]);
+        const [zone, calendars] = await Promise.all([this.zone(undefined, account.email), this.user.calendars.list(account)]);
         const writable = calendars.filter(isWritable);
         const pages = await Promise.all(
           writable.map(async ({ id }) => {
@@ -518,25 +501,10 @@ export class GoogleCalendar {
     return Zone.isDay(time) || from.id === to.id ? time : to.local(from.instant(time));
   }
 
-  private async calendars() {
-    const lists = await Promise.all(this.google.accounts().map(async (account) => ({ account, calendars: await this.calendarList(account) })));
-    return lists.flatMap(({ account, calendars }) =>
-      calendars.map((calendar) => ({
-        account: account.email,
-        id: calendar.id,
-        name: calendar.summaryOverride ?? calendar.summary,
-        primary: calendar.primary === true,
-        selected: calendar.selected === true,
-        writable: isWritable(calendar),
-        timeZone: calendar.timeZone,
-      })),
-    );
-  }
-
   private async events(input: z.output<typeof Range> & { calendars?: string[] | undefined; query?: string | undefined }): Promise<{ timeZone: string; events: CalendarEvent[]; more: boolean }> {
     const account = this.google.account(input.account);
     const zone = await this.zone(input.timeZone, input.account);
-    const ids = input.calendars ?? (await this.calendarList(account)).filter((calendar) => calendar.selected === true).map((calendar) => calendar.id);
+    const ids = input.calendars ?? (await this.user.calendars.list(account)).filter((calendar) => calendar.selected === true).map((calendar) => calendar.id);
     const query = { singleEvents: "true", orderBy: "startTime", maxResults: "250", timeMin: zone.instant(input.from), timeMax: zone.instant(input.to), ...(input.query && { q: input.query }) };
     const pages = await Promise.all(ids.map(async (calendar) => ({ calendar, page: EventPage.parse(await this.google.call(account, "GET", eventsPath(calendar), query)) })));
     const events = pages.flatMap(({ calendar, page }) => page.items.map((event) => this.shown(event, account, calendar, zone)));
@@ -564,10 +532,6 @@ export class GoogleCalendar {
 
   private async read(account: Account, calendar: string, id: string) {
     return GoogleEvent.parse(await this.google.call(account, "GET", eventPath(calendar, id)));
-  }
-
-  private async calendarList(account: Account) {
-    return CalendarPage.parse(await this.google.call(account, "GET", "users/me/calendarList", { maxResults: "250" })).items;
   }
 
   private shown(raw: GoogleEvent, account: Account, calendar: string, zone: Zone) {
