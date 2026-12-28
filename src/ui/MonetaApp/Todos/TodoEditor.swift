@@ -79,7 +79,7 @@ struct TodoEditor: View {
     @ViewBuilder private var rows: some View {
         if let issue = todo.issue { IssueLink(issue: issue) }
         StepRows(steps: $form.steps, next: $nextStep, open: $stepsOpen, editable: editing, accent: accent, focus: $focus, edit: edit)
-        DueRow(due: $form.due, block: planned ? nil : eventStore.drawn.blocks[todo.id], open: open == .due, editable: editing, accent: accent, toggle: { toggle(.due) })
+        DueRow(due: $form.due, minutes: planned ? form.minutes ?? todo.blockMinutes : nil, block: planned ? nil : eventStore.drawn.blocks[todo.id], open: open == .due, editable: editing, accent: accent, toggle: { toggle(.due) })
         if options.count > 1 {
             CategoryRow(list: $form.list, category: category, options: options, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })
         }
@@ -185,8 +185,12 @@ struct TodoEditor: View {
             }
             let changes = form.todo(from: todo, initial: initial)
             todoStore.change(todo, to: changes, steps: form.steps)
-            if planned, form.due != initial.due {
-                if let due = form.due, due.timed { eventStore.block(changes, at: due.start) } else { eventStore.unblock(todo) }
+            if planned, form.due != initial.due || form.minutes != initial.minutes {
+                if let due = form.due, due.timed {
+                    eventStore.block(changes, at: due.start, length: form.minutes == initial.minutes ? nil : changes.blockLength)
+                } else if form.due != initial.due {
+                    eventStore.unblock(todo)
+                }
             }
         }
         closing = true
