@@ -108,12 +108,16 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
         }
     }
 
-    public func cancelAll() {
+    public func reload() {
+        readUnfinished()
+        resume()
+    }
+
+    public func stop() {
         retry?.cancel()
         retry = nil
         entries.values.forEach { $0.call?.cancel() }
         entries = [:]
-        save { try $0.execute(sql: "DELETE FROM eventWrite") }
     }
 
     private func waits(_ id: Int, _ change: LoadedCalendars.Change) -> Bool {
@@ -143,7 +147,7 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
     }
 
     private func keepsTrying(_ id: Int, after error: any Error) -> Bool {
-        if isUnreachable(error) { return true }
+        if isUnreachable(error) || isSignedOut(error) { return true }
         guard var entry = entries[id] else { return false }
         if isOffline(error) {
             let since = entry.failingSince ?? .now
@@ -189,6 +193,7 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
         do {
             for row in try queue.read({ try Row.fetchAll($0, sql: "SELECT id, data, sent FROM eventWrite") }) {
                 let id: Int = row["id"]
+                guard entries[id] == nil else { continue }
                 last = max(last, id)
                 do {
                     let write = try JSONDecoder().decode(EventWrite.self, from: row["data"])

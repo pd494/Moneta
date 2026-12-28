@@ -8,17 +8,18 @@ struct EventMenu: View {
     let duplicate: () -> Void
 
     var body: some View {
-        Menu {
-            Button("Duplicate", systemImage: "plus.square.on.square", action: duplicate)
-            if let link = event.htmlLink {
-                Button("Copy link", systemImage: "link") { UIPasteboard.general.string = link }
-            }
-            ShareLink(item: details) { Label("Share", systemImage: "square.and.arrow.up") }
-        } label: {
+        PopupMenu(groups: { [choices] }) {
             Image(systemName: "ellipsis").pill(accent)
         }
         .accessibilityLabel("More")
         .hotReload()
+    }
+
+    private var choices: [PopupChoice] {
+        let another = PopupChoice(title: "Duplicate", symbol: "plus.square.on.square", run: duplicate)
+        let sharing = PopupChoice(title: "Share", symbol: "square.and.arrow.up") { ShareSheet.show(details) }
+        guard let link = event.htmlLink else { return [another, sharing] }
+        return [another, PopupChoice(title: "Copy link", symbol: "link") { UIPasteboard.general.string = link }, sharing]
     }
 
     private var details: String {

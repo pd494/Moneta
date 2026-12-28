@@ -21,7 +21,6 @@ struct Toast<Trigger: Hashable>: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(PressStyle())
-                .accessibilityLabel("Undo delete")
             }
         }
         .font(.text(14, weight: 600))

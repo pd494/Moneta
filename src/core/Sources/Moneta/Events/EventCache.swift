@@ -124,9 +124,7 @@ public struct EventCache: Sendable {
 
     func keep(accounts: [String]) async throws {
         try await queue.write { db in
-            for account in try String.fetchAll(db, sql: "SELECT DISTINCT account FROM calendar") where !accounts.contains(account) {
-                try db.execute(sql: "DELETE FROM calendar WHERE account = ?", arguments: [account])
-            }
+            try db.execute(literal: "DELETE FROM calendar WHERE account NOT IN \(accounts)")
             try db.execute(sql: "DELETE FROM account")
             for (position, account) in accounts.enumerated() {
                 try db.execute(sql: "INSERT INTO account (id, position) VALUES (?, ?)", arguments: [account, position])

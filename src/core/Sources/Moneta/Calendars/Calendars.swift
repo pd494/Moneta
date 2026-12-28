@@ -1,23 +1,23 @@
 import Foundation
 
 public struct Calendars: Sendable {
-    let google: Google
+    let service: any CalendarService
 
-    public func on(_ account: String?) -> Calendars { Calendars(google: google.on(account)) }
+    public func on(_ account: String?) -> Calendars { Calendars(service: service.on(account)) }
 
     package func list() async throws -> [CalendarListEntry] {
-        try await google.list("users/me/calendarList", query: ["showHidden": "true", "maxResults": "250"], as: CalendarListEntry.self)
+        try await service.list("users/me/calendarList", query: ["showHidden": "true", "maxResults": "250"], as: CalendarListEntry.self)
     }
 
     package func calendar(_ id: String) async throws -> CalendarListEntry {
-        try await google.request("GET", "users/me/calendarList/\(segment(id))", as: CalendarListEntry.self)
+        try await service.request("GET", "users/me/calendarList/\(segment(id))", as: CalendarListEntry.self)
     }
 
     package func create(name: String, description: String?, timeZone: String?) async throws -> CalendarListEntry {
         var body: [String: JSON] = ["summary": .string(name)]
         if let description { body["description"] = .string(description) }
         if let timeZone { body["timeZone"] = .string(timeZone) }
-        return try await calendar(google.request("POST", "calendars", body: .object(body), as: CalendarListEntry.self).id)
+        return try await calendar(service.request("POST", "calendars", body: .object(body), as: CalendarListEntry.self).id)
     }
 
     public func create(name: String, color: String, timeZone: TimeZone) async throws -> CalendarListEntry {
@@ -28,7 +28,8 @@ public struct Calendars: Sendable {
     @discardableResult public func edit(_ id: String, _ edit: CalendarEdit) async throws -> CalendarListEntry {
         let color = CalendarColor.named(edit.color)
         return try await self.edit(
-            id, name: edit.name, colorID: color?.id, backgroundColor: color == nil ? edit.color : nil, reminders: edit.reminders)
+            id, name: edit.name, description: edit.description, timeZone: edit.timeZone?.identifier, colorID: color?.id,
+            backgroundColor: color == nil ? edit.color : nil, reminders: edit.reminders, notifications: edit.emails.map { emails in CalendarNotification.Kind.allCases.filter(emails.contains) })
     }
 
     package func edit(
@@ -54,9 +55,9 @@ public struct Calendars: Sendable {
         if let notifications {
             listFields["notificationSettings"] = try JSON(["notifications": notifications.map { CalendarNotification(type: $0, method: "email") }])
         }
-        if !calendarFields.isEmpty { try await google.request("PATCH", "calendars/\(segment(id))", body: .object(calendarFields)) }
+        if !calendarFields.isEmpty { try await service.request("PATCH", "calendars/\(segment(id))", body: .object(calendarFields)) }
         let query = backgroundColor != nil || foregroundColor != nil ? ["colorRgbFormat": "true"] : [:]
-        return try await google.request("PATCH", "users/me/calendarList/\(segment(id))", query: query, body: .object(listFields), as: CalendarListEntry.self)
+        return try await service.request("PATCH", "users/me/calendarList/\(segment(id))", query: query, body: .object(listFields), as: CalendarListEntry.self)
     }
 
     public func show(_ id: String, _ shown: Bool) async throws -> Bool {
@@ -70,23 +71,23 @@ public struct Calendars: Sendable {
     }
 
     public func delete(_ id: String) async throws {
-        try await google.request("DELETE", "calendars/\(segment(id))")
+        try await service.request("DELETE", "calendars/\(segment(id))")
     }
 
     package func clearPrimary() async throws {
-        try await google.request("POST", "calendars/primary/clear")
+        try await service.request("POST", "calendars/primary/clear")
     }
 
     public func subscribe(_ id: String) async throws -> CalendarListEntry {
-        try await google.request("POST", "users/me/calendarList", body: ["id": .string(id)], as: CalendarListEntry.self)
+        try await service.request("POST", "users/me/calendarList", body: ["id": .string(id)], as: CalendarListEntry.self)
     }
 
     public func unsubscribe(_ id: String) async throws {
-        try await google.request("DELETE", "users/me/calendarList/\(segment(id))")
+        try await service.request("DELETE", "users/me/calendarList/\(segment(id))")
     }
 
     public func sharing(_ id: String) async throws -> [AclRule] {
-        try await google.list("calendars/\(segment(id))/acl", as: AclRule.self)
+        try await service.list("calendars/\(segment(id))/acl", as: AclRule.self)
     }
 
     public func share(_ id: String, _ rule: AclRule) async throws {
@@ -95,15 +96,15 @@ public struct Calendars: Sendable {
     }
 
     package func share(_ id: String, with scope: AclRule.Scope, as role: Role) async throws -> AclRule {
-        try await google.request("POST", "calendars/\(segment(id))/acl", query: ["sendNotifications": "false"], body: ["role": .string(role.rawValue), "scope": JSON(scope)], as: AclRule.self)
+        try await service.request("POST", "calendars/\(segment(id))/acl", query: ["sendNotifications": "false"], body: ["role": .string(role.rawValue), "scope": JSON(scope)], as: AclRule.self)
     }
 
     package func unshare(_ id: String, from scope: AclRule.Scope) async throws {
-        try await google.request("DELETE", "calendars/\(segment(id))/acl/\(segment(scope.ruleID))", query: ["sendNotifications": "false"])
+        try await service.request("DELETE", "calendars/\(segment(id))/acl/\(segment(scope.ruleID))", query: ["sendNotifications": "false"])
     }
 
     package func colors() async throws -> Palette {
-        try await google.request("GET", "colors", as: Palette.self)
+        try await service.request("GET", "colors", as: Palette.self)
     }
 
     package func timeZone() async throws -> TimeZone {
@@ -129,11 +130,11 @@ public struct Calendars: Sendable {
     }
 
     private func setting(_ id: String) async throws -> String {
-        try await google.request("GET", "users/me/settings/\(id)", as: Setting.self).value
+        try await service.request("GET", "users/me/settings/\(id)", as: Setting.self).value
     }
 
     package func settings() async throws -> [Setting] {
-        try await google.list("users/me/settings", as: Setting.self)
+        try await service.list("users/me/settings", as: Setting.self)
     }
 }
 

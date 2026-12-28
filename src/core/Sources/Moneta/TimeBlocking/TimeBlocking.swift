@@ -37,13 +37,13 @@ package struct TimeBlocking: Sendable {
         guard !todos.isEmpty else { return [] }
         let ids = Set(todos.map(\.id))
         let filter = todos.count == 1 ? "monetaTodo=\(todos[0].id)" : "monetaBlock=1"
-        let accounts = try await events.google.backend.googleAccounts()
+        let accounts = try await events.service.backend.calendarAccounts()
         let active = accounts.filter { $0.status == .active }
         var searched: Set<String> = []
         var found: [Event] = []
         for account in active.isEmpty ? accounts : active {
             let events = events.on(account.id)
-            let writable = try await events.calendars.list().filter { ($0.accessRole ?? .none) >= .writer }.map(\.id).filter { searched.insert($0).inserted }
+            let writable = try await events.calendars.list().filter(\.writable).map(\.id).filter { searched.insert($0).inserted }
             guard !writable.isEmpty else { continue }
             for var block in try await events.list(in: writable, shared: filter) where ids.contains(block.todo ?? "") {
                 block.account = account.id

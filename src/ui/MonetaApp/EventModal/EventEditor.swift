@@ -30,11 +30,10 @@ struct EventEditor: View {
     @State private var open: Panel?
     @State private var customRepeat = false
     @State private var typed = TypedSentence()
+    @State private var closing: EventStore.Sketch?
     @State private var guestQuery = ""
     @State private var placeQuery = ""
     @State private var titleHint = "New event"
-    @State private var confirmingDelete = false
-    @State private var confirmingCreate = false
     @State private var shown = false
     @State private var finished = false
     @State private var drag = CGSize.zero
@@ -95,7 +94,7 @@ struct EventEditor: View {
     }
 
     private var times: Binding<EventStore.Sketch> {
-        Binding { eventStore.sketch ?? opened.times } set: { new in
+        Binding { eventStore.sketch ?? closing ?? opened.times } set: { new in
             if eventStore.sketch != nil { eventStore.sketch = new }
         }
     }
@@ -113,13 +112,6 @@ struct EventEditor: View {
     var body: some View {
         watched
             .sensoryFeedback(.selection, trigger: open)
-            .confirmationDialog("Create this event?", isPresented: $confirmingCreate, titleVisibility: .visible) {
-                Button("Create") { finish() }
-                Button("Discard", role: .destructive) { close(save: false) }
-            }
-            .confirmationDialog("Delete event?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                Button("Delete Event", role: .destructive, action: delete)
-            }
             .hotReload()
     }
 
@@ -147,7 +139,11 @@ struct EventEditor: View {
         .task(id: guestSearch) { await guestTimes.load(guestSearch) }
         .onChange(of: reopened) { _, again in if again { reopen() } }
         .onChange(of: eventAlerts.tapped) { _, tapped in if tapped != nil { leave() } }
+        .onOpenURL { if WidgetLink($0) != nil { leave() } }
         .onChange(of: form.title) { _, title in if typed.offer?.hasDetails != true { eventStore.sketch?.title = title } }
+        .onChange(of: form.guests.isEmpty) { _, alone in
+            if opened.new, !alone, preferences.saved.addsMeet, !eventStore.isOutlook(form.calendar) { form.meet = true }
+        }
         .onChange(of: firstDay) { old, new in form.follow(from: old, to: new, initial: initial) }
         .onChange(of: times.wrappedValue.allDay) { _, allDay in if opened.new { form.follow(allDay: allDay) } }
         .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }
@@ -232,8 +228,10 @@ struct EventEditor: View {
                     }
                 }
                 if owned || !invited {
-                    EventActions(form: $form, owned: owned, new: opened.new, usual: initial.visibility, tone: tone, toggle: toggle, edit: edit, delete: delete) { confirmingDelete = true }
-                        .padding(.horizontal, 12)
+                    EventActions(form: $form, owned: owned, new: opened.new, usual: initial.visibility, tone: tone, toggle: toggle, edit: edit, delete: delete) {
+                        popups.ask(PopupQuestion(title: "Delete this event?", choices: [PopupChoice(title: "Delete", destructive: true, run: delete)]))
+                    }
+                    .padding(.horizontal, 12)
                 }
             }
             .padding(.bottom, footer)
@@ -279,7 +277,7 @@ struct EventEditor: View {
                         .tints(opened.new ? typed.offer?.understood(from: times.wrappedValue.start) : nil, in: $form.title, color: accent.opacity(0.16), plain: $typed.plain)
                         .onReturn(in: $form.title) { _ in if !useSentence() { focus = nil } }
                 } else {
-                    CopyText(text: form.title.isEmpty ? "(No title)" : form.title, font: .text(Self.titleSize, weight: 600), accent: accent, struck: opened.event.declined)
+                    CopyText(text: form.title.isEmpty ? "(No title)" : form.title, font: .text(Self.titleSize, weight: 600), accent: tone.ink, struck: opened.event.declined)
                 }
             }
             .font(.text(Self.titleSize, weight: 600))
@@ -318,9 +316,9 @@ struct EventEditor: View {
         if let guestSearch {
             FindTimeRow(busy: guestTimes.verdict(guestSearch, start: times.wrappedValue.start, end: times.wrappedValue.end, name: guestName)?.busy) { toggle(.findTime) }
         }
-        PlaceRow(form: $form, query: $placeQuery, meetLink: opened.event.videoLink, call: opened.event.callLink, open: open, owned: owned, editable: editable, accent: accent, focus: $focus, toggle: toggle, edit: edit)
+        PlaceRow(form: $form, query: $placeQuery, meetLink: opened.event.videoLink, call: opened.event.callLink, open: open, owned: owned, editable: editable, accent: accent, ink: tone.ink, focus: $focus, toggle: toggle, edit: edit)
             .geometryGroup()
-        NoteRow(notes: $form.notes, owned: owned, editable: editable, accent: accent, focus: $focus, edit: edit)
+        NoteRow(notes: $form.notes, owned: owned, editable: editable, accent: tone.ink, focus: $focus, edit: edit)
         if !owned, !form.reminders.isEmpty {
             Line(symbol: "bell") { RowText(form.alertText) }
         }
@@ -425,7 +423,12 @@ struct EventEditor: View {
             return close(save: true)
         }
         let form = finishedForm
-        if !form.guests.isEmpty { return confirmingCreate = true }
+        guard form.guests.isEmpty else {
+            return popups.ask(PopupQuestion(title: "Create this event?", choices: [
+                PopupChoice(title: "Create") { close(save: true) },
+                PopupChoice(title: "Discard", destructive: true) { close(save: false) },
+            ], cancel: "Keep editing"))
+        }
         close(save: !form.title.trimmingCharacters(in: .whitespaces).isEmpty)
     }
 
@@ -450,6 +453,7 @@ struct EventEditor: View {
             return
         }
         let edit = finishedForm.edit(from: initial, rules: rules, times: times.wrappedValue, initialTimes: opened.times, new: opened.new)
+        closing = times.wrappedValue
         guard opened.new else { return eventStore.change(opened.event, edit, done: landed) }
         eventStore.create(opened.event, edit)
         dismiss()

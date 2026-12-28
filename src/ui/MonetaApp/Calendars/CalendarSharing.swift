@@ -36,7 +36,7 @@ struct CalendarSharing: View {
     @FocusState private var typing: Bool
 
     var body: some View {
-        ScrollView {
+        SettingPage(title: "Shared with") {
             VStack(alignment: .leading, spacing: 0) {
                 if let people = calendarStore.people(on: calendar) {
                     field
@@ -52,12 +52,9 @@ struct CalendarSharing: View {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 88)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 24)
             .animation(.snappy(duration: 0.22), value: calendarStore.people(on: calendar)?.map(\.id))
         }
         .scrollDismissesKeyboard(.never)
-        .calendarPage("Shared with")
         .onChange(of: typing) { _, typing in if typing { contactBook.load(asking: true) } }
         .hotReload()
     }
@@ -79,7 +76,7 @@ struct CalendarSharing: View {
         let known = GuestSearch.matches(typed, without: taken, limit: Self.limit)
         if EventForm.Guest.isEmail(typed), !taken.contains(typed), !known.contains(where: { $0.email == typed }) {
             OptionRow(title: "Add \(typed)") {
-                Image(systemName: "plus.circle.fill").font(.system(size: 20 * textSize.scale)).foregroundStyle(Color.soft)
+                Image(systemName: "plus.circle.fill").font(.symbol(20, weight: .regular)).foregroundStyle(Color.soft)
             } action: { add(typed) }
         }
         ForEach(known, id: \.email) { guest in
@@ -135,14 +132,7 @@ private struct RoleMenu: View {
     let pick: (Role) -> Void
 
     var body: some View {
-        Menu {
-            Picker("Access", selection: Binding { role } set: { if $0 != role { pick($0) } }) {
-                ForEach(choices, id: \.self) { Text($0.title) }
-            }
-            if let remove {
-                Button("Remove", systemImage: "trash", role: .destructive, action: remove)
-            }
-        } label: {
+        PopupMenu(groups: { groups }) {
             HStack(spacing: 4) {
                 Text(role.title)
                 Image(systemName: "chevron.down").font(.symbol(10, weight: .bold))
@@ -150,5 +140,11 @@ private struct RoleMenu: View {
             .pill(Color.chipInk, fill: Color.chipFill)
         }
         .hotReload()
+    }
+
+    private var groups: [[PopupChoice]] {
+        let roles = choices.map { choice in PopupChoice(title: choice.title, on: choice == role) { if choice != role { pick(choice) } } }
+        guard let remove else { return [roles] }
+        return [roles, [PopupChoice(title: "Remove", symbol: "trash", destructive: true, run: remove)]]
     }
 }

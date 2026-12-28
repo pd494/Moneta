@@ -12,12 +12,11 @@ public struct Events: Sendable {
         case changes([Event], deleted: Set<String>, calendar: String, account: String?)
     }
 
-    let google: Google
+    let service: any CalendarService
     let calendars: Calendars
 
     public func on(_ account: String?) -> Events {
-        let google = google.on(account)
-        return Events(google: google, calendars: calendars.on(account))
+        Events(service: service.on(account), calendars: calendars.on(account))
     }
 
     var repeating: RepeatingEvents { RepeatingEvents(events: self) }
@@ -38,7 +37,7 @@ public struct Events: Sendable {
         if deleted { query["showDeleted"] = "true" }
         var found: [Event] = []
         for id in ids {
-            for item in try await google.list("calendars/\(segment(id))/events", query: query, as: [String: JSON].self) {
+            for item in try await service.list("calendars/\(segment(id))/events", query: query, as: [String: JSON].self) {
                 if item["status"]?.string == "cancelled", !deleted { continue }
                 var event = try Event(item)
                 if !showDeclined, event.declined { continue }
@@ -55,7 +54,7 @@ public struct Events: Sendable {
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: Arrival.self)
         let task = Task {
             do {
-                let accounts = try await google.backend.googleAccounts()
+                let accounts = try await service.backend.calendarAccounts()
                 try await cache.keep(accounts: accounts.map(\.id))
                 continuation.yield(.accounts(accounts.map(\.id)))
                 let painter = on((accounts.first { $0.status == .active } ?? accounts[0]).id)
@@ -81,7 +80,7 @@ public struct Events: Sendable {
     }
 
     public func watchCalendars() async throws {
-        try await LiveUpdates(backend: google.backend, calendars: calendars).register()
+        try await LiveUpdates(backend: service.backend, calendars: calendars).register()
     }
 
     private func syncAccount(
@@ -123,7 +122,7 @@ public struct Events: Sendable {
             do {
                 var query = ["maxResults": "2500"]
                 query["syncToken"] = token
-                let listed = try await google.listing("calendars/\(segment(entry.id))/events", query: query, as: [String: JSON].self)
+                let listed = try await service.listing("calendars/\(segment(entry.id))/events", query: query, as: [String: JSON].self)
                 return try await cache.save(listed.items, in: entry, syncToken: listed.syncToken, replacing: token == nil)
             } catch let error as HTTPError where token != nil && [400, 410].contains(error.status) {
                 token = nil
@@ -161,7 +160,7 @@ public struct Events: Sendable {
     }
 
     package func duplicate(_ id: String, in calendar: String, to destination: String? = nil, notify: Notify = .none) async throws -> Event {
-        let source = try await google.request("GET", "calendars/\(segment(calendar))/events/\(segment(id))", as: [String: JSON].self)
+        let source = try await service.request("GET", "calendars/\(segment(calendar))/events/\(segment(id))", as: [String: JSON].self)
         if source["status"]?.string == "cancelled" { throw HTTPError(410, "the event was deleted", reason: "deleted") }
         return try await call("POST", destination ?? calendar, body: .object(Self.duplicated(source)), write: true, notify: notify)
     }
@@ -267,12 +266,16 @@ public struct Events: Sendable {
         try await repeating.setRecurrence(earlierRules, of: tail.series, in: calendar, notify: notify)
     }
 
+    public static func wouldMailGuests(_ error: Error) -> Bool {
+        (error as? HTTPError)?.reason == "guestsWouldBeNotified"
+    }
+
     public static func gone(_ error: Error) -> Bool {
         (error as? HTTPError).map { [404, 410].contains($0.status) && $0.reason != Backend.missingAccount } == true
     }
 
     func removeEventResource(_ id: String, in calendar: String, notify: Notify) async throws {
-        try await google.request("DELETE", "calendars/\(segment(calendar))/events/\(segment(id))", query: ["sendUpdates": notify.updates])
+        try await service.request("DELETE", "calendars/\(segment(calendar))/events/\(segment(id))", query: ["sendUpdates": notify.updates])
     }
 
     package func importICS(_ text: String, into calendar: String) async throws -> [Event] {
@@ -332,7 +335,7 @@ public struct Events: Sendable {
             query["conferenceDataVersion"] = "1"
             query["supportsAttachments"] = "true"
         }
-        var event = try await google.request(method, "calendars/\(segment(calendar))/events" + path, query: query, body: body, as: Event.self)
+        var event = try await service.request(method, "calendars/\(segment(calendar))/events" + path, query: query, body: body, as: Event.self)
         event.calendar = calendar
         return event
     }

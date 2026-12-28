@@ -64,15 +64,26 @@ public actor Contacts {
     }
 
     public func search(_ text: String, photoSize: Int? = nil) async throws -> [Contact] {
-        let accounts = try await google.backend.googleAccounts()
+        let accounts = try await google.backend.calendarAccounts().filter { $0.kind == .google }
         let active = accounts.filter { $0.status == .active }
+        let asked = active.isEmpty ? accounts : active
+        let replies = await withTaskGroup(of: (Int, Result<[Person], any Error>).self) { group in
+            for (place, account) in asked.enumerated() {
+                group.addTask {
+                    do { return (place, .success(try await self.search(text, on: account.id))) } catch { return (place, .failure(error)) }
+                }
+            }
+            var replies: [Int: Result<[Person], any Error>] = [:]
+            for await (place, reply) in group { replies[place] = reply }
+            return replies
+        }
         var found: [Person] = []
         var failure: (any Error)?
-        for account in active.isEmpty ? accounts : active {
-            do {
-                found += try await search(text, on: account.id)
-            } catch {
-                failure = error
+        for place in asked.indices {
+            switch replies[place] {
+            case .success(let people): found += people
+            case .failure(let error): failure = error
+            case nil: break
             }
         }
         if found.isEmpty, let failure { throw failure }
@@ -110,14 +121,14 @@ public actor Contacts {
     }
 
     public func owner(of account: String, photoSize: Int) async throws -> (name: String?, photo: URL?) {
-        let owner = try await google.on(account)
+        let owner = try await Google(backend: google.backend, account: account)
             .request("GET", "people/me", query: ["personFields": "names,photos"], base: Self.base, as: Person.self)
         return (owner.names?.first?.displayName, owner.photo(size: photoSize))
     }
 
     private func people(_ path: String, for text: String, on account: String) async throws -> [Person] {
         let query = ["query": text, "readMask": "names,emailAddresses,photos", "pageSize": "30"]
-        let matches = try await google.on(account).request("GET", path, query: query, base: Self.base, as: Matches.self)
+        let matches = try await Google(backend: google.backend, account: account).request("GET", path, query: query, base: Self.base, as: Matches.self)
         return matches.people ?? matches.results?.map(\.person) ?? []
     }
 }

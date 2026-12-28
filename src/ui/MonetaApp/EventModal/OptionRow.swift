@@ -166,7 +166,7 @@ struct Choice: View {
             }
             .padding(.horizontal, 6)
             .frame(minHeight: note == nil ? 44 : 54)
-            .overlay(alignment: .bottom) { if !last { Hairline(inset: dot == nil ? 6 : 26) } }
+            .overlay(alignment: .bottom) { if !last { Hairline(inset: dot == nil ? 6 : 26).padding(.trailing, 6) } }
             .contentShape(.rect)
         }
         .buttonStyle(RowPress())

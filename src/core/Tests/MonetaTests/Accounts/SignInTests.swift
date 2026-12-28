@@ -33,6 +33,11 @@ import Testing
     }
     await #expect(throws: CancellationError.self) { try await backend.signIn(returnURL: "moneta://auth") { _ in URL(string: "moneta://auth?error=access_denied")! } }
     #expect(Backend.queryItems(of: try #require(start))["return"] == "moneta://auth")
+    #expect(start?.path() == "/v1/oauth/google/start")
+    await #expect(throws: CancellationError.self) {
+        try await backend.signIn(with: .microsoft, returnURL: "moneta://auth") { start = $0; return URL(string: "moneta://auth?error=access_denied")! }
+    }
+    #expect(start?.path() == "/v1/oauth/microsoft/start")
     #expect(await backend.session == nil)
 }
 
@@ -94,15 +99,6 @@ import Testing
     #expect(await backend.session == "mt_new")
     try await backend.endSession("mt_new")
     #expect(await backend.session == nil)
-}
-
-@Test func aSignOutTheServerDidNotConfirmKeepsTheSession() async throws {
-    let file = temporaryPath()
-    defer { try? FileManager.default.removeItem(atPath: file) }
-    let backend = Backend(url: URL(string: "http://127.0.0.1:1")!, sessionFile: file)
-    try await backend.store("mt_kept")
-    await #expect(throws: URLError.self) { try await backend.signOut() }
-    #expect(await backend.session == "mt_kept")
 }
 
 @Test func aMissingOrEmptySessionFileIsSignedOut() async throws {
@@ -169,6 +165,29 @@ import Testing
         #expect((done != nil) == deleted)
         #expect(await backend.session == nil)
         #expect(!FileManager.default.fileExists(atPath: file))
+    }
+
+    @Test func signingOutOfflineEndsTheSessionNowAndOnTheServerLater() async throws {
+        let file = temporaryPath()
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        let backend = Backend(url: URL(string: "https://\(StubbedServer.host)")!, sessionFile: file)
+        URLProtocol.registerClass(StubbedServer.self)
+        defer { URLProtocol.unregisterClass(StubbedServer.self) }
+        StubbedServer.reply = { _ in (404, "") }
+        for token in ["mt_a.1", "mt_b.1"] {
+            try await backend.store(token)
+            try await backend.signOut()
+            await backend.finishSignOuts()
+        }
+        #expect(await backend.session == nil)
+        #expect(!FileManager.default.fileExists(atPath: file))
+        #expect(try String(contentsOfFile: file + ".ended", encoding: .utf8) == "mt_a.1\nmt_b.1")
+        StubbedServer.reply = { request in
+            guard request.httpMethod == "DELETE", request.url?.path() == "/v1/session" else { return (404, "") }
+            return (request.value(forHTTPHeaderField: "Authorization") == "Bearer mt_a.1" ? 204 : 401, "")
+        }
+        await backend.finishSignOuts()
+        #expect(!FileManager.default.fileExists(atPath: file + ".ended"))
     }
 
     @Test(arguments: [404, 500]) func aDeletionTheServerRefusedKeepsTheSession(status: Int) async throws {

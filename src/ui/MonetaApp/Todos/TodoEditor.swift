@@ -12,10 +12,10 @@ struct TodoEditor: View {
     @State private var form: TodoForm
     @State private var editing = false
     @State private var open: Panel?
+    @State private var stepsOpen = false
     @State private var customRepeat = false
     @State private var nextStep = TodoForm.Step(title: "")
     @State private var titleHint = "To-do"
-    @State private var confirmingDelete = false
     @State private var closing = false
     @State private var pageBelow = false
     @State private var pageHeight: CGFloat = 0
@@ -31,8 +31,9 @@ struct TodoEditor: View {
     private var changed: Bool { finishedForm != initial }
     private var current: Todo { todoStore.todos.first { $0.id == todo.id } ?? todo }
     private var done: Bool { todoStore.isDone(current) }
-    private var category: Category? { todoStore.lists.first { $0.list == form.list } }
-    private var tone: Tone { category?.tone ?? Category.all.tone }
+    private var category: Category { todoStore.category(of: todo, in: form.list) }
+    private var options: [Category] { todoStore.lists.map { todoStore.category(of: todo, in: $0.id) } }
+    private var tone: Tone { category.tone }
     private var accent: Color { tone.faint }
 
     private var finishedForm: TodoForm {
@@ -62,25 +63,26 @@ struct TodoEditor: View {
         } rows: {
             rows
         } actions: {
-            TodoActions(form: $form, tone: tone, toggle: toggle, edit: edit, delete: delete) { confirmingDelete = true }
+            TodoActions(form: $form, tone: tone, toggle: toggle, edit: edit, delete: delete) {
+                popups.ask(PopupQuestion(title: "Delete this to-do?", choices: [PopupChoice(title: "Delete", destructive: true, run: delete)]))
+            }
         } page: { footer in
             SlidingPage(title: pageTitle, footer: footer, moreBelow: $pageBelow, height: $pageHeight, back: back) { choices }
         }
         .onChange(of: form.repeats) { form.startRepeating() }
+        .onOpenURL { if WidgetLink($0) != nil { close(save: true) } }
         .sensoryFeedback(.selection, trigger: open)
-        .confirmationDialog("Delete to-do?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete To-do", role: .destructive, action: delete)
-        }
         .hotReload()
     }
 
     @ViewBuilder private var rows: some View {
+        if let issue = todo.issue { IssueLink(issue: issue) }
+        StepRows(steps: $form.steps, next: $nextStep, open: $stepsOpen, editable: editing, accent: accent, focus: $focus, edit: edit)
         DueRow(due: $form.due, block: eventStore.drawn.blocks[todo.id], open: open == .due, editable: editing, accent: accent, toggle: { toggle(.due) })
-        if !todoStore.lists.isEmpty {
-            CategoryRow(list: $form.list, category: category, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })
+        if options.count > 1 {
+            CategoryRow(list: $form.list, category: category, options: options, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })
         }
-        StepRows(steps: $form.steps, next: $nextStep, editable: editing, accent: accent, focus: $focus, edit: edit)
-        NoteRow(notes: $form.notes, owned: true, editable: editing, accent: accent, focus: $focus, edit: edit)
+        NoteRow(notes: $form.notes, owned: true, editable: editing, accent: tone.ink, focus: $focus, edit: edit)
     }
 
     private var title: some View {
@@ -102,7 +104,7 @@ struct TodoEditor: View {
                         .submitLabel(.done)
                         .onReturn(in: $form.title) { _ in focus = nil }
                 } else {
-                    CopyText(text: form.title, font: .text(Self.titleSize, weight: 600), accent: accent, struck: done)
+                    CopyText(text: form.title, font: .text(Self.titleSize, weight: 600), accent: tone.ink, struck: done)
                         .alignmentGuide(.firstTextBaseline) { _ in UIFont.text(Self.titleSize, weight: 600).ascender }
                 }
             }
@@ -110,7 +112,14 @@ struct TodoEditor: View {
             .foregroundStyle(Color.cardInk)
             .tint(accent)
             .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-            if editing { save } else { pencil }
+            if editing {
+                save
+            } else {
+                HStack(spacing: 8) {
+                    menu
+                    pencil
+                }
+            }
         }
     }
 
@@ -123,6 +132,23 @@ struct TodoEditor: View {
         .buttonStyle(PressStyle())
         .disabled(!changed)
         .animation(.easeOut(duration: 0.18), value: changed)
+    }
+
+    private var menu: some View {
+        PopupMenu(groups: {
+            [[
+                PopupChoice(title: "Duplicate", symbol: "plus.square.on.square", run: duplicate),
+                PopupChoice(title: "Share", symbol: "square.and.arrow.up") { ShareSheet.show(details) },
+            ]]
+        }) {
+            Image(systemName: "ellipsis").pill(accent)
+        }
+        .accessibilityLabel("More")
+    }
+
+    private var details: String {
+        let steps = todoStore.steps(of: current).map { "\(todoStore.isDone($0) ? "\u{2713}" : "-") \($0.title)" }
+        return ([current.title, current.due?.text] + steps + [current.notes]).compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     private var pencil: some View {
@@ -186,6 +212,11 @@ struct TodoEditor: View {
             }
             todoStore.change(todo, to: form.todo(from: todo, initial: initial), steps: form.steps)
         }
+        closing = true
+    }
+
+    private func duplicate() {
+        todoStore.duplicate(current)
         closing = true
     }
 

@@ -193,12 +193,7 @@ struct Tone: Hashable {
     var block: Color { paint.block }
     var ink: Color { paint.ink }
     var label: Color { paint.label }
-
-    var onFaint: Color {
-        let color = faint.resolve(in: EnvironmentValues())
-        let luminance = 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
-        return 1.05 / (luminance + 0.05) < 3 ? .darkInk : .white
-    }
+    var onFaint: Color { paint.onFaint }
 
     func bar(_ height: CGFloat, slot: CGFloat = Grid.bar) -> some View {
         Capsule()
@@ -224,6 +219,7 @@ private final class Paint: Sendable {
     let block: Color
     let ink: Color
     let label: Color
+    let onFaint: Color
 
     init(_ hex: UInt32) {
         let faint = Color(hex)
@@ -235,6 +231,9 @@ private final class Paint: Sendable {
         block = mixed(.white, 0.64, dark: .darkCanvas, 0.6)
         ink = mixed(.black, 0.55, dark: .white, 0.62)
         label = mixed(.black, 0.35, dark: .white, 0.4)
+        let color = faint.resolve(in: EnvironmentValues())
+        let luminance = 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
+        onFaint = 1.05 / (luminance + 0.05) < 3 ? .darkInk : .white
     }
 }
 

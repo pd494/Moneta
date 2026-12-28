@@ -8,6 +8,7 @@ let moneta = Moneta(backend: URL(string: "https://moneta-staging.prasanthdenduku
 @main
 struct MonetaApp: App {
     init() {
+        preferences.useZone()
         CTFontManagerRegisterFontsForURL(Bundle.main.url(forResource: "AlloVariable", withExtension: "ttf")! as CFURL, .process, nil)
         eventAlerts.listen()
     }

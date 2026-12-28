@@ -9,7 +9,7 @@ public struct Moneta: Sendable {
     package let agenda: Agenda
     package let liveUpdates: LiveUpdates
     package let insights: TimeInsights
-    package let issues: Issues
+    public let issues: Issues
     package let timeBlocking: TimeBlocking
     public let todos: Todos
     package let capture: SentenceCapture
@@ -17,12 +17,12 @@ public struct Moneta: Sendable {
     public init(
         backend url: URL, sessionFile: String? = ProcessInfo.processInfo.environment["MONETA_SESSION_FILE"], database: LocalDatabase? = nil
     ) {
-        backend = Backend(url: url, sessionFile: sessionFile)
-        let google = Google(backend: backend)
-        calendars = Calendars(google: google)
-        events = Events(google: google, calendars: calendars)
-        contacts = Contacts(google: google)
-        findTime = FindTime(google: google)
+        backend = Backend(url: url, sessionFile: sessionFile, database: database)
+        let service = AccountCalendars(backend: backend)
+        calendars = Calendars(service: service)
+        events = Events(service: service, calendars: calendars)
+        contacts = Contacts(google: Google(backend: backend))
+        findTime = FindTime(service: service)
         agenda = Agenda(events: events)
         liveUpdates = LiveUpdates(backend: backend, calendars: calendars)
         insights = TimeInsights(calendars: calendars, events: events)

@@ -29,6 +29,15 @@ enum Source {
     }
 }
 
+struct SourceMark: View {
+    let source: Source
+    var size: CGFloat = 16
+
+    var body: some View {
+        source.mark.fill(source.color, style: FillStyle(eoFill: true)).frame(width: size, height: size).accessibilityHidden(true)
+    }
+}
+
 struct TodoCard: View {
     let title: String
     let source: Source?
@@ -63,7 +72,7 @@ struct TodoCard: View {
             Checkbox(done: done, toggle: toggle)
                 .frame(width: block ? Grid.slot : 20, alignment: .leading)
             if let source {
-                mark(source).padding(.trailing, 6)
+                SourceMark(source: source, size: Grid.mark).padding(.trailing, 6)
             }
             Text(title)
                 .font(.allo(12, weight: 600))
@@ -82,9 +91,5 @@ struct TodoCard: View {
         .animation(.easeOut(duration: 0.15)) { $0.opacity(done ? 0.5 : 1) }
         .lineLimit(1)
         .fixedSize(horizontal: !block, vertical: true)
-    }
-
-    private func mark(_ source: Source) -> some View {
-        source.mark.fill(source.color, style: FillStyle(eoFill: true)).frame(width: Grid.mark, height: Grid.mark)
     }
 }

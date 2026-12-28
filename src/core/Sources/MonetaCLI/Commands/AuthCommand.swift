@@ -25,7 +25,12 @@ struct Auth: AsyncParsableCommand {
         @Flag(help: "End every session of this user.") var all = false
 
         func run() async throws {
-            try await moneta.backend.signOut(everywhere: all)
+            if all {
+                try await moneta.backend.signOutEverywhere()
+            } else {
+                try await moneta.backend.signOut()
+                await moneta.backend.finishSignOuts()
+            }
             try out.emit(["signedIn": false], ["signed out"])
         }
     }

@@ -96,6 +96,28 @@ import Testing
         #expect(RecordServer.bodies.keys.sorted() == ["todo/" + good.id])
     }
 
+    @Test(arguments: [("mt_user.2", ["Milk"]), ("mt_other.1", [])]) func anExpiredSessionKeepsUnsentTodosForTheSamePerson(token: String, kept: [String]) async throws {
+        let todos = try await phone()
+        try await todos.backend.store("mt_user.1")
+        try await todos.add(Todo(title: "Milk"))
+        try await todos.backend.endSession("mt_user.1")
+        try todos.clear()
+        try await todos.backend.store(token)
+        #expect(try await titles(todos) == kept)
+        _ = try await online { try await todos.sync() }
+        #expect(RecordServer.bodies.count == kept.count)
+    }
+
+    @Test func signingOutForgetsUnsentTodos() async throws {
+        let todos = try await phone()
+        try await todos.add(Todo(title: "Milk"))
+        try await todos.backend.signOut()
+        try await todos.add(Todo(title: "Late"))
+        await todos.backend.finishSignOuts()
+        try await todos.backend.store("mt_user")
+        #expect(try await titles(todos).isEmpty)
+    }
+
     @Test func clearedNotesAreSentAsEmptyText() async throws {
         let todos = try await phone()
         var todo = Todo(title: "Milk")
@@ -182,13 +204,6 @@ import Testing
         #expect(try await titles(todos) == ["New"])
     }
 
-    @Test func signingOutForgetsTodosAndUnsentChanges() async throws {
-        let todos = try await phone()
-        try await todos.add(Todo(title: "Milk"))
-        try todos.clear()
-        #expect(try await titles(todos).isEmpty)
-    }
-
     @Test func blockUpdatesWaitOutAnHourOfServerErrorsAndDoNotBlockTheRest() async throws {
         let todos = try await phone()
         let milk = Todo(title: "Milk")
@@ -208,6 +223,26 @@ import Testing
         try await todos.backend.store("mt_user")
         #expect(try await online { try await todos.sync() }.refused.count == 1)
         #expect(try await cache.unsent().isEmpty)
+    }
+
+    @Test func theInboxCanBeRenamedAndStaysFirst() async throws {
+        let todos = try await phone()
+        try await todos.addList(name: "Home", id: "home")
+        try await todos.renameList(Todo.inbox, to: "Someday")
+        try await todos.add(Todo(title: "Milk"))
+        #expect(try await todos.everything().lists.map(\.name) == ["Someday", "Home"])
+        await #expect(throws: HTTPError.self) { try await todos.renameList(Todo.inbox, to: " ") }
+        await #expect(throws: HTTPError.self) { try await todos.dissolveList(Todo.inbox) }
+        #expect(try await todos.everything().todos.map(\.listId) == [Todo.inbox])
+        #expect(try await online { try await todos.sync() }.refused.isEmpty)
+        #expect(RecordServer.bodies["list/inbox"] == ["name": .string("Someday"), "orderKey": .string("0")])
+    }
+
+    @Test func aTodoWhoseListIsGoneShowsInTheInbox() async throws {
+        let todos = try await phone()
+        RecordServer.put("todo/a", ["title": .string("A"), "listId": .string("gone"), "orderKey": .string("1")])
+        _ = try await online { try await todos.sync() }
+        #expect(try await todos.everything().todos.map(\.listId) == [Todo.inbox])
     }
 
     @Test func aTodoDeletedElsewhereBeforeTheFirstFullSyncGoesAway() async throws {

@@ -18,16 +18,20 @@ public struct Todos: Sendable {
     package func lists() async throws -> [TodoList] {
         var lists = try await records("list", as: TodoList.self)
         lists.sort { ($0.orderKey, $0.id) < ($1.orderKey, $1.id) }
-        if !lists.contains(where: { $0.id == "inbox" }) {
-            lists.insert(TodoList(id: "inbox", name: "Inbox", orderKey: ""), at: 0)
-        }
-        return lists
+        let inbox = lists.firstIndex { $0.id == Todo.inbox }.map { lists.remove(at: $0) }
+        return [inbox ?? TodoList(id: Todo.inbox, name: "Inbox", orderKey: "")] + lists
     }
 
     public func everything() async throws -> (lists: [TodoList], todos: [Todo]) {
         async let lists = self.lists()
         async let todos = records("todo", as: Todo.self)
-        return try await (lists, todos.sorted(by: inListOrder))
+        let known = try await Set(lists.map(\.id))
+        let homed = try await todos.map { todo in
+            var todo = todo
+            if !known.contains(todo.listId) { todo.listId = Todo.inbox }
+            return todo
+        }
+        return try await (lists, homed.sorted(by: inListOrder))
     }
 
     package func list(_ nameOrID: String) async throws -> TodoList {
@@ -40,7 +44,7 @@ public struct Todos: Sendable {
     @discardableResult public func addList(name: String, id: String = Todo.newID(), look: CategoryLook? = nil) async throws -> TodoList {
         try check(listName: name)
         var list = TodoList(id: id, name: name, orderKey: "", look: look)
-        let siblings = try await lists().filter { $0.id != "inbox" }.map { ($0.id, $0.orderKey) }
+        let siblings = try await lists().dropFirst().map { ($0.id, $0.orderKey) }
         var keys = try appendedKeys([list.id], to: siblings)
         list.orderKey = keys.removeValue(forKey: list.id)!
         try await write([set("list", list.id, try fields(list))] + keyPatches("list", keys))
@@ -49,10 +53,9 @@ public struct Todos: Sendable {
 
     @discardableResult public func renameList(_ id: String, to name: String) async throws -> TodoList {
         var list = try await list(id)
-        guard list.id != "inbox" else { throw HTTPError(400, "Inbox is built in and cannot be renamed") }
-        try check(listName: name)
+        if list.id != Todo.inbox || name.allSatisfy(\.isWhitespace) { try check(listName: name) }
         list.name = name
-        try await write([set("list", list.id, ["name": .string(name)])])
+        try await write([set("list", list.id, ["name": .string(name), "orderKey": .string(list.orderKey.isEmpty ? "0" : list.orderKey)])])
         return list
     }
 
@@ -73,7 +76,7 @@ public struct Todos: Sendable {
     }
 
     public func reorderList(_ id: String, after previous: String?) async throws {
-        let lists = try await lists().filter { $0.id != "inbox" }
+        let lists = try await lists().dropFirst()
         guard lists.contains(where: { $0.id == id }) else { throw HTTPError(404, "no list \(id)") }
         let keys = try Self.orderKeys(placing: [id], after: previous, among: lists.map { ($0.id, $0.orderKey) })
         try await write(keyPatches("list", keys))
@@ -81,16 +84,16 @@ public struct Todos: Sendable {
 
     package func deleteList(_ id: String) async throws {
         let list = try await list(id)
-        guard list.id != "inbox" else { throw HTTPError(400, "Inbox cannot be deleted") }
+        guard list.id != Todo.inbox else { throw HTTPError(400, "Inbox cannot be deleted") }
         let todos = try await records("todo", as: Todo.self).filter { $0.listId == list.id }
         try await write(todos.map { remove("todo", $0.id) } + [remove("list", list.id)], then: [.unblock(todos)])
     }
 
     public func dissolveList(_ id: String) async throws {
         let list = try await list(id)
-        guard list.id != "inbox" else { throw HTTPError(400, "Inbox cannot be deleted") }
+        guard list.id != Todo.inbox else { throw HTTPError(400, "Inbox cannot be deleted") }
         let all = try await records("todo", as: Todo.self)
-        let moves = all.filter { $0.listId == list.id }.map { set("todo", $0.id, ["listId": .string("inbox")]) }
+        let moves = all.filter { $0.listId == list.id }.map { set("todo", $0.id, ["listId": .string(Todo.inbox)]) }
         try await write(moves + [remove("list", list.id)])
     }
 
@@ -128,19 +131,15 @@ public struct Todos: Sendable {
         return issue
     }
 
-    package func importIssue(_ issue: Issue, into list: String = "inbox") async throws -> Todo {
-        if let existing = try await todo(of: issue) { return existing }
-        var todo = Todo(title: issue.title, listId: try await self.list(list).id)
-        todo.source = IssueSource(
-            provider: issue.kind == .linearIssue ? "linear" : "github", ref: issue.id, url: issue.url.absoluteString, title: issue.title,
-            state: issue.isOpen ? "open" : "closed")
-        return try await add(todo)
+    package func importIssue(_ issue: Issue, into list: String = Todo.inbox) async throws -> Todo {
+        try await add(Todo(issue, listId: try await self.list(list).id))
     }
 
     @discardableResult public func add(_ todo: Todo) async throws -> Todo {
         var todo = todo
         try todo.validate()
         let all = try await records("todo", as: Todo.self)
+        if let ref = todo.source?.ref, let existing = all.first(where: { $0.source?.ref == ref }) { return existing }
         var keys = try appendedKeys([todo.id], to: all.map { ($0.id, $0.orderKey) })
         todo.orderKey = keys.removeValue(forKey: todo.id)!
         try await write([set("todo", todo.id, try fields(todo))] + keyPatches("todo", keys))
