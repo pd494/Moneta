@@ -50,7 +50,7 @@ struct EventActions: View {
         HStack(spacing: 10) {
             let alerts = form.reminders.count
             chip(.alerts, alerts == 0 ? "bell" : "bell.fill", "Alerts", on: alerts > 0, badged: true, value: alerts == 0 ? "None" : form.alertText) {
-                Text("\(alerts)").font(.allo(10, weight: 700, digits: true))
+                Text("\(alerts)").font(.text(10, weight: 700, digits: true))
             }
             chip(.repeats, "arrow.trianglehead.2.clockwise", "Repeat", text: repeatText, on: form.repeats != .never, badged: repeatText == nil, value: form.repeats.short ?? "Never") {
                 Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy))
@@ -64,14 +64,14 @@ struct EventActions: View {
                 Image(systemName: symbol)
                 if let text { Text(text) }
             }
-            .pill(on ? tone.faint.mix(with: .black, by: 0.35) : Color.hint, fill: on ? tone.fill : Color.chipFill)
+            .pill(on ? tone.label : Color.hint, fill: on ? tone.fill : Color.chipFill)
             .overlay(alignment: .topTrailing) {
                 if on, badged {
                     badge()
                         .foregroundStyle(tone.ink)
                         .frame(width: 16, height: 16)
                         .background(tone.block, in: .circle)
-                        .overlay { Circle().stroke(.white, lineWidth: 1.5) }
+                        .overlay { Circle().stroke(Color.card, lineWidth: 1.5) }
                         .offset(x: 3, y: -3)
                         .transition(.scale.combined(with: .opacity))
                 }
@@ -128,7 +128,7 @@ struct InviteAnswer: View {
                 let on = answer == choice.response
                 Button { pick(choice.response) } label: {
                     Text(choice.name)
-                        .pill(on ? .white : Color.chipInk, fill: on ? Color.cardInk : Color.chipFill)
+                        .pill(on ? Color.card : Color.chipInk, fill: on ? Color.cardInk : Color.chipFill)
                         .frame(minHeight: 44)
                         .contentShape(.rect)
                 }

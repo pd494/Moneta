@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsBoard: View {
     let show: (SettingChoices.Page) -> Void
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.webAuthenticationSession) private var browser
 
@@ -21,6 +22,9 @@ struct SettingsBoard: View {
                 }
             }
             section("Week starts on", value: eventStore.weekStart.name) { week }
+            section("Appearance", value: "") {
+                strip(Appearance.allCases, picked: appearance, text: \.name, name: \.name) { appearance = $0 }
+            }
         }
         .padding(.horizontal, 6)
         .padding(.top, 6)
@@ -28,6 +32,7 @@ struct SettingsBoard: View {
         .sensoryFeedback(.selection, trigger: eventStore.shown)
         .sensoryFeedback(.selection, trigger: eventStore.home?.id)
         .sensoryFeedback(.selection, trigger: eventStore.weekStart)
+        .sensoryFeedback(.selection, trigger: appearance)
         .hotReload()
     }
 
@@ -77,11 +82,11 @@ struct SettingsBoard: View {
             withAnimation(.snappy(duration: 0.22)) { eventStore.toggle(calendar) }
         } label: {
             Text(EventStore.label(calendar))
-                .font(.allo(14, weight: 600))
+                .font(.text(14, weight: 600))
                 .lineLimit(1)
                 .foregroundStyle(on ? tone.onFaint : Color.muted)
                 .padding(.horizontal, 14)
-                .frame(height: 36)
+                .frame(minHeight: 36)
                 .background(on ? tone.faint : Color.chipFill, in: .capsule)
                 .contentShape(.capsule)
         }
@@ -97,7 +102,7 @@ struct SettingsBoard: View {
             Circle()
                 .fill(fill)
                 .frame(width: 26, height: 26)
-                .overlay { Circle().strokeBorder(.white, lineWidth: on ? 3 : 0) }
+                .overlay { Circle().strokeBorder(Color.card, lineWidth: on ? 3 : 0) }
                 .overlay { Circle().strokeBorder(fill, lineWidth: on ? 2 : 0).padding(-2) }
                 .frame(width: 40, height: 40)
                 .contentShape(.circle)
@@ -108,22 +113,29 @@ struct SettingsBoard: View {
     }
 
     private var week: some View {
+        strip(eventStore.weekStart.week, picked: eventStore.weekStart, text: \.letter, name: \.name) { day in
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.2)) { eventStore.setWeekStart(day) }
+        }
+    }
+
+    private func strip<Option: Hashable>(
+        _ options: [Option], picked: Option, text: @escaping (Option) -> String, name: @escaping (Option) -> String, pick: @escaping (Option) -> Void
+    ) -> some View {
         HStack(spacing: 0) {
-            ForEach(eventStore.weekStart.week, id: \.self) { day in
-                let on = day == eventStore.weekStart
-                Button {
-                    withAnimation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.2)) { eventStore.setWeekStart(day) }
-                } label: {
-                    Text(day.letter)
-                        .font(.allo(14, weight: 600))
+            ForEach(options, id: \.self) { option in
+                let on = option == picked
+                Button { pick(option) } label: {
+                    Text(text(option))
+                        .font(.text(14, weight: 600))
                         .foregroundStyle(on ? .white : Color.muted)
-                        .frame(width: 34, height: 34)
-                        .background(on ? Color.violet : .clear, in: .circle)
+                        .padding(.horizontal, 10)
+                        .frame(minWidth: 34, minHeight: 34)
+                        .background(on ? Color.violet : .clear, in: .capsule)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(PressStyle())
-                .accessibilityLabel(day.name)
+                .accessibilityLabel(name(option))
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }

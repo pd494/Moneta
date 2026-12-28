@@ -15,7 +15,7 @@ struct GlassTabs: UIViewRepresentable {
     }
 
     func updateUIView(_ host: TabHost, context: Context) {
-        host.show(selected: panes.tab, day: day)
+        host.show(selected: panes.tab, day: day, dark: context.environment.colorScheme == .dark)
         host.isUserInteractionEnabled = enabled
     }
 
@@ -38,7 +38,7 @@ struct GlassTabs: UIViewRepresentable {
 
 final class TabHost: UIView {
     let bar = UITabBar()
-    private var drawn: Int?
+    private var drawn: (day: Int, dark: Bool)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -48,11 +48,11 @@ final class TabHost: UIView {
 
     required init?(coder: NSCoder) { nil }
 
-    func show(selected: Panes.Tab, day: Int) {
-        if drawn != day {
-            drawn = day
+    func show(selected: Panes.Tab, day: Int, dark: Bool) {
+        if drawn?.day != day || drawn?.dark != dark {
+            drawn = (day, dark)
             bar.items = Panes.Tab.allCases.map { tab in
-                let item = UITabBarItem(title: tab.title, image: TabIcon.image(tab, on: false, day: day), selectedImage: TabIcon.image(tab, on: true, day: day))
+                let item = UITabBarItem(title: tab.title, image: TabIcon.image(tab, on: false, day: day, dark: dark), selectedImage: TabIcon.image(tab, on: true, day: day, dark: dark))
                 item.tag = Int(tab.rawValue)
                 return item
             }

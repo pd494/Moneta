@@ -31,7 +31,6 @@ struct CalendarScreen: View {
             .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
             .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
             .background(Color.canvas)
-            .environment(\.colorScheme, .light)
             .hotReload()
     }
 
@@ -122,7 +121,7 @@ struct CalendarScreen: View {
         if let message = eventStore.failure {
             Text(message)
                 .font(.allo(14, weight: 600))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.canvas)
                 .padding(.horizontal, 16)
                 .frame(height: 40)
                 .background(Color.cardInk, in: .capsule)

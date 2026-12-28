@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsList: View {
     let show: (SettingChoices.Page) -> Void
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
@@ -21,6 +22,7 @@ struct SettingsList: View {
                 SettingRow("New events", symbol: "calendar.badge.plus", value: EventStore.label(home), dot: Tone(hex: home.backgroundColor).faint) { show(.home) }
             }
             SettingRow("Week starts on", symbol: "calendar", value: eventStore.weekStart.name) { show(.weekStart) }
+            SettingRow("Appearance", symbol: "circle.lefthalf.filled", value: appearance.name) { show(.appearance) }
         }
         .hotReload()
     }

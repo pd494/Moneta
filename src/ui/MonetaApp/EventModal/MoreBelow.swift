@@ -14,7 +14,7 @@ struct BottomFade: View {
     var body: some View {
         Rectangle()
             .fill(.ultraThinMaterial)
-            .overlay { LinearGradient(colors: [.white.opacity(0), .white.opacity(0.35)], startPoint: .top, endPoint: .bottom) }
+            .overlay { LinearGradient(colors: [Color.card.opacity(0), Color.card.opacity(0.35)], startPoint: .top, endPoint: .bottom) }
             .mask { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom) }
             .frame(height: 52)
             .opacity(visible ? 1 : 0)

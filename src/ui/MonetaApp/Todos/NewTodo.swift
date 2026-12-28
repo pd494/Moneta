@@ -68,7 +68,7 @@ private struct TodoField: View {
     var body: some View {
         TextField(prompt, text: $title, axis: .vertical)
             .lineLimit(1...5)
-            .font(.allo(16, weight: 500))
+            .font(.text(16, weight: 500))
             .foregroundStyle(Color.cardInk)
             .submitLabel(.done)
             .onChange(of: title) { old, typed in

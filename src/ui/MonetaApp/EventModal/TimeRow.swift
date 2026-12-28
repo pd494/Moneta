@@ -25,7 +25,7 @@ struct TimeRow: View {
                         if editable { allDayToggle }
                     }
                     Text([detail, repeats].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                        .font(.allo(13, weight: 600))
+                        .font(.text(13, weight: 600))
                         .foregroundStyle(Color.soft)
                         .lineLimit(1)
                 }
@@ -49,7 +49,7 @@ struct TimeRow: View {
     private func timeButton(_ panel: EventEditor.Panel, _ value: String, size: CGFloat) -> some View {
         Button { toggle(panel) } label: {
             Text(value)
-                .font(.allo(size, weight: 600, digits: true))
+                .font(.text(size, weight: 600, digits: true))
                 .foregroundStyle(open == panel ? accent : Color.cardInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -60,7 +60,7 @@ struct TimeRow: View {
 
     private var allDayToggle: some View {
         HStack(spacing: 6) {
-            Text("All day").font(.allo(12, weight: 400)).foregroundStyle(Color.muted).fixedSize().accessibilityHidden(true)
+            Text("All day").font(.text(12, weight: 400)).foregroundStyle(Color.muted).fixedSize().accessibilityHidden(true)
             Toggle("All day", isOn: Binding { times.allDay } set: { setAllDay($0) })
                 .labelsHidden()
                 .tint(accent)

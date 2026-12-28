@@ -3,13 +3,14 @@ import SwiftUI
 
 struct SettingChoices: View {
     enum Page: Equatable {
-        case account(Account), home, weekStart, deletion
+        case account(Account), home, weekStart, appearance, deletion
 
         var title: String {
             switch self {
             case .account(let account): account.email
             case .home: "New events"
             case .weekStart: "Week starts on"
+            case .appearance: "Appearance"
             case .deletion: "Delete account"
             }
         }
@@ -19,6 +20,7 @@ struct SettingChoices: View {
 
     let page: Page
     let done: () -> Void
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var askingRemoval = false
     @Environment(\.webAuthenticationSession) private var browser
 
@@ -28,6 +30,7 @@ struct SettingChoices: View {
             case .account(let account): self.account(account)
             case .home: home
             case .weekStart: weekStart
+            case .appearance: looks
             case .deletion: AccountDeletion()
             }
         }
@@ -62,7 +65,7 @@ struct SettingChoices: View {
         ForEach(accounts) { account in
             if accounts.count > 1 {
                 Text(account.email)
-                    .font(.allo(13, weight: 600))
+                    .font(.text(13, weight: 600))
                     .foregroundStyle(Color.muted)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -83,6 +86,15 @@ struct SettingChoices: View {
         ForEach(WeekStart.allCases, id: \.self) { day in
             Choice(title: day.name, on: day == eventStore.weekStart, accent: .violet) {
                 eventStore.setWeekStart(day)
+                done()
+            }
+        }
+    }
+
+    private var looks: some View {
+        ForEach(Appearance.allCases, id: \.self) { look in
+            Choice(title: look.name, on: look == appearance, accent: .violet) {
+                appearance = look
                 done()
             }
         }

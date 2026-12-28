@@ -15,7 +15,7 @@ struct SettingsCard: View {
     var body: some View {
         Card(closing: closing, paged: page != nil, target: nil, pageHeight: pageHeight, leave: { _ in closing = true }, left: closed) {
             HStack {
-                Text("Settings").font(.allo(22, weight: 600)).foregroundStyle(Color.cardInk).accessibilityAddTraits(.isHeader)
+                Text("Settings").font(.text(22, weight: 600)).foregroundStyle(Color.cardInk).accessibilityAddTraits(.isHeader)
                 Spacer()
                 DesignSwitch(only: Self.design)
             }

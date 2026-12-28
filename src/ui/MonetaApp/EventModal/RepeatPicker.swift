@@ -53,7 +53,7 @@ struct RepeatPicker: View {
                 TextField("", value: count, format: .number)
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.center)
-                    .font(.allo(15, weight: 600, digits: true))
+                    .font(.text(15, weight: 600, digits: true))
                     .frame(minWidth: 24, maxWidth: 44, minHeight: 34, maxHeight: 34)
                     .background(Color.chipFill, in: .capsule)
                     .accessibilityLabel("Interval")

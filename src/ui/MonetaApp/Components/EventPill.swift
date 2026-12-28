@@ -140,14 +140,19 @@ struct Tone: Hashable {
 
     static let barWidth: CGFloat = 2.25
 
-    var fill: Color { faint.mix(with: .white, by: 0.8) }
-    var block: Color { faint.mix(with: .white, by: 0.64) }
-    var ink: Color { faint.mix(with: .black, by: 0.55) }
+    var fill: Color { shade(0.8, dark: 0.7) }
+    var block: Color { shade(0.64, dark: 0.6) }
+    var ink: Color { Color(light: faint.mix(with: .black, by: 0.55), dark: faint.mix(with: .white, by: 0.62)) }
+    var label: Color { Color(light: faint.mix(with: .black, by: 0.35), dark: faint.mix(with: .white, by: 0.4)) }
+
+    private func shade(_ light: Double, dark: Double) -> Color {
+        Color(light: faint.mix(with: .white, by: light), dark: faint.mix(with: Color(0x111113), by: dark))
+    }
 
     var onFaint: Color {
         let color = faint.resolve(in: EnvironmentValues())
         let luminance = 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
-        return 1.05 / (luminance + 0.05) < 3 ? .cardInk : .white
+        return 1.05 / (luminance + 0.05) < 3 ? Color(0x1C1C1E) : .white
     }
 
     func bar(_ height: CGFloat, slot: CGFloat = Grid.bar) -> some View {

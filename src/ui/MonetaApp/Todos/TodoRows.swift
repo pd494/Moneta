@@ -22,7 +22,7 @@ struct DueRow: View {
                         }
                         if let block {
                             Text("On your calendar \(Due.name(block)), \(EventForm.clock(block))")
-                                .font(.allo(13, weight: 600))
+                                .font(.text(13, weight: 600))
                                 .foregroundStyle(Color.soft)
                                 .lineLimit(1)
                         }
@@ -301,7 +301,7 @@ struct TodoActions: View {
                 Image(systemName: symbol)
                 if let text { Text(text) }
             }
-            .pill(tone.map { $0.faint.mix(with: .black, by: 0.35) } ?? Color.hint, fill: tone?.fill ?? Color.chipFill)
+            .pill(tone?.label ?? Color.hint, fill: tone?.fill ?? Color.chipFill)
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(name)

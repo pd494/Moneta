@@ -4,15 +4,16 @@ import UIKit
 @MainActor enum TabIcon {
     private static let size = CGSize(width: 28, height: 30)
 
-    static func image(_ tab: Panes.Tab, on: Bool, day: Int) -> UIImage {
-        UIGraphicsImageRenderer(size: size).image { renderer in
+    static func image(_ tab: Panes.Tab, on: Bool, day: Int, dark: Bool) -> UIImage {
+        let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+        return UIGraphicsImageRenderer(size: size).image { renderer in
             let context = renderer.cgContext
             context.translateBy(x: size.width / 2, y: size.height / 2)
             context.rotate(by: (tab == .calendar ? -7 : 7) * .pi / 180)
-            let strong = on ? UIColor(Color.violet) : UIColor(white: 0.56, alpha: 1)
-            let light = on ? UIColor(red: 0.863, green: 0.843, blue: 0.984, alpha: 1) : UIColor(white: 0.89, alpha: 1)
+            let strong = on ? UIColor(Color.violet).resolvedColor(with: traits) : UIColor(white: 0.56, alpha: 1)
+            let light = UIColor(on ? Color(light: 0xDCD7FB, dark: 0x37325F) : Color(light: 0xE3E3E3, dark: 0x3A3A3E)).resolvedColor(with: traits)
             switch tab {
-            case .calendar: page(day, strong: strong, light: light, ink: on ? strong : UIColor(Color.cardInk))
+            case .calendar: page(day, strong: strong, light: light, ink: on && !dark ? strong : UIColor(Color.cardInk).resolvedColor(with: traits))
             case .todos: cards(strong: strong, light: light)
             }
         }
