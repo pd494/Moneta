@@ -83,6 +83,7 @@ import os
         if await moneta.backend.signedOut {
             eventStore.clear()
             liveEvents.clear()
+            await liveEvents.settle()
             return clear()
         }
         askForRefresh()

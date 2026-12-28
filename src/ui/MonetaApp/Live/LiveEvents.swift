@@ -8,6 +8,7 @@ import os
 @MainActor @Observable final class LiveEvents {
     private static let log = Logger(subsystem: "app.moneta.ios", category: "live")
     private static let askedKey = "liveEventsAsked"
+    private static let quiet = "Quiet.wav"
     private static let most = 5
     private static let reach: TimeInterval = 3 * 86400
 
@@ -31,7 +32,14 @@ import os
     func refresh() async {
         await eventStore.finishDrawing()
         plan()
-        await planning?.value
+        await settle()
+    }
+
+    func settle() async {
+        while let task = planning {
+            await task.value
+            if task == planning { return }
+        }
     }
 
     func clear() {
@@ -39,13 +47,13 @@ import os
         last?.cancel()
         planning = Task {
             await last?.value
-            for activity in Activity<EventActivity>.activities { await Self.end(activity.id) }
+            for activity in Self.current { await Self.end(activity.id) }
             asked = [:]
         }
     }
 
     func event(_ id: String) -> LiveEvent? {
-        Activity<EventActivity>.activities.first { $0.content.state.event.id == id }?.content.state.event
+        Self.current.first { $0.content.state.event.id == id }?.content.state.event
     }
 
     func join(_ id: String) {
@@ -53,19 +61,25 @@ import os
         UIApplication.shared.open(call)
     }
 
+    private static var current: [Activity<EventActivity>] {
+        Activity<EventActivity>.activities.filter { [.active, .pending, .stale].contains($0.activityState) }
+    }
+
     private func update() async {
         allowed = ActivityAuthorizationInfo().areActivitiesEnabled
         guard allowed else { return asked = [:] }
         let choices = preferences.saved.live
         let now = Date.now
-        asked = asked.filter { $0.value > now }
         let picked = choices.pick(Self.most, of: Self.demo ?? upcoming(from: now), at: now)
+        for event in picked where asked[event.id] != nil { asked[event.id] = event.end }
+        asked = asked.filter { $0.value > now }
         let canStart = UIApplication.shared.applicationState == .active
-        for activity in Activity<EventActivity>.activities {
+        for activity in Self.current {
             await follow(activity, picked, choices, canStart: canStart)
         }
         guard canStart, !Task.isCancelled else { return }
-        for event in picked where asked[event.id] == nil {
+        let live = Set(Self.current.map(\.content.state.event.id))
+        for event in picked where !live.contains(event.id) && (asked[event.id] == nil || choices.appears(event) > now) {
             do {
                 try start(event, choices)
                 asked[event.id] = event.end
@@ -79,14 +93,15 @@ import os
     private func follow(_ activity: Activity<EventActivity>, _ picked: [LiveEvent], _ choices: LiveChoices, canStart: Bool) async {
         let shown = activity.content.state.event
         let pending = activity.activityState == .pending
-        guard let event = picked.first(where: { $0.id == shown.id }) ?? (pending ? nil : shown.moved(in: picked.filter { asked[$0.id] == nil })) else {
+        guard let event = picked.first(where: { $0.id == shown.id }) ?? (pending ? nil : shown.moved(in: picked.filter { asked[$0.id] == nil }, at: .now)) else {
             await Self.end(activity.id)
             asked[shown.id] = nil
             return
         }
         let next = state(event, choices)
-        if pending {
-            guard canStart, activity.content.state != next || activity.attributes.appears != choices.appears(event) else { return }
+        let appears = choices.appears(event)
+        if pending || (canStart && appears > .now) {
+            guard canStart, !pending || activity.content.state != next || activity.attributes.appears != appears else { return }
             await Self.end(activity.id)
             asked[shown.id] = nil
         } else if activity.content.state != next {
@@ -102,17 +117,18 @@ import os
         if appears <= .now {
             _ = try Activity.request(attributes: attributes, content: content, pushType: nil)
         } else {
-            let alert = AlertConfiguration(title: "\(event.title)", body: "\(event.detail)", sound: .default)
+            let alert = AlertConfiguration(title: "\(event.title)", body: "\(event.hours)", sound: .named(Self.quiet))
             _ = try Activity.request(attributes: attributes, content: content, pushType: nil, style: .standard, alertConfiguration: alert, start: appears)
         }
     }
 
     private func state(_ event: LiveEvent, _ choices: LiveChoices) -> EventActivity.ContentState {
-        EventActivity.ContentState(event: event, started: event.start <= .now, showsTitle: choices.showsTitle, tapJoins: choices.tapJoins)
+        EventActivity.ContentState(
+            event: event, hours: event.hours, started: event.start <= max(.now, choices.appears(event)), showsTitle: choices.showsTitle, tapJoins: choices.tapJoins)
     }
 
     private nonisolated static func content(_ state: EventActivity.ContentState) -> ActivityContent<EventActivity.ContentState> {
-        ActivityContent(state: state, staleDate: state.event.end, relevanceScore: state.event.start.timeIntervalSinceReferenceDate)
+        ActivityContent(state: state, staleDate: state.started ? state.event.end : state.event.start, relevanceScore: state.event.start.timeIntervalSinceReferenceDate)
     }
 
     @concurrent private static func end(_ id: String) async {
@@ -127,7 +143,7 @@ import os
         eventStore.rows(in: DateInterval(start: now, duration: Self.reach)).filter { !$0.declined && !$0.allDay }.compactMap { row in
             guard let event = eventStore.event(row) else { return nil }
             return LiveEvent(
-                spot: EventSpot(event: event.id, calendar: row.calendar, account: event.account, start: row.start),
+                spot: EventSpot(event: row.id, calendar: row.calendar, account: event.account, start: row.start),
                 title: row.label, end: row.end, color: event.color ?? EventForm.hex(event.colorId), place: event.placeName, call: event.callLink, isTodo: event.todo != nil)
         }
     }

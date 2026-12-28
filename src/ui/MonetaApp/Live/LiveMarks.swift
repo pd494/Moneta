@@ -7,8 +7,6 @@ extension LiveEvent {
     var hours: String { (start..<end).formatted(date: .omitted, time: .shortened) }
 
     var symbol: String { call != nil ? "video.fill" : isTodo ? "checkmark" : "calendar" }
-
-    var detail: String { [hours, place].compactMap(\.self).joined(separator: " · ") }
 }
 
 struct LiveMark: View {
@@ -30,7 +28,7 @@ struct LiveMark: View {
 }
 
 struct LiveLeading: View {
-    private static let titleWidth: CGFloat = 64
+    private static let widest: CGFloat = 64
 
     let state: EventActivity.ContentState
     var narrow = false
@@ -43,8 +41,7 @@ struct LiveLeading: View {
                     .font(.allo(13, weight: 600))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                    .frame(maxWidth: Self.titleWidth, alignment: .leading)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(width: titleWidth, alignment: .leading)
                     .privacySensitive()
             }
         }
@@ -52,23 +49,28 @@ struct LiveLeading: View {
         .accessibilityLabel(state.event.title)
         .hotReload()
     }
+
+    private var titleWidth: CGFloat {
+        min(Self.widest, state.event.title.size(withAttributes: [.font: UIFont.allo(13, weight: 600)]).width.rounded(.up))
+    }
 }
 
 struct LiveClock: View {
     private static let hour: TimeInterval = 3600
+    private static let day: TimeInterval = 86400
 
     let state: EventActivity.ContentState
-    var over = false
+    var stale = false
     let size: CGFloat
 
     var body: some View {
         Group {
-            if over {
+            if stale, state.started {
                 Text("Over")
-            } else if state.started {
+            } else if state.started || stale {
                 Text(timerInterval: state.event.start...state.event.end, countsDown: true)
             } else {
-                Text(state.event.start, style: .timer)
+                Text(timerInterval: state.event.start.addingTimeInterval(-Self.day)...state.event.start, countsDown: true)
             }
         }
         .font(.allo(size, weight: 700, digits: true))
@@ -80,6 +82,6 @@ struct LiveClock: View {
     }
 
     private var long: Bool {
-        !over && (state.started ? state.event.end : state.event.start).timeIntervalSinceNow >= Self.hour
+        (state.started || stale ? state.event.end : state.event.start).timeIntervalSinceNow >= Self.hour
     }
 }

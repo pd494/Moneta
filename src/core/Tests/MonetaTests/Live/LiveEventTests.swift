@@ -43,8 +43,10 @@ private func picked(_ events: [LiveEvent], _ limit: Int = 5, _ change: (inout Li
 @Test func aShortMoveKeepsTheSameLiveEvent() {
     let old = event("review", 10, 40)
     let later = event("review", 40, 70)
-    #expect(old.moved(in: [event("lunch", 40, 70), event("review", 40, 70, calendar: "work"), later]) == later)
-    #expect(old.moved(in: [old, event("review", 1450, 1480)]) == nil)
+    #expect(old.moved(in: [event("lunch", 40, 70), event("review", 40, 70, calendar: "work"), later], at: now) == later)
+    #expect(old.moved(in: [old, event("review", 1450, 1480)], at: now) == nil)
+    #expect(event("review_20261228T100000Z", 10, 40).moved(in: [later], at: now) == later)
+    #expect(event("review", -40, -10).moved(in: [later], at: now) == nil)
 }
 
 @Test func linksCarryAnyEventID() {
@@ -55,8 +57,10 @@ private func picked(_ events: [LiveEvent], _ limit: Int = 5, _ change: (inout Li
     #expect(!WidgetLink.join(id).leavesCard && WidgetLink.event(id).leavesCard)
 }
 
-@Test func aLongTitleFitsInALiveActivity() throws {
-    let long = String(repeating: "👩🏽‍💻", count: 500)
-    let event = LiveEvent(spot: EventSpot(event: "x", calendar: "me", account: nil, start: now), title: long, end: now + 60, place: long)
-    #expect(try JSONEncoder().encode(event).count < 4096)
+@Test(arguments: ["👩🏽‍💻", "會議", "a", "\""]) func longTextFitsInALiveActivity(_ letter: String) throws {
+    let long = String(repeating: letter, count: 3000)
+    let call = URL(string: "https://zoom.us/j/" + String(repeating: "1", count: 1900))
+    let event = LiveEvent(spot: EventSpot(event: "x", calendar: "me", account: nil, start: now), title: long, end: now + 60, place: long, call: call)
+    #expect(event.call != nil)
+    #expect(try JSONEncoder().encode(event).count < 3700)
 }

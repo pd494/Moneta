@@ -9,9 +9,9 @@ struct AllDayAlerts: View {
     private var chosen: [Int] { preferences.saved.allDayAlerts[calendar.id] ?? [] }
 
     var body: some View {
-        ScrollView {
+        SettingPage(title: "All-day alerts") {
             VStack(spacing: 0) {
-                Caption("For events that last all day. Saved on this iPhone.")
+                Caption("For events that last all day.")
                 ForEach(Self.usual, id: \.self) { minutes in
                     let on = chosen.contains(minutes)
                     Choice(title: Self.name(minutes), on: on, accent: .violetInk) {
@@ -19,10 +19,7 @@ struct AllDayAlerts: View {
                     }
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 24)
         }
-        .calendarPage("All-day alerts")
         .hotReload()
     }
 
@@ -44,19 +41,13 @@ struct CalendarEmails: View {
     private var calendar: CalendarListEntry { eventStore.loaded.calendars.first { $0.id == opened.id } ?? opened }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Caption("Google sends these to your own address.")
-                SettingGroup {
-                    ForEach(CalendarNotification.Kind.allCases, id: \.self) { kind in
-                        SettingSwitch(title: kind.title, note: kind.note, on: Binding { calendar.emails.contains(kind) } set: { set(kind, on: $0) })
-                    }
+        SettingPage(title: "Emails") {
+            SettingGroup("Google writes to your own address about") {
+                ForEach(CalendarNotification.Kind.allCases, id: \.self) { kind in
+                    SettingSwitch(title: kind.title, on: Binding { calendar.emails.contains(kind) } set: { set(kind, on: $0) })
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 24)
         }
-        .calendarPage("Emails")
         .hotReload()
     }
 
@@ -70,16 +61,13 @@ struct CalendarZone: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ScrollView {
+        SettingPage(title: "Time zone") {
             ZoneSearchList(picked: calendar.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current) { zone in
                 calendarStore.edit(calendar, CalendarEdit(timeZone: zone))
                 dismiss()
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.never)
-        .calendarPage("Time zone")
         .hotReload()
     }
 }
@@ -92,16 +80,6 @@ private extension CalendarNotification.Kind {
         case .eventCancellation: "Cancelled events"
         case .eventResponse: "Replies from guests"
         case .agenda: "Daily agenda"
-        }
-    }
-
-    var note: String {
-        switch self {
-        case .eventCreation: "Someone puts one on your calendar"
-        case .eventChange: "The time, place or details move"
-        case .eventCancellation: "One less thing to do"
-        case .eventResponse: "They say yes, no or maybe"
-        case .agenda: "Your day, at 5 every morning"
         }
     }
 }

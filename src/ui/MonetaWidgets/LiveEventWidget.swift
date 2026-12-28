@@ -6,7 +6,7 @@ import WidgetKit
 struct LiveEventWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: EventActivity.self) { context in
-            LockScreenEvent(state: context.state, over: context.isStale)
+            LockScreenEvent(state: context.state, stale: context.isStale)
                 .activityBackgroundTint(Color.card)
                 .activitySystemActionForegroundColor(Color.cardInk)
                 .widgetURL(context.state.link.url())
@@ -18,13 +18,13 @@ struct LiveEventWidget: Widget {
                     LiveMark(event: state.event, size: 30).padding(.leading, 6)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    LiveCountdown(state: state, over: context.isStale, size: 20).padding(.trailing, 6)
+                    LiveCountdown(state: state, stale: context.isStale, size: 20).padding(.trailing, 6)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 12) {
                         HStack(spacing: 12) {
-                            LiveWords(event: state.event)
-                            if !context.isStale { JoinPill(event: state.event) }
+                            LiveWords(state: state)
+                            if !(context.isStale && state.started) { JoinPill(event: state.event) }
                         }
                         LiveProgress(event: state.event)
                     }
@@ -34,9 +34,9 @@ struct LiveEventWidget: Widget {
             } compactLeading: {
                 if #available(iOS 27, *) { CompactLeading(state: state) } else { LiveLeading(state: state) }
             } compactTrailing: {
-                LiveClock(state: state, over: context.isStale, size: 14).foregroundStyle(.white)
+                LiveClock(state: state, stale: context.isStale, size: 14).foregroundStyle(.white)
             } minimal: {
-                LiveRing(state: state, over: context.isStale)
+                LiveRing(state: state, stale: context.isStale)
             }
             .widgetURL(state.link.url())
             .keylineTint(tone.faint)
@@ -54,18 +54,18 @@ private struct CompactLeading: View {
 
 private struct LockScreenEvent: View {
     let state: EventActivity.ContentState
-    let over: Bool
+    let stale: Bool
 
     var body: some View {
         VStack(spacing: 14) {
             HStack(spacing: 12) {
                 LiveMark(event: state.event, size: 38)
-                LiveWords(event: state.event)
-                LiveCountdown(state: state, over: over, size: 22)
+                LiveWords(state: state)
+                LiveCountdown(state: state, stale: stale, size: 22)
             }
             HStack(spacing: 14) {
                 LiveProgress(event: state.event)
-                if !over { JoinPill(event: state.event) }
+                if !(stale && state.started) { JoinPill(event: state.event) }
             }
         }
         .padding(16)
@@ -73,12 +73,12 @@ private struct LockScreenEvent: View {
 }
 
 private struct LiveWords: View {
-    let event: LiveEvent
+    let state: EventActivity.ContentState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(event.title).font(.allo(16, weight: 700)).foregroundStyle(.primary).lineLimit(2).privacySensitive()
-            Text(event.detail).font(.allo(13, weight: 500)).foregroundStyle(.secondary).lineLimit(1).privacySensitive()
+            Text(state.event.title).font(.allo(16, weight: 700)).foregroundStyle(.primary).lineLimit(2).privacySensitive()
+            Text(state.detail).font(.allo(13, weight: 500)).foregroundStyle(.secondary).lineLimit(1).privacySensitive()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -87,13 +87,13 @@ private struct LiveWords: View {
 
 private struct LiveCountdown: View {
     let state: EventActivity.ContentState
-    let over: Bool
+    let stale: Bool
     let size: CGFloat
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
-            LiveClock(state: state, over: over, size: size).foregroundStyle(.primary)
-            if state.started, !over { Text("left").font(.allo(12, weight: 500)).foregroundStyle(.secondary) }
+            LiveClock(state: state, stale: stale, size: size).foregroundStyle(.primary)
+            if state.started != stale { Text("left").font(.allo(12, weight: 500)).foregroundStyle(.secondary) }
         }
     }
 }
@@ -111,12 +111,12 @@ private struct LiveProgress: View {
 
 private struct LiveRing: View {
     let state: EventActivity.ContentState
-    let over: Bool
+    let stale: Bool
 
     var body: some View {
         let event = state.event
         ZStack {
-            if over {
+            if stale, state.started {
                 Circle().strokeBorder(event.tone.faint.opacity(0.4), lineWidth: 3)
             } else {
                 ProgressView(timerInterval: event.start...event.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }

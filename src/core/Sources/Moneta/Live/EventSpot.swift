@@ -13,6 +13,7 @@ public struct EventSpot: Codable, Hashable, Sendable {
         self.start = start
     }
 
+    var series: Substring { event.prefix { $0 != "_" } }
     var source: LoadedCalendars.Source { LoadedCalendars.Source(account: account, calendar: calendar) }
 }
 

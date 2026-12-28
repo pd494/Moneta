@@ -1,7 +1,8 @@
 import Foundation
 
 public struct LiveEvent: Codable, Hashable, Sendable, Identifiable {
-    private static let longestTitle = 120
+    private static let mostText = 240
+    private static let mostLink = 2000
     private static let shortMove: TimeInterval = 4 * 3600
 
     public let spot: EventSpot
@@ -17,17 +18,24 @@ public struct LiveEvent: Codable, Hashable, Sendable, Identifiable {
 
     public init(spot: EventSpot, title: String, end: Date, color: String? = nil, place: String? = nil, call: URL? = nil, isTodo: Bool = false) {
         self.spot = spot
-        self.title = String(title.prefix(Self.longestTitle))
+        self.title = Self.fitting(title)
         self.end = end
         self.color = color
-        self.place = place.map { String($0.prefix(Self.longestTitle)) }
-        self.call = call
+        self.place = place.map(Self.fitting)
+        self.call = call.flatMap { $0.absoluteString.utf8.count <= Self.mostLink ? $0 : nil }
         self.isTodo = isTodo
     }
 
-    public func moved(in events: [LiveEvent]) -> LiveEvent? {
-        events.first { event in
-            (event.spot.event, event.spot.calendar, event.spot.account) == (spot.event, spot.calendar, spot.account)
+    private static func fitting(_ text: String) -> String {
+        var text = text
+        while text.utf8.count > mostText { text.removeLast() }
+        return text
+    }
+
+    public func moved(in events: [LiveEvent], at now: Date) -> LiveEvent? {
+        guard end > now else { return nil }
+        return events.first { event in
+            event.spot.series == spot.series && event.spot.source == spot.source
                 && event.start != start && abs(event.start.timeIntervalSince(start)) <= Self.shortMove
         }
     }
