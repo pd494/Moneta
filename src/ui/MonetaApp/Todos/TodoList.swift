@@ -127,21 +127,19 @@ struct TodoList: View {
     }
 
     private var grouping: some View {
-        Menu {
-            Picker("Group to-dos", selection: Bindable(todoStore).byDate.animation(.snappy(duration: 0.3))) {
-                Text("By category and date").tag(true)
-                Text("By category only").tag(false)
-            }
-        } label: {
+        PopupMenu(groups: { [[group("By category and date", byDate: true), group("By category only", byDate: false)]] }) {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.symbol(14, weight: .semibold))
                 .foregroundStyle(Color.hint)
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }
-        .buttonStyle(PressStyle())
         .accessibilityLabel("Group to-dos")
         .accessibilityValue(todoStore.byDate ? "By category and date" : "By category only")
+    }
+
+    private func group(_ title: String, byDate: Bool) -> PopupChoice {
+        PopupChoice(title: title, on: todoStore.byDate == byDate) { withAnimation(.snappy(duration: 0.3)) { todoStore.byDate = byDate } }
     }
 
     private var plus: some View {
