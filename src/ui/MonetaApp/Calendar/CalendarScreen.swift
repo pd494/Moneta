@@ -59,6 +59,7 @@ struct CalendarScreen: View {
             .overlay { CarriedTodo() }
             .offers(SleepOnGrid.design, when: !panes.isSplit && panes.tab == .calendar && mode.pages && healthStore.shown.contains(.sleep))
             .offers(Seam.design, when: panes.isSplit)
+            .offers(Popups.menus, when: !panes.isSplit && panes.tab == .calendar)
             .offers(ProfileButton.place, when: !panes.isSplit && panes.tab == .calendar)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
