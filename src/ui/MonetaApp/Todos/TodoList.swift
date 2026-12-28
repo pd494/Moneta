@@ -5,7 +5,7 @@ struct TodoList: View {
     static let side: CGFloat = 16
     static let box: CGFloat = 20
     static let row: CGFloat = 50
-    static let typingHeight = Panes.underBar + splitHeader + CategoryTabs.row + 3 * row
+    static let typingHeight = Panes.headroom + splitHeader + CategoryTabs.row + 3 * row
     private static let header: CGFloat = 44
     private static let splitHeader: CGFloat = 32
     private static let title: CGFloat = 24

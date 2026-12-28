@@ -389,7 +389,7 @@ struct TimeGrid: View {
     }
 
     private var carriedPoint: CGPoint? {
-        guard let finger = todoStore.finger, onScreen.contains(finger), finger.y < onScreen.maxY - TabBar.height / 2 else { return nil }
+        guard let finger = todoStore.finger, onScreen.contains(finger) else { return nil }
         return CGPoint(x: finger.x - onScreen.minX, y: finger.y - onScreen.minY + offset)
     }
 
@@ -495,8 +495,7 @@ struct TimeGrid: View {
     private func pull(_ point: CGPoint) -> CGFloat {
         let seen = point.y - offset
         let up = min(max(1 - seen / Self.climbZone, 0), 1)
-        let covered = todoStore.carried == nil ? 0 : TabBar.height / 2
-        let down = min(max(1 - (viewport.height - covered - seen) / Self.climbZone, 0), 1)
+        let down = min(max(1 - (viewport.height - seen) / Self.climbZone, 0), 1)
         return down * down - up * up
     }
 
