@@ -80,13 +80,13 @@ struct RecurringTests {
         edit.recurrence = [rule]
         edit.allDay = allDay ? true : nil
         configure(&edit)
-        return try await google.moneta.events.create(in: testCalendar, edit)
+        return try await google.createEvent(in: testCalendar, edit)
     }
 
     let popupInThreeMinutes: NSDictionary = ["useDefault": false, "overrides": [["method": "popup", "minutes": 3]]]
 
     func change(_ id: String, _ scope: Scope, _ edit: EventEdit) async throws -> Event {
-        try await google.moneta.events.edit(id, in: testCalendar, scope: scope, edit)
+        try await google.editEvent(id, in: testCalendar, scope: scope, edit)
     }
 
     @Test func everyFriendlyRepeatFormIsStoredAsGoogleStoresIt() async throws {
@@ -488,7 +488,7 @@ struct RecurringTests {
             #expect(try await rules(event.id) == [])
             #expect(value(try await google.event(event.id), "start", "dateTime") == "2031-01-07T09:00:00-08:00")
 
-            let plain = try await google.moneta.events.create(
+            let plain = try await google.createEvent(
                 in: testCalendar, edit { $0.title = "Moneta e2e plain"; $0.start = at("2031-02-05 09:00", la); $0.startZone = zone })
             let daily = RepeatPreset.daily.rule(starting: at("2031-02-05 09:00", la), in: zone)
             _ = try await change(plain.id, .this, edit { $0.recurrence = [daily]; $0.count = 3 })
@@ -1165,7 +1165,7 @@ struct RecurringTests {
     @Test func followingDeleteOnRdateOnlySeries() async throws {
         try await scoped {
             let zone = TimeZone(identifier: la)!
-            let first = try await google.moneta.events.create(
+            let first = try await google.createEvent(
                 in: testCalendar, edit { $0.title = "Moneta e2e rdate"; $0.start = at("2056-06-01 09:00", la); $0.startZone = zone })
             try await google.moneta.events.repeating.setRecurrence(
                 ["RDATE;TZID=America/Los_Angeles:20560605T090000,20560610T090000"], of: first, in: testCalendar)
@@ -1173,7 +1173,7 @@ struct RecurringTests {
             try await google.moneta.events.delete(slot0, in: testCalendar, scope: .following)
             #expect(try await !exists(first.id))
 
-            let second = try await google.moneta.events.create(
+            let second = try await google.createEvent(
                 in: testCalendar, edit { $0.title = "Moneta e2e rdate cut"; $0.start = at("2056-06-01 11:00", la); $0.startZone = zone })
             try await google.moneta.events.repeating.setRecurrence(
                 ["RDATE;TZID=America/Los_Angeles:20560605T110000,20560610T110000"], of: second, in: testCalendar)
@@ -1201,7 +1201,7 @@ struct RecurringTests {
     @Test func followingFromOffClockRdateKeepsItsClockAndSlot() async throws {
         try await scoped {
             let zone = TimeZone(identifier: la)!
-            let only = try await google.moneta.events.create(
+            let only = try await google.createEvent(
                 in: testCalendar, edit { $0.title = "Moneta e2e rdate clock"; $0.start = at("2061-04-01 09:00", la); $0.startZone = zone })
             try await google.moneta.events.repeating.setRecurrence(
                 ["RDATE;TZID=America/Los_Angeles:20610405T140000,20610410T110000"], of: only, in: testCalendar)

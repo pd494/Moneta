@@ -5,6 +5,8 @@ import Testing
 
 typealias Object = [String: Any]
 
+private let noGuests: Comment = "Live tests never add guests"
+
 let hasSession = ProcessInfo.processInfo.environment["MONETA_SESSION_FILE"] != nil
 
 let testCalendar = "c02b2cda2eb0eb7c6f918b8fd082d5464f21f7c4ecb163690d201fb3fbd156e6@group.calendar.google.com"
@@ -31,16 +33,10 @@ func rejects<T>(_ status: Int, _ reason: String? = nil, _ run: () async throws -
     }
 }
 
-func accountID(_ kind: String, backend: URL, session: String) async throws -> String {
-    let me = try await request("GET", backend.appending(path: "v1/me"), bearer: session).object
-    let account = (me["accounts"] as? [Object] ?? []).first { $0["kind"] as? String == kind }
-    return try #require(account?["id"] as? String)
-}
-
 actor Made {
-    var ids: [String] = []
+    var events: [(id: String, calendar: String)] = []
 
-    func add(_ id: String) { ids.append(id) }
+    func add(_ id: String, in calendar: String = testCalendar) { events.append((id, calendar)) }
 }
 
 struct Google {
@@ -60,7 +56,8 @@ struct Google {
     func call(
         _ method: String, _ path: String, body: String? = nil, base: String = "https://www.googleapis.com/calendar/v3/"
     ) async throws -> (status: Int, object: Object) {
-        try await request(method, URL(string: base + path)!, bearer: token, body: body)
+        try #require(body?.contains(#""attendees""#) != true, noGuests)
+        return try await request(method, URL(string: base + path)!, bearer: token, body: body)
     }
 
     func items(_ path: String) async throws -> [Object] {
@@ -101,8 +98,8 @@ struct Google {
         let made = Made()
         func clean() async throws {
             try await Task {
-                for id in await made.ids {
-                    let status = try await call("DELETE", eventPath(id) + "?sendUpdates=none").status
+                for (id, calendar) in await made.events {
+                    let status = try await call("DELETE", eventPath(id, in: calendar) + "?sendUpdates=none").status
                     #expect(status == 204 || status == 410, "DELETE \(id) answered \(status)")
                 }
             }.value
@@ -116,13 +113,35 @@ struct Google {
         try await clean()
     }
 
-    func create(_ made: Made, _ title: String, start: Date, _ edit: EventEdit = EventEdit()) async throws -> Event {
+    func create(_ made: Made, _ title: String, start: Date, in calendar: String = testCalendar, _ edit: EventEdit = EventEdit()) async throws -> Event {
         var edit = edit
         edit.title = title
         edit.start = start
-        let event = try await moneta.events.create(in: testCalendar, edit)
-        await made.add(event.id)
+        let event = try await createEvent(in: calendar, edit)
+        await made.add(event.id, in: calendar)
         return event
+    }
+
+    func createEvent(in calendar: String, _ edit: EventEdit) async throws -> Event {
+        try await moneta.events.create(in: calendar, withoutGuests(edit))
+    }
+
+    func editEvent(_ id: String, in calendar: String, scope: Scope = .this, _ edit: EventEdit) async throws -> Event {
+        try await moneta.events.edit(id, in: calendar, scope: scope, withoutGuests(edit))
+    }
+
+    func quickAdd(_ text: String, in calendar: String, _ edit: EventEdit) async throws -> Event {
+        try await moneta.events.quickAdd(text, in: calendar, withoutGuests(edit))
+    }
+
+    func importICS(_ text: String, into calendar: String) async throws -> [Event] {
+        try #require(!text.contains("ATTENDEE"), noGuests)
+        return try await moneta.events.importICS(text, into: calendar)
+    }
+
+    func withoutGuests(_ edit: EventEdit) throws -> EventEdit {
+        try #require(edit.guests.isEmpty && edit.optionalGuests.isEmpty, noGuests)
+        return edit
     }
 }
 

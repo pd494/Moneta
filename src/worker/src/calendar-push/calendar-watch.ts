@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "../core/outbound";
 import type { AccountId, Refusal, Token } from "../core/protocol";
 import type { UserDO } from "../core/user-durable-object";
 
@@ -74,7 +75,7 @@ export abstract class CalendarWatch<Row extends Watch> {
 
   protected async send(url: string, method: "POST" | "PATCH" | "DELETE", token: Token, body?: unknown): Promise<Response | undefined> {
     const init = { method, headers: { authorization: `Bearer ${token.accessToken}`, "content-type": "application/json" }, body: body === undefined ? null : JSON.stringify(body) };
-    return fetch(url, init).catch(() => undefined);
+    return fetchWithTimeout(url, init).catch(() => undefined);
   }
 
   private serially<T>(task: () => Promise<T>): Promise<T> {
