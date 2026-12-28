@@ -41,6 +41,23 @@ extension TodoStore {
         return block
     }
 
+    func add(_ title: String, plain: Bool) {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        let written = Todo(title: title, listId: home(category))
+        Task { add(plain ? written : await read(title) ?? written) }
+    }
+
+    func read(_ text: String) async -> Todo? {
+        let list = home(category)
+        let named = lists.map { (id: $0.id, name: $0.name) }
+        guard var todo = try? await Todo(parsing: text, lists: named, in: .current) else { return nil }
+        let said = todo.due != nil || todo.estimateMinutes != nil || todo.priority != nil || todo.repeat != nil || todo.listId != "inbox"
+        guard said else { return nil }
+        if todo.listId == "inbox" { todo.move(to: list) }
+        return todo
+    }
+
     func change(_ old: Todo, to new: Todo, steps: [TodoForm.Step]) {
         let before = todos, current = self.steps(of: old)
         let kept = Set(steps.map(\.id)), known = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0.title) })
@@ -72,13 +89,7 @@ extension TodoStore {
     }
 
     func delete(_ todo: Todo) {
-        let before = todos
-        var family: Set = [todo.id], grew = true
-        while grew {
-            let more = todos.filter { $0.parentId.map(family.contains) == true }.map(\.id)
-            grew = !family.isSuperset(of: more)
-            family.formUnion(more)
-        }
+        let before = todos, family = family(of: todo)
         withAnimation(.spring(duration: 0.3)) { todos.removeAll { family.contains($0.id) } }
         save(failure: "Couldn't delete the to-do.") {
             try await moneta.todos.delete(todo.id)
@@ -86,5 +97,15 @@ extension TodoStore {
         } undo: { [self] in
             todos = before
         }
+    }
+
+    func family(of todo: Todo) -> Set<String> {
+        var family: Set = [todo.id], grew = true
+        while grew {
+            let more = todos.filter { $0.parentId.map(family.contains) == true }.map(\.id)
+            grew = !family.isSuperset(of: more)
+            family.formUnion(more)
+        }
+        return family
     }
 }

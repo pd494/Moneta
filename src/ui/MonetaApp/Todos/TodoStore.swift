@@ -22,6 +22,7 @@ extension Todo {
         var clip: CGRect?
         var monthly = false
         var category: String?
+        var spot: Spot?
     }
 
     struct Dropped: Identifiable {
@@ -63,6 +64,7 @@ extension Todo {
     var dropped: Dropped?
     var selected = Category.all.id
     @ObservationIgnored var tabs: [String: CGRect] = [:]
+    @ObservationIgnored var layout = Layout()
     private(set) var lists: [Category] = []
     private var looks: [String: Category.Look] = UserDefaults.standard.data(forKey: TodoStore.looksKey).flatMap { try? JSONDecoder().decode([String: Category.Look].self, from: $0) } ?? [:] {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(looks), forKey: Self.looksKey) }
@@ -99,7 +101,7 @@ extension Todo {
 
     private static func look(at index: Int) -> Category.Look { Category.Look(tone: Category.tones[index % Category.tones.count].hex) }
 
-    private func home(_ category: Category) -> String { category.list ?? "inbox" }
+    func home(_ category: Category) -> String { category.list ?? "inbox" }
 
     func isDone(_ todo: Todo) -> Bool { finished[todo.id] ?? (todo.completedAt != nil) }
 
@@ -132,11 +134,8 @@ extension Todo {
         }
     }
 
-    func add(_ title: String) {
-        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return }
+    func add(_ todo: Todo) {
         if category.provider != nil { selected = Category.all.id }
-        let todo = Todo(title: title, listId: home(category))
         withAnimation(.spring(duration: 0.3)) { todos.insert(todo, at: 0) }
         save(failure: "Couldn't add the to-do.") {
             try await moneta.todos.add(todo)
@@ -257,7 +256,7 @@ extension Todo {
         looks[category.id] = nil
         withAnimation(.snappy(duration: 0.25)) {
             lists.removeAll { $0.id == category.id }
-            for index in todos.indices where category.holds(todos[index]) { todos[index].move(to: "inbox") }
+            for index in todos.indices where category.holds(todos[index]) { todos[index].listId = "inbox" }
         }
         save(failure: "Couldn't remove the category.") {
             try await moneta.todos.dissolveList(category.id)
