@@ -159,6 +159,9 @@ private func words(_ found: EventSentence?) -> [String] { found.map { read in re
     let lists = [TodoList(id: "w", name: "Work", orderKey: "")]
     let all = try await TodoSentence("Water plants every day for 10m !high @work", lists: lists, in: newYork, now: monday)
     #expect(all.phrases.map { String(all.text[$0]) } == ["@work", "!high", "every day for 10m"])
+    #expect(all.namesList)
+    let clock = try await TodoSentence("Standup @5pm", lists: lists, in: newYork, now: monday)
+    #expect(!clock.namesList)
     let some = try await TodoSentence("Water plants every day for 10m", plain: ["every day for 10m"], lists: lists, in: newYork, now: monday)
     #expect(some.phrases.isEmpty && some.todo.title == some.text && some.todo.repeat == nil && some.todo.estimateMinutes == nil)
 }

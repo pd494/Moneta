@@ -3,6 +3,7 @@ import Foundation
 public struct TodoSentence: Sendable {
     public let text: String
     public var todo: Todo
+    public let namesList: Bool
     public let phrases: [Range<String.Index>]
 
     public init(_ text: String, plain: [String], lists: [(id: String, name: String)], in zone: TimeZone) async throws {
@@ -20,13 +21,14 @@ public struct TodoSentence: Sendable {
         phrases.take(leaving: rest)
         if rest.isEmpty { throw HTTPError(400, "the text needs a title") }
         let due = try timing.repeating?.next(after: timing.due, in: zone, now: now, inclusive: true) ?? timing.due
-        var todo = Todo(title: phrases.restored(rest), listId: list?.id ?? "inbox")
+        var todo = Todo(title: phrases.restored(rest), listId: list?.id ?? Todo.inbox)
         todo.due = due
         todo.estimateMinutes = timing.minutes
         todo.priority = priority
         todo.repeat = timing.repeating
         self.text = text
         self.todo = todo
+        namesList = list != nil
         self.phrases = phrases.ranges
     }
 }

@@ -31,8 +31,9 @@ struct TodoEditor: View {
     private var changed: Bool { finishedForm != initial }
     private var current: Todo { todoStore.todos.first { $0.id == todo.id } ?? todo }
     private var done: Bool { todoStore.isDone(current) }
-    private var category: Category? { todoStore.lists.first { $0.list == form.list } }
-    private var tone: Tone { category?.tone ?? Category.all.tone }
+    private var category: Category { todoStore.category(of: todo, in: form.list) }
+    private var options: [Category] { todoStore.lists.map { todoStore.category(of: todo, in: $0.id) } }
+    private var tone: Tone { category.tone }
     private var accent: Color { tone.faint }
 
     private var finishedForm: TodoForm {
@@ -77,10 +78,10 @@ struct TodoEditor: View {
     @ViewBuilder private var rows: some View {
         StepRows(steps: $form.steps, next: $nextStep, open: $stepsOpen, editable: editing, accent: accent, focus: $focus, edit: edit)
         DueRow(due: $form.due, block: eventStore.drawn.blocks[todo.id], open: open == .due, editable: editing, accent: accent, toggle: { toggle(.due) })
-        if !todoStore.lists.isEmpty {
-            CategoryRow(list: $form.list, category: category, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })
+        if options.count > 1 {
+            CategoryRow(list: $form.list, category: category, options: options, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })
         }
-        NoteRow(notes: $form.notes, owned: true, editable: editing, accent: accent, focus: $focus, edit: edit)
+        NoteRow(notes: $form.notes, owned: true, editable: editing, accent: tone.ink, focus: $focus, edit: edit)
     }
 
     private var title: some View {
@@ -102,7 +103,7 @@ struct TodoEditor: View {
                         .submitLabel(.done)
                         .onReturn(in: $form.title) { _ in focus = nil }
                 } else {
-                    CopyText(text: form.title, font: .text(Self.titleSize, weight: 600), accent: accent, struck: done)
+                    CopyText(text: form.title, font: .text(Self.titleSize, weight: 600), accent: tone.ink, struck: done)
                         .alignmentGuide(.firstTextBaseline) { _ in UIFont.text(Self.titleSize, weight: 600).ascender }
                 }
             }
