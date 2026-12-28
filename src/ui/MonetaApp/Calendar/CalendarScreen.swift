@@ -22,6 +22,49 @@ struct CalendarScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        screen
+            .overlay { cards }
+            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
+            .scopeQuestion()
+            .overlay(alignment: .bottom) { failure }
+            .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
+            .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
+            .background(Color.canvas)
+            .environment(\.colorScheme, .light)
+            .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
+            .alert("Sign out of Moneta?", isPresented: $signingOut) {
+                Button("Sign out", role: .destructive) {
+                    Task { signOutFailed = (try? await moneta.backend.signOut()) == nil }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+            .hotReload()
+    }
+
+    private var screen: some View {
+        layout
+            .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, panes.isSplit ? 11 : TabBar.height + TabBar.grabber) }
+            .overlay { CarriedTodo() }
+            .offers(Divider.design, when: panes.isSplit)
+            .task(id: phase) { if phase == .active { await eventStore.load() } }
+            .task(id: phase) { if phase == .active { await todoStore.load() } }
+            .task {
+                for await _ in NotificationCenter.default.notifications(named: .NSSystemTimeZoneDidChange) {
+                    let day = Calendar.current.dateComponents(in: eventStore.drawn.zone, from: selected)
+                    eventStore.zoneChanged()
+                    selected = Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day))!
+                }
+            }
+            .ignoresSafeArea(.keyboard)
+            .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { (panes.adding, panes.naming) = (false, false) } }
+            .onChange(of: mode) { old, _ in
+                if old == .month, !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) {
+                    selected = Calendar.current.dateInterval(of: .month, for: shown)!.start
+                }
+            }
+    }
+
+    private var layout: some View {
         GeometryReader { space in
             let insets = space.safeAreaInsets
             let height = space.size.height + insets.top + insets.bottom
@@ -54,45 +97,10 @@ struct CalendarScreen: View {
                 followKeyboard(note, height: height, insets: insets)
             }
         }
-        .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, panes.isSplit ? 11 : TabBar.height + TabBar.grabber) }
-        .overlay { CarriedTodo() }
-        .offers(Divider.design, when: panes.isSplit)
-        .task(id: phase) { if phase == .active { await eventStore.load() } }
-        .task(id: phase) { if phase == .active { await todoStore.load() } }
-        .task {
-            for await _ in NotificationCenter.default.notifications(named: .NSSystemTimeZoneDidChange) {
-                let day = Calendar.current.dateComponents(in: eventStore.drawn.zone, from: selected)
-                eventStore.zoneChanged()
-                selected = Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day))!
-            }
-        }
-        .ignoresSafeArea(.keyboard)
-        .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { (panes.adding, panes.naming) = (false, false) } }
-        .overlay {
-            if let opened = eventStore.opened {
-                EventEditor(opened: opened).id(opened.id)
-            }
-        }
-        .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
-        .scopeQuestion()
-        .overlay(alignment: .bottom) { failure }
-        .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
-        .onChange(of: mode) { old, _ in
-            if old == .month, !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) {
-                selected = Calendar.current.dateInterval(of: .month, for: shown)!.start
-            }
-        }
-        .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
-        .background(Color.canvas)
-        .environment(\.colorScheme, .light)
-        .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
-        .alert("Sign out of Moneta?", isPresented: $signingOut) {
-            Button("Sign out", role: .destructive) {
-                Task { signOutFailed = (try? await moneta.backend.signOut()) == nil }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
-        .hotReload()
+    }
+
+    @ViewBuilder private var cards: some View {
+        if let opened = eventStore.opened { EventEditor(opened: opened).id(opened.id) }
     }
 
     private var calendar: some View {
