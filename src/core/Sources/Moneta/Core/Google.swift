@@ -18,18 +18,25 @@ struct Google: Sendable {
     }
 
     func list<T: Decodable>(_ path: String, query: [String: String] = [:], as type: T.Type) async throws -> [T] {
+        try await listing(path, query: query, as: type).items
+    }
+
+    func listing<T: Decodable>(_ path: String, query: [String: String] = [:], as type: T.Type) async throws -> (items: [T], syncToken: String?) {
         var query = query
         var all: [T] = []
+        var syncToken: String?
         repeat {
             let page = try await request("GET", path, query: query, as: Page<T>.self)
             query["pageToken"] = page.nextPageToken
             all += page.items ?? []
+            syncToken = page.nextSyncToken
         } while query["pageToken"] != nil
-        return all
+        return (all, syncToken)
     }
 }
 
 private struct Page<Item: Decodable>: Decodable {
     let items: [Item]?
     let nextPageToken: String?
+    let nextSyncToken: String?
 }

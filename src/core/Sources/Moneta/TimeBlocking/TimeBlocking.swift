@@ -58,7 +58,6 @@ package struct TimeBlocking: Sendable {
     }
 
     func updateBlocks(_ todo: Todo, from old: Todo) async throws {
-        guard todo.title != old.title || todo.estimateMinutes != old.estimateMinutes else { return }
         for block in try await blocks(of: [todo]) {
             var edit = EventEdit()
             edit.title = todo.title

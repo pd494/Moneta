@@ -5,7 +5,6 @@ import os
 @MainActor let eventStore = EventStore()
 
 @MainActor @Observable final class EventStore {
-    private nonisolated static let file = URL.cachesDirectory.appending(path: "events.json")
     private static let shownKey = "shownCalendars"
     private static let log = Logger(subsystem: "app.moneta.ios", category: "events")
 
@@ -48,6 +47,7 @@ import os
     }
 
     private(set) var loaded = LoadedCalendars()
+    @ObservationIgnored private var synced = LoadedCalendars()
     private(set) var shown = UserDefaults.standard.dictionary(forKey: shownKey) as? [String: Bool] ?? [:]
     private(set) var drawn = Drawn() { didSet { weeks = [:] } }
     var opened: Opened?
@@ -61,7 +61,17 @@ import os
     private var loading: Task<Void, Never>?
     @ObservationIgnored private var filling: Task<Void, Never>?
     @ObservationIgnored private var refill = false
-    private let writes = CalendarWrites()
+    @ObservationIgnored private lazy var writes = CalendarWrites(Self.fixture == nil ? database : LocalDatabase()) { write in
+        if Self.fixture == nil { try await moneta.events.send(write) }
+    } done: { [unowned self] write, error in
+        if let error {
+            Self.log.error("Saving a change failed: \(error.localizedDescription)")
+            failure = write.call.failure
+            redrawLoaded()
+        }
+        refresh()
+    }
+    private let cache = EventCache(database)
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var drawing: Task<Void, Never>?
     @ObservationIgnored private var weeks: [Int: (dates: [Date], timed: [[CalendarEvent]], bars: [AllDayRow.Bar])] = [:]
@@ -221,10 +231,7 @@ import os
     }
 
     private func create(_ edit: EventEdit, in calendar: String) {
-        let landing = commit(failure: "Couldn't create the event.") { try $0.creating(edit, in: calendar, zone: $1) } call: { [edit] in
-            _ = try await moneta.events.create(in: calendar, edit)
-        }
-        land(landing)
+        land(commit(.create(edit, calendar: calendar)) { try $0.creating(edit, in: calendar, zone: $1) })
     }
 
     func move(_ row: CalendarEvent, to start: Date, _ end: Date, done: @escaping (Int?) -> Void) {
@@ -273,73 +280,40 @@ import os
         switch action {
         case .edit(var edit):
             if scope == .following { edit.id = Self.newID }
-            return commit(failure: "Couldn't save the change.") { try $0.editing(event, scope: scope, edit, zone: $1) } call: { [edit] in
-                _ = try await moneta.events.edit(event.id, in: calendar, scope: scope, edit)
-            }
+            return commit(.edit(event.id, calendar: calendar, scope: scope, edit)) { try $0.editing(event, scope: scope, edit, zone: $1) }
         case .delete:
-            return commit(failure: "Couldn't delete the event.") { try $0.deleting(event, scope: scope, zone: $1) } call: {
-                do {
-                    try await moneta.events.delete(event.id, in: calendar, scope: scope)
-                } catch where Events.gone(error) {}
-            }
+            return commit(.delete(event.id, calendar: calendar, scope: scope, notify: .none)) { try $0.deleting(event, scope: scope, zone: $1) }
         case .respond(let response):
-            return commit(failure: "Couldn't send your answer.") { loaded, _ in try loaded.answering(event, scope: scope, response) } call: {
-                try await moneta.events.respond(to: event.id, in: calendar, scope: scope, response, notify: .all)
+            return commit(.respond(event.id, calendar: calendar, scope: scope, response, comment: nil)) { loaded, _ in
+                try loaded.answering(event, scope: scope, response)
             }
         }
     }
 
-    @discardableResult private func apply(_ change: LoadedCalendars.Change) -> Int {
-        loaded.apply(change)
-        redrawLoaded()
-        return version
-    }
-
     private func redrawLoaded() {
+        var latest = synced
+        for change in writes.changes { latest.apply(change) }
+        loaded = latest
         if let event = opened?.event { opened?.event = loaded.latest(event) }
         version += 1
         draw()
     }
 
     private func commit(
-        failure message: String,
-        _ planned: (LoadedCalendars, TimeZone) throws -> LoadedCalendars.Change,
-        call: @escaping @Sendable () async throws -> Void
+        _ call: EventWrite.Call, _ planned: (LoadedCalendars, TimeZone) throws -> LoadedCalendars.Change
     ) -> Int? {
         let change: LoadedCalendars.Change
         do {
             change = try planned(loaded, drawn.zone)
         } catch {
             Self.log.error("Planning a change failed: \(error.localizedDescription)")
-            failure = message
+            failure = call.failure
             draw()
             return nil
         }
-        let drawnAt = apply(change)
-        let series = change.removed.contains { $0.recurrence != nil }
-        writes.enqueue(change, at: drawnAt) {
-            if Self.fixture == nil { try await call() }
-        } complete: { [self] error, undo in
-            if let error {
-                Self.log.error("Saving a change failed: \(error.localizedDescription)")
-                failure = message
-                for reversal in undo { apply(reversal) }
-            }
-            if series || writes.changes.contains(where: change.overlaps) || filling != nil { refresh() }
-            await persist()
-        }
-        return drawnAt
-    }
-
-    private func persist() async {
-        let started = session
-        do {
-            let data = try await Self.encode(loaded)
-            guard session == started else { return }
-            try data.write(to: Self.file, options: .atomic)
-        } catch {
-            Self.log.error("Saving events failed: \(error.localizedDescription)")
-        }
+        writes.add(EventWrite(call, change: change))
+        redrawLoaded()
+        return version
     }
 
     func look(at interval: DateInterval) {
@@ -351,16 +325,13 @@ import os
     func load() async {
         let task = Task {
             if let fixture = Self.fixture {
-                loaded = fixture
-                return draw()
+                synced = fixture
+                return redrawLoaded()
             }
-            if loaded.calendars.isEmpty, let cached = try? await Self.read() {
-                guard !Task.isCancelled else { return }
-                loaded = cached
-                draw()
-            }
+            if synced.calendars.isEmpty { await readCache() }
+            guard !Task.isCancelled else { return }
             do {
-                try await updates.watch(moneta.events) { self.refresh() }
+                try await updates.watch(moneta.events, todos: { Task { await todoStore.load() } }) { self.refresh() }
             } catch where Task.isCancelled {
             } catch {
                 Self.log.error("Calendar updates stopped: \(error.localizedDescription)")
@@ -370,21 +341,43 @@ import os
         await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
+    private func readCache() async {
+        try? FileManager.default.removeItem(at: .cachesDirectory.appending(path: "events.json"))
+        do {
+            let cached = try await cache.read()
+            guard !Task.isCancelled else { return }
+            synced = cached
+            redrawLoaded()
+        } catch {
+            Self.log.error("Reading the saved events failed: \(error.localizedDescription)")
+            clearCache()
+        }
+    }
+
+    private func clearCache() {
+        do {
+            try cache.clear()
+        } catch {
+            Self.log.error("Clearing the saved events failed: \(error.localizedDescription)")
+        }
+    }
+
     private func refresh() {
+        writes.resume()
         refill = true
         guard filling == nil, Self.fixture == nil else { return }
         let started = session
         filling = Task {
             while refill, session == started {
                 refill = false
+                let sent = writes.sent
                 do {
-                    for try await arrival in moneta.events.everyCalendar() {
+                    for try await arrival in moneta.events.everyCalendar(cachedIn: cache) {
                         guard session == started else { return }
-                        loaded.add(arrival)
-                        for change in writes.changes { loaded.apply(change) }
-                        redrawLoaded()
+                        let changed = synced.add(arrival)
+                        let confirmed = writes.confirm(sent, by: arrival)
+                        if changed || confirmed { redrawLoaded() }
                     }
-                    await persist()
                 } catch {
                     Self.log.error("Loading events failed: \(error.localizedDescription)")
                 }
@@ -398,6 +391,8 @@ import os
         draw()
     }
 
+    func finishSending() async { await writes.finishSending(within: .seconds(5)) }
+
     func clear() {
         session += 1
         loading?.cancel()
@@ -406,7 +401,8 @@ import os
         filling = nil
         refill = false
         writes.cancelAll()
-        loaded = LoadedCalendars()
+        synced = LoadedCalendars()
+        loaded = synced
         shown = [:]
         UserDefaults.standard.removeObject(forKey: Self.shownKey)
         drawing?.cancel()
@@ -417,7 +413,7 @@ import os
         asking = nil
         lifted = nil
         sketch = nil
-        try? FileManager.default.removeItem(at: Self.file)
+        clearCache()
     }
 
     private func draw() {
@@ -450,12 +446,15 @@ import os
     }
 
     private static var newID: String { UUID().uuidString.lowercased().replacing("-", with: "") }
+}
 
-    @concurrent private static func read() async throws -> LoadedCalendars {
-        try JSONDecoder().decode(LoadedCalendars.self, from: Data(contentsOf: file))
-    }
-
-    @concurrent private static func encode(_ loaded: LoadedCalendars) async throws -> Data {
-        try JSONEncoder().encode(loaded)
+extension EventWrite.Call {
+    fileprivate var failure: String {
+        switch self {
+        case .create: "Couldn't create the event."
+        case .edit: "Couldn't save the change."
+        case .delete: "Couldn't delete the event."
+        case .respond: "Couldn't send your answer."
+        }
     }
 }

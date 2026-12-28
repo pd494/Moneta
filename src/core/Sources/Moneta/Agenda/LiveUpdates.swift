@@ -10,9 +10,10 @@ package struct LiveUpdates: Sendable {
     let backend: Backend
     let calendars: Calendars
 
-    package func watch(_ refresh: (JSON) async throws -> Void, onRetry: (any Error, Duration) -> Void) async throws {
+    package func watch(todos: (() async -> Void)? = nil, _ refresh: (JSON) async throws -> Void, onRetry: (any Error, Duration) -> Void) async throws {
         try await follow(backend.socketRequest(), onRetry: onRetry) { notice in
             let type = notice["type"]?.string
+            if let todos, ["hello", "resync", "records"].contains(type) { await todos() }
             guard ["hello", "resync", "calendarsDirty"].contains(type) else { return }
             if type == "hello" || notice["calendars"]?.string == "list" {
                 try await register()
