@@ -17,6 +17,7 @@ struct ContentView: View {
             guard EventStore.fixture == nil else { return }
             for await value in await moneta.backend.signedInChanges() {
                 signedIn = value
+                if value { UIApplication.shared.registerForRemoteNotifications() }
                 guard !value else { continue }
                 eventStore.clear()
                 eventAlerts.clear()

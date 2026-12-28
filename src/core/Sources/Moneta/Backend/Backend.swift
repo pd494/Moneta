@@ -69,6 +69,12 @@ public actor Backend {
         return changes
     }
 
+    public func registerDevice(_ token: Data, sandbox: Bool, bundleID: String) async throws {
+        let token = token.map { String(format: "%02x", $0) }.joined()
+        let body: JSON = ["token": .string(token), "environment": .string(sandbox ? "sandbox" : "production"), "bundleId": .string(bundleID)]
+        _ = try await request("POST", "v1/devices", body: body, as: JSON?.self)
+    }
+
     package func accounts() async throws -> [Account] {
         let sent = try bearer()
         let accounts = try await request("GET", "v1/me", as: Me.self).accounts
