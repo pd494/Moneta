@@ -11,7 +11,11 @@ struct AlertedEvents: ViewModifier {
                 liveEvents.plan()
             }
             .onChange(of: phase) {
-                if phase == .active { eventAlerts.plan() }
+                switch phase {
+                case .active: eventAlerts.plan()
+                case .background: eventAlerts.askForRefresh()
+                default: break
+                }
                 liveEvents.plan()
             }
             .onChange(of: eventStore.opened == nil) { _, closed in if closed { eventAlerts.cardClosed() } }

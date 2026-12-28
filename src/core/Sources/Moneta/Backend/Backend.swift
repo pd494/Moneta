@@ -80,6 +80,14 @@ public actor Backend {
         return changes
     }
 
+    public var signedOut: Bool { session == nil && unreadableSession == nil }
+
+    public func registerDevice(_ token: Data, sandbox: Bool, bundleID: String) async throws {
+        let token = token.map { String(format: "%02x", $0) }.joined()
+        let body: JSON = ["token": .string(token), "environment": .string(sandbox ? "sandbox" : "production"), "bundleId": .string(bundleID)]
+        _ = try await request("POST", "v1/devices", body: body, as: JSON?.self)
+    }
+
     public func accounts() async throws -> [Account] {
         let sent = try bearer()
         asked += 1

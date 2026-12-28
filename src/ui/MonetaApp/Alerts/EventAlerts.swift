@@ -1,10 +1,17 @@
+import BackgroundTasks
 import Moneta
 import SwiftUI
 import UserNotifications
+import os
 
 @MainActor let eventAlerts = EventAlerts()
 
 @MainActor @Observable final class EventAlerts: NSObject {
+    nonisolated static let refreshID = "app.moneta.ios.alerts"
+    private static let refreshDelay: TimeInterval = 900
+    private static let refreshLimit = Duration.seconds(20)
+    private static let log = Logger(subsystem: "app.moneta", category: "alerts")
+
     private enum Action: String { case join, snooze }
 
     private nonisolated static let most = 60
@@ -52,6 +59,37 @@ import UserNotifications
             await Self.schedule(alerts, in: loaded, calendars, sound: preferences.saved.alertSound)
             demonstrated = fixture && !Task.isCancelled
         }
+    }
+
+    func askForRefresh() {
+        guard EventStore.fixture == nil else { return }
+        let request = BGAppRefreshTaskRequest(identifier: Self.refreshID)
+        request.earliestBeginDate = .now + Self.refreshDelay
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            Self.log.error("Asking for a background refresh failed: \(error.localizedDescription)")
+        }
+    }
+
+    func refresh() async {
+        let sync = Task { await eventStore.refreshInBackground() }
+        let limit = Task {
+            try await Task.sleep(for: Self.refreshLimit)
+            sync.cancel()
+        }
+        let saved = await withTaskCancellationHandler { await sync.value } onCancel: { sync.cancel() }
+        limit.cancel()
+        if await moneta.backend.signedOut {
+            eventStore.clear()
+            liveEvents.clear()
+            return clear()
+        }
+        askForRefresh()
+        guard saved else { return }
+        plan()
+        await planning?.value
+        await liveEvents.refresh()
     }
 
     func clear() {

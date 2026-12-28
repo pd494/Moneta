@@ -488,6 +488,15 @@ import os
         }
     }
 
+    func refreshInBackground() async -> Bool {
+        if synced.calendars.isEmpty { await readCache() }
+        let saved = !synced.calendars.isEmpty
+        refresh()
+        let task = filling
+        await withTaskCancellationHandler { await task?.value } onCancel: { task?.cancel() }
+        return saved
+    }
+
     private func refresh() {
         writes.resume()
         refill = true
