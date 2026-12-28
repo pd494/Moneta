@@ -11,7 +11,7 @@ struct CopyText: UIViewRepresentable {
     func makeCoordinator() -> NSMutableAttributedString { NSMutableAttributedString() }
 
     func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+        let view = SelectableText()
         view.isEditable = false
         view.isScrollEnabled = false
         view.backgroundColor = .clear
@@ -57,6 +57,19 @@ struct CopyText: UIViewRepresentable {
         if proposal.width == 0 { return CGSize(width: 0, height: ceil(font.lineHeight)) }
         let width = proposal.width ?? .infinity
         let fit = uiView.sizeThatFits(CGSize(width: min(width, .greatestFiniteMagnitude), height: .greatestFiniteMagnitude))
-        return CGSize(width: min(ceil(fit.width), width), height: ceil(fit.height))
+        let wraps = fit.height > font.lineHeight * 1.5 && width.isFinite
+        return CGSize(width: wraps ? width : min(ceil(fit.width), width), height: ceil(fit.height))
+    }
+}
+
+private final class SelectableText: UITextView {
+    private var settled = CGSize.zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let fit = CGSize(width: bounds.width, height: sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height)
+        guard bounds.width > 0, fit != settled else { return }
+        settled = fit
+        if fit.height > bounds.height + 1 { invalidateIntrinsicContentSize() }
     }
 }
