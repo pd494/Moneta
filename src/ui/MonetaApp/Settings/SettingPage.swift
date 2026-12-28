@@ -25,7 +25,7 @@ struct SettingPage<Content: View>: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > Self.titleHeight } action: { _, now in
-            withAnimation(.easeOut(duration: 0.15)) { passed = now }
+            withAnimation(.fade) { passed = now }
         }
         .background(Color.canvas)
         .background { SwipeBack() }

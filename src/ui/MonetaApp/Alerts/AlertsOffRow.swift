@@ -18,7 +18,7 @@ struct AlertsOffRow: View {
             }
             .padding(.horizontal, 6)
             .frame(minHeight: 44)
-            .overlay(alignment: .bottom) { Hairline(inset: 6) }
+            .overlay(alignment: .bottom) { Hairline().padding(.horizontal, 6) }
             .contentShape(.rect)
         }
         .buttonStyle(RowPress())

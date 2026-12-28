@@ -39,7 +39,7 @@ struct TodoList: View {
                 .accessibilityHidden(Self.adding.pick == 1 && !panes.adding)
             list(entries)
         }
-        .animation(.easeOut(duration: 0.2), value: panes.adding)
+        .animation(.fade, value: panes.adding)
         .offers(Self.adding, when: panes.shows(.todos))
         .offers(IssueLook.design, when: panes.shows(.todos) && waiting != nil)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
@@ -130,7 +130,7 @@ struct TodoList: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text("To-dos").foregroundStyle(Color.cardInk)
-            Text(todoStore.open(in: .all), format: .number).foregroundStyle(Color.hint)
+            Text(todoStore.open(in: .all), format: .number).foregroundStyle(Color.muted)
         }
         .font(.allo(Self.title, weight: 700))
         .lineLimit(1)
@@ -142,7 +142,6 @@ struct TodoList: View {
                 if todoStore.category.id == Category.all.id { grouping }
                 if Self.adding.pick == 1 { plus }
             }
-            .padding(.trailing, -7)
         }
         .padding(.horizontal, Self.side)
         .padding(.vertical, 1 - panes.opened)
@@ -153,8 +152,8 @@ struct TodoList: View {
         PopupMenu(groups: { [[group("By category and date", byDate: true), group("By category only", byDate: false)]] }) {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.symbol(14, weight: .semibold))
-                .foregroundStyle(Color.hint)
-                .frame(width: 44, height: 44)
+                .foregroundStyle(Color.soft)
+                .frame(width: 44, height: 44, alignment: .trailing)
                 .contentShape(.rect)
         }
         .accessibilityLabel("Group to-dos")
@@ -162,7 +161,7 @@ struct TodoList: View {
     }
 
     private func group(_ title: String, byDate: Bool) -> PopupChoice {
-        PopupChoice(title: title, on: todoStore.byDate == byDate) { withAnimation(.snappy(duration: 0.3)) { todoStore.byDate = byDate } }
+        PopupChoice(title: title, on: todoStore.byDate == byDate) { withAnimation(.change) { todoStore.byDate = byDate } }
     }
 
     private var plus: some View {
@@ -172,7 +171,7 @@ struct TodoList: View {
                 .foregroundStyle(Color.violetInk)
                 .frame(width: 30, height: 30)
                 .background(Color.violet.opacity(0.1), in: .circle)
-                .frame(width: 44, height: 44)
+                .frame(width: 44, height: 44, alignment: .trailing)
                 .contentShape(.rect)
         }
         .buttonStyle(PressStyle())
@@ -197,7 +196,7 @@ struct TodoList: View {
 
     private func land(on tab: Panes.Tab) {
         if tab == .calendar { previousMode = nil }
-        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : Panes.settle) { panes.page = tab.rawValue } completion: {
+        withAnimation(reduceMotion ? .fade : .settle) { panes.page = tab.rawValue } completion: {
             guard panes.page == 1, let previousMode else { return }
             mode = previousMode
             self.previousMode = nil
@@ -217,7 +216,7 @@ struct TodoList: View {
             eventStore.sketch = nil
             if todoStore.dropped != nil { (eventStore.lifted, todoStore.dropped) = (nil, nil) }
             todoStore.finger = point
-            withAnimation(.easeOut(duration: 0.15)) { todoStore.carried = TodoStore.Carried(todo: todo, origin: point) }
+            withAnimation(.fade) { todoStore.carried = TodoStore.Carried(todo: todo, origin: point) }
         case .changed:
             guard let carried = todoStore.carried else { return todoStore.slide(to: point.y, animation: quick) }
             let category = todoStore.category(at: point, for: carried.todo)
@@ -237,7 +236,7 @@ struct TodoList: View {
         }
     }
 
-    private var quick: Animation? { reduceMotion ? nil : .snappy(duration: 0.25) }
+    private var quick: Animation? { reduceMotion ? nil : .change }
 
     private func lift(at point: CGPoint) {
         withAnimation(quick) {
@@ -251,7 +250,7 @@ struct TodoList: View {
         guard let carried = todoStore.carried, let finger = todoStore.finger else { return }
         let spot = carried.category == nil ? todoStore.spot(at: finger, for: carried.todo) : nil
         guard spot != carried.spot else { return }
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { todoStore.carried?.spot = spot }
+        withAnimation(reduceMotion ? nil : .change) { todoStore.carried?.spot = spot }
     }
 
     private func edgePace(at point: CGPoint) -> CGFloat {
@@ -276,7 +275,7 @@ struct TodoList: View {
         clear.size.height -= covered
         if clear.contains(frame) { return }
         let end = max(layout.content.height + covered - layout.viewport.height, 0)
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { position.scrollTo(y: min(max(row.minY - Self.row, 0), end)) }
+        withAnimation(reduceMotion ? nil : .change) { position.scrollTo(y: min(max(row.minY - Self.row, 0), end)) }
     }
 
     private func scrollAlong() async {

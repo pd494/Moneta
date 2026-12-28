@@ -25,7 +25,7 @@ struct AllDayAlerts: View {
 
     static func name(_ minutes: Int) -> String {
         let days = Int((Double(minutes) / 1440).rounded(.up))
-        let time = (Calendar.current.startOfDay(for: .now) + Double(days * 1440 - minutes) * 60).formatted(date: .omitted, time: .shortened)
+        let time = EventForm.clock(Calendar.current.startOfDay(for: .now) + Double(days * 1440 - minutes) * 60)
         return switch days {
         case 0: "On the day at \(time)"
         case 1: "The day before at \(time)"

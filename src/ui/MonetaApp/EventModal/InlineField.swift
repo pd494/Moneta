@@ -9,7 +9,7 @@ struct InlineField: View {
     var autofocus = true
 
     var body: some View {
-        TextField("", text: $text, prompt: Text(prompt).font(.row).foregroundStyle(Color.hint), axis: .vertical)
+        TextField("", text: $text, prompt: Text(prompt).font(.row).foregroundStyle(Color.muted), axis: .vertical)
             .focused(focus, equals: field)
             .font(.rowValue)
             .foregroundStyle(Color.cardInk)

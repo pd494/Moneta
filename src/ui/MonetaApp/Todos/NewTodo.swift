@@ -36,7 +36,7 @@ struct BlankTodo: View {
             .frame(minHeight: TodoList.row)
         }
         .rowDivider()
-        .animation(.easeOut(duration: 0.15), value: read?.guessedDate)
+        .animation(.fade, value: read?.guessedDate)
         .task(id: [title] + plain) {
             guard !title.isEmpty else { return read = nil }
             let found = await todoStore.read(title, plain: plain)

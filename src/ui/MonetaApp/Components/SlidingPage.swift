@@ -34,9 +34,9 @@ struct SlidingPage<Top: View, Content: View>: View {
             top
             ScrollView {
                 content
-                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { tall in withAnimation(.snappy(duration: 0.3)) { height = tall } }
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { tall in withAnimation(.change) { height = tall } }
                     .padding(.leading, 48)
-                    .padding(.trailing, 18)
+                    .padding(.trailing, 12)
                     .padding(.bottom, footer)
             }
             .tracksMoreBelow($moreBelow)

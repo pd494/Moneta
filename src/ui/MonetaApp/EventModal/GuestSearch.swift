@@ -22,7 +22,7 @@ struct GuestSearch: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let motion: Animation? = reduceMotion ? nil : .snappy(duration: 0.22)
+        let motion: Animation? = reduceMotion ? nil : .change
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .topLeading) {
                 if editable && (expanded || focus.wrappedValue == .guests) {
@@ -65,7 +65,7 @@ struct GuestSearch: View {
         .clipped()
         .animation(motion, value: expanded)
         .animation(motion, value: guests)
-        .animation(.easeOut(duration: 0.15), value: matches.map(\.email) + [invite ?? ""])
+        .animation(.fade, value: matches.map(\.email) + [invite ?? ""])
         .onChange(of: query) { if !query.isEmpty { position.scrollTo(edge: .top) } }
         .onChange(of: guests.count) { old, new in
             guard new > old else { return }
@@ -131,7 +131,7 @@ struct GuestSearch: View {
         if guests.isEmpty {
             Text("Add people")
                 .font(.row)
-                .foregroundStyle(Color.hint)
+                .foregroundStyle(Color.muted)
         } else if listed {
             Text(label)
                 .font(.rowValue)
@@ -175,7 +175,7 @@ struct GuestSearch: View {
         }
         .buttonStyle(PressStyle())
         .frame(width: 24, height: 24)
-        .padding(.top, 8)
+        .padding(.top, 12)
         .padding(.trailing, 6)
         .accessibilityLabel("Hide guests")
         .accessibilityHidden(!(expanded && editable))
@@ -229,7 +229,7 @@ struct GuestSearch: View {
                 Button { guests.removeAll { $0.email == guest.email } } label: {
                     Image(systemName: "xmark")
                         .font(.symbol(11, weight: .bold))
-                        .foregroundStyle(Color.hint)
+                        .foregroundStyle(Color.soft)
                         .frame(width: 32, height: 44)
                         .contentShape(.rect)
                 }
@@ -244,7 +244,7 @@ struct GuestSearch: View {
         if reply == .accepted || reply == .declined {
             Image(systemName: reply == .accepted ? "checkmark.circle.fill" : "xmark.circle.fill")
                 .font(.symbol(11, weight: .bold))
-                .foregroundStyle(Color.white, reply == .accepted ? Color.green : Color.red)
+                .foregroundStyle(Color.white, reply == .accepted ? Color.free : Color.busy)
                 .padding(1)
                 .background(Color.card, in: .circle)
                 .offset(x: 3, y: 2)

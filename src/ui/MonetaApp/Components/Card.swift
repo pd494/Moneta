@@ -1,8 +1,6 @@
 import SwiftUI
 
 struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
-    private static var typing: Animation { .spring(duration: 0.344, bounce: 0) }
-    private static var settle: Animation { .spring(duration: 0.35) }
     private static var panelSettle: Duration { .milliseconds(350) }
     private static var side: CGFloat { 8 }
     private static var shortest: CGFloat { 420 }
@@ -47,7 +45,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
         .hotReload()
     }
 
-    private var motion: Animation { reduceMotion ? .easeOut(duration: 0.25) : EventEditor.rise }
+    private var motion: Animation { reduceMotion ? .fade : .follow }
     private var entrance: CGFloat { shown || reduceMotion ? 0 : max(height, Self.shortest) + lift + 20 }
     private var lift: CGFloat { keyboard > 0 ? keyboard + Self.side : 6 }
     private var room: CGFloat { space.height > 0 ? space.height - lift - Self.side : .infinity }
@@ -73,10 +71,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
         .shadow(color: .black.opacity(0.18), radius: 22, y: 14)
     }
 
-    private var shape: UnevenRoundedRectangle {
-        let bottom: CGFloat = keyboard > 0 ? 30 : 50
-        return UnevenRoundedRectangle(topLeadingRadius: 30, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: 30, style: .continuous)
-    }
+    private var shape: UnevenRoundedRectangle { .card(atBottom: keyboard == 0) }
 
     private var main: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -86,7 +81,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
                     VStack(alignment: .leading, spacing: 0) { rows }
                         .padding(.horizontal, 12)
                         .onGeometryChange(for: CGFloat.self, of: \.size.height) { tall in
-                            withAnimation(rowsHeight > 0 ? .snappy(duration: 0.22) : nil) { rowsHeight = tall }
+                            withAnimation(rowsHeight > 0 ? .change : nil) { rowsHeight = tall }
                         }
                 }
                 .tracksMoreBelow($below)
@@ -97,7 +92,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
                 .task(id: target) {
                     guard let target else { return }
                     try? await Task.sleep(for: Self.panelSettle)
-                    if !Task.isCancelled { withAnimation(.snappy(duration: 0.22)) { proxy.scrollTo(target) } }
+                    if !Task.isCancelled { withAnimation(.change) { proxy.scrollTo(target) } }
                 }
                 .onChange(of: rowsHeight) { if let target { proxy.scrollTo(target) } }
             }
@@ -134,7 +129,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
             .onChanged { drag = $0.translation.height }
             .onEnded { value in
                 if value.translation.height > 90 || value.predictedEndTranslation.height > 240 { return leave(false) }
-                withAnimation(Self.settle) { drag = 0 }
+                withAnimation(.settle) { drag = 0 }
             }
     }
 
@@ -142,7 +137,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
         guard !closing || reduceMotion, let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         let height = max(0, UIScreen.main.bounds.height - end.minY)
-        withAnimation(duration > 0 ? Self.typing : nil) { keyboard = height > 0 ? max(keyboard, height) : 0 }
+        withAnimation(duration > 0 ? .settle : nil) { keyboard = height > 0 ? max(keyboard, height) : 0 }
     }
 
     private func dropKeyboard() {
@@ -150,8 +145,15 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     }
 
     private func dismiss() {
-        let leaving = keyboard > 0 && !reduceMotion ? Self.typing : motion
+        let leaving: Animation = keyboard > 0 && !reduceMotion ? .settle : motion
         dropKeyboard()
         withAnimation(leaving) { shown = false } completion: { left() }
+    }
+}
+
+extension UnevenRoundedRectangle {
+    static func card(atBottom: Bool) -> Self {
+        let bottom: CGFloat = atBottom ? 50 : 30
+        return UnevenRoundedRectangle(topLeadingRadius: 30, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: 30, style: .continuous)
     }
 }

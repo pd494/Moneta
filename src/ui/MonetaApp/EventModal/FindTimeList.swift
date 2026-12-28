@@ -13,27 +13,27 @@ struct FindTimeRow: View {
                 HStack(spacing: 8) {
                     Text("Find a time")
                         .font(.row)
-                        .foregroundStyle(Color.hint)
+                        .foregroundStyle(Color.muted)
                         .fixedSize()
                     Spacer(minLength: 0)
                     if let busy {
                         Text(busy)
                             .font(.text(13, weight: 600))
-                            .foregroundStyle(.red)
+                            .foregroundStyle(Color.busy)
                             .truncationMode(.middle)
                             .transition(.opacity)
                     }
                     Image(systemName: "chevron.right")
                         .font(.symbol(12, weight: .bold))
                         .foregroundStyle(Color.soft)
-                        .frame(width: 24)
+                        .frame(width: 24, alignment: .trailing)
                 }
                 .lineLimit(1)
             }
             .contentShape(.rect)
         }
         .buttonStyle(PressStyle())
-        .animation(.easeOut(duration: 0.18), value: busy)
+        .animation(.fade, value: busy)
         .hotReload()
     }
 }
@@ -50,7 +50,7 @@ struct FindTimeList: View {
         VStack(alignment: .leading, spacing: 0) {
             if let search {
                 if let verdict = guestTimes.verdict(search, start: times.start, end: times.end, name: name) {
-                    line(verdict.text, verdict.busy != nil ? .red : verdict.unknown != nil ? .muted : .free)
+                    line(verdict.text, verdict.busy != nil ? .busy : verdict.unknown != nil ? .muted : .free)
                 } else if let unknown = guestTimes.unknown(search, name: name) {
                     line(unknown, .muted)
                 }

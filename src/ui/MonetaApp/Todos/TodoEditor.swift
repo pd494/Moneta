@@ -97,7 +97,7 @@ struct TodoEditor: View {
                 .accessibilityAction { todoStore.toggle(current) }
             Group {
                 if editing {
-                    TextField("", text: $form.title, prompt: Text(titleHint).font(.text(Self.titleSize, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
+                    TextField("", text: $form.title, prompt: Text(titleHint).font(.text(Self.titleSize, weight: 400)).foregroundStyle(Color.muted), axis: .vertical)
                         .lineLimit(1...(focus == nil ? 8 : 4))
                         .fixedSize(horizontal: false, vertical: true)
                         .focused($focus, equals: .title)
@@ -126,12 +126,12 @@ struct TodoEditor: View {
     private var save: some View {
         Button { close(save: true) } label: {
             Text("Save")
-                .pill(changed ? tone.onFaint : Color.hint, fill: changed ? accent : .clear)
+                .pill(changed ? tone.onFaint : Color.muted, fill: changed ? accent : .clear)
                 .overlay { Capsule().strokeBorder(Color.rowOff, lineWidth: changed ? 0 : 1.5) }
         }
         .buttonStyle(PressStyle())
         .disabled(!changed)
-        .animation(.easeOut(duration: 0.18), value: changed)
+        .animation(.fade, value: changed)
     }
 
     private var menu: some View {
@@ -183,13 +183,13 @@ struct TodoEditor: View {
     }
 
     private func edit(_ change: () -> Void) {
-        withAnimation(.snappy(duration: 0.22)) { editing = true }
+        withAnimation(.change) { editing = true }
         change()
     }
 
     private func toggle(_ panel: Panel) {
         if panel == .repeats, open != .repeats { customRepeat = form.repeats.every != nil }
-        withAnimation(.snappy(duration: 0.3)) {
+        withAnimation(.change) {
             editing = true
             open = open == panel ? nil : panel
         }
@@ -198,7 +198,7 @@ struct TodoEditor: View {
     private func back() {
         guard let open else { return }
         guard open == .repeats, customRepeat else { return toggle(open) }
-        withAnimation(.snappy(duration: 0.22)) { customRepeat = false }
+        withAnimation(.change) { customRepeat = false }
     }
 
     private func close(save: Bool) {

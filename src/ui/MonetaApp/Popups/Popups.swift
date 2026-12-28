@@ -26,15 +26,14 @@ struct PopupQuestion {
     }
 
     static let design = Design("Pop-up", count: 2)
-    private static let leaving = Animation.easeOut(duration: 0.15)
 
     private(set) var shown: Popup?
     private(set) var keyboard: CGFloat = 0
     @ObservationIgnored private var window: UIWindow?
 
-    func ask(_ question: PopupQuestion) { show(.question(question), .spring(duration: 0.3, bounce: 0.12)) }
+    func ask(_ question: PopupQuestion) { show(.question(question)) }
 
-    func open(_ groups: [[PopupChoice]], from anchor: CGRect) { show(.menu(groups, from: anchor), .spring(duration: 0.22, bounce: 0.1)) }
+    func open(_ groups: [[PopupChoice]], from anchor: CGRect) { show(.menu(groups, from: anchor)) }
 
     func dismiss() {
         if case .question(let question) = shown { close(then: question.cancelled) } else { close() }
@@ -43,7 +42,7 @@ struct PopupQuestion {
     func close(then run: () -> Void = {}) {
         guard shown != nil else { return }
         window?.isUserInteractionEnabled = false
-        withAnimation(Self.leaving) { shown = nil } completion: { [self] in
+        withAnimation(.fade) { shown = nil } completion: { [self] in
             guard shown == nil else { return }
             window?.isHidden = true
             UIAccessibility.post(notification: .screenChanged, argument: nil)
@@ -53,10 +52,10 @@ struct PopupQuestion {
 
     func followKeyboard(_ note: Notification) {
         guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-        withAnimation(.spring(duration: 0.344, bounce: 0)) { keyboard = max(0, UIScreen.main.bounds.height - end.minY) }
+        withAnimation(.settle) { keyboard = max(0, UIScreen.main.bounds.height - end.minY) }
     }
 
-    private func show(_ popup: Popup, _ motion: Animation) {
+    private func show(_ popup: Popup) {
         dismiss()
         guard let scene = UIApplication.shared.connectedScenes.lazy.compactMap({ $0 as? UIWindowScene }).first else { return }
         let window = window ?? PopupWindow(windowScene: scene)
@@ -64,7 +63,7 @@ struct PopupQuestion {
         window.isHidden = false
         window.isUserInteractionEnabled = true
         window.layoutIfNeeded()
-        withAnimation(motion) { shown = popup }
+        withAnimation(.change) { shown = popup }
         UIAccessibility.post(notification: .screenChanged, argument: nil)
     }
 }

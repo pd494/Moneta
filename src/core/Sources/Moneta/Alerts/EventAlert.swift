@@ -106,14 +106,18 @@ public struct EventAlert: Codable, Equatable, Sendable {
 }
 
 extension Date {
-    public func clock(in zone: TimeZone, locale: Locale = .autoupdatingCurrent) -> String {
+    public func clock(in zone: TimeZone, locale: Locale = .autoupdatingCurrent, short: Bool = false) -> String {
         let parts = Calendar.gregorian(zone).dateComponents([.hour, .minute], from: self)
-        let hour = parts.hour!
-        if locale.fullDayClock { return String(format: "%d:%02d", hour, parts.minute!) }
-        return String(format: "%d:%02d %@", (hour + 11) % 12 + 1, parts.minute!, hour < 12 ? "am" : "pm")
+        return locale.clock(parts.hour!, parts.minute!, short: short)
     }
 }
 
 extension Locale {
-    public var fullDayClock: Bool { hourCycle == .zeroToTwentyThree || hourCycle == .oneToTwentyFour }
+    private var fullDayClock: Bool { hourCycle == .zeroToTwentyThree || hourCycle == .oneToTwentyFour }
+
+    public func clock(_ hour: Int, _ minute: Int = 0, short: Bool = false) -> String {
+        let digits = String(format: "%02d", minute)
+        if fullDayClock { return "\(hour):\(digits)" }
+        return "\((hour + 11) % 12 + 1)" + (short && minute == 0 ? "" : ":\(digits)") + (hour < 12 ? " am" : " pm")
+    }
 }

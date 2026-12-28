@@ -265,7 +265,7 @@ extension Todo {
 
     func add(_ todo: Todo) {
         if category.list == nil, category.provider == nil || category.provider != todo.provider { selected = Category.all.id }
-        withAnimation(.spring(duration: 0.3)) {
+        withAnimation(.settle) {
             folded.remove(category(of: todo).id)
             todos.insert(todo, at: 0)
         }
@@ -288,7 +288,7 @@ extension Todo {
             finishes += 1
             leave(todo.id, after: toggle)
         } else {
-            withAnimation(.snappy(duration: 0.25)) { finished[todo.id] = false }
+            withAnimation(.change) { finished[todo.id] = false }
         }
         if done, let next = try? todo.repeat?.next(after: todo.due, in: .current) { roll(todo, to: next) }
         save(failure: "Couldn't save the to-do.") {
@@ -312,7 +312,7 @@ extension Todo {
         Task {
             try? await Task.sleep(for: Self.leave)
             guard toggles[id] == toggle else { return }
-            withAnimation(.snappy(duration: 0.3)) { _ = leaving.remove(id) }
+            withAnimation(.change) { _ = leaving.remove(id) }
         }
     }
 
@@ -320,7 +320,7 @@ extension Todo {
         Task {
             try? await Task.sleep(for: Self.rolling)
             guard finished[todo.id] == true, let index = todos.firstIndex(where: { $0.id == todo.id }) else { return }
-            withAnimation(.spring(duration: 0.35)) {
+            withAnimation(.settle) {
                 todos[index].due = due
                 for id in [todo.id] + steps(of: todo).map(\.id) { finished[id] = false }
             }
@@ -332,7 +332,7 @@ extension Todo {
         let list = home(category)
         var moved = todos[index]
         moved.move(to: list)
-        withAnimation(.spring(duration: 0.3)) { todos[index] = moved }
+        withAnimation(.settle) { todos[index] = moved }
         save(failure: "Couldn't move the to-do.") {
             try await moneta.todos.move(todo.id, to: list)
         } undo: { [self] in
@@ -346,7 +346,7 @@ extension Todo {
         if let existing = named(name) { return selected = existing.id }
         let id = Todo.newID()
         looks[id] = look
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(.change) {
             lists.append(.list(id: id, name: name, look: look))
             selected = id
         }
@@ -407,7 +407,7 @@ extension Todo {
         guard category.id != Todo.inbox, let position = lists.firstIndex(where: { $0.id == category.id }) else { return }
         let look = looks[category.id], held = Set(todos.filter(category.holds).map(\.id))
         looks[category.id] = nil
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(.change) {
             lists.removeAll { $0.id == category.id }
             for index in todos.indices where held.contains(todos[index].id) { todos[index].listId = Todo.inbox }
         }
@@ -468,7 +468,7 @@ extension Todo {
                 Self.log.error("Saving a to-do failed: \(error.localizedDescription)")
                 guard session == started else { return }
                 eventStore.failure = failure
-                withAnimation(.spring(duration: 0.3)) { undo() }
+                withAnimation(.settle) { undo() }
                 outdated = true
             }
             guard session == started else { return }
