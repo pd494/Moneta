@@ -81,7 +81,7 @@ export class OAuth {
     return reply;
   }
 
-  async authorizationUrl({ origin, returnUrl, flow }: { origin: string; returnUrl: string; flow: AuthorizationFlow }): Promise<string> {
+  async authorizationUrl({ origin, returnUrl, flow, email }: { origin: string; returnUrl: string; flow: AuthorizationFlow; email?: string | undefined }): Promise<string> {
     const verifier = randomSecret();
     const state: AuthorizationState = { ...flow, returnUrl, verifier, expiresAt: Date.now() + STATE_LIFETIME_MS };
     const sealed = await seal({ key: this.env.VAULT_KEY, aad: this.stateAad(), text: JSON.stringify(state) });
@@ -95,6 +95,7 @@ export class OAuth {
       state: `${encodeBase64Url(sealed.iv)}.${encodeBase64Url(sealed.ciphertext)}`,
       code_challenge: await pkceChallenge(verifier),
       code_challenge_method: "S256",
+      ...(email && { login_hint: email, prompt: "consent" }),
     }).toString();
     return url.href;
   }

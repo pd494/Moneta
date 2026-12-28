@@ -40,8 +40,8 @@ struct SettingsCard: View {
 
     private var signOut: some View {
         Button { askingSignOut = true } label: {
-            HStack(spacing: 14) {
-                SettingSymbol(name: "rectangle.portrait.and.arrow.right").frame(width: 26)
+            HStack(spacing: 12) {
+                SettingSymbol(name: "rectangle.portrait.and.arrow.right").frame(width: 36)
                 Text(signingOut ? "Signing out…" : "Sign out").font(.row).foregroundStyle(Color.cardInk)
                 Spacer(minLength: 0)
             }

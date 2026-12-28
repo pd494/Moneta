@@ -68,9 +68,9 @@ const Ticket = ticketOf(z.string().regex(new RegExp(`^${HMAC_HEX}\\.${SECRET}$`)
 
 export const Start = z.discriminatedUnion("intent", [
   z.object({ intent: z.literal("signin"), return: ReturnUrl, challenge: Challenge }),
-  z.object({ intent: z.literal("link"), return: ReturnUrl, ticket: Ticket }),
+  z.object({ intent: z.literal("link"), return: ReturnUrl, ticket: Ticket, email: Email.optional() }),
 ]);
-export const LinkTicketRequest = z.object({ return: ReturnUrl });
+export const LinkTicketRequest = z.object({ return: ReturnUrl, email: Email.optional() });
 export const SessionRequest = z.object({ code: Ticket, verifier: Proof });
 export const Confirm = z.object({ code: Ticket });
 export const MintRequest = z.object({ rejected: z.string().optional() });
