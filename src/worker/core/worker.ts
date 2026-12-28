@@ -12,11 +12,12 @@ import { consentPage } from "../auth/consent-page";
 import { OAuth } from "../auth/oauth";
 import { GoogleChannels } from "../push/google-channels";
 import { GraphSubscriptions } from "../push/graph-subscriptions";
-import { randomSecret, sameText } from "./crypto";
+import { randomSecret, sameText, sha256, toHex } from "./crypto";
 import {
   AccountId,
   AppleSignIn,
   Confirm,
+  DesignChanges,
   Device,
   DeviceToken,
   GoogleHook,
@@ -31,6 +32,7 @@ import {
   SIGN_IN_KINDS,
   Since,
   Start,
+  Ticket,
   WatchRequest,
   sessionToken,
   type AccountKind,
@@ -62,6 +64,7 @@ export interface Env {
   APNS_KEY_ID: string;
   APNS_KEY: string;
   APNS_BUNDLE_IDS: string;
+  DESIGN_KEY_HASH?: string;
 }
 
 type App = { Bindings: Env & { OAUTH_PROVIDER: OAuthHelpers }; Variables: { session: Rpc.Stub<Session> } };
@@ -242,6 +245,25 @@ app.post("/v1/devices", authed, limit(MAX_JSON_BYTES), async (c) => {
 app.delete("/v1/devices/:token", authed, async (c) => {
   await c.var.session.removeDevice(valid(DeviceToken, c.req.param("token")));
   return c.body(null, 204);
+});
+
+async function designOwner(c: Context<App>) {
+  const key = c.req.header("authorization")?.replace(/^Bearer /i, "") ?? "";
+  const ticket = Ticket.safeParse(key).data;
+  const wanted = c.env.DESIGN_KEY_HASH;
+  if (!wanted || ticket === undefined || !sameText(toHex(await sha256(key)), wanted)) throw refuse(401, "invalid design key");
+  return c.env.USER.getByName(ticket.userKey);
+}
+
+app.get("/v1/design", async (c) => {
+  const shown = await (await designOwner(c)).changeDesign({});
+  return shown === null ? refused(c, "notFound") : c.json(shown);
+});
+
+app.post("/v1/design", limit(MAX_JSON_BYTES), async (c) => {
+  const owner = await designOwner(c);
+  const shown = await owner.changeDesign(await body(c, DesignChanges));
+  return shown === null ? refused(c, "notFound") : c.json(shown);
 });
 
 app.get("/v1/socket", (c) => {

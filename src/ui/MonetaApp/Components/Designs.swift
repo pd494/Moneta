@@ -3,17 +3,27 @@ import SwiftUI
 @MainActor @Observable final class Design: Identifiable {
     let name: String
     let count: Int
-    private(set) var pick: Int
+    private var local: Int
+    private var overruled: Double?
+
+    var pick: Int {
+        let server = liveDesign.option(name).flatMap { $0.at == overruled ? nil : $0.pick }
+        return min(max(server ?? local, 0), count - 1)
+    }
 
     init(_ name: String, count: Int) {
         self.name = name
         self.count = count
-        pick = min(max(UserDefaults.standard.integer(forKey: "design.\(name)"), 0), count - 1)
+        local = UserDefaults.standard.integer(forKey: "design.\(name)")
+        overruled = UserDefaults.standard.object(forKey: "design.\(name).overruled") as? Double
     }
 
     func step(by change: Int) {
-        pick = (pick + change + count) % count
-        UserDefaults.standard.set(pick, forKey: "design.\(name)")
+        local = (pick + change + count) % count
+        UserDefaults.standard.set(local, forKey: "design.\(name)")
+        guard let server = liveDesign.option(name) else { return }
+        overruled = server.at
+        UserDefaults.standard.set(server.at, forKey: "design.\(name).overruled")
     }
 }
 

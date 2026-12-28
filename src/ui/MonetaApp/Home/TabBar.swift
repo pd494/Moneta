@@ -34,6 +34,7 @@ struct TabBar: View {
             if !space.beside { handle.offset(y: -(Self.height / 2 + 8.5) * (1 - panes.opened) + (Seam.current == .sheet ? 10 * panes.opened : 0)) }
             Group {
                 GlassTabs(panes: panes, day: day, enabled: !panes.pulling && !choosing)
+                    .id(liveDesign.version)
                     .frame(width: Self.tabs)
                     .opacity(choosing ? 0 : 1)
                     .accessibilityHidden(choosing)

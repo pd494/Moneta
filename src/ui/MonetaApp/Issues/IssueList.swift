@@ -15,22 +15,21 @@ private struct IssueRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            SourceMark(source: issue.kind.source).frame(width: TodoList.box)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(issue.title).font(.text(16, weight: 650)).foregroundStyle(Color.cardInk).multilineTextAlignment(.leading)
-                Text(issue.detail).font(.text(13, weight: 500)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
+            HStack(spacing: 12) {
+                SourceMark(source: issue.kind.source).frame(width: TodoList.box)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(issue.title).font(.text(16, weight: 650)).foregroundStyle(Color.cardInk).multilineTextAlignment(.leading)
+                    Text(issue.detail).font(.text(13, weight: 500)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "plus")
-                .font(.symbol(12, weight: .bold))
-                .foregroundStyle(Color.violetInk)
-                .frame(width: 28, height: 28)
-                .background(Color.violetWash, in: .circle)
+            .padding(.vertical, 10)
+            .frame(minHeight: TodoList.row)
+            .opens(issue)
+            IssueButton(issue: issue)
         }
-        .padding(.vertical, 10)
         .padding(.horizontal, TodoList.side)
-        .frame(minHeight: TodoList.row)
-        .adds(issue)
+        .carries(issue)
         .hotReload()
     }
 }
