@@ -2,9 +2,15 @@ import Moneta
 import SwiftUI
 
 enum SettingSection: String {
-    case appearance, events, alerts, time
+    case appearance, events, alerts, live, time
 
-    var title: String { self == .time ? "Time and week" : rawValue.capitalized }
+    var title: String {
+        switch self {
+        case .live: "Dynamic Island"
+        case .time: "Time and week"
+        default: rawValue.capitalized
+        }
+    }
 }
 
 struct SettingRows: View {
@@ -23,6 +29,7 @@ struct SettingRows: View {
             case .appearance: look($preferences.saved)
             case .events: events($preferences.saved)
             case .alerts: alerts($preferences.saved)
+            case .live: LiveSettings(choices: $preferences.saved.live, show: show)
             case .time: time($preferences.saved)
             }
         }
