@@ -76,6 +76,14 @@ describe("reading the calendar", () => {
     const found = await agent.result<{ free: unknown[] }>("find_free_time", { from: "2027-01-05T09:00", to: "2027-01-05T12:00", minutes: 30 });
     expect(found.free).toEqual([{ start: "2027-01-05T09:00", end: "2027-01-05T10:00" }]);
   });
+
+  it("measures a gap by the clock time that passes when the clocks change", async () => {
+    const agent = await connectAgent();
+    fakeProviders({ ...googleCalendar(), [FREE_BUSY]: () => Response.json({ calendars: { primary: { busy: [] } } }) });
+    const night = { from: "2027-03-14T01:00", to: "2027-03-14T04:00" };
+    expect((await agent.result<{ free: unknown[] }>("find_free_time", { ...night, minutes: 150 })).free).toEqual([]);
+    expect((await agent.result<{ free: unknown[] }>("find_free_time", { ...night, minutes: 120 })).free).toEqual([{ start: "2027-03-14T01:00", end: "2027-03-14T04:00" }]);
+  });
 });
 
 describe("writing events", () => {

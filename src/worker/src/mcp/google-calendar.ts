@@ -283,7 +283,7 @@ export class GoogleCalendar {
       if (block.end > cursor) cursor = block.end;
     }
     gaps.push({ start: cursor, end: zone.local(zone.instant(input.to)) });
-    return { timeZone: zone.id, free: gaps.filter((gap) => Zone.between(gap.start, gap.end).total("minutes") >= input.minutes) };
+    return { timeZone: zone.id, free: gaps.filter((gap) => zone.minutesBetween(gap.start, gap.end) >= input.minutes) };
   }
 
   private accounts(): Account[] {

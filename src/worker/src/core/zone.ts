@@ -30,6 +30,10 @@ export class Zone {
     return minute(exact.toZonedDateTimeISO(this.id).toPlainDateTime());
   }
 
+  minutesBetween(from: LocalTime, to: LocalTime): number {
+    return this.zoned(from).until(this.zoned(to)).total("minutes");
+  }
+
   due(time: LocalTime): Due {
     return Zone.isDay(time) ? { day: time } : { at: this.zoned(time).epochMilliseconds };
   }
