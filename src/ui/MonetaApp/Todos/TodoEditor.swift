@@ -114,7 +114,7 @@ struct TodoEditor: View {
                 save
             } else {
                 HStack(spacing: 8) {
-                    menu
+                    copy
                     pencil
                 }
             }
@@ -125,11 +125,12 @@ struct TodoEditor: View {
         ReadyButton(title: "Save", ready: changed, tone: tone) { close(save: true) }
     }
 
-    private var menu: some View {
-        PopupMenu(groups: { [[PopupChoice(title: "Duplicate", symbol: "plus.square.on.square", run: duplicate)]] }) {
-            Image(systemName: "ellipsis").pill(accent)
+    private var copy: some View {
+        Button(action: duplicate) {
+            Image(systemName: "plus.square.on.square").pill(accent)
         }
-        .accessibilityLabel("More")
+        .buttonStyle(PressStyle())
+        .accessibilityLabel("Duplicate")
     }
 
     private var pencil: some View {

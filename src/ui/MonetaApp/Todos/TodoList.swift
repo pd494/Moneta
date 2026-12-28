@@ -86,7 +86,7 @@ struct TodoList: View {
         .scrollTargetLayout()
         .coordinateSpace(.named(TodoStore.Layout.space))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { old, content in
-            if pace != 0 { todoStore.sliding?.start += content.minY - old.minY }
+            if todoStore.sliding?.scrolled == true { todoStore.sliding?.start += content.minY - old.minY }
             todoStore.layout.content = content
         }
         .gesture(LongPress(enabled: eventStore.opened == nil && todoStore.opened == nil, inWindow: true) { carry($0, to: $1) })
@@ -289,7 +289,10 @@ struct TodoList: View {
             let layout = todoStore.layout
             let offset = layout.viewport.minY - layout.content.minY + lead, end = max(lead + layout.content.height + TabBar.clearance - layout.viewport.height, 0)
             let next = min(max(offset + pace * Self.scrollStep, 0), end)
-            if next != offset { position.scrollTo(y: next) }
+            if next != offset {
+                todoStore.sliding?.scrolled = true
+                position.scrollTo(y: next)
+            }
             try? await Task.sleep(for: .milliseconds(16))
             if let held = todoStore.sliding { todoStore.slide(to: held.finger, animation: quick) } else { aim() }
         }

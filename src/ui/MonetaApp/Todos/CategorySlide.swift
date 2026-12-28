@@ -10,6 +10,7 @@ extension TodoStore {
         let lead: CGFloat
         var finger: CGFloat
         var slot: Int
+        var scrolled = false
 
         var shift: CGFloat {
             let rows = min(max((finger - start) / TodoHeader.height, -0.5 - CGFloat(from)), CGFloat(last - from) + 0.5)
