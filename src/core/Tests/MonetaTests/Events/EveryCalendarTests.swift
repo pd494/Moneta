@@ -3,8 +3,11 @@ import Testing
 
 @testable import Moneta
 
+private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":"Work"}"#)
+
 @Suite(.serialized, .fakeServers) struct EveryCalendarTests {
     let moneta: Moneta
+    let cache = EventCache(LocalDatabase())
 
     init() async throws {
         moneta = Moneta(backend: URL(string: "https://\(FakeServers.backend)")!, sessionFile: FakeServers.sessionFile)
@@ -13,9 +16,26 @@ import Testing
         FakeServers.sent = []
     }
 
-    func load(into start: LoadedCalendars = LoadedCalendars()) async throws -> LoadedCalendars {
-        var loaded = start
-        for try await arrival in moneta.events.everyCalendar() { loaded.add(arrival) }
+    func seed(_ id: String, syncToken: String?) async throws {
+        let entry = try await cache.keep([work], account: "a1")[0]
+        try await cache.keep(palette: ["11": decode(Palette.Swatch.self, ##"{"background":"#dc2127","foreground":"#1d1d1d"}"##)])
+        _ = try await cache.save([decode([String: JSON].self, day(id))], in: entry, syncToken: syncToken, replacing: true)
+    }
+
+    var syncToken: String? {
+        get async throws {
+            var entry = work
+            entry.account = "a1"
+            return try await cache.syncToken(of: entry)
+        }
+    }
+
+    @discardableResult func load() async throws -> LoadedCalendars {
+        var loaded = try await cache.read()
+        for try await arrival in moneta.events.everyCalendar(cachedIn: cache) { loaded.add(arrival) }
+        let saved = try await cache.read()
+        #expect(saved.events.map(\.id).sorted() == loaded.events.map(\.id).sorted())
+        #expect(saved.calendars == loaded.calendars)
         return loaded
     }
 
@@ -30,11 +50,10 @@ import Testing
             default: FakeServers.backendReply(request)
             }
         }
-        var cached = LoadedCalendars()
-        cached.add(.events([try decode(Event.self, day("old"))], calendar: "work"))
-        let loaded = try await load(into: cached)
+        try await seed("old", syncToken: nil)
+        let loaded = try await load()
         #expect(Set(loaded.events.map(\.id)) == ["old", "h"])
-        #expect(loaded.events.first { $0.id == "h" }?.color == "#222222")
+        #expect(loaded.events.first { $0.id == "h" }?.color == "#dc2127")
         #expect(FakeServers.calls.filter { $0.contains("work/events") && $0.contains("pageToken") }.count == 2)
     }
 
@@ -97,6 +116,91 @@ import Testing
         let sent = try decode([String: JSON].self, try #require(FakeServers.sent.first))
         #expect(try text(sent["attendees"]) == #"[{"email":"me@example.com","responseStatus":"tentative","self":true}]"#)
         #expect(try text(sent["attendeesOmitted"]) == "true")
+    }
+
+    @Test func anEditThatAlreadyMovedItsEventFinishesOnTheNewCalendar() async throws {
+        FakeServers.reply = { request in
+            guard request.url!.path() == "/calendar/v3/calendars/home/events/one" else { return FakeServers.backendReply(request) }
+            if request.httpMethod == "PATCH" { FakeServers.sent.append(FakeServers.body(of: request)) }
+            return (200, day("one"))
+        }
+        var edit = EventEdit()
+        edit.title = "Plan"
+        edit.calendar = "home"
+        #expect(try await moneta.events.edit("one", in: "work", edit).calendar == "home")
+        #expect(FakeServers.sent == [#"{"summary":"Plan"}"#])
+    }
+
+    @Test func aSplitThatCannotStartRemovesTheSeriesAnEarlierTryLeft() async throws {
+        let instance = #"{"id":"s_3","recurringEventId":"s","start":\#(timed("2027-01-06 09:00")),"end":\#(timed("2027-01-06 09:30")),"originalStartTime":\#(timed("2027-01-06 09:00"))}"#
+        FakeServers.reply = { request in
+            switch request.url!.path() {
+            case "/calendar/v3/calendars/work/events/s_3": return (200, instance)
+            case "/calendar/v3/calendars/work/events/s": return (403, "")
+            case "/calendar/v3/calendars/work/events/tail": return (200, "")
+            default: return FakeServers.backendReply(request)
+            }
+        }
+        var edit = EventEdit()
+        edit.id = "tail"
+        await #expect(throws: HTTPError.self) { try await moneta.events.edit("s_3", in: "work", scope: .following, edit) }
+        #expect(FakeServers.calls.contains { $0.contains("work/events/tail") })
+    }
+
+    @Test func aSplitThatCannotEndTheOldSeriesRemovesTheNewOne() async throws {
+        let series = #"{"id":"s","iCalUID":"u","start":\#(timed("2027-01-04 09:00")),"end":\#(timed("2027-01-04 09:30")),"recurrence":["RRULE:FREQ=DAILY"]}"#
+        let instance = #"{"id":"s_3","recurringEventId":"s","start":\#(timed("2027-01-06 09:00")),"end":\#(timed("2027-01-06 09:30")),"originalStartTime":\#(timed("2027-01-06 09:00"))}"#
+        FakeServers.reply = { request in
+            let name = request.url!.lastPathComponent
+            guard request.url!.path().hasPrefix("/calendar/v3/calendars/work/events") else { return FakeServers.backendReply(request) }
+            if request.httpMethod != "GET" { FakeServers.sent.append(request.httpMethod! + " " + name) }
+            switch (request.httpMethod!, name) {
+            case ("PATCH", "s"): return (403, "")
+            case (_, "s"): return (200, series)
+            case (_, "s_3"): return (200, instance)
+            case ("POST", _): return (200, #"{"id":"tail","start":\#(timed("2027-01-06 09:00")),"end":\#(timed("2027-01-06 09:30")),"recurrence":["RRULE:FREQ=DAILY"]}"#)
+            case ("DELETE", _): return (200, "")
+            default: return (200, #"{"items":[]}"#)
+            }
+        }
+        var edit = EventEdit()
+        edit.id = "tail"
+        edit.title = "Planning"
+        await #expect(throws: HTTPError.self) { try await moneta.events.edit("s_3", in: "work", scope: .following, edit) }
+        #expect(FakeServers.sent == ["POST events", "PATCH s", "DELETE tail"])
+    }
+
+    func splitCalls(cloneExists: Bool, seriesEnded: Bool) async throws -> [String] {
+        let series = #"{"id":"s","iCalUID":"u","summary":"Standup","start":\#(timed("2027-01-04 09:00")),"end":\#(timed("2027-01-04 09:30")),"recurrence":["RRULE:FREQ=DAILY"]}"#
+        let instance = #"{"id":"s_3","recurringEventId":"s","start":\#(timed("2027-01-06 09:00")),"end":\#(timed("2027-01-06 09:30")),"originalStartTime":\#(timed("2027-01-06 09:00"))}"#
+        let tail = #"{"id":"tail","summary":"Planning","start":\#(timed("2027-01-06 09:00")),"end":\#(timed("2027-01-06 09:30")),"recurrence":["RRULE:FREQ=DAILY"]}"#
+        FakeServers.reply = { request in
+            let path = request.url!.path()
+            if request.httpMethod != "GET", path.hasPrefix("/calendar") {
+                FakeServers.sent.append(request.httpMethod! + " " + path.split(separator: "/").last!)
+            }
+            switch path {
+            case "/calendar/v3/calendars/work/events" where request.httpMethod == "POST": return cloneExists ? (409, "") : (200, tail)
+            case "/calendar/v3/calendars/work/events": return (200, #"{"items":[]}"#)
+            case "/calendar/v3/calendars/work/events/s_3": return seriesEnded ? (404, "") : (200, instance)
+            case "/calendar/v3/calendars/work/events/s": return (200, series)
+            case "/calendar/v3/calendars/work/events/tail": return (200, tail)
+            default: return FakeServers.backendReply(request)
+            }
+        }
+        var edit = EventEdit()
+        edit.id = "tail"
+        edit.title = "Planning"
+        #expect(try await moneta.events.edit("s_3", in: "work", scope: .following, edit).id == "tail")
+        return FakeServers.sent
+    }
+
+    @Test func aSplitEndsTheOldSeriesLastAndCanBeSentAgain() async throws {
+        #expect(try await splitCalls(cloneExists: false, seriesEnded: false) == ["POST events", "PATCH s"])
+        try await moneta.backend.store("mt_user")
+        #expect(try await splitCalls(cloneExists: true, seriesEnded: false) == ["POST events", "PATCH tail", "PATCH s"])
+        try await moneta.backend.store("mt_user")
+        #expect(try await splitCalls(cloneExists: true, seriesEnded: true) == [])
     }
 
     @Test(arguments: [
@@ -196,11 +300,11 @@ import Testing
             default: FakeServers.backendReply(request)
             }
         }
+        try await seed("old", syncToken: nil)
         var cached = LoadedCalendars()
-        cached.add(.events([try decode(Event.self, day("old"))], calendar: "work"))
         do {
             try await CalendarRefresh().watch(moneta.events) {
-                cached = try await self.load(into: cached)
+                cached = try await self.load()
                 throw CancellationError()
             }
         } catch is CancellationError {}
@@ -218,10 +322,8 @@ import Testing
             default: FakeServers.backendReply(request)
             }
         }
-        var cached = LoadedCalendars()
-        cached.add(.calendars([try decode(CalendarListEntry.self, #"{"id":"work","summary":"Work"}"#)]))
-        cached.add(.events([try decode(Event.self, day("old"))], calendar: "work"))
-        let loaded = try await load(into: cached)
+        try await seed("old", syncToken: "s1")
+        let loaded = try await load()
         #expect(loaded.calendars.isEmpty)
         #expect(loaded.events.isEmpty)
     }
@@ -238,8 +340,94 @@ import Testing
             default: FakeServers.backendReply(request)
             }
         }
-        _ = try await load()
+        try await load()
         #expect(FakeServers.calls.filter { $0.contains("calendarList") }.count == 2)
+    }
+
+    func serveWork(colors: Int = 200, _ events: @escaping @Sendable (_ query: String) -> (Int, String)) {
+        FakeServers.reply = { request in
+            switch request.url!.path() {
+            case "/calendar/v3/users/me/calendarList": (200, ##"{"items":[{"id":"work","summary":"Work","backgroundColor":"#111111"}]}"##)
+            case "/calendar/v3/colors": (colors, ##"{"calendar":{},"event":{"11":{"background":"#dc2127","foreground":"#1d1d1d"}}}"##)
+            case "/calendar/v3/calendars/work/events": events(request.url!.query() ?? "")
+            default: FakeServers.backendReply(request)
+            }
+        }
+    }
+
+    var eventCalls: [String] { FakeServers.calls.filter { $0.contains("work/events") } }
+
+    @Test func theSecondLoadAsksOnlyForChangesAndAppliesThem() async throws {
+        serveWork { query in
+            query.contains("syncToken=s1")
+                ? (200, #"{"items":[{"id":"a","status":"cancelled"},\#(day("c"))],"nextSyncToken":"s2"}"#)
+                : (200, #"{"items":[\#(day("a")),\#(day("b"))],"nextSyncToken":"s1"}"#)
+        }
+        #expect(Set(try await load().events.map(\.id)) == ["a", "b"])
+        #expect(Set(try await load().events.map(\.id)) == ["b", "c"])
+        #expect(try await syncToken == "s2")
+        #expect(eventCalls.map { $0.contains("syncToken=s1") } == [false, true])
+    }
+
+    @Test func aLoadWithNoChangesReportsTheCalendarAsSynced() async throws {
+        serveWork { _ in (200, #"{"items":[],"nextSyncToken":"s2"}"#) }
+        try await seed("a", syncToken: "s1")
+        var loaded = try await cache.read()
+        var changed: [Bool] = []
+        for try await arrival in moneta.events.everyCalendar(cachedIn: cache) { changed.append(loaded.add(arrival)) }
+        #expect(changed == [true, false])
+        #expect(try await syncToken == "s2")
+        #expect(try await cache.read().events.map(\.id) == ["a"])
+    }
+
+    @Test func aChangeListInTwoPagesIsAppliedWithTheLastPagesToken() async throws {
+        serveWork { query in
+            query.contains("pageToken=two")
+                ? (200, #"{"items":[{"id":"a","status":"cancelled"},\#(day("c"))],"nextSyncToken":"s2"}"#)
+                : (200, #"{"items":[\#(day("b"))],"nextPageToken":"two"}"#)
+        }
+        try await seed("a", syncToken: "s1")
+        #expect(Set(try await load().events.map(\.id)) == ["b", "c"])
+        #expect(try await syncToken == "s2")
+        #expect(eventCalls.map { $0.contains("syncToken=s1") } == [true, true])
+    }
+
+    @Test func aChangeListWhoseSecondPageFailsLeavesTheEventsAndTheToken() async throws {
+        serveWork { query in
+            query.contains("pageToken=two") ? (500, "") : (200, #"{"items":[{"id":"old","status":"cancelled"},\#(day("new"))],"nextPageToken":"two"}"#)
+        }
+        try await seed("old", syncToken: "s1")
+        #expect(try await load().events.map(\.id) == ["old"])
+        #expect(try await syncToken == "s1")
+    }
+
+    @Test(arguments: [400, 410]) func aRefusedTokenReloadsTheWholeCalendar(status: Int) async throws {
+        serveWork { query in
+            query.contains("syncToken")
+                ? (status, #"{"error":{"message":"Sync token is no longer valid","errors":[{"reason":"fullSyncRequired"}]}}"#)
+                : (200, #"{"items":[\#(day("fresh"))],"nextSyncToken":"s2"}"#)
+        }
+        try await seed("stale", syncToken: "s1")
+        #expect(try await load().events.map(\.id) == ["fresh"])
+        #expect(try await syncToken == "s2")
+        #expect(eventCalls.count == 2)
+    }
+
+    @Test func aRefusedTokenKeepsTheEventsWhenTheReloadFails() async throws {
+        serveWork { query in query.contains("syncToken") ? (410, "") : (500, "") }
+        try await seed("stale", syncToken: "s1")
+        #expect(try await load().events.map(\.id) == ["stale"])
+        #expect(try await syncToken == "s1")
+    }
+
+    @Test func colorsThatFailToLoadAreFilledInByTheNextLoad() async throws {
+        let events: @Sendable (String) -> (Int, String) = { query in
+            (200, query.contains("syncToken") ? #"{"items":[],"nextSyncToken":"s2"}"# : #"{"items":[\#(day("a", color: "11"))],"nextSyncToken":"s1"}"#)
+        }
+        serveWork(colors: 500, events)
+        #expect(try await load().events.map(\.color) == ["#111111"])
+        serveWork(events)
+        #expect(try await load().events.map(\.color) == ["#dc2127"])
     }
 }
 

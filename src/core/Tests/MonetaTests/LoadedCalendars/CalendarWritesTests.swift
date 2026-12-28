@@ -1,0 +1,256 @@
+import Foundation
+import Testing
+
+@testable import Moneta
+
+private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":"Work","accessRole":"owner"}"#)
+private let home = try! decode(CalendarListEntry.self, #"{"id":"home","summary":"Home","accessRole":"writer"}"#)
+
+@MainActor private final class Server {
+    var synced = LoadedCalendars()
+    var failure: ((String) -> (any Error)?) = { _ in nil }
+    var retryDelay = Duration.seconds(3600)
+    var gate: AsyncStream<Void>?
+    var sent: [String] = []
+    var results: [String] = []
+    let database = LocalDatabase()
+    var writes: CalendarWrites!
+
+    init() throws {
+        synced.add(.calendars([work, home]))
+        let events = [
+            #"{"id":"one","summary":"Lunch","start":\#(timed("2027-01-04 12:00")),"end":\#(timed("2027-01-04 13:00"))}"#,
+            #"{"id":"s","summary":"Standup","start":\#(timed("2027-01-04 09:00")),"end":\#(timed("2027-01-04 09:30")),"recurrence":["RRULE:FREQ=DAILY"]}"#,
+        ]
+        synced.add(.events(try events.map { json in
+            var event = try decode(Event.self, json)
+            event.calendar = "work"
+            return event
+        }, calendar: "work"))
+        restart()
+    }
+
+    func restart() {
+        writes = CalendarWrites(database, retryDelay: retryDelay) { [unowned self] write in
+            let name = write.change.added.last?.summary ?? "delete"
+            sent.append(name)
+            if let gate { for await _ in gate {} }
+            if let error = failure(name) { throw error }
+        } done: { [unowned self] write, error in
+            results.append((error == nil ? "saved " : "failed ") + (write.change.added.last?.summary ?? "delete"))
+        }
+    }
+
+    var shown: LoadedCalendars {
+        var shown = synced
+        for change in writes.changes { shown.apply(change) }
+        return shown
+    }
+
+    func occurrence(_ day: String) throws -> Event {
+        let occurrences = Occurrences(shown.events.filter { $0.id != "one" }, zone: newYork)
+        return occurrences.event(try #require(occurrences.occurrences(in: DateInterval(start: at(day, newYork), duration: 86_400)).first))
+    }
+
+    @discardableResult func rename(_ event: Event, to title: String, scope: Scope = .this, id: String? = nil) throws -> Int {
+        var edit = EventEdit()
+        edit.id = id
+        edit.title = title
+        let change = try shown.editing(event, scope: scope, edit, zone: newYork)
+        return writes.add(EventWrite(.edit(event.id, calendar: "work", scope: scope, edit), change: change))
+    }
+
+    func one() throws -> Event { try #require(shown.events.first { $0.id == "one" }) }
+
+    @discardableResult func delete(heldFor delay: Duration? = nil) throws -> Int {
+        let change = try shown.deleting(one(), scope: .this, zone: newYork)
+        return writes.add(EventWrite(.delete("one", calendar: "work", scope: .this, notify: .none), change: change), heldFor: delay)
+    }
+
+    func settle() async {
+        for _ in 0..<200 { await Task.yield() }
+    }
+}
+
+private func offline(_ name: String) -> (any Error)? { URLError(.notConnectedToInternet) }
+
+@MainActor @Suite struct CalendarWritesTests {
+    @Test(arguments: [false, true]) func laterChangesToASplitWaitForItAndFailWithIt(fails: Bool) async throws {
+        let server = try Server()
+        let gate = AsyncStream<Void>.makeStream()
+        server.gate = gate.stream
+        server.failure = { fails && $0 == "Planning" ? HTTPError(400, "no") : nil }
+        try server.rename(server.occurrence("2027-01-06"), to: "Planning", scope: .following, id: "tail")
+        await server.settle()
+        server.gate = nil
+        try server.rename(server.occurrence("2027-01-07"), to: "Renamed")
+        try server.rename(server.one(), to: "Dinner")
+        await server.settle()
+        #expect(server.sent == ["Planning", "Dinner"])
+        gate.continuation.finish()
+        await server.settle()
+        #expect(try server.one().summary == "Dinner")
+        #expect(try server.occurrence("2027-01-07").summary == (fails ? "Standup" : "Renamed"))
+        #expect(server.results == (fails ? ["saved Dinner", "failed Planning"] : ["saved Dinner", "saved Planning", "saved Renamed"]))
+    }
+
+    @Test func anOfflineChangeStaysThroughARestartAndIsSentOnceInOrder() async throws {
+        let server = try Server()
+        server.failure = offline
+        try server.rename(server.one(), to: "Dinner")
+        try server.rename(server.one(), to: "Supper")
+        await server.settle()
+        #expect(server.sent == ["Dinner"])
+        #expect(server.results.isEmpty)
+        server.restart()
+        #expect(try server.one().summary == "Supper")
+        server.failure = { _ in nil }
+        server.sent = []
+        server.writes.resume()
+        await server.settle()
+        #expect(server.sent == ["Dinner", "Supper"])
+        server.restart()
+        server.writes.resume()
+        await server.settle()
+        #expect(server.sent == ["Dinner", "Supper"])
+        #expect(try server.one().summary == "Supper")
+        #expect(server.writes.confirm(server.writes.sent, by: .changes([], deleted: [], calendar: "work", account: nil)))
+        server.restart()
+        #expect(server.writes.changes.isEmpty)
+    }
+
+    @Test func aRefusedChangeIsUndoneForGood() async throws {
+        let server = try Server()
+        server.failure = { _ in HTTPError(403, "no") }
+        try server.rename(server.one(), to: "Dinner")
+        await server.settle()
+        #expect(server.results == ["failed Dinner"])
+        server.restart()
+        #expect(try server.one().summary == "Lunch")
+    }
+
+    @Test func aServerThatKeepsFailingGetsFiveTries() async throws {
+        let server = try Server()
+        server.retryDelay = .milliseconds(1)
+        server.restart()
+        server.failure = { _ in HTTPError(503, "down") }
+        try server.rename(server.one(), to: "Dinner")
+        while server.results.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(server.sent.count == 5)
+        #expect(server.writes.changes.isEmpty)
+    }
+
+    @Test func aRefreshDoesNotRushAServerThatIsFailing() async throws {
+        let server = try Server()
+        server.failure = { _ in HTTPError(503, "down") }
+        try server.rename(server.one(), to: "Dinner")
+        await server.settle()
+        server.writes.resume()
+        await server.settle()
+        #expect(server.sent.count == 1)
+    }
+
+    @Test func beingOfflineNeverUsesUpTheTries() async throws {
+        let server = try Server()
+        server.failure = offline
+        try server.rename(server.one(), to: "Dinner")
+        for _ in 0..<8 {
+            await server.settle()
+            server.writes.resume()
+        }
+        await server.settle()
+        server.failure = { _ in HTTPError(503, "down") }
+        server.writes.resume()
+        await server.settle()
+        #expect(server.results.isEmpty)
+        #expect(try server.one().summary == "Dinner")
+    }
+
+    @Test func takingBackADeleteKeepsLaterChangesToTheSeries() async throws {
+        let server = try Server()
+        let change = try server.shown.deleting(server.occurrence("2027-01-05"), scope: .this, zone: newYork)
+        let id = server.writes.add(
+            EventWrite(.delete("s", calendar: "work", scope: .this, notify: .none), change: change), heldFor: .seconds(3600))
+        try server.rename(server.occurrence("2027-01-07"), to: "Renamed")
+        #expect(server.writes.withdraw(id))
+        await server.settle()
+        #expect(server.sent == ["Renamed"])
+        #expect(try server.occurrence("2027-01-05").summary == "Standup")
+        #expect(try server.occurrence("2027-01-07").summary == "Renamed")
+    }
+
+    @Test func aHeldDeleteCanBeTakenBackUntilItIsReleased() async throws {
+        let server = try Server()
+        let first = try server.delete(heldFor: .seconds(3600))
+        await server.settle()
+        #expect(!server.shown.events.contains { $0.id == "one" })
+        #expect(server.writes.withdraw(first))
+        #expect(try server.one().summary == "Lunch")
+        let second = try server.delete(heldFor: .seconds(3600))
+        server.writes.releaseHeld()
+        await server.settle()
+        #expect(server.sent == ["delete"])
+        #expect(!server.writes.withdraw(second))
+    }
+
+    @Test func aHeldDeleteIsSentWhenItsTimeIsUp() async throws {
+        let server = try Server()
+        try server.delete(heldFor: .milliseconds(20))
+        while server.results.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(server.results == ["saved delete"])
+    }
+
+    @Test func signingOutForgetsUnsentChanges() async throws {
+        let server = try Server()
+        server.failure = offline
+        try server.rename(server.one(), to: "Dinner")
+        await server.settle()
+        server.writes.cancelAll()
+        server.restart()
+        #expect(server.writes.changes.isEmpty)
+    }
+
+    @Test func aSentChangeShowsUntilEveryCalendarItTouchesHasSynced() async throws {
+        let server = try Server()
+        var edit = EventEdit()
+        edit.calendar = "home"
+        let moved = try server.shown.editing(server.one(), scope: .this, edit, zone: newYork)
+        server.writes.add(EventWrite(.edit("one", calendar: "work", scope: .this, edit), change: moved))
+        await server.settle()
+        let sent = server.writes.sent
+        try server.rename(server.occurrence("2027-01-05"), to: "Later")
+        await server.settle()
+        #expect(!server.writes.confirm(sent, by: .changes([], deleted: ["one"], calendar: "work", account: nil)))
+        #expect(server.writes.changes.count == 2)
+        #expect(server.writes.confirm(sent, by: .changes([], deleted: [], calendar: "home", account: nil)))
+        #expect(server.writes.changes.map { $0.added.map(\.summary) } == [["Later"]])
+    }
+
+    @Test func aSentChangeToACalendarThatIsGoneIsForgotten() async throws {
+        let server = try Server()
+        try server.rename(server.one(), to: "Dinner")
+        await server.settle()
+        #expect(!server.writes.confirm(server.writes.sent, by: .calendars([work, home])))
+        #expect(server.writes.confirm(server.writes.sent, by: .calendars([home])))
+        #expect(server.writes.changes.isEmpty)
+    }
+
+    @Test func everyFieldOfAStoredChangeSurvives() throws {
+        var edit = EventEdit()
+        edit.id = "new"
+        edit.title = "Plan"
+        edit.start = at("2027-01-05 10:00", newYork)
+        edit.startZone = newYork
+        edit.recurrence = ["RRULE:FREQ=DAILY"]
+        edit.reminders = Event.Reminders(useDefault: false, overrides: [Reminder(argument: "popup:15")!])
+        edit.notify = .external
+        let change = try Server().shown.creating(edit, in: "home", zone: newYork)
+        let write = EventWrite(.create(edit, calendar: "home"), change: change)
+        let read = try JSONDecoder().decode(EventWrite.self, from: JSONEncoder().encode(write))
+        guard case .create(let kept, "home") = read.call else { Issue.record("wrong call"); return }
+        #expect(kept.start == edit.start && kept.startZone == newYork && kept.recurrence == edit.recurrence && kept.notify == .external)
+        #expect(kept.reminders?.overrides?.first?.minutes == 15)
+        let made = try #require(read.change.added.first)
+        #expect(made.calendar == "home" && made.summary == "Plan" && made.start.zone == newYork)
+    }
+}
