@@ -54,11 +54,12 @@ struct CalendarScreen: View {
     }
 
     private var loaded: some View {
-        layout
+        let onGrid = !panes.isSplit && panes.tab == .calendar && mode.pages
+        return layout
             .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, panes.isSplit ? 11 : TabBar.height + TabBar.grabber) }
             .overlay { CarriedTodo() }
-            .offers(SleepOnGrid.design, when: !panes.isSplit && panes.tab == .calendar && mode.pages && healthStore.shown.contains(.sleep))
-            .offers(TimeGrid.design, when: !panes.isSplit && panes.tab == .calendar && mode.pages)
+            .offers(SleepOnGrid.design, when: onGrid && healthStore.shown.contains(.sleep))
+            .offers(TimeGrid.design, when: onGrid)
             .offers(Seam.design, when: panes.isSplit)
             .offers(ProfileButton.place, when: !panes.isSplit && panes.tab == .calendar)
             .task(id: phase) { if phase == .active { await eventStore.load() } }

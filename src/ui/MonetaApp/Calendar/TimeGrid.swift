@@ -479,8 +479,8 @@ struct TimeGrid: View {
         let (day, hour, fraction) = spot(point)
         let time = EventDrag.time(on: day, hour: hour, calendar: .current)
         if let drag, drag.selected {
-            let reach = Self.handleTouch / scaled * 3600
-            if time < drag.start - reach || time > drag.end + reach { clear() }
+            let end = max(drag.end, drag.start + Double(GridPage.shortest / scaled) * 3600)
+            if time < drag.start || time > end || fraction < drag.left || fraction > drag.left + drag.width { clear() }
         }
         guard drag == nil, eventStore.opened == nil else { return }
         let hit = GridPage.slots(on: day, width: inner, scaled: scaled).last { slot in
@@ -499,13 +499,14 @@ struct TimeGrid: View {
         case .moves:
             dwelling = Task {
                 do { try await Task.sleep(for: Self.createDwell) } catch { return }
-                guard let drag, !drag.strayed else { return }
-                withAnimation(.pop) { create(at: drag.origin) }
+                guard !Task.isCancelled else { return }
+                withAnimation(.pop) { create(at: point) }
             }
         }
     }
 
     private func create(at point: CGPoint) {
+        stopMoving()
         let (day, hour, _) = spot(point)
         let time = EventDrag.time(on: day, hour: hour, calendar: .current)
         let held = EventDrag.held(at: time, calendar: .current, length: preferences.eventLength)
@@ -606,6 +607,7 @@ struct TimeGrid: View {
     }
 
     private func allDayHold(at point: CGPoint, bars: [AllDayRow.Bar], width: CGFloat, lane: CGFloat, collapsed: Bool, dates: [Date]) {
+        if drag?.selected == true { clear() }
         guard drag == nil, eventStore.opened == nil else { return }
         let day = min(max(Int((point.x / width).rounded(.down)), 0), dates.count - 1)
         let row = Int((point.y / (lane + 2)).rounded(.down))
@@ -624,7 +626,7 @@ struct TimeGrid: View {
     }
 
     private func trackBar(_ point: CGPoint, width: CGFloat, start: CGFloat) {
-        guard var moving = drag, let row = moving.row, moving.landing == nil else { return }
+        guard var moving = drag, let row = moving.row, moving.landing == nil, !moving.selected else { return }
         let below = barFrame.minY + point.y - onScreen.minY
         if row.allDay, below > 0 { return trackGrid(CGPoint(x: barFrame.minX + point.x - onScreen.minX, y: below + offset)) }
         climb(nil)
