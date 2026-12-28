@@ -6,7 +6,10 @@ import type { Env } from "../core/worker";
 const STATE_LIFETIME_MS = 10 * 60 * 1000;
 const ACCESS_DENIED = "access_denied";
 const GITHUB_API_BASE = "https://api.github.com";
+const GITHUB_HEADERS = { accept: "application/vnd.github+json", "user-agent": "moneta" };
 const LINEAR_API_URL = "https://api.linear.app/graphql";
+const GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
+const LINEAR_REVOKE_URL = "https://api.linear.app/oauth/revoke";
 
 const GOOGLE_SCOPE =
   "openid email https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly https://www.googleapis.com/auth/directory.readonly";
@@ -81,6 +84,11 @@ export class OAuth {
     return reply;
   }
 
+  async revoke(token: string): Promise<void> {
+    const response = await this.requestRevocation(token);
+    if (response !== null && !response.ok) throw new Error(`revocation answered ${response.status}`);
+  }
+
   async authorizationUrl({ origin, returnUrl, flow }: { origin: string; returnUrl: string; flow: AuthorizationFlow }): Promise<string> {
     const verifier = randomSecret();
     const state: AuthorizationState = { ...flow, returnUrl, verifier, expiresAt: Date.now() + STATE_LIFETIME_MS };
@@ -127,12 +135,33 @@ export class OAuth {
     const grant = { kind: this.kind, email: account.email, refreshToken: reply.refresh_token };
     if (state.intent === "link") {
       const held = await this.env.USER.getByName(state.userKey).holdGrant(grant);
+      if (held === null) return { error: "account_deleted" };
       return { account: held.id, code: held.code };
     }
     if (account.subject === null) return { error: "account_unreadable" };
     const identity = `${this.kind}:${account.subject}`;
     const userKey = UserKey.parse(await hmacHex({ key: this.env.ROUTING_KEY, message: identity }));
     return { code: await this.env.USER.getByName(userKey).signInCode({ userKey, identity, grant, challenge: state.challenge }) };
+  }
+
+  private async requestRevocation(token: string): Promise<Response | null> {
+    switch (this.kind) {
+      case "google":
+        return fetch(GOOGLE_REVOKE_URL, { method: "POST", body: new URLSearchParams({ token }) });
+      case "linear":
+        return fetch(LINEAR_REVOKE_URL, { method: "POST", body: new URLSearchParams({ token, token_type_hint: "refresh_token" }) });
+      case "github": {
+        const { GITHUB_CLIENT_ID: id, GITHUB_CLIENT_SECRET: secret } = this.env;
+        const headers = { ...GITHUB_HEADERS, authorization: `Basic ${btoa(`${id}:${secret}`)}` };
+        return fetch(`${GITHUB_API_BASE}/applications/${id}/grant`, { method: "DELETE", headers, body: JSON.stringify({ access_token: token }) });
+      }
+      case "microsoft":
+        return null;
+      default: {
+        const _exhaustive: never = this.kind;
+        return _exhaustive;
+      }
+    }
   }
 
   private stateAad(): string {
@@ -165,7 +194,7 @@ export class OAuth {
   }
 
   private async readGithubEmail(accessToken: string): Promise<string> {
-    const headers = { authorization: `Bearer ${accessToken}`, accept: "application/vnd.github+json", "user-agent": "moneta" };
+    const headers = { ...GITHUB_HEADERS, authorization: `Bearer ${accessToken}` };
     const response = await fetch(`${GITHUB_API_BASE}/user/emails`, { headers });
     const primary = GithubEmails.parse(await response.json()).find((entry) => entry.primary && entry.verified);
     return Email.parse(primary?.email);

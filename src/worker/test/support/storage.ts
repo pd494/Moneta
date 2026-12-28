@@ -21,3 +21,12 @@ export function makeJobsDue(session: string, kind: string): Promise<void> {
 export async function runDueJobs(session: string): Promise<void> {
   await runDurableObjectAlarm(userObject(session));
 }
+
+export const NOTHING_STORED = { tables: [], alarm: null };
+
+export function storedIn(userKey: string): Promise<{ tables: string[]; alarm: number | null }> {
+  return runInDurableObject(env.USER.getByName(userKey), async (_instance, state) => ({
+    tables: state.storage.sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").toArray().map((row) => row.name),
+    alarm: await state.storage.getAlarm(),
+  }));
+}
