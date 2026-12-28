@@ -18,13 +18,20 @@ func window(around page: Int) -> ClosedRange<Int> {
     Calendar.current.date(from: DateComponents(year: 2001, month: 1, day: 1 + (eventStore.weekStart.rawValue + 5) % 7))!
 }
 
+@MainActor private func daysSinceAnchor(_ day: Date) -> Int {
+    Calendar.current.dateComponents([.day], from: anchor, to: Calendar.current.startOfDay(for: day)).day!
+}
+
+@MainActor private func lead(_ step: Int) -> Int {
+    step == CalendarMode.threeDays.step ? daysSinceAnchor(.now) % step : 0
+}
+
 @MainActor func start(of page: Int, step: Int) -> Date {
-    Calendar.current.date(byAdding: .day, value: page * step, to: anchor)!
+    Calendar.current.date(byAdding: .day, value: page * step + lead(step), to: anchor)!
 }
 
 @MainActor func page(containing day: Date, step: Int) -> Int {
-    let days = Calendar.current.dateComponents([.day], from: anchor, to: Calendar.current.startOfDay(for: day)).day!
-    return Int((Double(days) / Double(step)).rounded(.down))
+    Int((Double(daysSinceAnchor(day) - lead(step)) / Double(step)).rounded(.down))
 }
 
 @MainActor func days(of page: Int, step: Int) -> [Date] {
@@ -69,6 +76,7 @@ struct TimeGrid: View {
     @State private var offset: CGFloat = 0
     @State private var viewport = CGSize.zero
     @State private var onScreen = CGRect.zero
+    @State private var barFrame = CGRect.zero
     @State private var allDayOpen = false
     @State private var drag: GridDrag?
     @State private var paging: (direction: Int, task: Task<Void, Never>)?
@@ -164,6 +172,7 @@ struct TimeGrid: View {
                     sketchBar(width: width, height: lane, dates: dates)
                 }
                 .contentShape(.rect)
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { barFrame = $0 }
                 .gesture(LongPress(enabled: eventStore.opened == nil) { state, point in
                     held(state) { allDayHold(at: point, bars: bars, width: width, lane: lane, collapsed: collapsed, dates: dates) }
                         moved: { trackBar(point, width: width, start: start) }
@@ -185,7 +194,8 @@ struct TimeGrid: View {
     }
 
     private var grid: some View {
-        ScrollView {
+        let fullDay = Locale.autoupdatingCurrent.fullDayClock
+        return ScrollView {
             ZStack(alignment: .topLeading) {
                 ForEach(1...24, id: \.self) { index in
                     Rectangle()
@@ -195,7 +205,7 @@ struct TimeGrid: View {
                         .offset(y: CGFloat(index) * scaled - Self.line / 2)
                 }
                 ForEach(1..<24, id: \.self) { index in
-                    Text("\(twelve(index)) \(index < 12 ? "AM" : "PM")")
+                    Text(fullDay ? "\(index):00" : "\(twelve(index)) \(index < 12 ? "AM" : "PM")")
                         .font(.allo(11.5, weight: 600))
                         .foregroundStyle(Color.muted)
                         .frame(height: Self.label)
@@ -240,12 +250,24 @@ struct TimeGrid: View {
         .onAppear { position.scrollTo(y: Self.opening * scaled) }
         .onChange(of: eventStore.opened?.id) {
             guard let opened = eventStore.opened, opened.reveals else { return }
-            let top: CGFloat = GridPage.hours(opened.times.start, in: Calendar.current.startOfDay(for: opened.times.start)) * scaled
-            withAnimation(.smooth(duration: 0.35)) { position.scrollTo(y: min(top, furthest)) }
+            reveal(opened.times.start)
+        }
+        .onChange(of: eventStore.sketch?.start) { old, start in
+            guard old != nil, let start, eventStore.opened?.new == true, resizing == nil, eventStore.sketch?.allDay == false else { return }
+            let top = self.top(of: start)
+            if top < offset || top > offset + viewport.height / 3 { reveal(start) }
         }
         .onChange(of: page(containing: selected, step: step), initial: true) { _, page in
             eventStore.look(at: DateInterval(start: start(of: page, step: step), end: start(of: page + 1, step: step)))
         }
+    }
+
+    private func top(of start: Date) -> CGFloat {
+        GridPage.hours(start, in: Calendar.current.startOfDay(for: start)) * scaled
+    }
+
+    private func reveal(_ start: Date) {
+        withAnimation(.smooth(duration: 0.35)) { position.scrollTo(y: min(top(of: start), furthest)) }
     }
 
     @ViewBuilder private var liftedBlock: some View {
@@ -264,7 +286,7 @@ struct TimeGrid: View {
         let width = max(0, inner * drag.width - 2)
         let event = CalendarEvent(id: row.id, title: row.title, start: drag.start, end: drag.end, tone: row.tone)
         let shadow = drag.lifted ? Self.liftedShadow : Self.restingShadow
-        return EventPill(title: event.label, tone: event.tone, detail: event.duration, size: CGSize(width: width, height: height))
+        return EventPill(title: event.label, tone: event.tone, detail: event.duration, answer: row.answer, size: CGSize(width: width, height: height))
             .scaleEffect(drag.lifted ? Self.lift : 1)
             .shadow(color: .black.opacity(shadow.opacity), radius: shadow.radius, y: shadow.y)
             .contentShape(.rect)
@@ -359,11 +381,12 @@ struct TimeGrid: View {
     @ViewBuilder private func liftedBar(width: CGFloat, height: CGFloat, dates: [Date]) -> some View {
         let moved = drag.map { CalendarEvent(id: "", title: "", start: $0.start, end: $0.end, tone: $0.tone) }
         if let drag, drag.bar, let row = drag.row, let moved, let first = dates.firstIndex(where: moved.overlaps), let last = dates.lastIndex(where: moved.overlaps) {
-            EventPill(title: row.label, tone: row.tone, chip: true, size: CGSize(width: width * CGFloat(last - first + 1) - 4, height: height))
+            EventPill(title: row.label, tone: row.tone, answer: row.answer, chip: true, size: CGSize(width: width * CGFloat(last - first + 1) - 4, height: height))
                 .scaleEffect(drag.lifted ? Self.lift : 1)
                 .shadow(color: .black.opacity(Self.liftedShadow.opacity), radius: Self.liftedShadow.radius, y: Self.liftedShadow.y)
                 .offset(x: width * CGFloat(first) + 2, y: CGFloat(drag.lane) * (height + 2))
                 .animation(Self.snap, value: drag.days)
+                .animation(Self.snap, value: drag.start)
                 .allowsHitTesting(false)
         }
     }
@@ -464,6 +487,7 @@ struct TimeGrid: View {
             let (day, hour, _) = spot(start)
             picked.rule = EventDrag(start: picked.start, end: picked.end, handle: handle, at: EventDrag.time(on: day, hour: hour, calendar: .current))
             picked.selected = false
+            picked.picked = true
             picked.lifted = true
             drag = picked
         }
@@ -471,9 +495,20 @@ struct TimeGrid: View {
     }
 
     private func trackGrid(_ point: CGPoint) {
-        guard var moving = drag, !moving.bar, moving.landing == nil else { return }
+        guard var moving = drag, moving.landing == nil else { return }
         moving.point = point
         let (day, hour, _) = spot(point)
+        if let row = moving.row, moving.rule.handle == .move {
+            guard row.allDay || moving.picked || point.y >= offset else { return raise(moving, to: day) }
+            if row.allDay {
+                (moving.start, moving.end) = EventDrag.held(at: EventDrag.time(on: day, hour: min(hour, 23.99), calendar: .current), calendar: .current)
+                edge(point.x < gutter ? -1 : point.x > viewport.width - Self.edgeZone ? 1 : 0, when: true)
+                switchRow(&moving, bar: false)
+                return climb(point)
+            }
+            switchRow(&moving, bar: false)
+        }
+        guard !moving.bar else { return }
         if moving.row == nil {
             let anchor = Calendar.current.startOfDay(for: moving.rule.start)
             let time = EventDrag.time(on: anchor, hour: hour, calendar: .current)
@@ -489,6 +524,20 @@ struct TimeGrid: View {
         }
         drag = moving
         climb(point)
+    }
+
+    private func raise(_ moving: GridDrag, to day: Date) {
+        var moving = moving
+        (moving.start, moving.end) = (day, shift(day, 1))
+        edge(0, when: true)
+        climb(nil)
+        switchRow(&moving, bar: true)
+    }
+
+    private func switchRow(_ moving: inout GridDrag, bar: Bool) {
+        if moving.bar != bar { turns += 1 }
+        moving.bar = bar
+        drag = moving
     }
 
     private func pull(_ point: CGPoint) -> CGFloat {
@@ -535,7 +584,10 @@ struct TimeGrid: View {
     }
 
     private func trackBar(_ point: CGPoint, width: CGFloat, start: CGFloat) {
-        guard var moving = drag, moving.bar, moving.row != nil, moving.landing == nil else { return }
+        guard var moving = drag, let row = moving.row, moving.landing == nil else { return }
+        let below = barFrame.minY + point.y - onScreen.minY
+        if row.allDay, below > 0 { return trackGrid(CGPoint(x: barFrame.minX + point.x - onScreen.minX, y: below + offset)) }
+        climb(nil)
         moving.point = point
         let day = min(max(Int((point.x / width).rounded(.down)), 0), step - 1)
         let calendar = Calendar.current
@@ -545,7 +597,7 @@ struct TimeGrid: View {
         moving.days = min(max(day - moving.grab + moving.turned, min(-lead, moving.turned)), max(step - length - lead, moving.turned))
         edge(point.x < 0 ? -1 : point.x > width * CGFloat(step) - Self.edgeZone ? 1 : 0, when: true)
         (moving.start, moving.end) = (shift(moving.rule.start, moving.days), shift(moving.rule.end, moving.days))
-        drag = moving
+        switchRow(&moving, bar: true)
     }
 
     private func shift(_ date: Date, _ days: Int) -> Date {
@@ -604,7 +656,7 @@ struct TimeGrid: View {
         dropped.lifted = false
         dropped.landing = .max
         drag = dropped
-        eventStore.move(row, to: dropped.start, dropped.end) { stamp in
+        eventStore.move(row, to: dropped.start, dropped.end, allDay: dropped.bar == row.inAllDayRow ? nil : dropped.bar) { stamp in
             guard let stamp else { return springBack() }
             drag?.landing = stamp
             landed(eventStore.drawn.version)
@@ -625,8 +677,9 @@ struct TimeGrid: View {
     }
 
     private func springBack() {
-        guard let rule = drag?.rule else { return }
+        guard let rule = drag?.rule, let row = drag?.row else { return }
         withAnimation(Self.snap) {
+            drag?.bar = row.inAllDayRow
             drag?.start = rule.start
             drag?.end = rule.end
             drag?.days = 0
@@ -675,6 +728,7 @@ private struct GridDrag {
     var swept = false
     var lifted = true
     var selected = false
+    var picked = false
     var landing: Int?
 
     @MainActor var tone: Tone { row?.tone ?? eventStore.homeTone }

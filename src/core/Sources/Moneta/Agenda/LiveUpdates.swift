@@ -12,9 +12,10 @@ package struct LiveUpdates: Sendable {
     let backend: Backend
     let calendars: Calendars
 
-    package func watch(_ refresh: (JSON) async throws -> Void, onRetry: (any Error, Duration) -> Void) async throws {
+    package func watch(todos: (() async -> Void)? = nil, _ refresh: (JSON) async throws -> Void, onRetry: (any Error, Duration) -> Void) async throws {
         try await follow(backend.socketRequest(), onRetry: onRetry) { notice in
             let type = notice["type"]?.string
+            if let todos, ["hello", "resync", "records"].contains(type) { await todos() }
             guard ["hello", "resync", "calendarsDirty", "accountNeedsReauth"].contains(type) else { return }
             if type == "hello" || notice["calendars"]?.string == "list" {
                 try await register()
@@ -39,7 +40,7 @@ package struct LiveUpdates: Sendable {
     }
 
     private func register(_ account: String) async throws {
-        let listed = try await Calendars(google: calendars.google.on(account)).list()
+        let listed = try await calendars.on(account).list()
         let ids = listed.filter { $0.accessRole != .freeBusyReader }.prefix(watchLimit).map { JSON.string($0.id) }
         _ = try await backend.request("POST", "v1/accounts/\(account)/watch", body: ["calendars": .array(ids)], as: JSON.self)
     }

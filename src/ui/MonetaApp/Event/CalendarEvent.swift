@@ -2,15 +2,19 @@ import Moneta
 import SwiftUI
 
 struct CalendarEvent: Hashable, Identifiable {
+    static let over = 0.7
+
     let id: String
     let title: String
     var start: Date
     var end: Date
     var allDay = false
     let tone: Tone
-    var declined = false
+    var answer = Event.Response.accepted
     var calendar = ""
     var occurrence: Occurrences.Occurrence?
+
+    var declined: Bool { answer == .declined }
 
     var label: String { title.isEmpty ? "(No title)" : title }
 
@@ -22,8 +26,33 @@ struct CalendarEvent: Hashable, Identifiable {
         return minutes % 60 == 0 ? "\(minutes / 60)h" : "\(minutes / 60)h \(minutes % 60)m"
     }
 
+    var when: String {
+        let last = allDay ? max(end - 1, start) : end
+        if !Calendar.current.isDate(start, inSameDayAs: last) { return EventForm.day(start) + " \u{2013} " + EventForm.day(last) }
+        return allDay ? "All day" : EventForm.clock(start) + " \u{2013} " + EventForm.clock(end)
+    }
+
+    var spoken: String {
+        let state: String? = switch answer {
+        case .needsAction: "invited"
+        case .tentative: "maybe"
+        case .declined: "declined"
+        case .accepted: nil
+        }
+        return [when, state].compactMap(\.self).joined(separator: ", ")
+    }
+
     func overlaps(_ day: Date) -> Bool {
         start < Calendar.current.date(byAdding: .day, value: 1, to: day)! && end > day
+    }
+}
+
+extension View {
+    func speaks(_ event: CalendarEvent) -> some View {
+        accessibilityElement(children: .ignore)
+            .accessibilityLabel(event.label)
+            .accessibilityValue(event.spoken)
+            .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -31,6 +60,6 @@ extension CalendarEvent {
     init(_ event: Event, in zone: TimeZone) {
         let color = event.color ?? EventForm.hex(event.colorId)
         self.init(id: event.id, title: event.summary ?? "", start: event.start.instant(in: zone), end: event.end.instant(in: zone), allDay: event.start.isDay,
-                  tone: Tone(hex: color), declined: event.declined, calendar: event.calendar ?? "")
+                  tone: Tone(hex: color), answer: event.myAnswer ?? .accepted, calendar: event.calendar ?? "")
     }
 }

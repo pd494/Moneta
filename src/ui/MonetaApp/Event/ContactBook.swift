@@ -14,7 +14,7 @@ import SwiftUI
     @ObservationIgnored private var session = 0
 
     func photo(for email: String) {
-        guard looked.insert(email).inserted else { return }
+        guard EventStore.fixture == nil, looked.insert(email).inserted else { return }
         let started = session
         Task {
             let found = try? await moneta.contacts.search(email, photoSize: 96)

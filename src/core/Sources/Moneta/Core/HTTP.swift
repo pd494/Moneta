@@ -19,6 +19,7 @@ package struct HTTPError: LocalizedError {
 }
 
 struct NotedError: LocalizedError {
+    let cause: any Error
     let errorDescription: String?
 }
 
@@ -26,7 +27,12 @@ func savedError(_ error: any Error, _ note: String) -> any Error {
     if let http = error as? HTTPError {
         return HTTPError(http.status, http.message + "\n" + note, reason: http.reason, provider: http.provider)
     }
-    return NotedError(errorDescription: error.localizedDescription + "\n" + note)
+    return NotedError(cause: error, errorDescription: error.localizedDescription + "\n" + note)
+}
+
+func isOffline(_ error: any Error) -> Bool {
+    if let noted = error as? NotedError { return isOffline(noted.cause) }
+    return error is URLError
 }
 
 func segment(_ value: String) -> String {
