@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingRow<Leading: View>: View {
     let title: String
     var detail: String?
+    var urgent = false
     var value: String?
     var dot: Color?
     let open: () -> Void
@@ -14,7 +15,7 @@ struct SettingRow<Leading: View>: View {
                 leading.frame(width: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.row).foregroundStyle(Color.cardInk)
-                    if let detail { Text(detail).font(.allo(13, weight: 400)).foregroundStyle(Color.muted) }
+                    if let detail { Text(detail).font(.allo(13, weight: 400)).foregroundStyle(urgent ? Color.nowLine : Color.muted) }
                 }
                 .layoutPriority(1)
                 Spacer(minLength: 0)

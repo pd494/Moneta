@@ -20,6 +20,42 @@ struct CalendarScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        screen
+            .overlay { cards }
+            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
+            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
+            .sensoryFeedback(.impact(weight: .light), trigger: settings) { _, open in open }
+            .scopeQuestion()
+            .overlay(alignment: .bottom) { failure }
+            .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
+            .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
+            .background(Color.canvas)
+            .environment(\.colorScheme, .light)
+            .hotReload()
+    }
+
+    private var screen: some View {
+        layout
+            .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, 11) }
+            .overlay { CarriedTodo() }
+            .offers(Divider.design, when: panes.isSplit)
+            .task(id: phase) { if phase == .active { await eventStore.load() } }
+            .task(id: phase) { if phase == .active { await todoStore.load() } }
+            .task(id: phase) { if phase == .active { await accountStore.load() } }
+            .task {
+                for await _ in NotificationCenter.default.notifications(named: .NSSystemTimeZoneDidChange) {
+                    let day = Calendar.current.dateComponents(in: eventStore.drawn.zone, from: selected)
+                    eventStore.zoneChanged()
+                    selected = Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day))!
+                }
+            }
+            .ignoresSafeArea(.keyboard)
+            .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { (panes.adding, panes.naming) = (false, false) } }
+            .onChange(of: mode) { old, _ in if old == .month { selectShownMonth() } }
+            .onChange(of: eventStore.weekStart) { if mode == .month { selectShownMonth() } }
+    }
+
+    private var layout: some View {
         GeometryReader { space in
             let insets = space.safeAreaInsets
             let height = space.size.height + insets.top + insets.bottom
@@ -50,43 +86,12 @@ struct CalendarScreen: View {
                 followKeyboard(note, height: height, insets: insets)
             }
         }
-        .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, 11) }
-        .overlay { CarriedTodo() }
-        .offers(Divider.design, when: panes.isSplit)
-        .task(id: phase) { if phase == .active { await eventStore.load() } }
-        .task(id: phase) { if phase == .active { await todoStore.load() } }
-        .task {
-            for await _ in NotificationCenter.default.notifications(named: .NSSystemTimeZoneDidChange) {
-                let day = Calendar.current.dateComponents(in: eventStore.drawn.zone, from: selected)
-                eventStore.zoneChanged()
-                selected = Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day))!
-            }
-        }
-        .ignoresSafeArea(.keyboard)
-        .onChange(of: eventStore.opened?.id) { _, opened in if opened != nil { (panes.adding, panes.naming) = (false, false) } }
-        .overlay {
-            if let opened = eventStore.opened {
-                EventEditor(opened: opened).id(opened.id)
-            }
-        }
-        .overlay {
-            if let opened = todoStore.opened {
-                TodoEditor(todo: opened).id(opened.id)
-            }
-        }
-        .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
-        .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
-        .overlay { if settings { SettingsCard { settings = false } } }
-        .sensoryFeedback(.impact(weight: .light), trigger: settings) { _, open in open }
-        .scopeQuestion()
-        .overlay(alignment: .bottom) { failure }
-        .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
-        .onChange(of: mode) { old, _ in if old == .month { selectShownMonth() } }
-        .onChange(of: eventStore.weekStart) { if mode == .month { selectShownMonth() } }
-        .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
-        .background(Color.canvas)
-        .environment(\.colorScheme, .light)
-        .hotReload()
+    }
+
+    @ViewBuilder private var cards: some View {
+        if let opened = eventStore.opened { EventEditor(opened: opened).id(opened.id) }
+        if let opened = todoStore.opened { TodoEditor(todo: opened).id(opened.id) }
+        if settings { SettingsCard { settings = false } }
     }
 
     private var calendar: some View {

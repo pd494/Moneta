@@ -149,22 +149,30 @@ public actor Backend {
         }
     }
 
-    func account(for kind: AccountKind) async throws -> Account {
-        if let account = linked?.first(where: { $0.kind == kind }) { return account }
-        guard let account = try await accounts().first(where: { $0.kind == kind }) else { throw HTTPError(404, "no \(kind.rawValue) account is linked") }
-        return account
+    func googleAccounts() async throws -> [Account] {
+        let known = if let linked { linked } else { try await accounts() }
+        let google = known.filter { $0.kind == .google }
+        if google.isEmpty { throw Self.missing(.google) }
+        return google
     }
 
-    func accessToken(for kind: AccountKind, replacing rejected: String? = nil) async throws -> String {
-        if let account = linked?.first(where: { $0.kind == kind }), let cached = tokens[account.id], cached.value != rejected, cached.expires > .now.addingTimeInterval(60) {
+    private static func missing(_ kind: AccountKind) -> HTTPError {
+        HTTPError(404, "no \(kind.rawValue) account is linked")
+    }
+
+    func accessToken(for kind: AccountKind, account id: String? = nil, replacing rejected: String? = nil) async throws -> String {
+        func wanted(_ account: Account) -> Bool { account.kind == kind && (id == nil || account.id == id) }
+        if let account = linked?.first(where: wanted), let cached = tokens[account.id], cached.value != rejected, cached.expires > .now.addingTimeInterval(60) {
             return cached.value
         }
-        guard let account = try await accounts().first(where: { $0.kind == kind }) else { throw HTTPError(404, "no \(kind.rawValue) account is linked") }
+        let known = try await accounts()
+        guard let account = known.first(where: wanted) else { throw Self.missing(kind) }
+        let onlyGoogle = kind == .google && known.count { $0.kind == .google } == 1
         let sent = try bearer()
         let minted: Minted
         do {
             minted = try await request("POST", "v1/accounts/\(account.id)/token", body: rejected.map { ["rejected": .string($0)] }, as: Minted.self)
-        } catch let error as HTTPError where error.status == 409 && kind == .google {
+        } catch let error as HTTPError where error.status == 409 && onlyGoogle {
             _ = try? await send("DELETE", url.appending(path: "v1/session"), bearer: sent, as: JSON?.self)
             try endSession(sent)
             throw Self.signedOut

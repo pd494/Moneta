@@ -2,30 +2,18 @@ import Moneta
 import SwiftUI
 
 struct SettingsList: View {
-    enum Page {
-        case calendars, home, weekStart
-
-        var title: String {
-            switch self {
-            case .calendars: "Calendars"
-            case .home: "New events"
-            case .weekStart: "Week starts on"
-            }
-        }
-    }
-
-    let show: (Page) -> Void
+    let show: (SettingChoices.Page) -> Void
 
     var body: some View {
-        let calendars = eventStore.loaded.calendars
         VStack(spacing: 0) {
-            if let account = calendars.first(where: { $0.primary == true })?.summary {
-                SettingRow(title: account, detail: "Showing \(calendars.count(where: eventStore.isShown)) of \(calendars.count) calendars") {
-                    show(.calendars)
+            ForEach(accountStore.google) { account in
+                SettingRow(title: account.email, detail: detail(account), urgent: account.status == .needsReauth) {
+                    show(.account(account))
                 } leading: {
-                    Face(guest: EventForm.Guest(email: account, name: account), size: 26)
+                    Face(guest: EventForm.Guest(email: account.email, name: account.email), size: 26)
                 }
             }
+            AddAccount()
             if let home = eventStore.home {
                 SettingRow("New events", symbol: "calendar.badge.plus", value: EventStore.label(home), dot: Tone(hex: home.backgroundColor).faint) { show(.home) }
             }
@@ -33,40 +21,31 @@ struct SettingsList: View {
         }
         .hotReload()
     }
+
+    private func detail(_ account: Account) -> String {
+        if account.status == .needsReauth { return "Needs a new sign-in" }
+        let calendars = eventStore.calendars(of: account)
+        return "Showing \(calendars.count(where: eventStore.isShown)) of \(calendars.count) calendars"
+    }
 }
 
-struct SettingChoices: View {
-    let page: SettingsList.Page
-    let picked: () -> Void
+private struct AddAccount: View {
+    @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
-        VStack(spacing: 0) {
-            switch page {
-            case .calendars:
-                ForEach(eventStore.loaded.calendars, id: \.id) { calendar in
-                    choice(calendar, on: eventStore.isShown(calendar)) { eventStore.toggle(calendar) }
-                }
-            case .home:
-                ForEach(eventStore.writable, id: \.id) { calendar in
-                    choice(calendar, on: calendar.id == eventStore.home?.id) {
-                        eventStore.setHome(calendar)
-                        picked()
-                    }
-                }
-            case .weekStart:
-                ForEach(WeekStart.allCases, id: \.self) { day in
-                    Choice(title: day.name, on: day == eventStore.weekStart, accent: .violet) {
-                        eventStore.setWeekStart(day)
-                        picked()
-                    }
-                }
+        let linking = accountStore.linking == .google
+        Button { Task { await accountStore.link(.google, with: browser) } } label: {
+            HStack(spacing: 14) {
+                SettingSymbol(name: "plus").frame(width: 26)
+                Text(linking ? "Adding account…" : "Add Google account").font(.row).foregroundStyle(Color.cardInk)
+                Spacer(minLength: 0)
             }
+            .padding(.horizontal, 6)
+            .frame(minHeight: 48)
+            .contentShape(.rect)
         }
-        .sensoryFeedback(.selection, trigger: eventStore.shown)
+        .buttonStyle(RowPress())
+        .disabled(linking)
         .hotReload()
-    }
-
-    private func choice(_ calendar: CalendarListEntry, on: Bool, pick: @escaping () -> Void) -> some View {
-        Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, on: on, accent: .violet, action: pick)
     }
 }

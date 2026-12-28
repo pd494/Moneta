@@ -34,9 +34,11 @@ extension View {
 }
 
 struct DesignSwitch: View {
+    var only: Design?
+
     var body: some View {
         VStack(spacing: 6) {
-            ForEach(designBoard.shown, content: row)
+            ForEach(only.map { [$0] } ?? designBoard.shown, content: row)
         }
         .animation(.easeOut(duration: 0.15), value: designBoard.shown.map(\.name))
         .hotReload()

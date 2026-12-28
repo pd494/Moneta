@@ -235,6 +235,74 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         #expect(FakeServers.calls.filter { $0.contains("calendarList") }.count == 2)
     }
 
+    func serveTwoAccounts(secondToken: Int = 200) {
+        FakeServers.reply = { request in
+            let second = request.value(forHTTPHeaderField: "Authorization") == "Bearer t2"
+            return switch request.url!.path() {
+            case "/v1/me":
+                (200, #"{"accounts":[{"id":"a1","kind":"google","email":"a@b.c","status":"active"},{"id":"g","kind":"github","email":"a","status":"active"},{"id":"a2","kind":"google","email":"d@e.f","status":"active"}]}"#)
+            case "/v1/accounts/a2/token": (secondToken, #"{"accessToken":"t2","expiresAt":32503680000000}"#)
+            case "/calendar/v3/users/me/calendarList": (200, #"{"items":[{"id":"\#(second ? "job" : "work")","summary":"Main"}]}"#)
+            case "/calendar/v3/colors": (200, #"{"calendar":{},"event":{}}"#)
+            case "/calendar/v3/calendars/work/events" where !second: (200, #"{"items":[\#(day("mine"))]}"#)
+            case "/calendar/v3/calendars/job/events" where second: (200, #"{"items":[\#(day("theirs"))]}"#)
+            case "/v1/accounts/a1/watch", "/v1/accounts/a2/watch": (200, "{}")
+            default: FakeServers.backendReply(request)
+            }
+        }
+    }
+
+    @Test func everyGoogleAccountLoadsWithItsOwnToken() async throws {
+        serveTwoAccounts()
+        let loaded = try await load()
+        #expect(loaded.calendars.map(\.account) == ["a1", "a2"])
+        #expect(loaded.events.map(\.id) == ["mine", "theirs"])
+        #expect(loaded.events.map(\.account) == ["a1", "a2"])
+    }
+
+    @Test func anAccountThatNeedsANewSignInKeepsItsEventsAndTheOthersLoad() async throws {
+        serveTwoAccounts()
+        try await load()
+        serveTwoAccounts(secondToken: 409)
+        try await moneta.backend.store("mt_user")
+        #expect(try await load().events.map(\.id) == ["mine", "theirs"])
+        #expect(await moneta.backend.session == "mt_user")
+    }
+
+    @Test func theOnlyGoogleAccountThatNeedsANewSignInSignsOut() async throws {
+        FakeServers.reply = { request in
+            request.url!.path() == "/v1/accounts/a1/token" ? (409, "") : FakeServers.backendReply(request)
+        }
+        await #expect(throws: HTTPError.self) { try await load() }
+        #expect(await moneta.backend.session == nil)
+    }
+
+    @Test func anUnlinkedAccountLeavesWithItsEvents() async throws {
+        serveTwoAccounts()
+        try await load()
+        serveWork { _ in (200, #"{"items":[\#(day("mine"))]}"#) }
+        try await moneta.backend.store("mt_user")
+        let loaded = try await load()
+        #expect(loaded.calendars.map(\.account) == ["a1"])
+        #expect(loaded.events.map(\.id) == ["mine"])
+    }
+
+    @Test func liveUpdatesWatchEveryGoogleAccount() async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        serveTwoAccounts()
+        try await moneta.liveUpdates.register()
+        #expect(FakeServers.calls.filter { $0.hasSuffix("/watch") }.count == 2)
+        serveTwoAccounts(secondToken: 409)
+        try await moneta.backend.store("mt_user")
+        FakeServers.calls = []
+        try await moneta.liveUpdates.register()
+        #expect(FakeServers.calls.filter { $0.hasSuffix("/watch") }.count == 1)
+    }
+
     func serveWork(colors: Int = 200, _ events: @escaping @Sendable (_ query: String) -> (Int, String)) {
         FakeServers.reply = { request in
             switch request.url!.path() {
@@ -267,8 +335,10 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         defer { URLProtocol.unregisterClass(FakeServers.self) }
         var arrivals = 0
         for try await arrival in moneta.events.everyCalendar(cachedIn: cache) {
-            if case .calendars = arrival { continue }
-            arrivals += 1
+            switch arrival {
+            case .accounts, .calendars: continue
+            case .events, .changes: arrivals += 1
+            }
         }
         #expect(arrivals == 0)
         #expect(try await syncToken == "s2")

@@ -134,7 +134,7 @@ import os
     }
 
     static func label(_ calendar: CalendarListEntry) -> String {
-        calendar.primary == true ? "Personal" : calendar.name
+        calendar.primary == true && accountStore.google.count < 2 ? "Personal" : calendar.name
     }
 
     func calendar(of event: Event) -> CalendarListEntry? {
@@ -148,6 +148,10 @@ import os
 
     var home: CalendarListEntry? {
         writable.first { $0.id == chosenHome && isShown($0) } ?? writable.first { $0.primary == true && isShown($0) } ?? writable.first(where: isShown) ?? writable.first
+    }
+
+    func calendars(of account: Account) -> [CalendarListEntry] {
+        loaded.calendars.filter { $0.account == account.id }
     }
 
     func setHome(_ calendar: CalendarListEntry) {
@@ -232,8 +236,9 @@ import os
     }
 
     private func create(_ edit: EventEdit, in calendar: String) {
+        let events = moneta.events.on(loaded.calendars.first { $0.id == calendar }?.account)
         let landing = commit(failure: "Couldn't create the event.") { try $0.creating(edit, in: calendar, zone: $1) } call: { [edit] in
-            _ = try await moneta.events.create(in: calendar, edit)
+            _ = try await events.create(in: calendar, edit)
         }
         land(landing)
     }
@@ -281,21 +286,22 @@ import os
 
     private func save(_ event: Event, _ action: Action, scope: Scope) -> Int? {
         guard let calendar = event.calendar else { return nil }
+        let events = moneta.events.on(event.account)
         switch action {
         case .edit(var edit):
             if scope == .following { edit.id = Self.newID }
             return commit(failure: "Couldn't save the change.") { try $0.editing(event, scope: scope, edit, zone: $1) } call: { [edit] in
-                _ = try await moneta.events.edit(event.id, in: calendar, scope: scope, edit)
+                _ = try await events.edit(event.id, in: calendar, scope: scope, edit)
             }
         case .delete:
             return commit(failure: "Couldn't delete the event.") { try $0.deleting(event, scope: scope, zone: $1) } call: {
                 do {
-                    try await moneta.events.delete(event.id, in: calendar, scope: scope)
+                    try await events.delete(event.id, in: calendar, scope: scope)
                 } catch where Events.gone(error) {}
             }
         case .respond(let response):
             return commit(failure: "Couldn't send your answer.") { loaded, _ in try loaded.answering(event, scope: scope, response) } call: {
-                try await moneta.events.respond(to: event.id, in: calendar, scope: scope, response, notify: .all)
+                try await events.respond(to: event.id, in: calendar, scope: scope, response, notify: .all)
             }
         }
     }
@@ -380,6 +386,18 @@ import os
         await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
+    func accountsChanged() {
+        refresh()
+        guard Self.fixture == nil else { return }
+        Task {
+            do {
+                try await moneta.events.watchCalendars()
+            } catch {
+                Self.log.error("Watching the calendars failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
     private func refresh() {
         refill = true
         guard filling == nil, Self.fixture == nil else { return }
@@ -454,7 +472,7 @@ import os
     }
 
     @concurrent private static func build(_ loaded: LoadedCalendars, _ shown: Set<String>, _ zone: TimeZone, _ visible: DateInterval) async throws -> Drawn {
-        let items = loaded.events.filter { shown.contains($0.calendar ?? "") }
+        let items = loaded.events(shownIn: shown)
         try Task.checkCancellation()
         let occurrences = Occurrences(items, zone: zone)
         try Task.checkCancellation()

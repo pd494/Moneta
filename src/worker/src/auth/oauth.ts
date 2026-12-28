@@ -16,7 +16,7 @@ const PROVIDERS = {
     authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
     tokenUrl: "https://oauth2.googleapis.com/token",
     client: "GOOGLE",
-    params: { scope: GOOGLE_SCOPE, access_type: "offline", prompt: "consent" },
+    params: { scope: GOOGLE_SCOPE, access_type: "offline", prompt: "select_account consent" },
   },
   microsoft: {
     authorizeUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",

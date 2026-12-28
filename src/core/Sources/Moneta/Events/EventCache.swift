@@ -39,9 +39,13 @@ public struct EventCache: Sendable {
                 """)
     }
 
+    static func createAccountTable(_ db: Database) throws {
+        try db.execute(sql: "CREATE TABLE account (id TEXT PRIMARY KEY NOT NULL, position INTEGER NOT NULL)")
+    }
+
     public func read() async throws -> LoadedCalendars {
         let (entries, rows, colors) = try await queue.read { db in
-            let entries = try Data.fetchAll(db, sql: "SELECT entry FROM calendar ORDER BY account, position")
+            let entries = try Data.fetchAll(db, sql: "SELECT entry FROM calendar ORDER BY (SELECT position FROM account WHERE id = calendar.account), account, position")
                 .map { try JSONDecoder().decode(CalendarListEntry.self, from: $0) }
             let rows = try entries.map { entry in
                 try Data.fetchAll(db, sql: "SELECT data FROM event WHERE account = ? AND calendar = ?", arguments: [entry.account, entry.id])
@@ -49,8 +53,8 @@ public struct EventCache: Sendable {
             return (entries, rows, try Self.colors(db))
         }
         var loaded = LoadedCalendars()
-        for (account, listed) in Dictionary(grouping: entries, by: \.account).sorted(by: { ($0.key ?? "") < ($1.key ?? "") }) {
-            loaded.add(.calendars(listed, account: account))
+        for account in entries.reduce(into: [String?]()) { if $0.last != $1.account { $0.append($1.account) } } {
+            loaded.add(.calendars(entries.filter { $0.account == account }, account: account))
         }
         for (entry, rows) in zip(entries, rows) {
             loaded.add(.events(rows.compactMap { Self.event(from: $0, in: entry, colors: colors) }, calendar: entry.id, account: entry.account))
@@ -129,6 +133,18 @@ public struct EventCache: Sendable {
             let listed = try Bool.fetchOne(db, sql: "SELECT 1 FROM calendar WHERE account = ? AND id = ?", arguments: [event.account, event.calendar])
             guard listed == true else { continue }
             try insert(event.stored, id: event.id, series: event.recurringEventId, calendar: event.calendar, account: event.account, db)
+        }
+    }
+
+    func keep(accounts: [String]) async throws {
+        try await queue.write { db in
+            for account in try String.fetchAll(db, sql: "SELECT DISTINCT account FROM calendar") where !accounts.contains(account) {
+                try db.execute(sql: "DELETE FROM calendar WHERE account = ?", arguments: [account])
+            }
+            try db.execute(sql: "DELETE FROM account")
+            for (position, account) in accounts.enumerated() {
+                try db.execute(sql: "INSERT INTO account (id, position) VALUES (?, ?)", arguments: [account, position])
+            }
         }
     }
 
