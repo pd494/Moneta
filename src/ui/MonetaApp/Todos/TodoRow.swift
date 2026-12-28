@@ -43,6 +43,11 @@ struct TodoRow: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { open(todo) }
         .accessibilityAction(named: done ? "Mark as not done" : "Mark as done") { todoStore.toggle(todo) }
+        .accessibilityActions {
+            ForEach(todoStore.lists.filter { $0.list != todo.listId }) { list in
+                Button("Move to \(list.name)") { todoStore.move(todo, to: list.id) }
+            }
+        }
         .hotReload()
     }
 }

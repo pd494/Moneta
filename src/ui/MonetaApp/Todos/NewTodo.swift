@@ -53,9 +53,10 @@ struct BlankTodo: View {
     }
 
     private func add() {
-        guard !title.isEmpty else { return }
-        todoStore.add(title)
+        let typed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         title = ""
+        guard !typed.isEmpty else { return }
+        todoStore.add(typed)
         added += 1
     }
 }
