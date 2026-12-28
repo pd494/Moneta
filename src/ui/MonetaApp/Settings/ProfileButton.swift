@@ -32,9 +32,8 @@ struct ProfileFace: View {
     let size: CGFloat
 
     var body: some View {
-        let accounts = accountStore.calendarAccounts
         Group {
-            if let account = accounts.first(where: { contactBook.portraits[$0.guest.email] != nil }) ?? accounts.first {
+            if let account = accountStore.profile {
                 AccountFace(account: account, size: size)
             } else {
                 Image(systemName: "person.fill")

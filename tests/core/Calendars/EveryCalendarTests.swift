@@ -16,8 +16,8 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         FakeServers.sent = []
     }
 
-    @Test(arguments: [(200, #"{"resourceName":"people/1","photos":[{"url":"https://lh3.googleusercontent.com/a/x=s100","default":true}]}"#), (403, "")])
-    func aGoogleAccountWithoutAProfilePhotoUsesItsSignInPicture(status: Int, person: String) async throws {
+    @Test(arguments: [(200, #"{"resourceName":"people/1","photos":[{"url":"https://lh3.googleusercontent.com/a/x=s100","default":true}]}"#, nil), (200, #"{"resourceName":"people/1"}"#, "me"), (403, "", "me")] as [(Int, String, String?)])
+    func aGoogleAccountUsesItsSignInPictureUnlessItOnlyHasInitials(status: Int, person: String, expected: String?) async throws {
         FakeServers.reply = { request in
             switch (request.url!.host(), request.url!.path()) {
             case ("people.googleapis.com", _): (status, person)
@@ -27,7 +27,7 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
             }
         }
         let account = Account(id: "a1", kind: .google, email: "a@b.c", status: .active)
-        #expect(try await moneta.contacts.photo(of: account, size: 192) == Data("me".utf8))
+        #expect(try await moneta.contacts.photo(of: account, size: 192) == expected.map { Data($0.utf8) })
     }
 
     @Test(arguments: [(200, "outlook"), (404, nil)] as [(Int, String?)]) func anOutlookAccountUsesItsPhotoWhenItHasOne(status: Int, expected: String?) async throws {

@@ -29,7 +29,7 @@ struct SettingCover<Rows: View>: View {
     }
 
     private var greeting: some View {
-        let name = accountStore.calendarAccounts.first.map { contactBook.name(of: $0.guest) } ?? ""
+        let name = accountStore.profile.map { contactBook.name(of: $0.guest) } ?? ""
         let first = name.contains("@") ? "" : name.split(separator: " ").first.map(String.init) ?? ""
         return VStack(alignment: .leading, spacing: 22) {
             HStack(spacing: 16) {

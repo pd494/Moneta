@@ -120,10 +120,10 @@ public actor Contacts {
         return contacts
     }
 
-    public func owner(of account: String, photoSize: Int) async throws -> (name: String?, photo: URL?) {
+    public func owner(of account: String, photoSize: Int) async throws -> (name: String?, photo: URL?, onlyInitials: Bool) {
         let owner = try await Google(backend: google.backend, account: account)
             .request("GET", "people/me", query: ["personFields": "names,photos"], base: Self.base, as: Person.self)
-        return (owner.names?.first?.displayName, owner.photo(size: photoSize))
+        return (owner.names?.first?.displayName, owner.photo(size: photoSize), owner.photos?.contains { $0.default == true } == true)
     }
 
     static func resized(_ photo: String, to size: Int) -> URL? { URL(string: photo.replacing(/=s\d+(-c)?$/) { "=s\(size)\($0.1 ?? "")" }) }

@@ -22,7 +22,7 @@ struct SettingsList: View {
     }
 
     @ViewBuilder private var tiles: some View {
-        if let account = accountStore.calendarAccounts.first { ProfileCard(account: account) }
+        if let account = accountStore.profile { ProfileCard(account: account) }
         SettingTiles(entries: calendar + you, theme: theme, show: show)
         Button(action: leave) { Text(leaving).pill(.muted) }.buttonStyle(PressStyle()).disabled(signingOut).frame(maxWidth: .infinity)
         farewell
@@ -39,7 +39,7 @@ struct SettingsList: View {
     }
 
     @ViewBuilder private var cards: some View {
-        if let account = accountStore.calendarAccounts.first { ProfileCard(account: account) }
+        if let account = accountStore.profile { ProfileCard(account: account) }
         SettingGroup("You", inset: Self.iconInset) { rows(you) }
         SettingGroup("Calendar", inset: Self.iconInset) { rows(calendar) }
         SettingGroup { SettingAction(title: leaving, icon: .leave, busy: signingOut, run: leave) }

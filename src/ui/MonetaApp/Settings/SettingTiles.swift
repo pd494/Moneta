@@ -3,7 +3,7 @@ import SwiftUI
 
 struct SettingTiles: View {
     private static let gap: CGFloat = 12
-    private static let largestText: CGFloat = 1.3
+    private static let largestText: CGFloat = 1.15
 
     let entries: [SettingEntry]
     let theme: Appearance
@@ -42,6 +42,7 @@ private struct SettingTile: View {
                 Text(entry.value ?? "None yet").font(.text(14, weight: 500)).foregroundStyle(entry.urgent ? Color.nowLine : Color.muted).contentTransition(.numericText())
             }
             .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .padding(.horizontal, 14)
             .padding(.top, 6)
             .padding(.bottom, 14)
@@ -120,7 +121,7 @@ private struct AlertSketch: View {
     var body: some View {
         let next = eventStore.events(on: .now).inDayOrder.first { !$0.inAllDayRow && !$0.declined && $0.start > .now }
         HStack(spacing: 8) {
-            Capsule().fill(next?.tone.fill ?? SettingIcon.alerts.color).frame(width: 3, height: 26)
+            Capsule().fill(next?.tone.faint ?? SettingIcon.alerts.color).frame(width: 3, height: 26)
             VStack(alignment: .leading, spacing: 0) {
                 Text(next?.title ?? "Nothing next").font(.allo(12, weight: 700)).foregroundStyle(Color.cardInk)
                 Text(next?.start.formatted(date: .omitted, time: .shortened) ?? "Enjoy the quiet").font(.allo(11, weight: 500, digits: true)).foregroundStyle(Color.muted)
@@ -143,7 +144,7 @@ private struct IslandSketch: View {
 
     var body: some View {
         HStack {
-            Circle().fill(eventStore.homeTone.fill).frame(width: 12, height: 12)
+            Circle().fill(eventStore.homeTone.faint).frame(width: 12, height: 12)
             Spacer()
             Text("12m").font(.allo(13, weight: 700, digits: true)).foregroundStyle(.white)
         }
