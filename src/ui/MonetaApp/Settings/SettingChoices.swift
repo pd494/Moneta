@@ -7,7 +7,7 @@ struct SettingChoices: View {
 
         var title: String {
             switch self {
-            case .account: "Account"
+            case .account(let account): account.kind.hasCalendars ? "Account" : account.kind.name
             case .section(let section): section.title
             case .calendars: "Calendars"
             case .home: "New events"
@@ -45,7 +45,7 @@ struct SettingChoices: View {
     }
 
     @ViewBuilder private func account(_ account: Account) -> some View {
-        SettingGroup(account.kind.hasCalendars ? account.email : account.kind.name) {
+        SettingGroup(account.email) {
             if accountStore.accounts.first(where: { $0.id == account.id })?.status == .needsReauth {
                 SettingAction(title: accountStore.linking == account.kind ? "Signing in…" : "Sign in again", busy: accountStore.linking != nil) {
                     Task { await accountStore.link(account.kind, email: account.kind.hasCalendars ? account.email : nil, with: browser) }
@@ -68,8 +68,9 @@ struct SettingChoices: View {
         ForEach(accountStore.calendarAccounts.filter { account in eventStore.writable.contains { $0.account == account.id } }) { account in
             VStack(alignment: .leading, spacing: 0) {
                 SectionTitle(account.email).padding(.horizontal, 6).padding(.bottom, 4)
-                ForEach(eventStore.writable.filter { $0.account == account.id }, id: \.id) { calendar in
-                    Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, on: calendar.id == eventStore.home?.id, accent: .violetInk) {
+                let calendars = eventStore.writable.filter { $0.account == account.id }
+                ForEach(calendars, id: \.id) { calendar in
+                    Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, last: calendar.id == calendars.last?.id, on: calendar.id == eventStore.home?.id, accent: .violetInk) {
                         eventStore.setHome(calendar)
                         done()
                     }

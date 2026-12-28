@@ -3,9 +3,10 @@ import SwiftUI
 
 extension TodoStore {
     struct Section: Identifiable {
-        let id: String
         let category: Category
         let todos: [Todo]
+
+        var id: String { category.id }
     }
 
     var sections: [Section] { sections(of: todos) }
@@ -14,7 +15,7 @@ extension TodoStore {
         let groups = Dictionary(grouping: top(of: todos).filter { !isPast($0) }, by: section)
         let shown = category.id == Category.all.id ? Array(categories.dropFirst()) : [category]
         return shown.compactMap { category in
-            groups[category.id].map { todos in Section(id: category.id, category: category, todos: dated ? todos.sorted { rank($0) < rank($1) } : todos) }
+            groups[category.id].map { todos in Section(category: category, todos: dated ? todos.sorted { rank($0) < rank($1) } : todos) }
         }
     }
 
@@ -81,7 +82,7 @@ extension TodoStore {
         let named = lists.map { (id: $0.id, name: $0.name) }
         guard var sentence = try? await TodoSentence(text, plain: plain, lists: named, in: .current), !sentence.phrases.isEmpty else { return nil }
         if let minutes = sentence.todo.estimateMinutes, !(1...1440).contains(minutes) { sentence.todo.estimateMinutes = nil }
-        if !sentence.phrases.contains(where: { text[$0].hasPrefix("@") }) { sentence.todo.move(to: list) }
+        if !sentence.namesList { sentence.todo.move(to: list) }
         return sentence
     }
 

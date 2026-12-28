@@ -26,7 +26,7 @@ struct SettingsList: View {
                 }
             }
         }
-        SettingGroup("Connections") { Connections(show: show) }
+        SettingGroup("Connections") { ForEach(IssueStore.providers, id: \.self, content: connection) }
         SettingGroup("Calendar") {
             ForEach(SettingSection.allCases) { section in SettingLink(title: section.title) { show(.section(section)) } }
             if !accountStore.needsCalendar { SettingLink(title: "Calendars") { show(.calendars) } }
@@ -35,5 +35,15 @@ struct SettingsList: View {
             SettingAction(title: signingOut ? "Signing out…" : "Sign out", busy: signingOut, run: leave)
             SettingLink(title: "Delete account") { show(.deletion) }
         }
+    }
+
+    private func connection(_ provider: AccountKind) -> some View {
+        let account = accountStore.account(provider)
+        let expired = account?.status == .needsReauth
+        let invite = accountStore.linking == provider ? "Connecting…" : "Connect"
+        return SettingLink(title: provider.name, value: expired ? "Sign in" : account?.email ?? invite, urgent: expired) {
+            if let account { show(.account(account)) } else { Task { await accountStore.link(provider, with: browser) } }
+        }
+        .disabled(accountStore.linking != nil)
     }
 }

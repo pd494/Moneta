@@ -9,8 +9,8 @@ struct SettingZone: View {
         let saved = second ? preferences.saved.secondZone : preferences.saved.zone
         VStack(alignment: .leading, spacing: 0) {
             Choice(
-                title: second ? "None" : "Follow your iPhone", note: second ? nil : "Changes when you travel", on: saved == nil, accent: .violetInk) { choose(nil) }
-            Hairline(inset: 6).padding(.vertical, 6)
+                title: second ? "None" : "Follow your iPhone", note: second ? nil : "Changes when you travel", last: true, on: saved == nil, accent: .violetInk) { choose(nil) }
+            Hairline().padding(6)
             ZoneSearchList(picked: saved.flatMap(TimeZone.init(identifier:)) ?? .current) { choose($0.identifier) }
         }
         .hotReload()

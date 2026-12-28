@@ -27,9 +27,11 @@ struct CalendarsView: View {
         SettingPage(title: "Calendars") {
             section("My calendars", listed.filter { $0.primary == true } + listed.filter { $0.owned && $0.primary != true }, arriving.filter(\.owned))
             section("Other calendars", listed.filter { !$0.owned && $0.primary != true }, arriving.filter { !$0.owned })
-            SettingGroup {
-                NavigationLink { NewCalendar() } label: { SettingLinkLine(title: "New calendar") }.buttonStyle(RowPress())
-                NavigationLink { AddCalendar(address: $address) } label: { SettingLinkLine(title: "Add a calendar") }.buttonStyle(RowPress())
+            if calendarStore.canAdd {
+                SettingGroup {
+                    NavigationLink { NewCalendar() } label: { SettingLinkLine(title: "New calendar") }.buttonStyle(RowPress())
+                    NavigationLink { AddCalendar(address: $address) } label: { SettingLinkLine(title: "Add a calendar") }.buttonStyle(RowPress())
+                }
             }
         }
         .animation(.snappy(duration: 0.25), value: listed.map(\.id) + arriving.map(\.id))
@@ -68,8 +70,8 @@ struct CalendarLine: View {
             NavigationLink { CalendarDetails(calendar) } label: {
                 HStack(spacing: 8) {
                     CalendarName(calendar: calendar)
-                    Image(systemName: "chevron.right").font(.symbol(10, weight: .bold)).foregroundStyle(Color.soft)
                     Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
                 }
                 .frame(minHeight: 34)
                 .contentShape(.rect)
@@ -78,7 +80,7 @@ struct CalendarLine: View {
             .accessibilityLabel("Details of \(EventStore.label(calendar))")
             Toggle(EventStore.label(calendar), isOn: Binding { eventStore.isShown(calendar) } set: { _ in eventStore.toggle(calendar) })
                 .labelsHidden()
-                .tint(.violet)
+                .settingSwitch()
         }
         .settingRow()
         .sensoryFeedback(.selection, trigger: eventStore.isShown(calendar))

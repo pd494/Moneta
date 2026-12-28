@@ -1,3 +1,4 @@
+import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import worker from "../../src/core/worker";
@@ -82,7 +83,7 @@ describe("signing in with Apple", () => {
 
   it("answers unavailable until the server has a key", async () => {
     const body = JSON.stringify({ code: "apple-code", challenge: (await newPkce()).challenge });
-    const response = await worker.fetch(new Request(`${ORIGIN}/v1/apple/code`, { method: "POST", body }), { ...env, APNS_KEY_ID: "" });
+    const response = await worker.fetch(new Request(`${ORIGIN}/v1/apple/code`, { method: "POST", body }), { ...env, APNS_KEY_ID: "" }, createExecutionContext());
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ reason: "unavailable" });
   });

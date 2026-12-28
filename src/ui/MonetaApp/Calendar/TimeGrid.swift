@@ -274,7 +274,7 @@ struct TimeGrid: View {
     }
 
     private func secondHour(_ hour: Int) -> String? {
-        guard let zone = preferences.saved.secondZone.flatMap(TimeZone.init(identifier:)),
+        guard let zone = preferences.secondZone,
               let moment = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: selected) else { return nil }
         let whole = Calendar.current(in: zone).component(.minute, from: moment) == 0
         let style = Date.FormatStyle(timeZone: zone).hour()

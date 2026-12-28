@@ -61,7 +61,7 @@ struct SettingSwitch: View {
 
     var body: some View {
         Toggle(isOn: $on) { SettingWords(title: title, note: note) }
-            .tint(.violet)
+            .settingSwitch()
             .settingRow()
             .sensoryFeedback(.selection, trigger: on)
             .hotReload()
@@ -70,14 +70,13 @@ struct SettingSwitch: View {
 
 struct SettingMenu<Option: Hashable>: View {
     let title: String
-    var note: String?
     let options: [Option]
     @Binding var picked: Option
     let name: (Option) -> String
 
     var body: some View {
         PopupMenu(groups: { [options.map { option in PopupChoice(title: name(option), on: option == picked) { picked = option } }] }) {
-            SettingLine(title: title, note: note) {
+            SettingLine(title: title) {
                 Text(name(picked)).font(.row).foregroundStyle(Color.muted).lineLimit(1).contentTransition(.numericText())
                 Image(systemName: "chevron.up.chevron.down").font(.symbol(10, weight: .bold)).foregroundStyle(Color.soft)
             }
@@ -131,5 +130,7 @@ struct SettingAction: View {
 }
 
 extension View {
+    func settingSwitch() -> some View { tint(.violet).padding(.trailing, 2) }
+
     func settingRow() -> some View { padding(.horizontal, 6).padding(.vertical, 8).frame(minHeight: 50) }
 }

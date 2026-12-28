@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { signedJwt } from "../core/crypto";
 import { logError } from "../core/log";
+import { fetchWithTimeout } from "../core/outbound";
 import type { Env } from "../core/worker";
-import { idTokenOf, signInCodeFor } from "./oauth";
+import { idTokenOf, userOf } from "./oauth";
 
 const APPLE_URL = "https://appleid.apple.com";
 const CLIENT_SECRET_LIFETIME_SECONDS = 5 * 60;
@@ -26,7 +27,8 @@ export class AppleId {
       logError("apple refused a sign-in", { status: response.status }, AppleRefusal.safeParse(reply).data?.error);
       return "invalidCode";
     }
-    return signInCodeFor(this.env, { subject: grant.id_token.sub, grant: { kind: "apple", email: "", refreshToken: grant.refresh_token }, challenge });
+    const { identity, userKey, user } = await userOf(this.env, { kind: "apple", subject: grant.id_token.sub });
+    return user.signInCode({ userKey, identity, grant: { kind: "apple", email: "", refreshToken: grant.refresh_token }, challenge });
   }
 
   async revoke(refreshToken: string): Promise<void> {
@@ -39,6 +41,6 @@ export class AppleId {
     const issuedAt = Math.floor(Date.now() / 1000);
     const claims = { iss: APNS_TEAM_ID, iat: issuedAt, exp: issuedAt + CLIENT_SECRET_LIFETIME_SECONDS, aud: APPLE_URL, sub: APPLE_CLIENT_ID };
     const secret = await signedJwt({ keyId: APNS_KEY_ID, privateKey: APNS_KEY, claims });
-    return fetch(`${APPLE_URL}${path}`, { method: "POST", body: new URLSearchParams({ ...form, client_id: APPLE_CLIENT_ID, client_secret: secret }) });
+    return fetchWithTimeout(`${APPLE_URL}${path}`, { method: "POST", body: new URLSearchParams({ ...form, client_id: APPLE_CLIENT_ID, client_secret: secret }) });
   }
 }

@@ -2,7 +2,7 @@ import Moneta
 import SwiftUI
 
 struct ZonePicker: View {
-    private static let recentKey = "recentZones"
+    static let recentKey = "recentZones"
     private static let mostRecent = 3
 
     let query: String

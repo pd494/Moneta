@@ -82,7 +82,7 @@ struct TodoEditor: View {
         if options.count > 1 {
             CategoryRow(list: $form.list, category: category, options: options, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })
         }
-        NoteRow(notes: $form.notes, owned: true, editable: editing, accent: accent, focus: $focus, edit: edit)
+        NoteRow(notes: $form.notes, owned: true, editable: editing, accent: tone.ink, focus: $focus, edit: edit)
     }
 
     private var title: some View {
@@ -104,7 +104,7 @@ struct TodoEditor: View {
                         .submitLabel(.done)
                         .onReturn(in: $form.title) { _ in focus = nil }
                 } else {
-                    CopyText(text: form.title, font: .text(Self.titleSize, weight: 600), accent: accent, struck: done)
+                    CopyText(text: form.title, font: .text(Self.titleSize, weight: 600), accent: tone.ink, struck: done)
                         .alignmentGuide(.firstTextBaseline) { _ in UIFont.text(Self.titleSize, weight: 600).ascender }
                 }
             }

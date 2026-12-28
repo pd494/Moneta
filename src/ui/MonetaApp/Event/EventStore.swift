@@ -255,7 +255,8 @@ import os
         edit.id = draft.id
         guard let calendar = edit.calendar ?? draft.calendar else { return }
         let allowed = preferences.saved
-        (edit.guestsCanModify, edit.guestsCanInviteOthers, edit.guestsCanSeeOtherGuests) = (allowed.guestsCanChange, allowed.guestsCanInvite, allowed.guestsCanSeeOthers)
+        edit.guestsCanSeeOtherGuests = allowed.guestsCanSeeOthers
+        if !isOutlook(calendar) { (edit.guestsCanModify, edit.guestsCanInviteOthers) = (allowed.guestsCanChange, allowed.guestsCanInvite) }
         create(edit, in: calendar)
     }
 
@@ -558,6 +559,8 @@ import os
         UserDefaults.standard.removeObject(forKey: Self.shownKey)
         chosenHome = nil
         UserDefaults.standard.removeObject(forKey: Self.homeKey)
+        weekStart = .monday
+        UserDefaults.standard.removeObject(forKey: Self.weekStartKey)
         drawing?.cancel()
         drawing = nil
         redraw = false

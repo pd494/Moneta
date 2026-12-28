@@ -1,7 +1,8 @@
+import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { z } from "zod";
 import { decodeBase64Url, encodeBase64Url, hmacHex, open, pkceChallenge, randomSecret, seal } from "../core/crypto";
 import { logError } from "../core/log";
-import { Email, UserKey, type Grant, type OAuthKind } from "../core/protocol";
+import { Email, McpAuthRequest, UserKey, type AccountKind, type OAuthKind } from "../core/protocol";
 import type { Env } from "../core/worker";
 import { fetchWithTimeout } from "../core/outbound";
 
@@ -56,10 +57,10 @@ export function idTokenOf<Claims extends z.ZodType>(claims: Claims) {
   return payload.transform((encoded): unknown => JSON.parse(new TextDecoder().decode(decodeBase64Url(encoded)))).pipe(claims);
 }
 
-export async function signInCodeFor(env: Env, { subject, grant, challenge }: { subject: string; grant: Grant; challenge: string }): Promise<string> {
-  const identity = `${grant.kind}:${subject}`;
+export async function userOf(env: Env, { kind, subject }: { kind: AccountKind; subject: string }) {
+  const identity = `${kind}:${subject}`;
   const userKey = UserKey.parse(await hmacHex({ key: env.ROUTING_KEY, message: identity }));
-  return env.USER.getByName(userKey).signInCode({ userKey, identity, grant, challenge });
+  return { identity, userKey, user: env.USER.getByName(userKey) };
 }
 
 const GoogleIdToken = idTokenOf(
@@ -68,10 +69,11 @@ const GoogleIdToken = idTokenOf(
 const MicrosoftIdToken = idTokenOf(z.object({ oid: z.string(), email: Email }));
 
 const AuthorizationFlow = z.discriminatedUnion("intent", [
-  z.object({ intent: z.literal("signin"), challenge: z.string() }),
-  z.object({ intent: z.literal("link"), userKey: UserKey }),
+  z.object({ intent: z.literal("signin"), returnUrl: z.string(), challenge: z.string() }),
+  z.object({ intent: z.literal("link"), returnUrl: z.string(), userKey: UserKey }),
+  z.object({ intent: z.literal("mcp"), request: McpAuthRequest, browser: z.string() }),
 ]);
-const AuthorizationState = z.intersection(AuthorizationFlow, z.object({ returnUrl: z.string(), verifier: z.string(), expiresAt: z.number() }));
+const AuthorizationState = z.intersection(AuthorizationFlow, z.object({ verifier: z.string(), expiresAt: z.number() }));
 
 type TokenReply = z.infer<typeof TokenReply>;
 type TokenGrant = Exclude<TokenReply, { error: string }>;
@@ -103,9 +105,9 @@ export class OAuth {
     if (response !== null && !response.ok) throw new Error(`revocation answered ${response.status}`);
   }
 
-  async authorizationUrl({ origin, returnUrl, flow, email }: { origin: string; returnUrl: string; flow: AuthorizationFlow; email?: string | undefined }): Promise<string> {
+  async authorizationUrl({ origin, flow, email }: { origin: string; flow: AuthorizationFlow; email?: string | undefined }): Promise<string> {
     const verifier = randomSecret();
-    const state: AuthorizationState = { ...flow, returnUrl, verifier, expiresAt: Date.now() + STATE_LIFETIME_MS };
+    const state: AuthorizationState = { ...flow, verifier, expiresAt: Date.now() + STATE_LIFETIME_MS };
     const sealed = await seal({ key: this.env.VAULT_KEY, aad: this.stateAad(), text: JSON.stringify(state) });
     const provider = PROVIDERS[this.kind];
     const url = new URL(provider.authorizeUrl);
@@ -136,40 +138,53 @@ export class OAuth {
     }
   }
 
-  async complete({ origin, params, state }: { origin: string; params: URLSearchParams; state: AuthorizationState }): Promise<Record<string, string>> {
+  async complete({ origin, params, state, helpers }: { origin: string; params: URLSearchParams; state: AuthorizationState; helpers: OAuthHelpers }): Promise<string> {
+    const fail = (error: string) => this.returnTo(state, { error });
     const providerError = params.get("error");
-    if (providerError !== null) return { error: providerError === ACCESS_DENIED ? ACCESS_DENIED : "provider_error" };
+    if (providerError !== null) return fail(providerError === ACCESS_DENIED ? ACCESS_DENIED : "provider_error");
     const code = params.get("code");
-    if (!code) return { error: "invalid_request" };
+    if (!code) return fail("invalid_request");
     const request = { grant_type: "authorization_code", code, redirect_uri: this.callbackUrl(origin), code_verifier: state.verifier };
     const reply = await this.requestToken(request).catch(() => null);
-    if (reply === null || "error" in reply) return { error: "exchange_failed" };
-    if (!reply.refresh_token) return { error: "no_refresh_token" };
+    if (reply === null || "error" in reply) return fail("exchange_failed");
+    if (!reply.refresh_token) return fail("no_refresh_token");
     const account = await this.readAccount(reply).catch(() => null);
-    if (account === null) return { error: "account_unreadable" };
+    if (account === null) return fail("account_unreadable");
     const grant = { kind: this.kind, email: account.email, refreshToken: reply.refresh_token };
     if (state.intent === "link") {
       const held = await this.env.USER.getByName(state.userKey).holdGrant(grant);
       if (held === null) {
         await this.revoke(this.kind === "github" ? reply.access_token : reply.refresh_token).catch((error: unknown) => logError("revoking a grant failed", { kind: this.kind }, error));
-        return { error: "account_deleted" };
+        return fail("account_deleted");
       }
-      return { account: held.id, code: held.code };
+      return this.returnTo(state, { account: held.id, code: held.code });
     }
-    if (account.subject === null) return { error: "account_unreadable" };
-    return { code: await signInCodeFor(this.env, { subject: account.subject, grant, challenge: state.challenge }) };
+    if (account.subject === null) return fail("account_unreadable");
+    const { identity, userKey, user } = await userOf(this.env, { kind: this.kind, subject: account.subject });
+    if (state.intent === "signin") return this.returnTo(state, { code: await user.signInCode({ userKey, identity, grant, challenge: state.challenge }) });
+    if (!(await user.connectAgent(grant))) return this.returnTo(state, { error: ACCESS_DENIED, error_description: "open Moneta and sign in with this Google account first" });
+    const { redirectTo } = await helpers.completeAuthorization({ request: state.request, userId: userKey, metadata: {}, scope: state.request.scope, props: { userKey } });
+    return redirectTo;
+  }
+
+  private returnTo(state: AuthorizationState, outcome: Record<string, string>): string {
+    const target = new URL(state.intent === "mcp" ? state.request.redirectUri : state.returnUrl);
+    if (state.intent === "mcp") target.searchParams.set("state", state.request.state);
+    if (state.intent === "mcp" && state.request.issuer !== undefined) target.searchParams.set("iss", state.request.issuer);
+    for (const [name, value] of Object.entries(outcome)) target.searchParams.set(name, value);
+    return target.href;
   }
 
   private async requestRevocation(token: string): Promise<Response | null> {
     switch (this.kind) {
       case "google":
-        return fetch(GOOGLE_REVOKE_URL, { method: "POST", body: new URLSearchParams({ token }) });
+        return fetchWithTimeout(GOOGLE_REVOKE_URL, { method: "POST", body: new URLSearchParams({ token }) });
       case "linear":
-        return fetch(LINEAR_REVOKE_URL, { method: "POST", body: new URLSearchParams({ token, token_type_hint: "refresh_token" }) });
+        return fetchWithTimeout(LINEAR_REVOKE_URL, { method: "POST", body: new URLSearchParams({ token, token_type_hint: "refresh_token" }) });
       case "github": {
         const { GITHUB_CLIENT_ID: id, GITHUB_CLIENT_SECRET: secret } = this.env;
         const headers = { ...GITHUB_HEADERS, authorization: `Basic ${btoa(`${id}:${secret}`)}` };
-        return fetch(`${GITHUB_API_BASE}/applications/${id}/grant`, { method: "DELETE", headers, body: JSON.stringify({ access_token: token }) });
+        return fetchWithTimeout(`${GITHUB_API_BASE}/applications/${id}/grant`, { method: "DELETE", headers, body: JSON.stringify({ access_token: token }) });
       }
       case "microsoft":
         return null;
@@ -211,7 +226,7 @@ export class OAuth {
 
   private async readGithubEmail(accessToken: string): Promise<string> {
     const headers = { ...GITHUB_HEADERS, authorization: `Bearer ${accessToken}` };
-    const response = await fetch(`${GITHUB_API_BASE}/user/emails`, { headers });
+    const response = await fetchWithTimeout(`${GITHUB_API_BASE}/user/emails`, { headers });
     const primary = GithubEmails.parse(await response.json()).find((entry) => entry.primary && entry.verified);
     return Email.parse(primary?.email);
   }

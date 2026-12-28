@@ -20,6 +20,7 @@
         "APPLE_CLIENT_ID": "dev.pd494.moneta",
         "APNS_BUNDLE_IDS": "app.moneta.ios,dev.pd494.moneta"
       },
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "dev-oauth-kv" }],
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]
     },
@@ -30,6 +31,7 @@
         "APPLE_CLIENT_ID": "dev.pd494.moneta",
         "APNS_BUNDLE_IDS": "app.moneta.ios,dev.pd494.moneta"
       },
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "d9d565d7bd444b3fbe50a12310aa4391" }],
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [
         { "tag": "v1", "new_sqlite_classes": ["UserDO"] },
@@ -45,6 +47,7 @@
         "APPLE_CLIENT_ID": "dev.pd494.moneta",
         "APNS_BUNDLE_IDS": "app.moneta.ios,dev.pd494.moneta"
       },
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "REPLACE-ME-production-oauth-kv-id" }],
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]
     }

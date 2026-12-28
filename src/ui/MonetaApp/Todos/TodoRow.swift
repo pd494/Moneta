@@ -45,6 +45,7 @@ private struct TodoLine: View {
                     .font(.text(16, weight: 500))
                     .foregroundStyle(overdue ? Color.muted : .cardInk)
                     .strikethrough(done)
+                    .lineLimit(3)
                     .padding(.vertical, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 TodoMarks(todo: todo)

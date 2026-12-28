@@ -1,3 +1,4 @@
+import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
 import { z } from "zod";
 import type { records } from "./schema";
 
@@ -47,6 +48,15 @@ function isReturnUrl(raw: string): boolean {
   const isApp = url.protocol === "moneta:" && url.host !== "";
   const isLoopback = url.protocol === "http:" && LOOPBACK_HOSTS.includes(url.hostname) && url.port !== "";
   return isApp || isLoopback;
+}
+
+function isRealTime(time: string): boolean {
+  try {
+    Temporal.PlainDateTime.from(time);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export const Provider = z.enum(OAUTH_KINDS);
@@ -138,6 +148,15 @@ function patchOf<const Kind extends string, Fields extends z.ZodRawShape>(kind: 
 }
 
 const Patch = z.discriminatedUnion("kind", [patchOf("todo", TODO_FIELDS), patchOf("list", LIST_FIELDS)]);
+export const TodoBody = z.strictObject(TODO_FIELDS).partial().required({ title: true, listId: true, orderKey: true });
+export const ListBody = z.strictObject(LIST_FIELDS);
+export const LocalTime = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/, "times are YYYY-MM-DD or YYYY-MM-DDTHH:MM")
+  .refine(isRealTime, "the date or time does not exist")
+  .brand<"LocalTime">();
+export const McpProps = z.object({ userKey: UserKey });
+export const McpAuthRequest = z.custom<AuthRequest>((value) => typeof value === "object" && value !== null);
 export const Patches = z.object({
   patches: z
     .array(Patch.refine((patch) => !(patch.kind === "list" && patch.delete && patch.id === DEFAULT_LIST), "the default list cannot be deleted"))
@@ -148,6 +167,8 @@ export const Patches = z.object({
 export type RecordKind = Patch["kind"];
 export type Patch = z.infer<typeof Patch>;
 export type RecordBody = Exclude<Patch, { delete: true }>["set"];
+export type Due = NonNullable<z.infer<typeof due>>;
+export type LocalTime = z.infer<typeof LocalTime>;
 export type Ticket = z.infer<typeof Ticket>;
 export type UserKey = z.infer<typeof UserKey>;
 export type SessionId = z.infer<typeof SessionId>;
