@@ -45,6 +45,7 @@ struct SettingRow<Leading: View>: View {
                 Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
             }
         }
+        .padding(.vertical, detail == nil ? 0 : 7)
         .frame(minHeight: detail == nil ? 48 : 56)
     }
 
