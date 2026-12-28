@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let log = Logger(subsystem: "app.moneta", category: "live updates")
 
 private let watchLimit = 200
 private let heartbeat = Duration.seconds(20)
@@ -22,8 +25,19 @@ package struct LiveUpdates: Sendable {
     }
 
     func register() async throws {
-        let ids = try await calendars.list().filter { $0.accessRole != .freeBusyReader }.prefix(watchLimit).map { JSON.string($0.id) }
-        guard let account = try await backend.accounts().first(where: { $0.kind == .google }) else { throw HTTPError(404, "no Google account is linked") }
+        let accounts = try await backend.accounts()
+        guard let google = accounts.first(where: { $0.kind == .google }) else { throw HTTPError(404, "no Google account is linked") }
+        try await register(google)
+        guard let microsoft = accounts.first(where: { $0.kind == .microsoft }), microsoft.status == .active else { return }
+        do {
+            try await register(microsoft)
+        } catch {
+            log.error("Watching Outlook calendars failed: \(error.localizedDescription)")
+        }
+    }
+
+    private func register(_ account: Account) async throws {
+        let ids = try await calendars.on(account.kind).list().filter { $0.accessRole != .freeBusyReader }.prefix(watchLimit).map { JSON.string($0.id) }
         _ = try await backend.request("POST", "v1/accounts/\(account.id)/watch", body: ["calendars": .array(ids)], as: JSON.self)
     }
 
