@@ -209,6 +209,7 @@ struct EventForm: Equatable {
     }
 
     func zone(of times: EventStore.Sketch) -> TimeZone { times.allDay ? .current : zone }
+
     func copying(_ event: Event, rules: [String], start: Date) -> EventForm {
         var copy = EventForm(event, rules: rules, start: start, defaults: savedReminders)
         copy.calendar = calendar

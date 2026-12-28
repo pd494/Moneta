@@ -37,7 +37,7 @@ import os
     }
 
     enum Action {
-        case edit(EventEdit), delete, respond(Event.Response)
+        case edit(EventEdit), delete, respond(Event.Response, comment: String?)
     }
 
     struct Question {
@@ -275,10 +275,10 @@ import os
         calendar(of: event)?.accessRole == .owner && event.invited
     }
 
-    func respond(to event: Event, _ response: Event.Response) {
-        if event.recurringEventId == nil, event.myAnswer == response { return }
+    func respond(to event: Event, _ response: Event.Response, comment: String? = nil, done: @escaping (Int?) -> Void = { _ in }) {
+        if event.recurringEventId == nil, event.myAnswer == response, comment == nil { return }
         let scopes = loaded.scopes(for: event, edit: nil, zone: drawn.zone).filter { $0 != .following }
-        perform(.respond(response), on: event, scopes: scopes) { _ in }
+        perform(.respond(response, comment: comment), on: event, scopes: scopes, done: done)
     }
 
     private func perform(_ action: Action, on event: Event, scopes: [Scope], done: @escaping (Int?) -> Void) {
@@ -328,9 +328,9 @@ import os
         case .delete:
             writes.releaseHeld()
             return commit(.delete(event.id, calendar: calendar, scope: scope, notify: notify), heldFor: Self.undoTime) { try $0.deleting(event, scope: scope, zone: $1) }
-        case .respond(let response):
-            return commit(.respond(event.id, calendar: calendar, scope: scope, response, comment: nil)) { loaded, _ in
-                try loaded.answering(event, scope: scope, response)
+        case .respond(let response, let comment):
+            return commit(.respond(event.id, calendar: calendar, scope: scope, response, comment: comment)) { loaded, _ in
+                try loaded.answering(event, scope: scope, response, comment: comment)
             }
         }
     }

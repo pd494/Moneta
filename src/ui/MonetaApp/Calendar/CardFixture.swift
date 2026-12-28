@@ -60,7 +60,7 @@ enum CardFixture {
         [
             person("jo@example.com", "Jo", "accepted"),
             ["email": "me@example.com", "self": true, "responseStatus": "needsAction"],
-            person("priya@example.com", "Priya", "tentative"),
+            person("priya@example.com", "Priya", "tentative").merging(["comment": "I might be ten minutes late, please start without me and I'll catch up."]) { $1 },
         ]
     }
 

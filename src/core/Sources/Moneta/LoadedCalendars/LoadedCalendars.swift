@@ -146,14 +146,14 @@ public struct LoadedCalendars: Sendable {
         return Change(removed: [series] + exceptions.filter(following(event, in: seriesZone)), added: [earlier])
     }
 
-    public func answering(_ event: Event, scope: Scope, _ response: Event.Response) throws -> Change {
+    public func answering(_ event: Event, scope: Scope, _ response: Event.Response, comment: String? = nil) throws -> Change {
         if scope == .following { throw HTTPError(400, "an answer applies to one event or to the whole series", reason: "invalid") }
         guard scope == .all, let seriesID = event.recurringEventId, let series = stored(seriesID, near: event) else {
             let old = stored(event.id, near: event)
-            return Change(removed: old.map { [$0] } ?? [], added: [latest(event).answered(response)])
+            return Change(removed: old.map { [$0] } ?? [], added: [latest(event).answered(response, comment: comment)])
         }
         let invites = ([series] + exceptions(of: seriesID, near: event)).filter { $0.myAnswer != nil }
-        return Change(removed: invites, added: invites.map { $0.answered(response) })
+        return Change(removed: invites, added: invites.map { $0.answered(response, comment: comment) })
     }
 
     public func guestNews(of event: Event, scope: Scope, edit: EventEdit?, zone: TimeZone, now: Date = .now) -> GuestNews? {

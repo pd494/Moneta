@@ -647,3 +647,31 @@ func anAnswerShowsAtOnceAndLeavesOtherGuestsAlone(response: Event.Response) thro
     #expect(starts(calendars, "2027-01-04", "2027-01-05") == [" 01-04T16:00:00"])
     #expect(calendars.latest(stale).myAnswer == .accepted)
 }
+
+@Test func aNoteIsSentWithTheSameAnswer() throws {
+    let event = try invite()
+    var calendars = loaded(event)
+    calendars.apply(try calendars.answering(event, scope: .this, .accepted))
+    calendars.apply(try calendars.answering(event, scope: .this, .accepted, comment: "Running late"))
+    #expect(calendars.latest(event).myNote == "Running late")
+    #expect(calendars.latest(event).myAnswer == .accepted)
+    #expect(calendars.latest(event).attendees?.first?.comment == nil)
+}
+
+@Test func aNewAnswerKeepsTheNoteUntilItIsCleared() throws {
+    let event = try invite()
+    var calendars = loaded(event)
+    calendars.apply(try calendars.answering(event, scope: .this, .accepted, comment: "Running late"))
+    calendars.apply(try calendars.answering(event, scope: .this, .declined))
+    #expect(calendars.latest(event).myNote == "Running late")
+    calendars.apply(try calendars.answering(event, scope: .this, .declined, comment: ""))
+    #expect(calendars.latest(event).myNote.isEmpty)
+}
+
+@Test(arguments: [(Scope.this, ["", "Away", ""]), (.all, ["Away", "Away", "Away"])])
+func aNoteFollowsTheScopeOfTheAnswer(scope: Scope, notes: [String]) throws {
+    var calendars = loaded(try dailyInvite())
+    let tuesday = try occurrence(calendars, on: "2027-01-05")
+    calendars.apply(try calendars.answering(tuesday, scope: scope, .declined, comment: "Away"))
+    #expect(try ["2027-01-04", "2027-01-05", "2027-01-06"].map { try occurrence(calendars, on: $0).myNote } == notes)
+}

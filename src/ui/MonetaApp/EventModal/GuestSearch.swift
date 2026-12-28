@@ -208,13 +208,20 @@ struct GuestSearch: View {
                         .font(.rowValue)
                         .foregroundStyle(Color.cardInk)
                         .matchedGeometryEffect(id: "name \(guest.email)", in: circles, properties: .position, anchor: .leading)
+                        .lineLimit(1)
                     if let reply {
                         Text(words(reply))
                             .font(.allo(13, weight: 400))
                             .foregroundStyle(Color.muted)
+                            .lineLimit(1)
+                    }
+                    if let note = notes[guest.email] {
+                        Text(note)
+                            .font(.allo(13, weight: 400))
+                            .foregroundStyle(Color.cardInk)
+                            .padding(.bottom, 6)
                     }
                 }
-                .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .accessibilityElement(children: .combine)
@@ -255,6 +262,11 @@ struct GuestSearch: View {
 
     private var replies: [String: Event.Response] {
         Dictionary(attendees.map { ($0.email.lowercased(), $0.responseStatus ?? .needsAction) }) { first, _ in first }
+    }
+
+    private var notes: [String: String] {
+        let written = attendees.compactMap { guest in guest.comment.flatMap { $0.isEmpty ? nil : (guest.email.lowercased(), $0) } }
+        return Dictionary(written) { first, _ in first }
     }
 
     private var people: [EventForm.Guest] {

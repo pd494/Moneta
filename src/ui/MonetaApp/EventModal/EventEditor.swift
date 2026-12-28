@@ -6,7 +6,7 @@ struct EventEditor: View {
         case start, end, zone, calendar, color, repeats, alerts, guests, place
     }
 
-    enum Field: Hashable { case title, zone, guests, place, notes, step(String) }
+    enum Field: Hashable { case title, zone, guests, place, notes, reply, step(String) }
 
     private enum Pull { case lift, slide }
 
@@ -208,13 +208,20 @@ struct EventEditor: View {
             }
             VStack(spacing: 0) {
                 if eventStore.canAnswer(opened.event) {
-                    InviteAnswer(answer: opened.event.myAnswer) { eventStore.respond(to: opened.event, $0) }
+                    InviteAnswer(answer: opened.event.myAnswer, note: opened.event.myNote, accent: accent, focus: $focus) { answer in
+                        eventStore.respond(to: opened.event, answer)
+                    } send: { note, sent in
+                        guard let answer = opened.event.myAnswer else { return }
+                        eventStore.respond(to: opened.event, answer, comment: note) { if $0 != nil { sent() } }
+                    }
                 }
                 EventActions(form: $form, owned: owned, new: opened.new, tone: tone, toggle: toggle, edit: edit, delete: delete) { confirmingDelete = true }
                     .padding(.horizontal, 12)
                     .padding(.bottom, footer)
             }
-            .onGeometryChange(for: CGFloat.self, of: \.size.height) { actionsHeight = $0 }
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { actions in
+                withAnimation(actionsHeight > 0 ? .snappy(duration: 0.22) : nil) { actionsHeight = actions }
+            }
         }
     }
 
@@ -339,7 +346,7 @@ struct EventEditor: View {
     }
 
     private func keepTyping() {
-        if keyboard > 0, focus != .title, focus != .notes { focus = .title }
+        if keyboard > 0, focus != .title, focus != .notes, focus != .reply { focus = .title }
     }
 
     private func edit(_ change: () -> Void) {

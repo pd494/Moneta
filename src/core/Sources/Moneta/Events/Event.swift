@@ -86,7 +86,7 @@ public struct Event: Codable, Sendable, Identifiable {
         public var responseStatus: Response?
         public var optional: Bool?
         public var organizer: Bool?
-        package var comment: String?
+        public internal(set) var comment: String?
         package var additionalGuests: Int?
         package var resource: Bool?
         package var me: Bool?
@@ -189,6 +189,8 @@ public struct Event: Codable, Sendable, Identifiable {
         attendees?.first { $0.me == true }.map { $0.responseStatus ?? .needsAction }
     }
 
+    public var myNote: String { attendees?.first { $0.me == true }?.comment ?? "" }
+
     public var invited: Bool { myAnswer != nil && organizer?.me != true }
 
     public var declined: Bool { myAnswer == .declined }
@@ -200,9 +202,11 @@ public struct Event: Codable, Sendable, Identifiable {
         return event
     }
 
-    func answered(_ response: Response) -> Event {
+    func answered(_ response: Response, comment: String?) -> Event {
         var event = self
-        if let mine = attendees?.firstIndex(where: { $0.me == true }) { event.attendees?[mine].responseStatus = response }
+        guard let mine = attendees?.firstIndex(where: { $0.me == true }) else { return event }
+        event.attendees?[mine].responseStatus = response
+        if let comment { event.attendees?[mine].comment = comment }
         return event
     }
 
