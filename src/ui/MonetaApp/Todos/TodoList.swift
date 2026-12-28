@@ -40,9 +40,7 @@ struct TodoList: View {
         .offers(Self.adding, when: panes.shows(.todos))
         .offers(TodoLook.design, when: panes.shows(.todos))
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
-        .sensoryFeedback(.impact(weight: .medium), trigger: todoStore.carried != nil) { _, carrying in carrying }
-        .sensoryFeedback(.selection, trigger: todoStore.carried?.start)
-        .sensoryFeedback(.selection, trigger: todoStore.carried?.spot) { _, _ in todoStore.carried != nil }
+        .modifier(CarryHaptics())
         .onChange(of: todoStore.category.id) { position = ScrollPosition(edge: .top) }
         .task(id: pace) { await scrollAlong() }
         .hotReload()
@@ -70,7 +68,7 @@ struct TodoList: View {
                 Group {
                     if let todo = entry.todo { TodoRow(todo: todo, look: look, leads: todo.id == lead, open: open) } else { TodoHeader(section: entry.section) }
                 }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.layout.rows[entry.id] = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.measured(entry.id, $0) }
             }
             FinishedTodos(todos: todoStore.past, open: open)
         }
@@ -234,6 +232,15 @@ struct TodoList: View {
             if let spot = carried.spot { todoStore.place(todo, at: spot) }
         }
         if !reduceMotion { todoStore.dropped = TodoStore.Dropped(id: carried.id, todo: todo, finger: finger, place: place, frame: frame, landed: true) }
+    }
+}
+
+private struct CarryHaptics: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .sensoryFeedback(.impact(weight: .medium), trigger: todoStore.carried != nil) { _, carrying in carrying }
+            .sensoryFeedback(.selection, trigger: todoStore.carried?.start)
+            .sensoryFeedback(.selection, trigger: todoStore.carried?.spot) { _, _ in todoStore.carried != nil }
     }
 }
 

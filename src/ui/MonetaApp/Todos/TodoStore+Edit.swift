@@ -45,13 +45,18 @@ extension TodoStore {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
         let written = Todo(title: title, listId: home(category))
-        Task { add(plain ? written : await read(title) ?? written) }
+        reading = Task { [reading] in
+            let todo = plain ? written : await read(title) ?? written
+            await reading?.value
+            if !Task.isCancelled { add(todo) }
+        }
     }
 
     func read(_ text: String) async -> Todo? {
         let list = home(category)
         let named = lists.map { (id: $0.id, name: $0.name) }
         guard var todo = try? await Todo(parsing: text, lists: named, in: .current) else { return nil }
+        if let minutes = todo.estimateMinutes, !(1...1440).contains(minutes) { todo.estimateMinutes = nil }
         let said = todo.due != nil || todo.estimateMinutes != nil || todo.priority != nil || todo.repeat != nil || todo.listId != "inbox"
         guard said else { return nil }
         if todo.listId == "inbox" { todo.move(to: list) }

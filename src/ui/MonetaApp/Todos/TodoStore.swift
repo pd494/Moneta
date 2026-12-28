@@ -76,6 +76,7 @@ extension Todo {
     @ObservationIgnored private var stale = false
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var last: Task<Void, Never>?
+    @ObservationIgnored var reading: Task<Void, Never>?
 
     var categories: [Category] {
         [.all] + lists + Set(todos.compactMap(\.provider)).sorted().map(Category.provider)
@@ -271,6 +272,8 @@ extension Todo {
         session += 1
         last?.cancel()
         last = nil
+        reading?.cancel()
+        reading = nil
         saving = 0
         stale = false
         status = .loading
