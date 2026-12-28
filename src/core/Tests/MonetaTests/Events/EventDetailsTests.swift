@@ -54,6 +54,39 @@ let stored =
     #expect(removed.count == 1 && removed[0].fileId == "BBB" && removed[0].title == "Notes")
 }
 
+func savedGuests(on current: Event?, _ configure: (inout EventEdit) -> Void) throws -> [Event.Attendee] {
+    var edit = EventEdit()
+    configure(&edit)
+    return try JSONDecoder().decode([Event.Attendee].self, from: JSONEncoder().encode(edit.details(current: current)["attendees"]))
+}
+
+@Test func guestsAreAddedOnceInAnyCaseAndRemovedLeavingOthersAlone() throws {
+    let current = try decode(
+        Event.self,
+        #"{"id":"x","start":{"date":"2034-01-01"},"end":{"date":"2034-01-02"},"attendees":[{"email":"alice@example.com","responseStatus":"accepted"},{"email":"bob@example.com","optional":true}]}"#)
+    let added = try savedGuests(on: current) { $0.guests = ["ALICE@EXAMPLE.COM", "bob@example.com"]; $0.optionalGuests = ["cat@example.com"] }
+    #expect(added.map(\.email) == ["alice@example.com", "bob@example.com", "cat@example.com"])
+    #expect(added.map { $0.optional == true } == [false, false, true])
+    #expect(added[0].responseStatus == .accepted)
+    #expect(try savedGuests(on: current) { $0.removeGuests = ["ALICE@Example.com", "nobody@example.com"] }.map(\.email) == ["bob@example.com"])
+}
+
+@Test func theFirstGuestAddsAMeetLinkOnlyWhenTheAccountAddsOneAutomatically() throws {
+    func conference(_ fields: String = "", autoMeet: Bool, meet: Bool? = nil) throws -> JSON? {
+        let current = try decode(Event.self, #"{"id":"x","start":{"date":"2034-01-01"},"end":{"date":"2034-01-02"}\#(fields)}"#)
+        var edit = EventEdit()
+        edit.guests = ["alice@example.com"]
+        edit.meet = meet
+        return try edit.details(current: current, autoMeet: autoMeet)["conferenceData"]
+    }
+    #expect(try conference(autoMeet: true)?["createRequest"] != nil)
+    #expect(try conference(autoMeet: false) == nil)
+    #expect(try conference(autoMeet: true, meet: false) == .null)
+    #expect(try conference(#","attendees":[{"email":"bob@example.com"}]"#, autoMeet: true) == nil)
+    let zoom = #","conferenceData":{"entryPoints":[{"entryPointType":"video","uri":"https://zoom.us/j/123"}]}"#
+    #expect(try conference(zoom, autoMeet: true) == nil)
+}
+
 @Test func typeOptionsOnADefaultEventAreRefused() throws {
     var edit = EventEdit()
     edit.chatStatus = .doNotDisturb
