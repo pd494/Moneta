@@ -57,7 +57,7 @@ extension Todo {
     }
 
     enum Status {
-        case loading, loaded, failed
+        case loading, loaded, failed, locked
     }
 
     var opened: Todo?
@@ -171,6 +171,7 @@ extension Todo {
     func load() async {
         #if DEBUG
         if EventStore.fixture != nil {
+            if TodoFixture.locked { return status = .locked }
             if status != .loaded { (lists, todos, status) = (TodoFixture.chosen.lists, TodoFixture.chosen.todos, .loaded) }
             return
         }
@@ -204,7 +205,11 @@ extension Todo {
                 shareSettings()
             }
         } catch {
-            if session == started, status == .loading, !Task.isCancelled { status = .failed }
+            if session == started, Todos.isMissingKey(error) {
+                (status, outdated) = (.locked, true)
+            } else if session == started, status == .loading, !Task.isCancelled {
+                status = .failed
+            }
             Self.log.error("Syncing to-dos failed: \(error.localizedDescription)")
         }
     }
@@ -264,6 +269,38 @@ extension Todo {
         guard let index = lists.firstIndex(where: { $0.id == id }) else { return }
         looks[id] = look
         lists[index] = .list(id: id, name: lists[index].name, look: look)
+    }
+
+    func unlock(with code: String) async throws {
+        #if DEBUG
+        if EventStore.fixture != nil {
+            try TodoFixture.unlock(with: code)
+            return await load()
+        }
+        #endif
+        try await moneta.todos.unlock(with: code)
+        status = .loading
+        await load()
+    }
+
+    func startOver() async throws {
+        #if DEBUG
+        if EventStore.fixture != nil {
+            TodoFixture.locked = false
+            return await load()
+        }
+        #endif
+        try await moneta.todos.startOver()
+        todos = []
+        status = .loading
+        await load()
+    }
+
+    func recoveryCode() async throws -> String? {
+        #if DEBUG
+        if EventStore.fixture != nil { return TodoFixture.code }
+        #endif
+        return try await moneta.todos.recoveryCode
     }
 
     func finishSending(within limit: Duration) async {

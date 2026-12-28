@@ -11,6 +11,14 @@ import Moneta
     default: (lists, todos)
     }
 
+    static let code = "7KQM-X3TD-9ZRB-E4HV-2WNC-J8PA-5GYS-T6F0"
+    static var locked = UserDefaults.standard.string(forKey: "todoData") == "locked"
+
+    static func unlock(with typed: String) throws {
+        guard typed == code else { throw CocoaError(.userActivityHandoffFailed) }
+        locked = false
+    }
+
     private static let worstLists: [Category] = [
         .list(id: Todo.inbox, name: "Benachrichtigungseinstellungen und Verschiedenes", look: Category.Look(tone: "#E8AA25")),
         .list(id: "j", name: "J", look: Category.Look(tone: "#5496EE")),

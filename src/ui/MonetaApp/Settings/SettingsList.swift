@@ -14,6 +14,7 @@ struct SettingsList: View {
             SettingGroup("You", inset: Self.iconInset) {
                 link(.accounts, .accounts, accountStore.calendarAccounts)
                 link(.connections, .connections, accountStore.accounts.filter { IssueStore.providers.contains($0.kind) })
+                link(.privacy, .privacy)
             }
             SettingGroup("Calendar", inset: Self.iconInset) {
                 link(.section(.appearance), .appearance)

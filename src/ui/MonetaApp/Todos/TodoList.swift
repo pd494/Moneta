@@ -28,20 +28,27 @@ struct TodoList: View {
     @State private var keyboard = CGFloat.infinity
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var locked: Bool { todoStore.status == .locked }
+
     var body: some View {
         let entries = todoStore.entries
         VStack(spacing: 0) {
             header
-            CategoryTabs(panes: panes)
-            BlankTodo(panes: panes)
-                .frame(height: Self.adding.pick == 0 || panes.adding ? nil : 0, alignment: .top)
-                .clipped()
-                .accessibilityHidden(Self.adding.pick == 1 && !panes.adding)
-            list(entries)
+            if locked {
+                LockedTodos(panes: panes)
+            } else {
+                CategoryTabs(panes: panes)
+                BlankTodo(panes: panes)
+                    .frame(height: Self.adding.pick == 0 || panes.adding ? nil : 0, alignment: .top)
+                    .clipped()
+                    .accessibilityHidden(Self.adding.pick == 1 && !panes.adding)
+                list(entries)
+            }
         }
         .animation(.fade, value: panes.adding)
-        .offers(Self.adding, when: panes.shows(.todos))
-        .offers(IssueLook.design, when: panes.shows(.todos) && waiting != nil)
+        .animation(.fade, value: locked)
+        .offers(Self.adding, when: panes.shows(.todos) && !locked)
+        .offers(IssueLook.design, when: panes.shows(.todos) && !locked && waiting != nil)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
         .modifier(CarryHaptics())
         .onChange(of: todoStore.category.id) { position = ScrollPosition(edge: .top) }
@@ -103,7 +110,7 @@ struct TodoList: View {
 
     @ViewBuilder private var empty: some View {
         switch todoStore.status {
-        case .loading:
+        case .loading, .locked:
             EmptyView()
         case .loaded:
             Text(hint)
@@ -130,7 +137,7 @@ struct TodoList: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text("To-dos").foregroundStyle(Color.cardInk)
-            Text(todoStore.open(in: .all), format: .number).foregroundStyle(Color.muted)
+            if !locked { Text(todoStore.open(in: .all), format: .number).foregroundStyle(Color.muted) }
         }
         .font(.allo(Self.title, weight: 700))
         .lineLimit(1)
@@ -138,9 +145,11 @@ struct TodoList: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: Self.header - (Self.header - Self.splitHeader) * panes.opened)
         .overlay(alignment: .trailing) {
-            HStack(spacing: 0) {
-                if todoStore.category.id == Category.all.id { grouping }
-                if Self.adding.pick == 1 { plus }
+            if !locked {
+                HStack(spacing: 0) {
+                    if todoStore.category.id == Category.all.id { grouping }
+                    if Self.adding.pick == 1 { plus }
+                }
             }
         }
         .padding(.horizontal, Self.side)
