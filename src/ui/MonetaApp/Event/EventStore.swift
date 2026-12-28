@@ -391,6 +391,8 @@ import os
         draw()
     }
 
+    func finishSending() async { await writes.finishSending(within: .seconds(5)) }
+
     func clear() {
         session += 1
         loading?.cancel()
