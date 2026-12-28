@@ -6,12 +6,6 @@ extension View {
         onChange(of: eventStore.asking != nil) { _, asking in
             if asking, let question = eventStore.asking { popups.ask(question.popup) }
         }
-        .alert("Email the guests?", isPresented: Binding { eventStore.mailing != nil } set: { if !$0 { eventStore.mailing = nil } }, presenting: eventStore.mailing) { write in
-            Button("Save and email") { eventStore.saveAndMail(write) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Outlook always emails guests about this change. Nothing is saved yet.")
-        }
     }
 }
 

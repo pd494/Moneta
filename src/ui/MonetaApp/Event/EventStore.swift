@@ -375,6 +375,7 @@ import os
     }
 
     func saveAndMail(_ write: EventWrite) {
+        mailing = nil
         writes.add(write)
         redrawLoaded()
     }
