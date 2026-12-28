@@ -98,7 +98,7 @@ struct IssueButton: View {
                 .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(todo == nil ? Color.violetInk : .soft)
                 .frame(width: 28, height: 28)
-                .background(Color.violet.opacity(todo == nil ? 0.1 : 0), in: .circle)
+                .background(todo == nil ? Color.violetWash : .clear, in: .circle)
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }

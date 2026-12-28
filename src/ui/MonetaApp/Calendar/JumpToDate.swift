@@ -14,7 +14,7 @@ struct JumpToDate: View {
         DatePicker("Go to date", selection: $day, displayedComponents: .date)
             .datePickerStyle(.graphical)
             .labelsHidden()
-            .tint(.violet)
+            .tint(.violetInk)
             .frame(width: 320)
             .padding(12)
             .onChange(of: day) { jump(day) }
