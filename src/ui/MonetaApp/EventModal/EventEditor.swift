@@ -270,6 +270,7 @@ struct EventEditor: View {
                         .focused($focus, equals: .title)
                         .lineLimit(1...(keyboard > 0 ? 4 : 8))
                         .submitLabel(.done)
+                        .accessibilityIdentifier("title")
                         .tints(opened.new ? typed.offer?.understood(from: times.wrappedValue.start) : nil, in: $form.title, color: accent.opacity(0.16), plain: $typed.plain)
                         .onReturn(in: $form.title) { _ in if !useSentence() { focus = nil } }
                 } else {

@@ -26,6 +26,7 @@ private struct UnderstoodWords: ViewModifier {
     @Binding var text: String
     let color: Color
     @Binding var plain: [String]
+    @State private var erasing: String?
 
     func body(content: Content) -> some View {
         let phrases = understood?.phrases(in: text) ?? []
@@ -37,8 +38,11 @@ private struct UnderstoodWords: ViewModifier {
                         text = old
                         plain.append(last)
                     }
+                } else if old.hasPrefix(new) {
+                    plain = plain.compactMap { new.contains($0) ? $0 : shortened($0, from: old, to: new) }
                 } else {
-                    plain.removeAll { !new.contains($0) }
+                    plain.removeAll { $0 == erasing || !new.contains($0) }
+                    erasing = nil
                 }
             }
             .onChange(of: understood?.spoken) { _, spoken in
@@ -56,6 +60,13 @@ private struct UnderstoodWords: ViewModifier {
     }
 
     private func keep(_ phrase: Range<String.Index>) { plain.append(String(text[phrase])) }
+
+    private func shortened(_ phrase: String, from old: String, to new: String) -> String? {
+        guard old.hasSuffix(phrase) else { return nil }
+        let rest = phrase.dropLast(old.count - new.count).trimmingCharacters(in: .whitespaces)
+        erasing = rest
+        return rest.isEmpty ? nil : rest
+    }
 
     private func phrase(erasedFrom old: String, leaving new: String) -> String? {
         guard new == old.dropLast(), let last = understood?.phrases(in: old).first(where: { $0.upperBound == old.endIndex }) else { return nil }
