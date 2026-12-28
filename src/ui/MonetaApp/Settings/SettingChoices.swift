@@ -2,7 +2,7 @@ import Moneta
 import SwiftUI
 
 struct SettingChoices: View {
-    enum Page: Equatable {
+    enum Page: Hashable {
         case account(Account), home, weekStart, appearance, deletion
 
         var title: String {
@@ -15,6 +15,9 @@ struct SettingChoices: View {
             }
         }
 
+        static func == (one: Page, other: Page) -> Bool { one.title == other.title }
+
+        func hash(into hasher: inout Hasher) { hasher.combine(title) }
     }
 
     let page: Page

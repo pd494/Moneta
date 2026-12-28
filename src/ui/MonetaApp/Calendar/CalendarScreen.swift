@@ -39,6 +39,7 @@ struct CalendarScreen: View {
         screen
             .overlay { cards }
             .animation(.easeOut(duration: 0.18), value: searching)
+            .animation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.35), value: settings)
             .modifier(Haptics(settings: settings))
             .modifier(AlertedEvents())
             .scopeQuestion()
@@ -120,7 +121,10 @@ struct CalendarScreen: View {
         }
         if let opened = eventStore.opened { EventEditor(opened: opened).id(opened.id) }
         if let opened = todoStore.opened { TodoEditor(todo: opened).id(opened.id) }
-        if settings { SettingsCard { settings = false } }
+        if settings {
+            SettingsScreen { settings = false }
+                .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+        }
     }
 
     private var calendar: some View {
