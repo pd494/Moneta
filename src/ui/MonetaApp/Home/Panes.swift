@@ -78,8 +78,8 @@ enum Divider: Int {
 
 struct PaneLayout: Layout {
     private static let shortest: CGFloat = 160
+    private static let closest: CGFloat = 124
     private static let reveal: CGFloat = 120
-    private static let highest: CGFloat = 0.85
 
     var page: CGFloat
     var split: CGFloat
@@ -97,8 +97,11 @@ struct PaneLayout: Layout {
         height - foot(insets) - insets.top - TabBar.height - TabBar.grabber
     }
 
+    static func highest(_ travel: CGFloat) -> CGFloat { 1 - closest / travel }
+
     static func split(showing shown: CGFloat, of height: CGFloat, divider: Divider, insets: EdgeInsets) -> CGFloat {
-        min((shown + divider.seam / 2 - foot(insets) - TabBar.height / 2) / travel(height, insets: insets), highest)
+        let travel = Self.travel(height, insets: insets)
+        return min((shown + divider.seam / 2 - foot(insets) - TabBar.height / 2) / travel, highest(travel))
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

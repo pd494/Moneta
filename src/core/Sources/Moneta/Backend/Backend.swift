@@ -42,6 +42,7 @@ private let requestBufferSize = 16384
 private let listenBacklog: Int32 = 4
 
 public actor Backend {
+    static let missingAccount = "missingAccount"
     static let signedOut = HTTPError(401, "signed out: sign in again")
 
     let url: URL
@@ -49,6 +50,8 @@ public actor Backend {
     private(set) var session: String?
     private var unreadableSession: (any Error)?
     private var linked: [Account]?
+    private var asked = 0
+    private var answered = 0
     private var tokens: [String: (value: String, expires: Date)] = [:]
     private var signedInWatcher: AsyncStream<Bool>.Continuation?
     public nonisolated let launchedSignedIn: Bool
@@ -75,8 +78,13 @@ public actor Backend {
 
     public func accounts() async throws -> [Account] {
         let sent = try bearer()
+        asked += 1
+        let turn = asked
         let accounts = try await request("GET", "v1/me", as: Me.self).accounts
-        if session == sent { linked = accounts }
+        guard session == sent else { return accounts }
+        guard turn > answered else { return linked ?? accounts }
+        answered = turn
+        linked = accounts
         return accounts
     }
 
@@ -126,6 +134,7 @@ public actor Backend {
     public func unlink(_ id: String) async throws {
         _ = try await request("DELETE", "v1/accounts/\(segment(id))", as: JSON?.self)
         tokens[id] = nil
+        answered = asked
         linked?.removeAll { $0.id == id }
     }
 
@@ -157,16 +166,20 @@ public actor Backend {
     }
 
     private static func missing(_ kind: AccountKind) -> HTTPError {
-        HTTPError(404, "no \(kind.rawValue) account is linked")
+        HTTPError(404, "no \(kind.rawValue) account is linked", reason: missingAccount)
     }
 
     func accessToken(for kind: AccountKind, account id: String? = nil, replacing rejected: String? = nil) async throws -> String {
-        func wanted(_ account: Account) -> Bool { account.kind == kind && (id == nil || account.id == id) }
-        if let account = linked?.first(where: wanted), let cached = tokens[account.id], cached.value != rejected, cached.expires > .now.addingTimeInterval(60) {
+        func pick(from accounts: [Account]) -> Account? {
+            if let id { return accounts.first { $0.id == id } }
+            let matching = accounts.filter { $0.kind == kind }
+            return matching.first { $0.status == .active } ?? matching.first
+        }
+        if let account = linked.flatMap(pick), let cached = tokens[account.id], cached.value != rejected, cached.expires > .now.addingTimeInterval(60) {
             return cached.value
         }
         let known = try await accounts()
-        guard let account = known.first(where: wanted) else { throw Self.missing(kind) }
+        guard let account = pick(from: known) else { throw Self.missing(kind) }
         let onlyGoogle = kind == .google && known.count { $0.kind == .google } == 1
         let sent = try bearer()
         let minted: Minted

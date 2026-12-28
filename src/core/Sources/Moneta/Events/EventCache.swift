@@ -44,22 +44,20 @@ public struct EventCache: Sendable {
     }
 
     public func read() async throws -> LoadedCalendars {
-        let (entries, rows, colors) = try await queue.read { db in
-            let entries = try Data.fetchAll(db, sql: "SELECT entry FROM calendar ORDER BY (SELECT position FROM account WHERE id = calendar.account), account, position")
-                .map { try JSONDecoder().decode(CalendarListEntry.self, from: $0) }
-            let rows = try entries.map { entry in
-                try Data.fetchAll(db, sql: "SELECT data FROM event WHERE account = ? AND calendar = ?", arguments: [entry.account, entry.id])
+        try await queue.read { db in
+            var loaded = LoadedCalendars()
+            let colors = try Self.colors(db)
+            for account in try String.fetchAll(db, sql: "SELECT DISTINCT account FROM calendar ORDER BY (SELECT position FROM account WHERE id = calendar.account), account") {
+                let entries = try Data.fetchAll(db, sql: "SELECT entry FROM calendar WHERE account = ? ORDER BY position", arguments: [account])
+                    .map { try JSONDecoder().decode(CalendarListEntry.self, from: $0) }
+                loaded.add(.calendars(entries, account: account))
+                for entry in entries {
+                    let rows = try Data.fetchAll(db, sql: "SELECT data FROM event WHERE account = ? AND calendar = ?", arguments: [account, entry.id])
+                    loaded.add(.events(rows.compactMap { Self.event(from: $0, in: entry, colors: colors) }, calendar: entry.id, account: account))
+                }
             }
-            return (entries, rows, try Self.colors(db))
+            return loaded
         }
-        var loaded = LoadedCalendars()
-        for account in entries.reduce(into: [String?]()) { if $0.last != $1.account { $0.append($1.account) } } {
-            loaded.add(.calendars(entries.filter { $0.account == account }, account: account))
-        }
-        for (entry, rows) in zip(entries, rows) {
-            loaded.add(.events(rows.compactMap { Self.event(from: $0, in: entry, colors: colors) }, calendar: entry.id, account: entry.account))
-        }
-        return loaded
     }
 
     func syncToken(of entry: CalendarListEntry) async throws -> String? {
@@ -99,7 +97,7 @@ public struct EventCache: Sendable {
         return entries
     }
 
-    func save(_ items: [[String: JSON]], in entry: CalendarListEntry, syncToken: String?, replacing: Bool) async throws -> Events.Arrival? {
+    func save(_ items: [[String: JSON]], in entry: CalendarListEntry, syncToken: String?, replacing: Bool) async throws -> Events.Arrival {
         let latest = Dictionary(items.compactMap { item in item["id"]?.string.map { ($0, item) } }) { $1 }
         let deleted = Set(latest.filter { $0.value["status"]?.string == "cancelled" && $0.value["recurringEventId"] == nil }.keys)
         let kept = latest.filter { !deleted.contains($0.key) && !deleted.contains($0.value["recurringEventId"]?.string ?? "") }
@@ -110,30 +108,18 @@ public struct EventCache: Sendable {
                 try db.execute(
                     sql: "DELETE FROM event WHERE account = ? AND calendar = ? AND (id = ? OR series = ?)", arguments: [entry.account, entry.id, id, id])
             }
-            for row in rows { try Self.insert(row.data, id: row.id, series: row.series, calendar: entry.id, account: entry.account, db) }
+            for row in rows {
+                try db.execute(
+                    sql: "INSERT OR REPLACE INTO event (account, calendar, id, series, data) VALUES (?, ?, ?, ?, ?)",
+                    arguments: [entry.account, entry.id, row.id, row.series, row.data])
+            }
             try db.execute(sql: "UPDATE calendar SET syncToken = ? WHERE account = ? AND id = ?", arguments: [syncToken, entry.account, entry.id])
             return try Self.colors(db)
         }
         let events = rows.compactMap { Self.event(from: $0.data, in: entry, colors: colors) }
         if replacing { return .events(events, calendar: entry.id, account: entry.account) }
-        if latest.isEmpty { return nil }
         let unreadable = Set(kept.keys).subtracting(events.map(\.id))
         return .changes(events, deleted: deleted.union(unreadable), calendar: entry.id, account: entry.account)
-    }
-
-    public func apply(_ change: LoadedCalendars.Change) async throws {
-        try await queue.write { try Self.apply(change, $0) }
-    }
-
-    static func apply(_ change: LoadedCalendars.Change, _ db: Database) throws {
-        for event in change.removed {
-            try db.execute(sql: "DELETE FROM event WHERE account = ? AND calendar = ? AND id = ?", arguments: [event.account, event.calendar, event.id])
-        }
-        for event in change.added {
-            let listed = try Bool.fetchOne(db, sql: "SELECT 1 FROM calendar WHERE account = ? AND id = ?", arguments: [event.account, event.calendar])
-            guard listed == true else { continue }
-            try insert(event.stored, id: event.id, series: event.recurringEventId, calendar: event.calendar, account: event.account, db)
-        }
     }
 
     func keep(accounts: [String]) async throws {
@@ -154,12 +140,6 @@ public struct EventCache: Sendable {
 
     public func clear() throws {
         try queue.write { try $0.execute(sql: "DELETE FROM calendar") }
-    }
-
-    private static func insert(_ data: Data, id: String, series: String?, calendar: String?, account: String?, _ db: Database) throws {
-        try db.execute(
-            sql: "INSERT OR REPLACE INTO event (account, calendar, id, series, data) VALUES (?, ?, ?, ?, ?)",
-            arguments: [account, calendar, id, series, data])
     }
 
     private static func colors(_ db: Database) throws -> [String: String] {

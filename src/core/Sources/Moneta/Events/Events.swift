@@ -6,6 +6,7 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
 public struct Events: Sendable {
     public enum Arrival: Sendable {
         case accounts([String])
+        case unavailable(account: String)
         case calendars([CalendarListEntry], account: String? = nil)
         case events([Event], calendar: String, account: String? = nil)
         case changes([Event], deleted: Set<String>, calendar: String, account: String?)
@@ -96,6 +97,7 @@ public struct Events: Sendable {
             return nil
         } catch {
             log.error("Loading calendars of account \(account) failed: \(error.localizedDescription)")
+            arrived(.unavailable(account: account))
             return error
         }
     }
@@ -254,7 +256,7 @@ public struct Events: Sendable {
     }
 
     public static func gone(_ error: Error) -> Bool {
-        (error as? HTTPError).map { [404, 410].contains($0.status) } == true
+        (error as? HTTPError).map { [404, 410].contains($0.status) && $0.reason != Backend.missingAccount } == true
     }
 
     func removeEventResource(_ id: String, in calendar: String, notify: Notify) async throws {
