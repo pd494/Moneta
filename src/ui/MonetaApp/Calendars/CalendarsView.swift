@@ -24,9 +24,14 @@ struct CalendarsView: View {
 
     var body: some View {
         let listed = eventStore.loaded.calendars, arriving = calendarStore.arriving
+        let homes = listed.map(\.account).reduce(into: [String?]()) { if !$0.contains($1) { $0.append($1) } }
         SettingPage(title: "Calendars") {
-            section("My calendars", listed.filter { $0.primary == true } + listed.filter { $0.owned && $0.primary != true }, arriving.filter(\.owned))
-            section("Other calendars", listed.filter { !$0.owned && $0.primary != true }, arriving.filter { !$0.owned })
+            ForEach(homes, id: \.self) { home in
+                SettingGroup(accountStore.accounts.first { $0.id == home }?.email ?? "Your calendars", inset: CalendarLine.inset) {
+                    ForEach(Self.ordered(listed.filter { $0.account == home })) { CalendarLine(calendar: $0) }
+                    if home == homes.first { ForEach(arriving) { CalendarName(calendar: $0, on: true).settingRow().opacity(0.4) } }
+                }
+            }
             if calendarStore.canAdd {
                 SettingGroup {
                     NavigationLink { NewCalendar() } label: { SettingLinkLine(title: "New calendar") }.buttonStyle(RowPress())
@@ -38,13 +43,8 @@ struct CalendarsView: View {
         .hotReload()
     }
 
-    @ViewBuilder private func section(_ title: String, _ listed: [CalendarListEntry], _ arriving: [CalendarListEntry]) -> some View {
-        if !listed.isEmpty || !arriving.isEmpty {
-            SettingGroup(title) {
-                ForEach(listed) { CalendarLine(calendar: $0) }
-                ForEach(arriving) { CalendarName(calendar: $0).settingRow().opacity(0.4) }
-            }
-        }
+    private static func ordered(_ calendars: [CalendarListEntry]) -> [CalendarListEntry] {
+        calendars.filter { $0.primary == true } + calendars.filter { $0.owned && $0.primary != true } + calendars.filter { !$0.owned && $0.primary != true }
     }
 }
 
@@ -63,40 +63,69 @@ struct SectionTitle: View {
 }
 
 struct CalendarLine: View {
+    static let inset = 30 + CalendarCheck.size
+
     let calendar: CalendarListEntry
 
     var body: some View {
-        HStack(spacing: 12) {
+        let on = eventStore.isShown(calendar), name = EventStore.label(calendar)
+        HStack(spacing: 0) {
+            Button { eventStore.toggle(calendar) } label: { CalendarName(calendar: calendar, on: on).settingRow().contentShape(.rect) }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel(name)
+                .accessibilityValue(on ? "Shown" : "Hidden")
+                .accessibilityAddTraits(.isToggle)
             NavigationLink { CalendarDetails(calendar) } label: {
-                HStack(spacing: 8) {
-                    CalendarName(calendar: calendar)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
-                }
-                .frame(minHeight: 34)
-                .contentShape(.rect)
+                Image(systemName: "ellipsis")
+                    .font(.symbol(15, weight: .bold))
+                    .foregroundStyle(Color.soft)
+                    .padding(.trailing, 16)
+                    .frame(minWidth: 52, maxHeight: .infinity, alignment: .trailing)
+                    .contentShape(.rect)
             }
             .buttonStyle(PressStyle())
-            .accessibilityLabel("Details of \(EventStore.label(calendar))")
-            Toggle(EventStore.label(calendar), isOn: Binding { eventStore.isShown(calendar) } set: { _ in eventStore.toggle(calendar) })
-                .labelsHidden()
-                .settingSwitch()
+            .accessibilityLabel("Details of \(name)")
         }
-        .settingRow()
-        .sensoryFeedback(.selection, trigger: eventStore.isShown(calendar))
+        .fixedSize(horizontal: false, vertical: true)
         .hotReload()
     }
 }
 
 private struct CalendarName: View {
     let calendar: CalendarListEntry
+    let on: Bool
 
     var body: some View {
-        HStack(spacing: 10) {
-            ColorDot(tone: Tone(hex: calendar.backgroundColor), size: 9, checked: false)
-            SettingWords(title: EventStore.label(calendar)).lineLimit(2)
+        HStack(spacing: 14) {
+            CalendarCheck(tone: Tone(hex: calendar.backgroundColor), on: on)
+            SettingWords(title: EventStore.label(calendar)).lineLimit(2).opacity(on ? 1 : 0.5).frame(maxWidth: .infinity, alignment: .leading)
         }
+        .animation(.easeOut(duration: 0.15), value: on)
         .hotReload()
+    }
+}
+
+struct CalendarCheck: View {
+    static let size: CGFloat = 26
+    static let corner: CGFloat = 9
+
+    let tone: Tone
+    let on: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Self.corner, style: .continuous)
+        shape
+            .fill(tone.faint.opacity(on ? 1 : 0))
+            .overlay { shape.strokeBorder(tone.faint, lineWidth: 2) }
+            .overlay {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 13, weight: .heavy))
+                    .foregroundStyle(tone.onFaint)
+                    .opacity(on ? 1 : 0)
+                    .scaleEffect(on ? 1 : 0.6)
+            }
+            .frame(width: Self.size, height: Self.size)
+            .hotReload()
     }
 }
 
@@ -131,8 +160,7 @@ struct Caption: View {
             .foregroundStyle(Color.muted)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 16)
             .hotReload()
     }
 }

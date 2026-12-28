@@ -37,17 +37,15 @@ struct CalendarSharing: View {
 
     var body: some View {
         SettingPage(title: "Shared with") {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 26) {
                 if let people = calendarStore.people(on: calendar) {
-                    field
-                    if !query.isEmpty { matches(people) }
-                    Caption("No email is sent, so tell them yourself.")
-                    ForEach(people, content: row)
-                } else if calendarStore.unreachable.contains(calendar.id) {
-                    Button { Task { await calendarStore.loadSharing(of: calendar) } } label: {
-                        Line(symbol: "arrow.clockwise") { RowText("Couldn't load this. Try again") }.contentShape(.rect)
+                    SettingChoiceCard(footer: "No email is sent, so tell them yourself.") {
+                        field
+                        if !query.isEmpty { matches(people) }
                     }
-                    .buttonStyle(PressStyle())
+                    if !people.isEmpty { SettingChoiceCard { ForEach(people, content: row) } }
+                } else if calendarStore.unreachable.contains(calendar.id) {
+                    SettingGroup { SettingAction(title: "Couldn't load this. Try again") { Task { await calendarStore.loadSharing(of: calendar) } } }
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 88)
                 }
@@ -105,7 +103,7 @@ struct CalendarSharing: View {
                 .accessibilityLabel("Access for \(rule.name)")
                 .accessibilityValue(rule.role.title)
         }
-        .padding(.leading, 3)
+        .padding(.horizontal, 6)
         .padding(.vertical, 4)
         .frame(minHeight: 48)
     }
