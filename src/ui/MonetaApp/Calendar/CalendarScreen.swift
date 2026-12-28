@@ -271,15 +271,7 @@ struct CalendarScreen: View {
             .padding(.vertical, 7)
             .contentShape(.capsule)
             .buttonStyle(PressStyle())
-            Menu {
-                Picker("View", selection: $mode) {
-                    ForEach(CalendarMode.allCases, id: \.self) { Text($0.rawValue) }
-                }
-                if !eventStore.loaded.calendars.isEmpty {
-                    Button("Calendars", systemImage: "calendar") { managingCalendars = true }
-                }
-                Button("Your week", systemImage: "chart.bar") { reviewingWeek = true }
-            } label: {
+            PopupMenu(groups: { views }) {
                 HStack(spacing: 4) {
                     Text(mode.rawValue)
                     Image(systemName: "chevron.down")
@@ -295,6 +287,13 @@ struct CalendarScreen: View {
             }
             if ProfileButton.place.pick == 0 { ProfileButton { settings = true } }
         }
+    }
+
+    private var views: [[PopupChoice]] {
+        let modes = CalendarMode.allCases.map { mode in PopupChoice(title: mode.rawValue, on: mode == self.mode) { self.mode = mode } }
+        let calendars = PopupChoice(title: "Calendars", symbol: "calendar") { managingCalendars = true }
+        let week = PopupChoice(title: "Your week", symbol: "chart.bar") { reviewingWeek = true }
+        return [modes, eventStore.loaded.calendars.isEmpty ? [week] : [calendars, week]]
     }
 
     private func monthTitle(_ date: Date, _ month: Date.FormatStyle.Symbol.Month) -> some View {

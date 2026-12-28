@@ -33,8 +33,6 @@ struct EventEditor: View {
     @State private var guestQuery = ""
     @State private var placeQuery = ""
     @State private var titleHint = "New event"
-    @State private var confirmingDelete = false
-    @State private var confirmingCreate = false
     @State private var shown = false
     @State private var finished = false
     @State private var drag = CGSize.zero
@@ -113,13 +111,6 @@ struct EventEditor: View {
     var body: some View {
         watched
             .sensoryFeedback(.selection, trigger: open)
-            .confirmationDialog("Create this event?", isPresented: $confirmingCreate, titleVisibility: .visible) {
-                Button("Create") { finish() }
-                Button("Discard", role: .destructive) { close(save: false) }
-            }
-            .confirmationDialog("Delete event?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                Button("Delete Event", role: .destructive, action: delete)
-            }
             .hotReload()
     }
 
@@ -232,8 +223,10 @@ struct EventEditor: View {
                     }
                 }
                 if owned || !invited {
-                    EventActions(form: $form, owned: owned, new: opened.new, usual: initial.visibility, tone: tone, toggle: toggle, edit: edit, delete: delete) { confirmingDelete = true }
-                        .padding(.horizontal, 12)
+                    EventActions(form: $form, owned: owned, new: opened.new, usual: initial.visibility, tone: tone, toggle: toggle, edit: edit, delete: delete) {
+                        popups.ask(PopupQuestion(title: "Delete this event?", choices: [PopupChoice(title: "Delete", destructive: true, run: delete)]))
+                    }
+                    .padding(.horizontal, 12)
                 }
             }
             .padding(.bottom, footer)
@@ -425,7 +418,12 @@ struct EventEditor: View {
             return close(save: true)
         }
         let form = finishedForm
-        if !form.guests.isEmpty { return confirmingCreate = true }
+        guard form.guests.isEmpty else {
+            return popups.ask(PopupQuestion(title: "Create this event?", choices: [
+                PopupChoice(title: "Create") { close(save: true) },
+                PopupChoice(title: "Discard", destructive: true) { close(save: false) },
+            ], cancel: "Keep editing"))
+        }
         close(save: !form.title.trimmingCharacters(in: .whitespaces).isEmpty)
     }
 

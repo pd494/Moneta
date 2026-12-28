@@ -2,8 +2,6 @@ import SwiftUI
 
 struct AccountDeletion: View {
     @State private var deleting = false
-    @State private var asking = false
-    @State private var failed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -19,16 +17,16 @@ struct AccountDeletion: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 34)
             } else {
-                HoldToDelete(wide: .constant(true), name: "account", delete: delete, ask: { asking = true })
+                HoldToDelete(wide: .constant(true), name: "account", delete: delete, ask: ask)
                     .padding(.horizontal, 6)
             }
         }
         .animation(.easeOut(duration: 0.15), value: deleting)
-        .confirmationDialog("Delete your Moneta account?", isPresented: $asking, titleVisibility: .visible) {
-            Button("Delete account", role: .destructive, action: delete)
-        }
-        .alert("Could not delete your account. Try again.", isPresented: $failed) {}
         .hotReload()
+    }
+
+    private func ask() {
+        popups.ask(PopupQuestion(title: "Delete your Moneta account?", choices: [PopupChoice(title: "Delete account", destructive: true, run: delete)]))
     }
 
     private func delete() {
@@ -37,7 +35,7 @@ struct AccountDeletion: View {
             do {
                 if EventStore.fixture == nil { try await moneta.backend.deleteAccount() } else { try await Task.sleep(for: .seconds(2)) }
             } catch {
-                failed = true
+                eventStore.failure = "Couldn't delete your account. Try again."
             }
             deleting = false
         }

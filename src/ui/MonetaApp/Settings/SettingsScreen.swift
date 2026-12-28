@@ -8,9 +8,7 @@ struct SettingsScreen: View {
     let close: () -> Void
     @State private var pages: [SettingChoices.Page] = []
     @State private var drag: CGFloat = 0
-    @State private var askingSignOut = false
     @State private var signingOut = false
-    @State private var losingChanges = false
 
     var body: some View {
         NavigationStack(path: $pages) {
@@ -34,16 +32,6 @@ struct SettingsScreen: View {
         .accessibilityAction(.escape, close)
         .task { await accountStore.load() }
         .sensoryFeedback(.selection, trigger: pages)
-        .alert("Sign out of Moneta?", isPresented: $askingSignOut) {
-            Button("Sign out", role: .destructive, action: leave)
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert("Some changes haven't been sent", isPresented: $losingChanges) {
-            Button("Sign out anyway", role: .destructive) { Task { await endSession() } }
-            Button("Stay", role: .cancel) { signingOut = false }
-        } message: {
-            Text("Google can't be reached. Signing out now loses them.")
-        }
         .hotReload()
     }
 
@@ -51,7 +39,7 @@ struct SettingsScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if Self.design.pick == 0 { SettingsList(show: show) } else { SettingsBoard(show: show) }
-                ActionRow(symbol: "rectangle.portrait.and.arrow.right", title: signingOut ? "Signing out…" : "Sign out", busy: signingOut) { askingSignOut = true }
+                ActionRow(symbol: "rectangle.portrait.and.arrow.right", title: signingOut ? "Signing out…" : "Sign out", busy: signingOut) { askToLeave() }
                 ActionRow(symbol: "trash", title: "Delete account") { show(.deletion) }
                 Text("That's all. Back to your day.")
                     .font(.text(13, weight: 500))
@@ -84,8 +72,20 @@ struct SettingsScreen: View {
         signingOut = true
         Task {
             await eventStore.finishSending()
-            if eventStore.hasUnsent { losingChanges = true } else { await endSession() }
+            if eventStore.hasUnsent { warnOfLoss() } else { await endSession() }
         }
+    }
+
+    private func askToLeave() {
+        popups.ask(PopupQuestion(title: "Sign out of Moneta?", choices: [PopupChoice(title: "Sign out", destructive: true, run: leave)]))
+    }
+
+    private func warnOfLoss() {
+        popups.ask(PopupQuestion(
+            title: "Some changes haven't been sent",
+            message: "Google can't be reached. Signing out now loses them.",
+            choices: [PopupChoice(title: "Sign out anyway", destructive: true) { Task { await endSession() } }],
+            cancel: "Stay") { signingOut = false })
     }
 
     private func endSession() async {
