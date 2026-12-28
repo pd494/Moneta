@@ -35,7 +35,7 @@ struct BlankTodo: View {
             .padding(.horizontal, TodoList.side)
             .frame(minHeight: TodoList.row)
         }
-        .rowDivider()
+        .overlay(alignment: .bottom) { Hairline(inset: TodoList.side + TodoList.box + 12).padding(.trailing, TodoList.side) }
         .animation(.fade, value: read?.guessedDate)
         .task(id: [title] + plain) {
             guard !title.isEmpty else { return read = nil }

@@ -53,6 +53,12 @@ describe("changing categories", () => {
     expect(await bodyOf("inbox")).toEqual({ name: "Inbox", orderKey: "0", look: { tone: "#6F63D9", emoji: "📮" } });
   });
 
+  it("keeps the shown color of a category without a saved look", async () => {
+    await postPatches(session, [{ patchId: "list", kind: "list", id: "l-1", set: { name: "Work", orderKey: "1" } }]);
+    const [, shown] = await agent.result<Category[]>("list_categories");
+    expect(await agent.result("update_category", { category: "Work", emoji: "💼" })).toEqual({ ...shown, color: "lavender", emoji: "💼" });
+  });
+
   it("moves a category before another one, or to the end", async () => {
     for (const name of ["Work", "Home", "Trips"]) await agent.result("create_category", { name });
     await agent.result("update_category", { category: "Trips", before: "Work" });

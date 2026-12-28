@@ -2,7 +2,8 @@ import { z } from "zod";
 import { DEFAULT_LIST, LocalTime, TodoBody, type Due, type Patch } from "../core/protocol";
 import type { UserDO } from "../core/user-durable-object";
 import { Zone } from "../core/zone";
-import { McpTools, type Tool } from "./mcp-tools";
+import { canClose } from "./issues";
+import { McpTools, newId, type Tool } from "./mcp-tools";
 import { appendedKeys, byOrder, placedKeys } from "./order-keys";
 
 const DEFAULT_BLOCK_MINUTES = 30;
@@ -36,7 +37,6 @@ type TodoSet = Exclude<Extract<Patch, { kind: "todo" }>, { delete: true }>["set"
 type Block = { account: string; calendar: string; id: string; recurrence?: string[] | undefined };
 
 const setTodo = (id: string, set: TodoSet): Patch => ({ patchId: crypto.randomUUID(), kind: "todo", id, set });
-const newId = () => crypto.randomUUID().replaceAll("-", "").slice(0, 12);
 const isDone = (todo: Todo) => typeof todo.completedAt === "number";
 const wholeBlock = ({ account, calendar, id, recurrence }: Block) => ({ account, calendar, id, scope: recurrence === undefined ? ("this" as const) : ("all" as const) });
 
@@ -86,7 +86,11 @@ export class Todos {
       name: "add_todo",
       title: "Add to-do",
       description: "Adds a to-do at the top of a category. Default category: Inbox, or the one of the parent.",
-      input: Fields.required({ title: true }).extend({ steps: z.array(Title).max(50).default([]).describe("The titles of its sub-to-dos, in order.") }),
+      input: Fields.extend({
+        title: Title.optional().describe("Needed unless there is an issue, which gives its title."),
+        issue: z.string().optional().describe("The ref of an issue from list_issues, such as owner/repository#12 or ENG-12. An issue is added once."),
+        steps: z.array(Title).max(50).default([]).describe("The titles of its sub-to-dos, in order."),
+      }),
       annotations: { destructiveHint: false },
       run: (input) => this.add(input),
     }),
@@ -101,7 +105,7 @@ export class Todos {
     McpTools.tool({
       name: "complete_todo",
       title: "Complete to-do",
-      description: "Marks a to-do done, or open again with completed false. A repeating to-do moves to its next due date instead. A linked GitHub or Linear issue does not change.",
+      description: "Marks a to-do done, or open again with completed false. A repeating to-do moves to its next due date instead. A linked GitHub or Linear issue closes or opens with it. A pull request does not change.",
       input: Id.extend({ completed: z.boolean().default(true), timeZone: z.string().optional() }),
       annotations: { destructiveHint: false },
       run: (input) => this.complete(input),
@@ -161,16 +165,22 @@ export class Todos {
     return { timeZone: zone.id, categories: this.user.categories.shown(), todos };
   }
 
-  private async add(input: z.output<typeof Fields> & { title: string; steps: string[] }) {
+  private async add(input: z.output<typeof Fields> & { issue?: string | undefined; steps: string[] }) {
     const zone = await this.user.calendar.zone(input.timeZone);
+    const source = input.issue === undefined ? undefined : await this.user.issues.find(input.issue);
+    const all = this.all();
+    const existing = source && all.find((todo) => todo.source?.ref === source.ref);
+    if (existing) return this.shown(existing, zone);
+    const title = input.title ?? source?.title;
+    if (title === undefined) throw new Error("a to-do needs a title or an issue");
     const id = newId();
     const { listId, parentId } = this.placeOf(input);
     const set = this.fieldsOf(input, zone);
     const repeated = input.repeat && { due: this.nextDue(input.repeat, set.due, zone, true) };
     const steps = input.steps.map((title) => ({ id: newId(), title }));
-    const keys = appendedKeys([id, ...steps.map((step) => step.id)], this.all());
+    const keys = appendedKeys([id, ...steps.map((step) => step.id)], all);
     this.user.records.write([
-      setTodo(id, { ...set, ...repeated, listId, ...(parentId && { parentId }) }),
+      setTodo(id, { ...set, title, ...(source && { source }), ...repeated, listId, ...(parentId && { parentId }) }),
       ...steps.map((step) => setTodo(step.id, { title: step.title, listId, parentId: id })),
       ...this.keyPatches(keys),
     ]);
@@ -179,8 +189,8 @@ export class Todos {
 
   private async update(input: z.output<typeof Fields> & { id: string }) {
     const zone = await this.user.calendar.zone(input.timeZone);
-    const old = this.find(input.id);
     const all = this.all();
+    const old = this.find(input.id, all);
     const family = [old.id, ...this.subtodos(old.id, all).map((child) => child.id)];
     if (input.parent && family.includes(input.parent)) throw new Error("a to-do cannot be under itself or its sub-to-dos");
     const { listId, parentId } = this.placeOf(input, old);
@@ -201,8 +211,8 @@ export class Todos {
 
   private async reorder(input: { id: string; before: string | null }) {
     const all = this.all();
-    const todo = this.find(input.id);
-    const next = input.before === null ? null : this.find(input.before);
+    const todo = this.find(input.id, all);
+    const next = input.before === null ? null : this.find(input.before, all);
     const isSibling = (other: Todo) => other.listId === todo.listId && (other.parentId ?? null) === (todo.parentId ?? null);
     if (next !== null && (next.id === todo.id || !isSibling(next))) throw new Error("the to-dos must be different ones of the same category and the same parent");
     const others = all.filter((other) => other.id !== todo.id).sort(byOrder);
@@ -217,7 +227,7 @@ export class Todos {
   private async duplicate(input: { id: string; timeZone?: string | undefined }) {
     const zone = await this.user.calendar.zone(input.timeZone);
     const all = this.all();
-    const original = this.find(input.id);
+    const original = this.find(input.id, all);
     const family = [original, ...this.subtodos(original.id, all).sort(byOrder)];
     const copies = new Map(family.map((todo) => [todo.id, newId()]));
     const last = [...family].sort(byOrder).at(-1);
@@ -233,20 +243,23 @@ export class Todos {
     const zone = await this.user.calendar.zone(input.timeZone);
     const todo = this.find(input.id);
     const repeat = input.completed ? todo.repeat : null;
-    const change = repeat ? { due: this.nextDue(repeat.rule, todo.due, zone, false) } : { completedAt: input.completed ? Date.now() : null };
+    const linked = !repeat && todo.source && isDone(todo) !== input.completed && canClose(todo.source) ? todo.source : undefined;
+    const due = repeat && this.nextDue(repeat.rule, todo.due, zone, false);
     for (const block of await this.user.calendar.blocks(todo.id)) {
       if (block.done !== input.completed) await this.user.calendar.update(wholeBlock(block), { monetaDone: input.completed ? "true" : null });
     }
+    const source = linked && (await this.user.issues.follow(linked, !input.completed));
+    const change = due ? { due } : { completedAt: input.completed ? Date.now() : null, ...(source && { source }) };
     const reopened = repeat ? this.subtodos(todo.id, this.all()).filter(isDone) : [];
     this.user.records.write([setTodo(todo.id, change), ...reopened.map((child) => setTodo(child.id, { completedAt: null }))]);
     return this.shown(this.find(todo.id), zone);
   }
 
   private async delete(input: { id: string }) {
-    const family = [this.find(input.id), ...this.subtodos(input.id, this.all())];
-    for (const todo of family) {
-      for (const block of await this.user.calendar.blocks(todo.id)) await this.user.calendar.delete(wholeBlock(block));
-    }
+    const all = this.all();
+    const family = [this.find(input.id, all), ...this.subtodos(input.id, all)];
+    const blocks = await this.user.calendar.blocks(...family.map((todo) => todo.id));
+    for (const block of blocks) await this.user.calendar.delete(wholeBlock(block));
     this.user.records.write(family.map((todo): Patch => ({ patchId: crypto.randomUUID(), kind: "todo", id: todo.id, delete: true })));
     return { deleted: family.map((todo) => todo.id) };
   }
@@ -272,8 +285,8 @@ export class Todos {
     return this.user.records.live("todo").map(({ id, body }) => ({ id, ...TodoBody.parse(body) }));
   }
 
-  private find(id: string): Todo {
-    const todo = this.all().find((candidate) => candidate.id === id);
+  private find(id: string, all = this.all()): Todo {
+    const todo = all.find((candidate) => candidate.id === id);
     if (todo === undefined) throw new Error(`no to-do has the id ${id}`);
     return todo;
   }

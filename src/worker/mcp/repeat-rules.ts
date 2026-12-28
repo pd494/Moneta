@@ -52,7 +52,7 @@ export class RepeatRules {
     const last = this.isDay ? this.dayBefore(slot) : slot - MS_PER_SECOND;
     const until = stamp({ epoch: last, isDay: this.isDay }, this.zone);
     return this.lines.flatMap((line) => {
-      if (line.startsWith("RRULE")) return [withField(withField(withField(line, "COUNT"), "UNTIL"), "UNTIL", until)];
+      if (line.startsWith("RRULE")) return [withField(withField(line, "COUNT"), "UNTIL", until)];
       return this.dates(line, (epoch) => epoch < slot, (epoch) => epoch);
     });
   }
@@ -60,19 +60,16 @@ export class RepeatRules {
   from(slot: number, { skipped, cancelled, moved }: { skipped: number; cancelled: number[]; moved: (epoch: number) => number }): string[] {
     const lines = this.lines.flatMap((line) => {
       if (!line.startsWith("RRULE")) return this.dates(line, (epoch) => epoch >= slot, moved);
-      const count = field(line, "COUNT");
-      return [count === undefined ? line : withField(line, "COUNT", Math.max(1, Number(count) - skipped))];
+      const [count, until] = [field(line, "COUNT"), field(line, "UNTIL")];
+      if (count !== undefined) return [withField(line, "COUNT", Math.max(1, Number(count) - skipped))];
+      if (until === undefined) return [line];
+      return [withField(line, "UNTIL", stamp({ epoch: moved(epochOf(until, this.zone)), isDay: !until.includes("T") }, this.zone))];
     });
     return [...lines, ...this.dateLine("EXDATE", cancelled.map(moved))];
   }
 
-  untilEndOfDay(): string[] {
-    return this.lines.map((line) => {
-      const until = line.startsWith("RRULE") ? field(line, "UNTIL") : undefined;
-      if (until === undefined || !until.includes("T")) return line;
-      const day = Temporal.Instant.fromEpochMilliseconds(epochOf(until, this.zone)).toZonedDateTimeISO(this.zone).startOfDay();
-      return withField(line, "UNTIL", stamp({ epoch: day.add({ days: 1 }).epochMilliseconds - MS_PER_SECOND, isDay: false }, this.zone));
-    });
+  moved(moved: (epoch: number) => number): string[] {
+    return this.from(-Infinity, { skipped: 0, cancelled: [], moved });
   }
 
   private dates(line: string, keeps: (epoch: number) => boolean, moved: (epoch: number) => number): string[] {

@@ -2,18 +2,20 @@ import { z } from "zod";
 import { Email, LocalTime } from "../core/protocol";
 import type { UserDO } from "../core/user-durable-object";
 import { Zone } from "../core/zone";
+import { isWritable } from "./calendars";
 import { COLOR_NAMES, COLORS } from "./colors";
-import { sameEmail, segment, type Account } from "./google";
+import { popups, ReminderMinutes, sameEmail, segment, type Account } from "./google";
 import { McpTools, type Tool } from "./mcp-tools";
 import { RepeatRules } from "./repeat-rules";
 
 const DEFAULT_LENGTH = { hours: 1 };
 const DEFAULT_DAYS = { days: 1 };
+const CALENDAR_REMINDERS = { useDefault: true, overrides: null };
 const FIELD_DEFAULTS = {
   summary: "",
   description: null,
   location: null,
-  reminders: { useDefault: true, overrides: null },
+  reminders: CALENDAR_REMINDERS,
   colorId: null,
   transparency: "opaque",
   visibility: "default",
@@ -54,19 +56,6 @@ const GoogleEvent = z.looseObject({
 const Exception = z.looseObject({ id: z.string(), status: z.string(), recurringEventId: z.string().optional(), originalStartTime: Moment.optional() });
 const LiveEvents = z.array(z.looseObject({ status: z.string() })).transform((items) => items.filter(({ status }) => status !== "cancelled")).pipe(z.array(GoogleEvent));
 const EventPage = z.object({ items: LiveEvents, nextPageToken: z.string().optional() });
-const CalendarPage = z.object({
-  items: z.array(
-    z.object({
-      id: z.string(),
-      summary: z.string(),
-      summaryOverride: z.string().optional(),
-      accessRole: z.string(),
-      primary: z.boolean().optional(),
-      selected: z.boolean().optional(),
-      timeZone: z.string().optional(),
-    }),
-  ),
-});
 const Setting = z.object({ value: z.string() });
 const FreeBusy = z.object({
   calendars: z.record(z.string(), z.object({ busy: z.array(z.object({ start: z.string(), end: z.string() })), errors: z.array(z.unknown()).optional() })),
@@ -85,7 +74,7 @@ const EventFields = z.object({
   location: z.string(),
   description: z.string(),
   meet: z.boolean().describe("true adds a Google Meet link. false removes it."),
-  reminders: z.array(z.int().min(0).max(40320)).max(5).nullable().describe("Popup reminders, in minutes before the start. An empty list means none. null uses the calendar's own reminders."),
+  reminders: ReminderMinutes.nullable().describe("Popup reminders, in minutes before the start. An empty list means none. null uses the calendar's own reminders."),
   startTimeZone: z.string().describe("The IANA time zone that the event starts in, when it is not timeZone. start is a wall-clock time there."),
   endTimeZone: z.string().describe("The IANA time zone that the event ends in, such as for a flight. end is a wall-clock time there. Default: the one of the start."),
   busy: z.boolean().describe("Whether the event blocks the time. Default: true, and false for an all-day event."),
@@ -131,13 +120,11 @@ const eventsPath = (calendar: string) => `calendars/${segment(calendar)}/events`
 const eventPath = (calendar: string, id: string) => `${eventsPath(calendar)}/${segment(id)}`;
 const writeQuery = (notifyGuests: boolean | undefined) => ({ conferenceDataVersion: "1", sendUpdates: notifyGuests ? "all" : "none" });
 const newMeet = () => ({ createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: "hangoutsMeet" } } });
-const popups = (minutes: number[]) => ({ useDefault: false, overrides: minutes.map((before) => ({ method: "popup", minutes: before })) });
-const remindersOf = (minutes: number[] | null | undefined) => (minutes === null ? { useDefault: true, overrides: null } : minutes && popups(minutes));
+const remindersOf = (minutes: number[] | null | undefined) => (minutes === null ? CALENDAR_REMINDERS : minutes && { useDefault: false, overrides: popups(minutes) });
 const isRepeating = ({ recurrence }: GoogleEvent) => recurrence !== undefined && recurrence.length > 0;
 const membership = (guests: GoogleEvent["attendees"]) => guests?.map(({ email, optional, displayName }) => ({ email, optional, displayName }));
 const defined = (fields: Record<string, unknown>) => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 const picked = (event: Record<string, unknown>, fields: string[]) => Object.fromEntries(fields.flatMap((field) => (event[field] === undefined ? [] : [[field, event[field]]])));
-const isWritable = ({ accessRole }: { accessRole: string }) => accessRole === "owner" || accessRole === "writer";
 const byStart = (a: { start: LocalTime }, b: { start: LocalTime }) => a.start.localeCompare(b.start);
 
 function checkSpan(start: LocalTime, end: LocalTime): void {
@@ -166,14 +153,6 @@ function refuseWholeSeries(event: GoogleEvent): void {
 
 export class GoogleCalendar {
   readonly tools: Tool[] = [
-    McpTools.tool({
-      name: "list_calendars",
-      title: "List calendars",
-      description: "Lists the calendars of every Google account in Moneta.",
-      input: z.object({}),
-      annotations: { readOnlyHint: true },
-      run: () => this.calendars(),
-    }),
     McpTools.tool({
       name: "list_events",
       title: "List events",
@@ -258,13 +237,17 @@ export class GoogleCalendar {
     const zones = this.zonesOf(event, { start: zone, end: zone });
     const [start, end] = [this.moved(event.start, zones.start, zone), this.moved(event.end, zones.end, zone)];
     checkSpan(start, end);
+    const settings = this.user.settings.all();
+    const hasGuests = event.guests !== undefined && event.guests.length > 0;
+    const usual = hasGuests && picked(settings, ["guestsCanModify", "guestsCanInviteOthers", "guestsCanSeeOtherGuests"]);
     const body = {
-      ...options({ ...event, busy: event.busy ?? (Zone.isDay(event.start) ? false : undefined) }),
+      ...usual,
+      ...defined(options({ ...event, busy: event.busy ?? (Zone.isDay(event.start) ? false : undefined) })),
       start: this.when(start, zone, zones.start),
       end: this.when(end, zone, zones.end),
       recurrence: event.recurrence,
       attendees: event.guests?.map((email) => ({ email })),
-      conferenceData: event.meet ? newMeet() : undefined,
+      conferenceData: (event.meet ?? (hasGuests && settings.addMeetWithGuests)) ? newMeet() : undefined,
       extendedProperties: properties && { shared: properties },
     };
     const created = await this.google.call(account, "POST", eventsPath(event.calendar), writeQuery(event.notifyGuests), body);
@@ -273,8 +256,7 @@ export class GoogleCalendar {
 
   async update(change: Change, properties?: Record<string, string | null>): Promise<CalendarEvent> {
     const account = this.google.account(change.account);
-    const zone = await this.zone(change.timeZone, change.account);
-    const event = await this.read(account, change.calendar, change.id);
+    const [zone, event] = await Promise.all([this.zone(change.timeZone, change.account), this.read(account, change.calendar, change.id)]);
     if (event.status === "cancelled") throw new Error("the event is deleted");
     const { scope, series } = await this.reach(account, change, event);
     const isOccurrence = event.recurringEventId !== undefined;
@@ -306,13 +288,13 @@ export class GoogleCalendar {
     return { deleted: id };
   }
 
-  async blocks(todoId: string): Promise<CalendarEvent[]> {
+  async blocks(...todoIds: string[]): Promise<CalendarEvent[]> {
     const found = await Promise.all(
       this.google.accounts().filter(({ status }) => status === "active").map(async (account) => {
-        const [zone, calendars] = await Promise.all([this.zone(undefined, account.email), this.calendarList(account)]);
+        const [zone, calendars] = await Promise.all([this.zone(undefined, account.email), this.user.calendars.list(account)]);
         const writable = calendars.filter(isWritable);
         const pages = await Promise.all(
-          writable.map(async ({ id }) => {
+          writable.flatMap(({ id }) => todoIds.map((todoId) => ({ id, todoId }))).map(async ({ id, todoId }) => {
             const page = EventPage.parse(await this.google.call(account, "GET", eventsPath(id), { sharedExtendedProperty: `monetaTodo=${todoId}` }));
             const series = new Set(page.items.map((event) => event.id));
             return page.items.filter(({ recurringEventId }) => recurringEventId === undefined || !series.has(recurringEventId)).map((event) => this.shown(event, account, id, zone));
@@ -333,9 +315,9 @@ export class GoogleCalendar {
 
   private async duplicate(copy: z.output<typeof Copy>): Promise<CalendarEvent> {
     const account = this.google.account(copy.account);
-    const zone = await this.zone(copy.timeZone, copy.account);
-    const event = await this.read(account, copy.calendar, copy.id);
-    const times = copy.start === undefined ? { start: event.start, end: event.end } : this.times({ start: copy.start }, { event, target: event, zone });
+    const [zone, event] = await Promise.all([this.zone(copy.timeZone, copy.account), this.read(account, copy.calendar, copy.id)]);
+    const single = { ...event, recurrence: undefined };
+    const times = copy.start === undefined ? { start: event.start, end: event.end } : this.times({ start: copy.start }, { event: single, target: single, zone });
     const body = { ...picked(event, COPIED_FIELDS), ...times, ...(event.hangoutLink !== undefined && { conferenceData: newMeet() }) };
     const calendar = copy.to ?? copy.calendar;
     const created = await this.google.call(account, "POST", eventsPath(calendar), { ...writeQuery(false), supportsAttachments: "true" }, body);
@@ -344,8 +326,7 @@ export class GoogleCalendar {
 
   private async answer(input: z.output<typeof Answer>): Promise<CalendarEvent> {
     const account = this.google.account(input.account);
-    const zone = await this.zone(input.timeZone, input.account);
-    const event = await this.read(account, input.calendar, input.id);
+    const [zone, event] = await Promise.all([this.zone(input.timeZone, input.account), this.read(account, input.calendar, input.id)]);
     const { scope, series } = await this.reach(account, input, event);
     const target = scope === "all" && series !== undefined ? series : event;
     const mine = target.attendees?.find((guest) => guest.self === true);
@@ -393,15 +374,18 @@ export class GoogleCalendar {
     const newEnd = change.end === undefined ? Zone.plus(newStart, length) : this.moved(change.end, change.endTimeZone === undefined && change.startTimeZone === undefined ? zone : zones.end, zone);
     checkSpan(newStart, newEnd);
     const seriesStart = local(target.start);
-    if (target !== event && allDay !== Zone.isDay(seriesStart)) throw new Error("a series cannot change between all-day and timed, so delete it and create a new one");
+    if ((target !== event || isRepeating(target)) && allDay !== Zone.isDay(seriesStart)) throw new Error("a series cannot change between all-day and timed, so delete it and create a new one");
     const slot = local(event.originalStartTime ?? event.start);
     const movedStart = target === event ? newStart : change.start === undefined ? seriesStart : Zone.plus(seriesStart, Zone.between(slot, newStart));
+    const written = this.when(movedStart, zone, zones.start);
+    const rules = this.rulesOf(target);
+    const shift = this.epoch(written, rules.zone) - this.epoch(target.start, rules.zone);
     return {
-      start: this.when(movedStart, zone, zones.start),
+      start: written,
       end: this.when(Zone.plus(movedStart, Zone.between(newStart, newEnd)), zone, zones.end),
-      ...(isRepeating(target) && { recurrence: this.rulesOf(target).untilEndOfDay() }),
+      ...(isRepeating(target) && shift !== 0 && { recurrence: rules.moved((epoch) => epoch + shift) }),
       ...(switched && { transparency: allDay ? "transparent" : "opaque" }),
-      ...(switched && !allDay && change.reminders === undefined && { reminders: { useDefault: true, overrides: null } }),
+      ...(switched && !allDay && change.reminders === undefined && { reminders: CALENDAR_REMINDERS }),
     };
   }
 
@@ -420,7 +404,8 @@ export class GoogleCalendar {
     const later = exceptions.map((exception) => ({ ...exception, slot: this.slotOf(exception, rules.zone) })).filter((exception) => exception.slot > slot);
     const isMoved = start !== slot;
     const skipped = rules.counts ? await this.countBefore(account, change.calendar, { event, series, exceptions }) : 0;
-    const following = () =>
+    const recurrence =
+      change.recurrence ??
       rules.from(slot, {
         skipped,
         cancelled: later.filter(({ status }) => status === "cancelled").map((exception) => exception.slot),
@@ -432,7 +417,7 @@ export class GoogleCalendar {
       ...times,
       ...defined(body),
       attendees: membership(body.attendees ?? event.attendees),
-      recurrence: change.recurrence ?? (isMoved ? this.rulesOf({ ...series, recurrence: following() }).untilEndOfDay() : following()),
+      recurrence,
     };
     const calendar = change.moveTo ?? change.calendar;
     const query = writeQuery(change.notifyGuests);
@@ -518,25 +503,10 @@ export class GoogleCalendar {
     return Zone.isDay(time) || from.id === to.id ? time : to.local(from.instant(time));
   }
 
-  private async calendars() {
-    const lists = await Promise.all(this.google.accounts().map(async (account) => ({ account, calendars: await this.calendarList(account) })));
-    return lists.flatMap(({ account, calendars }) =>
-      calendars.map((calendar) => ({
-        account: account.email,
-        id: calendar.id,
-        name: calendar.summaryOverride ?? calendar.summary,
-        primary: calendar.primary === true,
-        selected: calendar.selected === true,
-        writable: isWritable(calendar),
-        timeZone: calendar.timeZone,
-      })),
-    );
-  }
-
   private async events(input: z.output<typeof Range> & { calendars?: string[] | undefined; query?: string | undefined }): Promise<{ timeZone: string; events: CalendarEvent[]; more: boolean }> {
     const account = this.google.account(input.account);
-    const zone = await this.zone(input.timeZone, input.account);
-    const ids = input.calendars ?? (await this.calendarList(account)).filter((calendar) => calendar.selected === true).map((calendar) => calendar.id);
+    const shownIds = async () => (await this.user.calendars.list(account)).filter((calendar) => calendar.selected === true).map((calendar) => calendar.id);
+    const [zone, ids] = await Promise.all([this.zone(input.timeZone, input.account), input.calendars ?? shownIds()]);
     const query = { singleEvents: "true", orderBy: "startTime", maxResults: "250", timeMin: zone.instant(input.from), timeMax: zone.instant(input.to), ...(input.query && { q: input.query }) };
     const pages = await Promise.all(ids.map(async (calendar) => ({ calendar, page: EventPage.parse(await this.google.call(account, "GET", eventsPath(calendar), query)) })));
     const events = pages.flatMap(({ calendar, page }) => page.items.map((event) => this.shown(event, account, calendar, zone)));
@@ -564,10 +534,6 @@ export class GoogleCalendar {
 
   private async read(account: Account, calendar: string, id: string) {
     return GoogleEvent.parse(await this.google.call(account, "GET", eventPath(calendar, id)));
-  }
-
-  private async calendarList(account: Account) {
-    return CalendarPage.parse(await this.google.call(account, "GET", "users/me/calendarList", { maxResults: "250" })).items;
   }
 
   private shown(raw: GoogleEvent, account: Account, calendar: string, zone: Zone) {

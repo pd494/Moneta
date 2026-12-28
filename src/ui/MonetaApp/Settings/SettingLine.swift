@@ -181,7 +181,7 @@ extension View {
 
     func settingCard(corner: CGFloat = 22) -> some View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
-        return background(Color.card, in: shape)
+        return background(Color.raised, in: shape)
             .clipShape(shape)
             .overlay { shape.strokeBorder(Color.cardInk.opacity(0.05), lineWidth: 1).allowsHitTesting(false) }
     }
