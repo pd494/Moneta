@@ -18,7 +18,7 @@ struct IssuePicker: View {
         case .loaded(let issues) where !issues.isEmpty:
             switch look {
             case .list: IssueList(issues: issues)
-            case .cards: IssueCards(issues: issues.filter { todoStore.todo(of: $0) == nil })
+            case .cards: IssueCards(issues: issues)
             case .tray: IssueTray(issues: issues)
             }
         case .failed:

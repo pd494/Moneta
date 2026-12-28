@@ -288,7 +288,7 @@ struct TodoList: View {
             (place, frame) = (.category, todoStore.tabs[category] ?? .zero)
             todoStore.move(todo, to: category)
         } else {
-            let row = todoStore.layout.frame(of: todo.id).map { CGRect(origin: $0.origin, size: CGSize(width: CarriedTodo.size.width, height: $0.height)) }
+            let row = todoStore.isListed(todo) ? nil : todoStore.layout.frame(of: todo.id).map { CGRect(origin: $0.origin, size: CGSize(width: CarriedTodo.size.width, height: $0.height)) }
             (place, frame) = (.home, row ?? CGRect(origin: carried.origin, size: .zero))
             if let spot = carried.spot { todoStore.place(todo, at: spot) }
         }

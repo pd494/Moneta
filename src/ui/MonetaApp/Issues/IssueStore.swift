@@ -31,8 +31,9 @@ import os
         guard let account = accountStore.account(provider) else { return nil }
         if account.status == .needsReauth { return .signedOut }
         guard let assigned = assigned[provider] else { return failed.contains(provider) ? .failed : .loading }
-        let done = Set(todoStore.todos.filter(todoStore.isDone).compactMap { $0.issue?.id })
-        let waiting = assigned.filter { !done.contains($0.id) }
+        let taken = todoStore.todos.filter { IssueLook.current == .cards || todoStore.isPast($0) }
+        let hidden = Set(taken.compactMap { $0.issue?.id })
+        let waiting = assigned.filter { !hidden.contains($0.id) }
         let postponed = later.compactMap { id in waiting.first { $0.id == id } }
         return .loaded(waiting.filter { !later.contains($0.id) } + postponed)
     }

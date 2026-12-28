@@ -34,7 +34,7 @@ extension TodoStore {
         let sections = sections(of: moved ?? todos)
         let headed = headed, listed = listed
         return sections.flatMap { section in
-            let todos = section.todos.filter { todo in todo.issue.map { !listed.contains($0.id) } ?? true }
+            let todos = section.todos.filter { todo in todo.issue.map { listed.contains($0.id) } != true }
             let header = headed ? [Entry(section: section.id, category: section.category)] : []
             let undated = dated ? todos.firstIndex { rank($0) == .distantFuture } : nil
             let shown = headed && isFolded(section.category) ? todos.filter { $0.id == carried?.todo.id } : todos
@@ -45,10 +45,11 @@ extension TodoStore {
     }
 
     private var listed: Set<String> {
-        guard IssueLook.current != .cards, let provider = category.provider.flatMap(AccountKind.init),
-              case .loaded(let issues) = issueStore.status(of: provider) else { return [] }
+        guard let provider = category.provider.flatMap(AccountKind.init), case .loaded(let issues) = issueStore.status(of: provider) else { return [] }
         return Set(issues.map(\.id))
     }
+
+    func isListed(_ todo: Todo) -> Bool { todo.issue.map { listed.contains($0.id) } ?? false }
 
     func measured(_ id: String, _ frame: CGRect) {
         if layout.category != category.id { (layout.category, layout.rows) = (category.id, [:]) }
@@ -60,7 +61,7 @@ extension TodoStore {
     }
 
     func spot(at point: CGPoint, for todo: Todo) -> Spot? {
-        guard layout.viewport.contains(point) else { return nil }
+        guard layout.viewport.contains(point), !isListed(todo) else { return nil }
         let others = entries.filter { $0.todo?.id != todo.id }
         var above: Entry?, measured = false
         for entry in others {
@@ -116,8 +117,9 @@ extension TodoStore {
     }
 
     private func home(of todo: Todo) -> Spot? {
-        guard let section = sections.first(where: { $0.todos.contains { $0.id == todo.id } }),
-              let row = section.todos.firstIndex(where: { $0.id == todo.id }) else { return nil }
-        return spot(for: todo, in: section.id, among: section.todos.filter { $0.id != todo.id }, at: row)
+        guard let section = sections.first(where: { $0.todos.contains { $0.id == todo.id } }) else { return nil }
+        let rows = section.todos.filter { !isListed($0) }
+        guard let row = rows.firstIndex(where: { $0.id == todo.id }) else { return nil }
+        return spot(for: todo, in: section.id, among: rows.filter { $0.id != todo.id }, at: row)
     }
 }
