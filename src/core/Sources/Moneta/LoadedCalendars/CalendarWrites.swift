@@ -46,6 +46,8 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
 
     public var changes: [LoadedCalendars.Change] { entries.keys.sorted().compactMap { entries[$0]?.write.change } }
 
+    public var hasUnsent: Bool { entries.values.contains { !$0.sent } }
+
     public var sent: Set<Int> { Set(entries.filter(\.value.sent).keys) }
 
     @discardableResult public func add(_ write: EventWrite, heldFor delay: Duration? = nil) -> Int {
@@ -76,11 +78,6 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
         resume()
     }
 
-    public func flush() async {
-        releaseHeld()
-        while let call = entries.values.lazy.compactMap(\.call).first { await call.value }
-    }
-
     public func withdraw(_ id: Int) -> Bool {
         guard let entry = entries[id], !entry.sent, entry.call == nil else { return false }
         remove(id)
@@ -105,7 +102,6 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
     }
 
     public func finishSending(within limit: Duration) async {
-        releaseHeld()
         let deadline = ContinuousClock.now + limit
         while entries.contains(where: { $0.value.call != nil }), .now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
     }

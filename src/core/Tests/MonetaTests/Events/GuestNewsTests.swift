@@ -61,8 +61,11 @@ private func edit(_ configure: (inout EventEdit) -> Void) -> EventEdit {
     #expect(news(try meeting([me, jo]), edit: personal) == nil)
 }
 
-@Test func invitingSomeoneAlreadyEmailsEveryoneSoItDoesNotAsk() throws {
-    #expect(news(try meeting([me, jo]), edit: edit { $0.title = "Lunch"; $0.invite(["sam@example.com"]) }) == nil)
+@Test func invitingSomeoneAsksBeforeAnyoneIsEmailed() throws {
+    let invite = edit { $0.title = "Lunch"; $0.invite(["sam@example.com"]) }
+    #expect(news(try meeting([me, jo]), edit: invite) == GuestNews(guests: 2, details: [.title, .guests]))
+    #expect(news(try meeting([]), edit: invite)?.guests == 1)
+    #expect(news(try meeting([me, jo]), now: at("2027-01-04 14:00", newYork), edit: invite) != nil)
 }
 
 @Test func aPastEventAsksOnlyWhenItMovesToTheFuture() throws {

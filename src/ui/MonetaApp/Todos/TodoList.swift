@@ -14,6 +14,7 @@ struct TodoList: View {
     private static let flick: CGFloat = 0.2
     private static let flickSpeed: CGFloat = 400
     private static let edge: CGFloat = 40
+    private static let nudge: CGFloat = 12
     private static let scrollStep: CGFloat = 7
 
     let panes: Panes
@@ -193,9 +194,9 @@ struct TodoList: View {
 
     private func edgePace(at point: CGPoint) -> CGFloat {
         let viewport = todoStore.layout.viewport
-        guard viewport.contains(point) else { return 0 }
-        if point.y < viewport.minY + Self.edge { return -1 }
-        return point.y > viewport.maxY - TabBar.clearance ? 1 : 0
+        guard viewport.contains(point), let origin = todoStore.carried?.origin else { return 0 }
+        if point.y < min(viewport.minY + Self.edge, origin.y - Self.nudge) { return -1 }
+        return point.y > max(viewport.maxY - TabBar.clearance, origin.y + Self.nudge) ? 1 : 0
     }
 
     private func scrollAlong() async {

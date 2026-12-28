@@ -17,13 +17,7 @@ struct ZonePicker: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 ForEach(suggested, content: row)
-                Text("All time zones")
-                    .font(.text(13, weight: 600))
-                    .foregroundStyle(Color.soft)
-                    .padding(.horizontal, 6)
-                    .padding(.top, 22)
-                    .padding(.bottom, 6)
-                    .accessibilityAddTraits(.isHeader)
+                SectionTitle("All time zones").padding(.horizontal, 6).padding(.top, 22).padding(.bottom, 6)
             } else if found.isEmpty, search != nil {
                 RowText("No time zones found", on: false).padding(.horizontal, 6).padding(.vertical, 10)
             }

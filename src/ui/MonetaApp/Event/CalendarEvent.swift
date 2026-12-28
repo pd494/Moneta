@@ -63,3 +63,9 @@ extension CalendarEvent {
                   tone: Tone(hex: color), answer: event.myAnswer ?? .accepted, calendar: event.calendar ?? "")
     }
 }
+
+extension [CalendarEvent] {
+    var inDayOrder: [CalendarEvent] {
+        sorted { ($0.inAllDayRow ? 0 : 1, $0.start, $0.title, $0.id) < ($1.inAllDayRow ? 0 : 1, $1.start, $1.title, $1.id) }
+    }
+}
