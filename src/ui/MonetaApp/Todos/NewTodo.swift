@@ -16,7 +16,7 @@ struct BlankTodo: View {
             HStack(spacing: 12) {
                 Image(systemName: "plus")
                     .font(.symbol(15, weight: .semibold))
-                    .foregroundStyle(panes.adding ? Color.violet : .hint)
+                    .foregroundStyle(panes.adding ? Color.violetInk : .hint)
                     .frame(width: TodoList.box, height: TodoList.box)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
@@ -58,7 +58,7 @@ struct BlankTodo: View {
         HStack(alignment: .top, spacing: 4) {
             Text(todo.said)
                 .font(.text(13, weight: 600))
-                .foregroundStyle(Color.violet)
+                .foregroundStyle(Color.violetInk)
                 .padding(.top, 4)
             Button { plain = true } label: {
                 Image(systemName: "xmark")

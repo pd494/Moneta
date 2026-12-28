@@ -273,7 +273,7 @@ struct CalendarScreen: View {
             .accessibilityLabel("Search")
             Button("Today") { show(.now) }
             .font(.allo(14, weight: 600))
-            .foregroundStyle(Color.violet)
+            .foregroundStyle(Color.violetInk)
             .padding(.horizontal, 12)
             .frame(height: 30)
             .background(Color.violet.opacity(0.1), in: .capsule)

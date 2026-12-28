@@ -180,7 +180,7 @@ private struct CalendarAlerts: View {
         ScrollView {
             VStack(spacing: 0) {
                 Caption("Used when an event has no alerts of its own.")
-                ReminderChoices(picked: minutes, full: full, accent: .violet) { toggle($0, on: minutes.contains($0)) }
+                ReminderChoices(picked: minutes, full: full, accent: .violetInk) { toggle($0, on: minutes.contains($0)) }
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 24)

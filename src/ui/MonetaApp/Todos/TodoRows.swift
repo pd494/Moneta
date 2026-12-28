@@ -258,8 +258,10 @@ struct TodoActions: View {
     var body: some View {
         HStack(spacing: 10) {
             ViewThatFits(in: .horizontal) {
-                chips(repeatText: form.repeats.short)
-                chips(repeatText: nil)
+                chips(repeats: true, priority: true)
+                chips(priority: true)
+                chips()
+                chips(length: false)
             }
             .opacity(deleting ? 0 : 1)
             .allowsHitTesting(!deleting)
@@ -274,11 +276,11 @@ struct TodoActions: View {
         .hotReload()
     }
 
-    private func chips(repeatText: String?) -> some View {
+    private func chips(repeats: Bool = false, length: Bool = true, priority: Bool = false) -> some View {
         HStack(spacing: 10) {
-            chip("arrow.trianglehead.2.clockwise", "Repeat", text: repeatText, tone: form.repeats == .never ? nil : tone, value: form.repeats.short ?? "Never") { toggle(.repeats) }
-            chip("timer", "Length", text: form.minutes.map(Todo.length), tone: form.minutes == nil ? nil : tone, value: form.minutes.map(Todo.length) ?? "Not set") { toggle(.length) }
-            chip(form.priority == nil ? "flag" : "flag.fill", "Priority", text: form.priority?.name, tone: form.priority?.tone, value: form.priority?.name ?? "None") {
+            chip("arrow.trianglehead.2.clockwise", "Repeat", text: repeats ? form.repeats.short : nil, tone: form.repeats == .never ? nil : tone, value: form.repeats.short ?? "Never") { toggle(.repeats) }
+            chip("timer", "Length", text: length ? form.minutes.map(Todo.length) : nil, tone: form.minutes == nil ? nil : tone, value: form.minutes.map(Todo.length) ?? "Not set") { toggle(.length) }
+            chip(form.priority == nil ? "flag" : "flag.fill", "Priority", text: priority ? form.priority?.name : nil, tone: form.priority?.tone, value: form.priority?.name ?? "None") {
                 edit { form.priority = next(after: form.priority) }
             }
         }

@@ -153,7 +153,7 @@ private struct TodoTime: View {
         Group {
             if let block = eventStore.drawn.blocks[todo.id] {
                 Text(short(block, timed: true) ?? "")
-                    .foregroundStyle(ink ?? .violet)
+                    .foregroundStyle(ink ?? .violetInk)
                     .accessibilityLabel("On your calendar \(Due.name(block)), \(EventForm.clock(block))")
             } else if let due = todo.due, let text = short(due.start, timed: due.timed) {
                 Text(text).foregroundStyle(ink ?? (todoStore.section(of: todo) == .overdue ? .nowLine : .muted))

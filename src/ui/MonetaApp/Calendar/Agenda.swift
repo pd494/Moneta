@@ -55,7 +55,7 @@ struct Agenda: View {
     private func more(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
             .font(.allo(13, weight: 600))
-            .foregroundStyle(Color.violet)
+            .foregroundStyle(Color.violetInk)
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(.rect)
             .buttonStyle(PressStyle())
@@ -170,7 +170,7 @@ private struct AgendaDay: View {
         VStack(spacing: 2) {
             Text(day.formatted(.dateTime.weekday(.abbreviated)))
                 .font(.allo(11, weight: 600))
-                .foregroundStyle(today ? Color.violet : Color.muted)
+                .foregroundStyle(today ? Color.violetInk : Color.muted)
             Text(day.formatted(.dateTime.day()))
                 .font(.allo(17, weight: today ? 700 : 600, digits: true))
                 .foregroundStyle(today ? Color.white : Color.cardInk)
@@ -186,7 +186,7 @@ private struct AgendaDay: View {
 
     private func heading(_ today: Bool) -> some View {
         HStack(spacing: 6) {
-            Text(today ? "Today" : day.formatted(.dateTime.weekday(.wide))).foregroundStyle(today ? Color.violet : Color.cardInk)
+            Text(today ? "Today" : day.formatted(.dateTime.weekday(.wide))).foregroundStyle(today ? Color.violetInk : Color.cardInk)
             Text(day.formatted(.dateTime.month(.abbreviated).day())).foregroundStyle(Color.muted)
         }
         .font(.text(15, weight: 700))

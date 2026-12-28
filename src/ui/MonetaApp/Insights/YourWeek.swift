@@ -283,7 +283,7 @@ private struct MeetingDays: View {
                     }
                 Text(day.formatted(.dateTime.weekday(.narrow)))
                     .font(.allo(12, weight: today ? 700 : 600))
-                    .foregroundStyle(today ? Color.violet : Color.muted)
+                    .foregroundStyle(today ? Color.violetInk : Color.muted)
             }
             .frame(maxWidth: .infinity, minHeight: Self.tallest + 40, alignment: .bottom)
             .contentShape(.rect)

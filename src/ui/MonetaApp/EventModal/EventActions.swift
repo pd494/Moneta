@@ -29,7 +29,10 @@ struct EventActions: View {
             }
             Spacer(minLength: 0)
             busy
-            privacy
+            ViewThatFits(in: .horizontal) {
+                privacy(named: true)
+                privacy(named: false)
+            }
         }
         .allowsHitTesting(owned)
         .opacity(deleting ? 0 : 1)
@@ -95,7 +98,7 @@ struct EventActions: View {
 
     private static func hides(_ visibility: Event.Visibility) -> Bool { visibility == .private || visibility == .confidential }
 
-    private var privacy: some View {
+    private func privacy(named: Bool) -> some View {
         let hidden = Self.hides(form.visibility)
         let other: Event.Visibility = hidden ? .public : .private
         return Button {
@@ -105,9 +108,9 @@ struct EventActions: View {
                 Image(systemName: hidden ? "lock.fill" : "lock.open.fill")
                     .font(.symbol(12, weight: .bold))
                     .contentTransition(.symbolEffect(.replace))
-                Text(hidden ? "Private" : "Public").contentTransition(.opacity)
+                if named { Text(hidden ? "Private" : "Public").contentTransition(.opacity) }
             }
-            .pill(hidden ? Color.violet : Color.open, fill: Color.chipFill)
+            .pill(hidden ? Color.violetInk : Color.open, fill: Color.chipFill)
         }
         .buttonStyle(PressStyle())
         .sensoryFeedback(.selection, trigger: hidden)

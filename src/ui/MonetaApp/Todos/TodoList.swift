@@ -91,7 +91,7 @@ struct TodoList: View {
         case .failed:
             VStack(spacing: 6) {
                 Text("Couldn't load your to-dos.").foregroundStyle(Color.muted)
-                Button("Try again") { Task { await todoStore.load() } }.foregroundStyle(Color.violet)
+                Button("Try again") { Task { await todoStore.load() } }.foregroundStyle(Color.violetInk)
             }
             .font(.row)
         }
@@ -117,7 +117,7 @@ struct TodoList: View {
         Button { panes.adding = true } label: {
             Image(systemName: "plus")
                 .font(.symbol(14, weight: .bold))
-                .foregroundStyle(Color.violet)
+                .foregroundStyle(Color.violetInk)
                 .frame(width: 30, height: 30)
                 .background(Color.violet.opacity(0.1), in: .circle)
                 .frame(width: 44, height: 44)

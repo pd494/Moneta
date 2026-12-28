@@ -103,7 +103,7 @@ struct SearchScreen: View {
             .background(Color.cardInk.opacity(0.06), in: .capsule)
             Button("Cancel", action: close)
                 .font(.rowValue)
-                .foregroundStyle(Color.violet)
+                .foregroundStyle(Color.violetInk)
                 .frame(height: 44)
                 .contentShape(.rect)
                 .buttonStyle(PressStyle())

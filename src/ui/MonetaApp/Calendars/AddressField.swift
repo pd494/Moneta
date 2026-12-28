@@ -8,7 +8,7 @@ struct AddressField: View {
     let submit: () -> Void
 
     var body: some View {
-        Line(symbol: symbol, tint: typing.wrappedValue ? Color.violet : .soft) {
+        Line(symbol: symbol, tint: typing.wrappedValue ? Color.violetInk : .soft) {
             TextField("", text: $text, prompt: Text(prompt).font(.row).foregroundStyle(Color.hint), axis: .vertical)
                 .font(.rowValue)
                 .foregroundStyle(Color.cardInk)

@@ -42,7 +42,7 @@ final class TabHost: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        bar.tintColor = UIColor(Color.violet)
+        bar.tintColor = UIColor(Color.violetInk)
         addSubview(bar)
     }
 
