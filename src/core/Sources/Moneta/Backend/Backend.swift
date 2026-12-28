@@ -4,6 +4,9 @@ import Security
 
 public enum AccountKind: String, Codable, Sendable {
     case google, microsoft, github, linear
+
+    public static let withCalendars = [google, microsoft]
+    public var hasCalendars: Bool { Self.withCalendars.contains(self) }
 }
 
 public struct Account: Codable, Equatable, Identifiable, Sendable {
@@ -97,20 +100,22 @@ public actor Backend {
         return try await accounts()
     }
 
-    public nonisolated func signIn(returnURL: String, browse: (URL) async throws -> URL) async throws {
+    public nonisolated func signIn(with kind: AccountKind = .google, returnURL: String, browse: (URL) async throws -> URL) async throws {
         let verifier = Self.makeVerifier()
-        let start = url.appending(path: "v1/oauth/google/start").appending(queryItems: [
+        let start = url.appending(path: "v1/oauth/\(kind.rawValue)/start").appending(queryItems: [
             URLQueryItem(name: "intent", value: "signin"),
             URLQueryItem(name: "return", value: returnURL),
             URLQueryItem(name: "challenge", value: Self.challenge(for: verifier)),
         ])
         let reply = Self.queryItems(of: try await browse(start))
         if reply["error"] == "access_denied" { throw CancellationError() }
-        guard let code = reply["code"] else { throw HTTPError(400, "sign-in failed: \(reply["error"] ?? "no code returned")") }
+        guard let code = reply["code"] else { throw HTTPError(400, "sign-in failed: \(reply["error"] ?? "no code returned")", reason: reply["error"]) }
         let body: JSON = ["code": .string(code), "verifier": .string(verifier)]
         let token = try await send("POST", url.appending(path: "v1/session"), bearer: nil, body: body, as: Session.self).session
         try await store(token)
     }
+
+    public static func unavailable(_ error: any Error) -> Bool { (error as? HTTPError)?.reason == "unavailable" }
 
     package func link(_ kind: AccountKind, open: @escaping @Sendable (URL) -> Void) async throws -> Account {
         try await loopback(open: open) { returnURL, browse in try await link(kind, returnURL: returnURL, browse: browse) }
@@ -173,15 +178,25 @@ public actor Backend {
         }
     }
 
-    func googleAccounts() async throws -> [Account] {
+    func calendarAccounts() async throws -> [Account] {
         let known = if let linked { linked } else { try await accounts() }
-        let google = known.filter { $0.kind == .google }
-        if google.isEmpty { throw Self.missing(.google) }
-        return google
+        let calendars = known.filter(\.kind.hasCalendars)
+        if calendars.isEmpty { throw Self.missing("calendar") }
+        return calendars
     }
 
-    private static func missing(_ kind: AccountKind) -> HTTPError {
-        HTTPError(404, "no \(kind.rawValue) account is linked", reason: missingAccount)
+    func calendarAccount(_ id: String?) async throws -> Account {
+        let accounts = try await calendarAccounts()
+        guard let id else {
+            let active = accounts.filter { $0.status == .active }
+            return active.first { $0.kind == .google } ?? active.first ?? accounts[0]
+        }
+        guard let account = accounts.first(where: { $0.id == id }) else { throw Self.missing("such calendar") }
+        return account
+    }
+
+    private static func missing(_ kind: String) -> HTTPError {
+        HTTPError(404, "no \(kind) account is linked", reason: missingAccount)
     }
 
     func accessToken(for kind: AccountKind, account id: String? = nil, replacing rejected: String? = nil) async throws -> String {
@@ -194,13 +209,13 @@ public actor Backend {
             return cached.value
         }
         let known = try await accounts()
-        guard let account = pick(from: known) else { throw Self.missing(kind) }
-        let onlyGoogle = kind == .google && known.count { $0.kind == .google } == 1
+        guard let account = pick(from: known) else { throw Self.missing(kind.rawValue) }
+        let onlyCalendars = kind.hasCalendars && known.count { $0.kind.hasCalendars } == 1
         let sent = try bearer()
         let minted: Minted
         do {
             minted = try await request("POST", "v1/accounts/\(account.id)/token", body: rejected.map { ["rejected": .string($0)] }, as: Minted.self)
-        } catch let error as HTTPError where error.status == 409 && onlyGoogle {
+        } catch let error as HTTPError where error.status == 409 && onlyCalendars {
             _ = try? await send("DELETE", url.appending(path: "v1/session"), bearer: sent, as: JSON?.self)
             try endSession(sent)
             throw Self.signedOut

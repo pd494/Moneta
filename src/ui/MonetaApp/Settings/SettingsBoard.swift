@@ -16,13 +16,13 @@ struct SettingsBoard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            ForEach(accountStore.google) { account in
+            ForEach(accountStore.calendarAccounts) { account in
                 VStack(alignment: .leading, spacing: 10) {
                     header(account)
                     Wrap { ForEach(eventStore.calendars(of: account), id: \.id, content: pill) }
                 }
             }
-            addAccount
+            Wrap { ForEach(AccountKind.withCalendars, id: \.self, content: addAccount) }
             Connections(show: show).padding(.horizontal, -6)
             if let home = eventStore.home {
                 section("New events go to", value: EventStore.label(home)) {
@@ -56,17 +56,17 @@ struct SettingsBoard: View {
         .buttonStyle(PressStyle())
     }
 
-    private var addAccount: some View {
-        Button { Task { await accountStore.link(.google, with: browser) } } label: {
+    private func addAccount(_ kind: AccountKind) -> some View {
+        Button { Task { await accountStore.link(kind, with: browser) } } label: {
             HStack(spacing: 6) {
                 Image(systemName: "plus").font(.symbol(12, weight: .bold))
-                Text(accountStore.linking == .google ? "Adding account…" : "Google account")
+                Text(accountStore.linking == kind ? "Adding account…" : "\(kind.name) account")
             }
             .pill(.violetInk)
         }
         .buttonStyle(PressStyle())
         .disabled(accountStore.linking != nil)
-        .accessibilityLabel("Add Google account")
+        .accessibilityLabel("Add \(kind.name) account")
     }
 
     private func section(_ title: String, value: String? = nil, @ViewBuilder content: () -> some View) -> some View {

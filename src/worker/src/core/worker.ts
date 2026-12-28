@@ -111,6 +111,12 @@ function redirect(c: Context, location: string) {
   return c.redirect(location, 302);
 }
 
+function withParams(url: string, params: Record<string, string>) {
+  const target = new URL(url);
+  for (const [name, value] of Object.entries(params)) target.searchParams.set(name, value);
+  return target.href;
+}
+
 const app = new Hono<App>();
 
 app.use(async (c, next) => {
@@ -219,6 +225,7 @@ app.get(`/v1/oauth/${PROVIDER}/start`, async (c) => {
   const start = valid(Start, c.req.query());
   const oauth = new OAuth(c.env, provider);
   const origin = new URL(c.req.url).origin;
+  if (!oauth.configured) return redirect(c, withParams(start.return, { error: "unavailable" }));
   if (start.intent === "signin") {
     if (!SIGN_IN_KINDS.includes(provider)) throw refuse(400, `sign-in is not available for ${provider}`);
     return redirect(c, await oauth.authorizationUrl({ origin, returnUrl: start.return, flow: { intent: "signin", challenge: start.challenge } }));
@@ -242,9 +249,7 @@ app.get(`/v1/oauth/${PROVIDER}/callback`, async (c) => {
   const state = await oauth.readState(searchParams.get("state"));
   if (state === null) throw refuse(400, "invalid state");
   const outcome = await oauth.complete({ origin, params: searchParams, state });
-  const target = new URL(state.returnUrl);
-  for (const [name, value] of Object.entries(outcome)) target.searchParams.set(name, value);
-  return redirect(c, target.href);
+  return redirect(c, withParams(state.returnUrl, outcome));
 });
 
 app.notFound((c) => c.json({ error: "not found" }, 404));

@@ -64,7 +64,7 @@ public actor Contacts {
     }
 
     public func search(_ text: String, photoSize: Int? = nil) async throws -> [Contact] {
-        let accounts = try await google.backend.googleAccounts()
+        let accounts = try await google.backend.calendarAccounts().filter { $0.kind == .google }
         let active = accounts.filter { $0.status == .active }
         var found: [Person] = []
         var failure: (any Error)?
@@ -110,14 +110,14 @@ public actor Contacts {
     }
 
     public func owner(of account: String, photoSize: Int) async throws -> (name: String?, photo: URL?) {
-        let owner = try await google.on(account)
+        let owner = try await Google(backend: google.backend, account: account)
             .request("GET", "people/me", query: ["personFields": "names,photos"], base: Self.base, as: Person.self)
         return (owner.names?.first?.displayName, owner.photo(size: photoSize))
     }
 
     private func people(_ path: String, for text: String, on account: String) async throws -> [Person] {
         let query = ["query": text, "readMask": "names,emailAddresses,photos", "pageSize": "30"]
-        let matches = try await google.on(account).request("GET", path, query: query, base: Self.base, as: Matches.self)
+        let matches = try await Google(backend: google.backend, account: account).request("GET", path, query: query, base: Self.base, as: Matches.self)
         return matches.people ?? matches.results?.map(\.person) ?? []
     }
 }

@@ -18,11 +18,11 @@ public struct Moneta: Sendable {
         backend url: URL, sessionFile: String? = ProcessInfo.processInfo.environment["MONETA_SESSION_FILE"], database: LocalDatabase? = nil
     ) {
         backend = Backend(url: url, sessionFile: sessionFile)
-        let google = Google(backend: backend)
-        calendars = Calendars(google: google)
-        events = Events(google: google, calendars: calendars)
-        contacts = Contacts(google: google)
-        findTime = FindTime(google: google)
+        let service = AccountCalendars(backend: backend)
+        calendars = Calendars(service: service)
+        events = Events(service: service, calendars: calendars)
+        contacts = Contacts(google: Google(backend: backend))
+        findTime = FindTime(service: service)
         agenda = Agenda(events: events)
         liveUpdates = LiveUpdates(backend: backend, calendars: calendars)
         insights = TimeInsights(calendars: calendars, events: events)
