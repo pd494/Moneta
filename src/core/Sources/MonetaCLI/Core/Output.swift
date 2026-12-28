@@ -64,7 +64,7 @@ extension Reminder {
 }
 
 extension Account {
-    var line: String { [id, kind.rawValue, email, status].joined(separator: "\t") }
+    var line: String { [id, kind.rawValue, email, status.rawValue].joined(separator: "\t") }
 }
 
 extension AclRule {

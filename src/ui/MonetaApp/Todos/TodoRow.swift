@@ -42,7 +42,7 @@ private struct TodoLine: View {
             check(done)
             HStack(spacing: 10) {
                 Text(todo.title)
-                    .font(.allo(16, weight: 500))
+                    .font(.text(16, weight: 500))
                     .foregroundStyle(overdue ? Color.muted : .cardInk)
                     .strikethrough(done)
                     .padding(.vertical, 10)
@@ -79,7 +79,7 @@ private struct TodoMarks: View {
                 if todo.priority == .high { Image(systemName: "flag.fill").accessibilityHidden(true) }
                 if let cadence = todo.cadence.short { Image(systemName: "arrow.trianglehead.2.clockwise").accessibilityLabel("Repeats, \(cadence)") }
             }
-            .font(.system(size: 11, weight: .semibold))
+            .font(.symbol(11, weight: .semibold))
             .foregroundStyle(Color.hint)
         }
     }
@@ -99,7 +99,7 @@ private struct TodoTime: View {
                 Text(short(due.start, timed: due.timed))
             }
         }
-        .font(.allo(13, weight: 500))
+        .font(.text(13, weight: 500))
         .foregroundStyle(faded ? Color.hint : .muted)
         .lineLimit(1)
         .fixedSize()
@@ -119,7 +119,7 @@ struct TodoHeader: View {
             if let category { CategoryIcon(category: category, size: 13).foregroundStyle(Color.muted) }
             Text(category?.name ?? "No category")
         }
-        .font(.allo(14, weight: 700))
+        .font(.text(14, weight: 700))
         .foregroundStyle(category == nil ? Color.muted : .cardInk)
         .lineLimit(1)
         .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
@@ -147,7 +147,7 @@ struct FinishedTodos: View {
                         Spacer(minLength: 0)
                         Chevron(open: showing, accent: .soft)
                     }
-                    .font(.allo(13, weight: 700))
+                    .font(.text(13, weight: 700))
                     .padding(.horizontal, TodoList.side)
                     .frame(height: 44)
                     .padding(.top, 6)

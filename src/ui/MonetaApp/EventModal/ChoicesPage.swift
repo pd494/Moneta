@@ -64,7 +64,7 @@ struct ChoicesPage: View {
                     }
                 if !zoneQuery.isEmpty {
                     Button { zoneQuery = "" } label: {
-                        Image(systemName: "xmark.circle.fill").font(.system(size: 16, weight: .bold)).foregroundStyle(Color.hint)
+                        Image(systemName: "xmark.circle.fill").font(.symbol(16, weight: .bold)).foregroundStyle(Color.hint)
                             .frame(width: 32, height: 32)
                             .contentShape(.rect)
                     }

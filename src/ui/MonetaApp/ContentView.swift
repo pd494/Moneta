@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ContentView: View {
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var signedIn = moneta.backend.launchedSignedIn
 
     var body: some View {
@@ -11,8 +13,9 @@ struct ContentView: View {
                 SignInScreen()
             }
         }
-        .preferredColorScheme(.light)
+        .preferredColorScheme(appearance.scheme)
         .animation(.spring(duration: 0.4), value: signedIn)
+        .onChange(of: dynamicTypeSize) { textSize.update() }
         .task {
             guard EventStore.fixture == nil else { return }
             for await value in await moneta.backend.signedInChanges() {
@@ -23,6 +26,7 @@ struct ContentView: View {
                 calendarStore.clear()
                 todoStore.clear()
                 contactBook.clear()
+                accountStore.clear()
                 UserDefaults.standard.removeObject(forKey: SearchScreen.recentKey)
             }
         }

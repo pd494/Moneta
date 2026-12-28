@@ -103,7 +103,9 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
 
     public func finishSending(within limit: Duration) async {
         let deadline = ContinuousClock.now + limit
-        while entries.contains(where: { $0.value.call != nil }), .now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
+        while entries.contains(where: { $0.value.call != nil }), .now < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     public func cancelAll() {
@@ -217,6 +219,10 @@ extension Events.Arrival {
 
     fileprivate func settles(_ source: LoadedCalendars.Source) -> Bool {
         switch self {
+        case .accounts(let ids):
+            !ids.contains { $0 == source.account }
+        case .unavailable:
+            false
         case .calendars(let listed, let account):
             source.account == account && !listed.contains { $0.id == source.calendar }
         case .events(_, let calendar, let account), .changes(_, _, let calendar, let account):

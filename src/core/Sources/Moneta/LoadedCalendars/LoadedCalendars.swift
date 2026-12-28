@@ -22,19 +22,43 @@ public struct LoadedCalendars: Sendable {
     private static let defaultLength = 60
 
     public private(set) var calendars: [CalendarListEntry] = []
+    private var accounts: [String?] = []
+    private var listed: [CalendarListEntry] = [] { didSet { pickCalendars() } }
+    private var unavailable: Set<String?> = [] { didSet { if unavailable != oldValue { pickCalendars() } } }
     private var items: [Source: [Event]] = [:]
 
     public init() {}
 
-    public var events: [Event] { items.values.flatMap(\.self) }
+    public var events: [Event] { events(in: calendars) }
+
+    public func events(shownIn shown: Set<String>) -> [Event] {
+        let sources = calendars.filter { shown.contains($0.id) }
+        let events = events(in: sources)
+        guard Set(sources.map(\.account)).count > 1 else { return events }
+        return SharedEvents(events, accounts: accounts, writable: Set(calendars.filter(\.writable).map(\.id)), unavailable: unavailable).shownOnce
+    }
+
+    private func events(in calendars: [CalendarListEntry]) -> [Event] {
+        calendars.flatMap { items[Source(account: $0.account, calendar: $0.id)] ?? [] }
+    }
 
     @discardableResult public mutating func add(_ arrival: Events.Arrival) -> Bool {
         switch arrival {
-        case .calendars(let listed, let account):
-            let listed = listed.map { $0.owned(by: account) }
-            guard listed != calendars.filter({ $0.account == account }) else { return false }
-            calendars = calendars.filter { $0.account != account } + listed
-            let colors = Dictionary(listed.map { ($0.id, $0.backgroundColor) }) { $1 }
+        case .accounts(let ids):
+            guard ids != accounts else { return false }
+            accounts = ids
+            unavailable.formIntersection(ids)
+            listed = ids.flatMap { id in listed.filter { $0.account == id } }
+            items = items.filter { ids.contains($0.key.account ?? "") }
+        case .unavailable(let account):
+            return unavailable.insert(account).inserted
+        case .calendars(let entries, let account):
+            let recovered = unavailable.remove(account) != nil
+            let entries = entries.map { $0.owned(by: account) }
+            guard entries != listed.filter({ $0.account == account }) else { return recovered }
+            if !accounts.contains(account) { accounts.append(account) }
+            listed = accounts.flatMap { id in id == account ? entries : listed.filter { $0.account == id } }
+            let colors = Dictionary(entries.map { ($0.id, $0.backgroundColor) }) { $1 }
             items = items.filter { $0.key.account != account || colors[$0.key.calendar ?? ""] != nil }
             for source in items.keys where source.account == account {
                 items[source] = items[source]?.map { $0.colored(byCalendar: colors[source.calendar ?? ""] ?? nil) }
@@ -51,16 +75,22 @@ public struct LoadedCalendars: Sendable {
         return true
     }
 
+    private mutating func pickCalendars() {
+        func rank(_ entry: CalendarListEntry) -> (Int, Role) { (unavailable.contains(entry.account) ? 0 : 1, entry.accessRole ?? .none) }
+        let best = Dictionary(listed.map { ($0.id, $0) }) { rank($1) > rank($0) ? $1 : $0 }
+        calendars = listed.filter { best[$0.id]?.account == $0.account }
+    }
+
     public mutating func replace(_ calendar: CalendarListEntry) {
-        guard let index = calendars.firstIndex(where: { $0.id == calendar.id && $0.account == calendar.account }) else { return }
-        calendars[index] = calendar
+        guard let index = listed.firstIndex(where: { $0.id == calendar.id && $0.account == calendar.account }) else { return }
+        listed[index] = calendar
         let source = Source(account: calendar.account, calendar: calendar.id)
         items[source] = items[source]?.map { $0.colored(byCalendar: calendar.backgroundColor) }
     }
 
     public mutating func drop(_ ids: Set<String>) {
         guard !ids.isEmpty else { return }
-        calendars.removeAll { ids.contains($0.id) }
+        listed.removeAll { ids.contains($0.id) }
         items = items.filter { !ids.contains($0.key.calendar ?? "") }
     }
 

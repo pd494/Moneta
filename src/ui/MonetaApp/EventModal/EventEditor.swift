@@ -183,7 +183,7 @@ struct EventEditor: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
-        .background(.white, in: shape)
+        .background(Color.card, in: shape)
         .clipShape(shape)
         .shadow(color: .black.opacity(0.18), radius: 22, y: 14)
         .frame(height: height)
@@ -270,7 +270,7 @@ struct EventEditor: View {
             Circle().fill(accent).frame(width: 12, height: 12).frame(width: 22)
             Group {
                 if editable {
-                    TextField("", text: $form.title, prompt: Text(titleHint).font(.allo(Self.titleSize, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
+                    TextField("", text: $form.title, prompt: Text(titleHint).font(.text(Self.titleSize, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
                         .fixedSize(horizontal: false, vertical: true)
                         .focused($focus, equals: .title)
                         .lineLimit(1...(keyboard > 0 ? 4 : 8))
@@ -279,10 +279,10 @@ struct EventEditor: View {
                         .tints(opened.new ? typed.offer?.understood(from: times.wrappedValue.start) : nil, in: $form.title, color: accent.opacity(0.16), plain: $typed.plain)
                         .onReturn(in: $form.title) { _ in if !useSentence() { focus = nil } }
                 } else {
-                    CopyText(text: form.title.isEmpty ? "(No title)" : form.title, font: .allo(Self.titleSize, weight: 600), accent: accent, struck: opened.event.declined)
+                    CopyText(text: form.title.isEmpty ? "(No title)" : form.title, font: .text(Self.titleSize, weight: 600), accent: accent, struck: opened.event.declined)
                 }
             }
-            .font(.allo(Self.titleSize, weight: 600))
+            .font(.text(Self.titleSize, weight: 600))
             .foregroundStyle(Color.cardInk)
             .tint(accent)
             .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)

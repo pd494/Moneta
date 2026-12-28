@@ -8,7 +8,7 @@ func show(_ url: URL, open: Bool) {
 }
 
 struct Auth: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Sign in and out.", subcommands: [Login.self, Logout.self, Status.self])
+    static let configuration = CommandConfiguration(abstract: "Sign in and out, or delete your Moneta account.", subcommands: [Login.self, Logout.self, Delete.self, Status.self])
 
     struct Login: AsyncParsableCommand {
         @OptionGroup var out: Output
@@ -27,6 +27,21 @@ struct Auth: AsyncParsableCommand {
         func run() async throws {
             try await moneta.backend.signOut(everywhere: all)
             try out.emit(["signedIn": false], ["signed out"])
+        }
+    }
+
+    struct Delete: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Delete your Moneta account and everything it stores.")
+        @OptionGroup var out: Output
+        @Flag(help: "Confirm that the account and all its to-dos are deleted.") var yes = false
+
+        func validate() throws {
+            if !yes { throw ValidationError("This deletes your Moneta account and all its to-dos. Pass --yes to confirm.") }
+        }
+
+        func run() async throws {
+            try await moneta.backend.deleteAccount()
+            try out.emit(["deleted": true], ["deleted the account"])
         }
     }
 

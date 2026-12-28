@@ -73,7 +73,7 @@ struct SearchScreen: View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.symbol(14, weight: .bold))
                     .foregroundStyle(Color.soft)
                     .accessibilityHidden(true)
                 TextField("", text: $text, prompt: Text("Search events and to-dos").foregroundStyle(Color.hint))
@@ -88,7 +88,7 @@ struct SearchScreen: View {
                 if !text.isEmpty {
                     Button { text = "" } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 16, weight: .bold))
+                            .font(.symbol(16, weight: .bold))
                             .foregroundStyle(Color.hint)
                             .frame(width: 32, height: 40)
                             .contentShape(.rect)
@@ -98,11 +98,11 @@ struct SearchScreen: View {
             }
             .padding(.leading, 12)
             .padding(.trailing, text.isEmpty ? 12 : 4)
-            .frame(height: 40)
+            .frame(minHeight: 40)
             .background(Color.cardInk.opacity(0.06), in: .capsule)
             Button("Cancel", action: close)
                 .font(.rowValue)
-                .foregroundStyle(Color.violet)
+                .foregroundStyle(Color.violetInk)
                 .frame(height: 44)
                 .contentShape(.rect)
                 .buttonStyle(PressStyle())
@@ -117,7 +117,7 @@ struct SearchScreen: View {
                 heading("Recent")
                 Spacer()
                 Button("Clear") { recent = "" }
-                    .font(.allo(14, weight: 600))
+                    .font(.text(14, weight: 600))
                     .foregroundStyle(Color.muted)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(.rect)
@@ -127,7 +127,7 @@ struct SearchScreen: View {
             .padding(.trailing, 6)
             ForEach(recents, id: \.self) { search in
                 OptionRow(title: search) {
-                    Image(systemName: "clock").font(.system(size: 15, weight: .bold)).foregroundStyle(Color.soft)
+                    Image(systemName: "clock").font(.symbol(15, weight: .bold)).foregroundStyle(Color.soft)
                 } action: { text = search }
             }
         }
@@ -149,7 +149,7 @@ struct SearchScreen: View {
             ForEach(results.todos) { todo in
                 let done = todoStore.isDone(todo)
                 SearchRow(title: todo.title, detail: todoStore.category(of: todo)?.name, struck: done, query: results.query) {
-                    Image(systemName: done ? "checkmark.square" : "square").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.soft)
+                    Image(systemName: done ? "checkmark.square" : "square").font(.symbol(14, weight: .semibold)).foregroundStyle(Color.soft)
                 } action: {
                     remember()
                     showTodos()
@@ -180,7 +180,7 @@ struct SearchScreen: View {
 
     private func heading(_ title: String) -> some View {
         Text(title)
-            .font(.allo(17, weight: 700))
+            .font(.text(17, weight: 700))
             .foregroundStyle(Color.cardInk)
             .padding(.horizontal, 6)
             .padding(.top, 20)
@@ -217,7 +217,7 @@ private struct SearchRow<Leading: View>: View {
                         if let time { Text(detail == nil ? time : time + " \u{00B7} ").layoutPriority(1) }
                         if let detail { Text(marked(detail, size: 13)) }
                     }
-                    .font(.allo(13, weight: 400))
+                    .font(.text(13, weight: 400))
                     .foregroundStyle(Color.muted)
                     .lineLimit(1)
                 }
@@ -238,7 +238,7 @@ private struct SearchRow<Leading: View>: View {
     private func marked(_ text: String, size: CGFloat) -> AttributedString {
         query.pieces(of: text).reduce(into: AttributedString()) { result, piece in
             var part = AttributedString(piece.text)
-            part.font = Font.allo(size, weight: piece.matched ? 750 : 400)
+            part.font = Font.text(size, weight: piece.matched ? 750 : 400)
             result += part
         }
     }

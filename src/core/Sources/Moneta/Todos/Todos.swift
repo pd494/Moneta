@@ -37,7 +37,7 @@ public struct Todos: Sendable {
         throw HTTPError(404, "no list named \(nameOrID)")
     }
 
-    @discardableResult public func addList(name: String, id: String = Todo.newID(), look: TodoList.Look? = nil) async throws -> TodoList {
+    @discardableResult public func addList(name: String, id: String = Todo.newID(), look: CategoryLook? = nil) async throws -> TodoList {
         try check(listName: name)
         var list = TodoList(id: id, name: name, orderKey: "", look: look)
         let siblings = try await lists().filter { $0.id != "inbox" }.map { ($0.id, $0.orderKey) }
@@ -56,7 +56,7 @@ public struct Todos: Sendable {
         return list
     }
 
-    public func styleList(_ id: String, as look: TodoList.Look) async throws {
+    public func styleList(_ id: String, as look: CategoryLook) async throws {
         let list = try await list(id)
         var fields = ["look": try JSON(look)]
         if list.orderKey.isEmpty { fields.merge(["name": .string(list.name), "orderKey": .string("0")]) { $1 } }

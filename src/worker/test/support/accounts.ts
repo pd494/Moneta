@@ -73,8 +73,8 @@ export async function signIn(options: SignInOptions = {}): Promise<string> {
   return (await response.json<{ session: string }>()).session;
 }
 
-export async function linkStart(session: string, kind: AccountKind): Promise<string> {
-  const response = await authed(session, `/v1/oauth/${kind}/link-ticket`, "POST", { return: RETURN_URL });
+export async function linkStart(session: string, kind: AccountKind, email?: string): Promise<string> {
+  const response = await authed(session, `/v1/oauth/${kind}/link-ticket`, "POST", { return: RETURN_URL, email });
   const url = new URL((await response.json<{ url: string }>()).url);
   return `${url.pathname}${url.search}`;
 }

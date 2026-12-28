@@ -121,7 +121,7 @@ import Testing
 
     @Test func settingsAndCategoryLooksReachTheServer() async throws {
         let todos = try await phone()
-        let look = TodoList.Look(tone: "#6F63D9", emoji: "🏠")
+        let look = CategoryLook(tone: "#6F63D9", emoji: "🏠")
         try await todos.addList(name: "Home", id: "home")
         try await todos.styleList("home", as: look)
         try await todos.saveSetting("todosByDate", "true")
@@ -140,7 +140,7 @@ import Testing
 
     @Test func theInboxCanHaveALook() async throws {
         let todos = try await phone()
-        let look = TodoList.Look(tone: "#6F63D9", emoji: "📥")
+        let look = CategoryLook(tone: "#6F63D9", emoji: "📥")
         try await todos.styleList("inbox", as: look)
         #expect(try await online { try await todos.sync() }.refused.isEmpty)
         let inbox = try #require(try await todos.everything().lists.first)
@@ -149,7 +149,7 @@ import Testing
 
     @Test func renamingACategoryKeepsTheLookChangedElsewhere() async throws {
         let todos = try await phone()
-        try await todos.addList(name: "Home", id: "home", look: TodoList.Look(tone: "#111111"))
+        try await todos.addList(name: "Home", id: "home", look: CategoryLook(tone: "#111111"))
         _ = try await online { try await todos.sync() }
         try await todos.renameList("home", to: "House")
         RecordServer.put("list/home", ["name": .string("Home"), "orderKey": .string("1"), "look": ["tone": .string("#222222")]])
@@ -201,7 +201,8 @@ import Testing
         }
         #expect(RecordServer.bodies["todo/" + milk.id]?["completedAt"] != nil)
         let cache = try #require(todos.cache)
-        var (id, write) = try #require(try await cache.unsent().first)
+        let (id, unsent) = try #require(try await cache.unsent().first)
+        var write = unsent
         write.failingSince = .now - 7200
         try await cache.update(id, to: write)
         try await todos.backend.store("mt_user")

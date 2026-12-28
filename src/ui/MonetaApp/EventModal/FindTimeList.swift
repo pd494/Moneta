@@ -18,13 +18,13 @@ struct FindTimeRow: View {
                     Spacer(minLength: 0)
                     if let busy {
                         Text(busy)
-                            .font(.allo(13, weight: 600))
+                            .font(.text(13, weight: 600))
                             .foregroundStyle(.red)
                             .truncationMode(.middle)
                             .transition(.opacity)
                     }
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.symbol(12, weight: .bold))
                         .foregroundStyle(Color.soft)
                         .frame(width: 24)
                 }

@@ -1,11 +1,8 @@
 import Moneta
 import SwiftUI
 
-func week(of day: Date) -> [Date] {
-    var calendar = Calendar.current
-    calendar.firstWeekday = 2
-    let monday = calendar.dateInterval(of: .weekOfYear, for: day)!.start
-    return (0..<7).map { calendar.date(byAdding: .day, value: $0, to: monday)! }
+@MainActor func week(of day: Date) -> [Date] {
+    days(of: page(containing: day, step: 7), step: 7)
 }
 
 func isFirstOfMonth(_ day: Date) -> Bool {
@@ -17,25 +14,27 @@ func window(around page: Int) -> ClosedRange<Int> {
     return block - 100...block + 200
 }
 
-private var anchor: Date { Calendar.current.date(from: DateComponents(year: 2001, month: 1, day: 1))! }
+@MainActor private var anchor: Date {
+    Calendar.current.date(from: DateComponents(year: 2001, month: 1, day: 1 + (eventStore.weekStart.rawValue + 5) % 7))!
+}
 
-private func daysSinceAnchor(_ day: Date) -> Int {
+@MainActor private func daysSinceAnchor(_ day: Date) -> Int {
     Calendar.current.dateComponents([.day], from: anchor, to: Calendar.current.startOfDay(for: day)).day!
 }
 
-private func lead(_ step: Int) -> Int {
+@MainActor private func lead(_ step: Int) -> Int {
     step == CalendarMode.threeDays.step ? daysSinceAnchor(.now) % step : 0
 }
 
-func start(of page: Int, step: Int) -> Date {
+@MainActor func start(of page: Int, step: Int) -> Date {
     Calendar.current.date(byAdding: .day, value: page * step + lead(step), to: anchor)!
 }
 
-func page(containing day: Date, step: Int) -> Int {
+@MainActor func page(containing day: Date, step: Int) -> Int {
     Int((Double(daysSinceAnchor(day) - lead(step)) / Double(step)).rounded(.down))
 }
 
-func days(of page: Int, step: Int) -> [Date] {
+@MainActor func days(of page: Int, step: Int) -> [Date] {
     (0..<step).map { Calendar.current.date(byAdding: .day, value: $0, to: start(of: page, step: step))! }
 }
 
@@ -367,7 +366,7 @@ struct TimeGrid: View {
     private func handle(_ edge: EventDrag.Handle) -> some View {
         let above = edge == .start
         return Circle()
-            .fill(.white)
+            .fill(Color.card)
             .stroke(drag?.tone.faint ?? .violet, lineWidth: 2)
             .frame(width: Self.handle, height: Self.handle)
             .frame(width: Self.handleTouch, height: Self.handleTouch, alignment: above ? .bottom : .top)

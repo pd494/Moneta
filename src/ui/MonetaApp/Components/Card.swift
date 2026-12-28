@@ -68,7 +68,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .top)
         .frame(height: height, alignment: .top)
-        .background(.white, in: shape)
+        .background(Color.card, in: shape)
         .clipShape(shape)
         .shadow(color: .black.opacity(0.18), radius: 22, y: 14)
     }

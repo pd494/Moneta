@@ -144,6 +144,13 @@ app.use(async (c, next) => {
 
 app.get("/v1/me", authed, async (c) => c.json(await c.var.session.me()));
 
+app.delete("/v1/me", authed, async (c) => {
+  await revokeAgentGrants(c);
+  await c.var.session.deleteUser();
+  await c.env.USER.getByName(tokenOf(c).userKey).abandonWork().catch(() => undefined);
+  return c.body(null, 204);
+});
+
 app.post("/v1/session", limit(MAX_JSON_BYTES), async (c) => {
   const { code, verifier } = await body(c, SessionRequest);
   const opened = await c.env.USER.getByName(code.userKey).openSession({ secret: code.secret, verifier });
@@ -247,14 +254,14 @@ app.get(`/v1/oauth/${PROVIDER}/start`, async (c) => {
   }
   const { userKey, secret } = start.ticket;
   if (!(await c.env.USER.getByName(userKey).redeemLinkTicket(secret, provider))) throw refuse(401, "invalid link ticket");
-  return redirect(c, await oauth.authorizationUrl({ origin, flow: { intent: "link", returnUrl: start.return, userKey } }));
+  return redirect(c, await oauth.authorizationUrl({ origin, flow: { intent: "link", returnUrl: start.return, userKey }, email: start.email }));
 });
 
 app.post(`/v1/oauth/${PROVIDER}/link-ticket`, authed, limit(MAX_JSON_BYTES), async (c) => {
   const provider = providerOf(c);
-  const { return: returnUrl } = await body(c, LinkTicketRequest);
+  const { return: returnUrl, email } = await body(c, LinkTicketRequest);
   const url = new URL(`/v1/oauth/${provider}/start`, c.req.url);
-  url.search = new URLSearchParams({ intent: "link", ticket: await c.var.session.issueLinkTicket(provider), return: returnUrl }).toString();
+  url.search = new URLSearchParams({ intent: "link", ticket: await c.var.session.issueLinkTicket(provider), return: returnUrl, ...(email && { email }) }).toString();
   return c.json({ url: url.href });
 });
 

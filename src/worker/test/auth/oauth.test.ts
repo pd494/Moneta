@@ -81,11 +81,17 @@ describe("starting an authorization", () => {
       code_challenge_method: "S256",
       scope: GOOGLE_SCOPE,
       access_type: "offline",
-      prompt: "consent",
+      prompt: "select_account consent",
       redirect_uri: `${ORIGIN}/v1/oauth/google/callback`,
     });
     expect(searchParams.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(searchParams.get("state")).not.toContain("127.0.0.1");
+  });
+
+  it("suggests the account that needs a new sign-in", async () => {
+    const { searchParams } = locationOf(await send(await linkStart(await signIn(), "google", "me@example.com")));
+    expect(searchParams.get("login_hint")).toBe("me@example.com");
+    expect(searchParams.get("prompt")).toBe("consent");
   });
 
   it("asks Microsoft for offline access and calendar scopes", async () => {

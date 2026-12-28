@@ -6,7 +6,7 @@ struct Category: Identifiable {
         case mark(Mark), emoji(String)
     }
 
-    typealias Look = TodoList.Look
+    typealias Look = CategoryLook
 
     static let all = Category(id: "all", name: "All", icon: .emoji("🗂️"), tone: Tone(hex: "#6F63D9"))
     static let tones = EventForm.colors.map { (hex: String(format: "#%06X", $0.hex), name: $0.name) }
@@ -146,10 +146,10 @@ struct CategoryTabs: View {
     private var new: some View {
         Button { withAnimation(quick) { panes.naming = true } } label: {
             HStack(spacing: 5) {
-                Image(systemName: "plus").font(.system(size: 11, weight: .bold))
+                Image(systemName: "plus").font(.symbol(11, weight: .bold))
                 Text("Category")
             }
-            .font(.allo(14, weight: 600))
+            .font(.text(14, weight: 600))
             .foregroundStyle(Color.hint)
             .padding(.horizontal, 12)
             .frame(height: 44)
@@ -200,7 +200,7 @@ struct CategoryTabs: View {
                 Text(count, format: .number).foregroundStyle(lit ? category.tone.ink.opacity(0.6) : Color.hint)
             }
         }
-        .font(.allo(14, weight: 600))
+        .font(.text(14, weight: 600))
         .lineLimit(1)
         .padding(.horizontal, 12)
         .frame(height: Self.height)
@@ -329,7 +329,7 @@ private struct NewCategory: View {
                 CategoryIcon(category: category, size: 13)
                     .foregroundStyle(category.tone.faint)
                     .frame(width: 26, height: 26)
-                    .background(.white, in: .circle)
+                    .background(Color.card, in: .circle)
                     .padding(.leading, 4)
                     .frame(width: 44, height: 44, alignment: .leading)
                     .contentShape(.rect)
@@ -342,7 +342,7 @@ private struct NewCategory: View {
                     .presentationCompactAdaptation(.popover)
             }
             TextField("Name", text: $name, prompt: Text("Name").foregroundStyle(category.tone.ink.opacity(0.45)))
-                .font(.allo(14, weight: 600))
+                .font(.text(14, weight: 600))
                 .foregroundStyle(category.tone.ink)
                 .focused($focused)
                 .submitLabel(.done)
@@ -382,7 +382,7 @@ private struct EditCategory: View {
     var body: some View {
         VStack(spacing: 8) {
             TextField("Name", text: $name)
-                .font(.allo(16, weight: 600))
+                .font(.text(16, weight: 600))
                 .foregroundStyle(Color.cardInk)
                 .submitLabel(.done)
                 .onSubmit(rename)
@@ -392,8 +392,8 @@ private struct EditCategory: View {
             LookPicker(look: todoStore.look(of: category)) { todoStore.style(category, as: $0) }
             Button(action: remove) {
                 HStack(spacing: 6) {
-                    Image(systemName: "trash").font(.system(size: 13, weight: .bold))
-                    Text("Remove category").font(.allo(14, weight: 600))
+                    Image(systemName: "trash").font(.symbol(13, weight: .bold))
+                    Text("Remove category").font(.text(14, weight: 600))
                 }
                 .foregroundStyle(Color.nowLine)
                 .frame(maxWidth: .infinity)
@@ -476,7 +476,7 @@ private struct LookPicker: View {
                 if let other {
                     Text(other).font(.system(size: 22))
                 } else {
-                    Image(systemName: "face.smiling").font(.system(size: 19, weight: .medium)).foregroundStyle(Color.muted)
+                    Image(systemName: "face.smiling").font(.symbol(19, weight: .medium)).foregroundStyle(Color.muted)
                 }
             }
             .modifier(EmojiCell(chosen: other != nil, tone: tone, size: Self.cell))

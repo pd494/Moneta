@@ -66,7 +66,7 @@ struct AddCalendar: View {
     private func holiday(_ holiday: HolidayCalendar) -> some View {
         let listed = eventStore.loaded.calendars.first { $0.id == holiday.id }
         let on = listed != nil || calendarStore.arriving.contains { $0.id == holiday.id }
-        return Choice(title: holiday.name, on: on, accent: Color.violet) {
+        return Choice(title: holiday.name, on: on, accent: Color.violetInk) {
             if let listed { return calendarStore.remove(listed) }
             calendarStore.subscribe(to: holiday.id, name: holiday.name)
         }

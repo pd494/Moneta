@@ -98,7 +98,7 @@ struct TodoList: View {
         case .failed:
             VStack(spacing: 6) {
                 Text("Couldn't load your to-dos.").foregroundStyle(Color.muted)
-                Button("Try again") { Task { await todoStore.load() } }.foregroundStyle(Color.violet)
+                Button("Try again") { Task { await todoStore.load() } }.foregroundStyle(Color.violetInk)
             }
             .font(.row)
         }
@@ -134,7 +134,7 @@ struct TodoList: View {
             }
         } label: {
             Image(systemName: "line.3.horizontal.decrease")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.symbol(14, weight: .semibold))
                 .foregroundStyle(Color.hint)
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
@@ -147,8 +147,8 @@ struct TodoList: View {
     private var plus: some View {
         Button { panes.adding = true } label: {
             Image(systemName: "plus")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(Color.violet)
+                .font(.symbol(14, weight: .bold))
+                .foregroundStyle(Color.violetInk)
                 .frame(width: 30, height: 30)
                 .background(Color.violet.opacity(0.1), in: .circle)
                 .frame(width: 44, height: 44)
