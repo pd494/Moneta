@@ -48,6 +48,8 @@
 				Components/EventPill.swift,
 				Fonts/AlloVariable.ttf,
 				HotReload.swift,
+				Live/EventActivity.swift,
+				Live/LiveMarks.swift,
 				Style.swift,
 			);
 			target = A20000000000000000000005 /* MonetaWidgets */;

@@ -1,0 +1,55 @@
+import Foundation
+
+public struct LiveEvent: Codable, Hashable, Sendable, Identifiable {
+    private static let longestTitle = 120
+
+    public let spot: EventSpot
+    public let title: String
+    public let end: Date
+    public let color: String?
+    public let place: String?
+    public let call: URL?
+    public let isTodo: Bool
+
+    public var id: String { [spot.account ?? "", spot.calendar, spot.event, "\(Int(spot.start.timeIntervalSince1970))"].joined(separator: "|") }
+    public var start: Date { spot.start }
+
+    public init(spot: EventSpot, title: String, end: Date, color: String? = nil, place: String? = nil, call: URL? = nil, isTodo: Bool = false) {
+        self.spot = spot
+        self.title = String(title.prefix(Self.longestTitle))
+        self.end = end
+        self.color = color
+        self.place = place.map { String($0.prefix(Self.longestTitle)) }
+        self.call = call
+        self.isTodo = isTodo
+    }
+}
+
+public struct LiveChoices: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, CaseIterable, Sendable {
+        case all, calls, none
+    }
+
+    private static let longest: TimeInterval = 12 * 3600
+
+    public var kind = Kind.all
+    public var minutesBefore = 15
+    public var showsTitle = false
+    public var tapJoins = false
+    public var hidden: Set<String> = []
+
+    public init() {}
+
+    public func appears(_ event: LiveEvent) -> Date { event.start - TimeInterval(minutesBefore * 60) }
+
+    public func pick(_ limit: Int, of events: [LiveEvent], at now: Date) -> [LiveEvent] {
+        guard kind != .none else { return [] }
+        return events
+            .filter { event in
+                event.end > now && event.end > event.start && event.end.timeIntervalSince(event.start) <= Self.longest
+                    && (kind == .all || event.call != nil) && !hidden.contains(event.spot.calendar)
+            }
+            .sorted { ($0.start, $0.end, $0.id) < ($1.start, $1.end, $1.id) }
+            .prefix(limit).map(\.self)
+    }
+}

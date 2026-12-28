@@ -6,8 +6,14 @@ struct AlertedEvents: ViewModifier {
     func body(content: Content) -> some View {
         let tapped = eventStore.opened == nil ? eventAlerts.tapped.flatMap { eventStore.loaded.event($0, zone: eventStore.drawn.zone) } : nil
         content
-            .onChange(of: ObjectIdentifier(eventStore.drawn.occurrences)) { eventAlerts.plan() }
-            .onChange(of: phase) { if phase == .active { eventAlerts.plan() } }
+            .onChange(of: ObjectIdentifier(eventStore.drawn.occurrences)) {
+                eventAlerts.plan()
+                liveEvents.plan()
+            }
+            .onChange(of: phase) {
+                if phase == .active { eventAlerts.plan() }
+                liveEvents.plan()
+            }
             .onChange(of: eventStore.opened == nil) { _, closed in if closed { eventAlerts.cardClosed() } }
             .onChange(of: tapped?.id, initial: true) {
                 guard let tapped else { return }

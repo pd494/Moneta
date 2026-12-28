@@ -1,0 +1,55 @@
+import Foundation
+import Testing
+
+@testable import Moneta
+
+private let now = Date(timeIntervalSince1970: 1_798_450_000)
+
+private func event(_ id: String, _ start: Double, _ end: Double, calendar: String = "me", call: Bool = false) -> LiveEvent {
+    LiveEvent(
+        spot: EventSpot(event: id, calendar: calendar, account: nil, start: now + start * 60), title: id, end: now + end * 60,
+        call: call ? URL(string: "https://meet.google.com/abc-defg-hij") : nil)
+}
+
+private func picked(_ events: [LiveEvent], _ limit: Int = 5, _ change: (inout LiveChoices) -> Void = { _ in }) -> [String] {
+    var choices = LiveChoices()
+    change(&choices)
+    return choices.pick(limit, of: events, at: now).map(\.spot.event)
+}
+
+@Test func currentEventsComeBeforeTheNextOnes() {
+    let events = [event("later", 90, 120), event("over", -60, 0), event("now", -10, 20), event("next", 30, 60)]
+    #expect(picked(events) == ["now", "next", "later"])
+    #expect(picked(events, 2) == ["now", "next"])
+}
+
+@Test func choicesDecideWhichEventsAreLive() {
+    let events = [event("call", 10, 40, call: true), event("lunch", 20, 50), event("work", 30, 60, calendar: "work", call: true)]
+    #expect(picked(events) { $0.kind = .calls } == ["call", "work"])
+    #expect(picked(events) { $0.hidden = ["work"] } == ["call", "lunch"])
+    #expect(picked(events) { $0.kind = .none }.isEmpty)
+}
+
+@Test func emptyAndVeryLongEventsAreNeverLive() {
+    #expect(picked([event("reminder", 10, 10), event("trip", 10, 3000), event("flight", 10, 610)]) == ["flight"])
+}
+
+@Test func anEventAppearsAheadOfItsStart() {
+    var choices = LiveChoices()
+    choices.minutesBefore = 30
+    #expect(choices.appears(event("review", 45, 90)) == now + 15 * 60)
+}
+
+@Test func linksCarryAnyEventID() {
+    let id = event("a&b=c|d é/?#", 0, 30, calendar: "team+x@example.com").id
+    #expect(WidgetLink(WidgetLink.join(id).url()) == .join(id))
+    #expect(WidgetLink(WidgetLink.event(id).url()) == .event(id))
+    #expect(WidgetLink(URL(string: "moneta://join")!) == nil)
+    #expect(!WidgetLink.join(id).leavesCard && WidgetLink.event(id).leavesCard)
+}
+
+@Test func aLongTitleFitsInALiveActivity() throws {
+    let long = String(repeating: "👩🏽‍💻", count: 500)
+    let event = LiveEvent(spot: EventSpot(event: "x", calendar: "me", account: nil, start: now), title: long, end: now + 60, place: long)
+    #expect(try JSONEncoder().encode(event).count < 4096)
+}

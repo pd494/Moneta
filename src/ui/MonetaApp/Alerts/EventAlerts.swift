@@ -11,7 +11,7 @@ import UserNotifications
     private static let demoDelay: TimeInterval = 5
 
     private(set) var denied = false
-    var tapped: EventAlert?
+    var tapped: EventSpot?
     @ObservationIgnored private var asks = false
     @ObservationIgnored private var demonstrated = false
     @ObservationIgnored private var planning: Task<Void, Never>?
@@ -129,7 +129,7 @@ extension EventAlerts: UNUserNotificationCenterDelegate {
         switch action.first.flatMap({ Action(rawValue: String($0)) }) {
         case .snooze: center.add(alert.snoozed(until: .now + minutes * 60, zone: .current).request(sound: response.notification.request.content.sound != nil))
         case .join: Task { @MainActor in if let call = alert.call { await UIApplication.shared.open(call) } }
-        case nil: Task { @MainActor in tapped = alert }
+        case nil: Task { @MainActor in tapped = alert.spot }
         }
     }
 }

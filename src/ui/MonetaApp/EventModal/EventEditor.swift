@@ -136,7 +136,7 @@ struct EventEditor: View {
         .task(id: guestSearch) { await guestTimes.load(guestSearch) }
         .onChange(of: reopened) { _, again in if again { reopen() } }
         .onChange(of: eventAlerts.tapped) { _, tapped in if tapped != nil { leave() } }
-        .onOpenURL { if WidgetLink($0) != nil { leave() } }
+        .onOpenURL { if WidgetLink($0)?.leavesCard == true { leave() } }
         .onChange(of: form.title) { _, title in if typed.offer?.hasDetails != true { eventStore.sketch?.title = title } }
         .onChange(of: form.guests.isEmpty) { _, alone in
             if opened.new, !alone, preferences.saved.addsMeet { form.meet = true }

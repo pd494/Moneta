@@ -17,8 +17,6 @@ public struct EventAlert: Codable, Equatable, Sendable {
     private let place: String?
     private let allDay: Bool
 
-    var source: LoadedCalendars.Source { LoadedCalendars.Source(account: account, calendar: calendar) }
-
     public init(_ event: Event, start: Date, fires: Date, zone: TimeZone) {
         self.event = event.id
         self.start = start

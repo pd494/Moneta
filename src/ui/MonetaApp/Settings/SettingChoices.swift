@@ -3,7 +3,7 @@ import SwiftUI
 
 struct SettingChoices: View {
     enum Page: Hashable {
-        case account(Account), section(SettingSection), calendars, home, zone, secondZone, deletion
+        case account(Account), section(SettingSection), calendars, home, zone, secondZone, liveCalendars, deletion
 
         var title: String {
             switch self {
@@ -13,6 +13,7 @@ struct SettingChoices: View {
             case .home: "New events"
             case .zone: "Time zone"
             case .secondZone: "Second time zone"
+            case .liveCalendars: "Dynamic Island calendars"
             case .deletion: "Delete account"
             }
         }
@@ -36,6 +37,7 @@ struct SettingChoices: View {
             case .home: home
             case .zone: SettingZone(second: false, done: done)
             case .secondZone: SettingZone(second: true, done: done)
+            case .liveCalendars: LiveCalendars()
             case .deletion: AccountDeletion()
             }
         }

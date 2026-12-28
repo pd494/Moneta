@@ -2,7 +2,7 @@ import Moneta
 import SwiftUI
 
 enum SettingSection: String, CaseIterable, Identifiable {
-    case general, appearance, events, alerts
+    case general, appearance, events, alerts, live
 
     var id: Self { self }
 
@@ -12,6 +12,7 @@ enum SettingSection: String, CaseIterable, Identifiable {
         case .appearance: "Appearance"
         case .events: "Events"
         case .alerts: "Alerts"
+        case .live: "Dynamic Island"
         }
     }
 
@@ -21,6 +22,7 @@ enum SettingSection: String, CaseIterable, Identifiable {
         case .appearance: "Theme and what the calendar shows"
         case .events: "New events, guests and invitations"
         case .alerts: "When Moneta taps you on the shoulder"
+        case .live: "What's on now, at the top of your iPhone"
         }
     }
 
@@ -30,6 +32,7 @@ enum SettingSection: String, CaseIterable, Identifiable {
         case .appearance: "paintbrush.fill"
         case .events: "calendar"
         case .alerts: "bell.fill"
+        case .live: "capsule.fill"
         }
     }
 }
@@ -51,6 +54,7 @@ struct SettingRows: View {
             case .appearance: look($preferences.saved)
             case .events: events($preferences.saved)
             case .alerts: alerts($preferences.saved)
+            case .live: LiveSettings(choices: $preferences.saved.live, show: show)
             }
         }
         .hotReload()

@@ -27,6 +27,7 @@ struct ContentView: View {
                 guard !value else { continue }
                 eventStore.clear()
                 eventAlerts.clear()
+                liveEvents.clear()
                 calendarStore.clear()
                 todoStore.clear()
                 contactBook.clear()

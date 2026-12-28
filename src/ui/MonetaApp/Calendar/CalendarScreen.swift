@@ -179,6 +179,7 @@ struct CalendarScreen: View {
 
     private func follow(_ link: URL) {
         guard let link = WidgetLink(link) else { return }
+        if case .join(let id) = link { return liveEvents.join(id) }
         popups.dismiss()
         (settings, searching, managingCalendars, reviewingWeek, jumping) = (false, false, false, false, false)
         switch link {
@@ -186,6 +187,12 @@ struct CalendarScreen: View {
             panes.go(to: .calendar)
             open(day)
         case .todos: panes.go(to: .todos)
+        case .event(let id):
+            guard let event = liveEvents.event(id) else { return }
+            panes.go(to: .calendar)
+            open(event.start)
+            eventAlerts.tapped = event.spot
+        case .join: break
         }
     }
 

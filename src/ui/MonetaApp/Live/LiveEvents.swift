@@ -1,0 +1,145 @@
+import ActivityKit
+import Moneta
+import SwiftUI
+import os
+
+@MainActor let liveEvents = LiveEvents()
+
+@MainActor @Observable final class LiveEvents {
+    private static let log = Logger(subsystem: "app.moneta.ios", category: "live")
+    private static let askedKey = "liveEventsAsked"
+    private static let most = 5
+    private static let reach: TimeInterval = 3 * 86400
+
+    private(set) var allowed = ActivityAuthorizationInfo().areActivitiesEnabled
+    @ObservationIgnored private var asked = UserDefaults.standard.dictionary(forKey: askedKey) as? [String: Date] ?? [:] {
+        didSet { if asked != oldValue { UserDefaults.standard.set(asked, forKey: Self.askedKey) } }
+    }
+    @ObservationIgnored private var planning: Task<Void, Never>?
+
+    func plan() {
+        guard Self.demo != nil || !eventStore.loaded.calendars.isEmpty, EventStore.fixture == nil || Self.demo != nil else { return }
+        let last = planning
+        last?.cancel()
+        planning = Task {
+            await last?.value
+            guard !Task.isCancelled else { return }
+            await update()
+        }
+    }
+
+    func clear() {
+        let last = planning
+        last?.cancel()
+        planning = Task {
+            await last?.value
+            for activity in Activity<EventActivity>.activities { await activity.end(nil, dismissalPolicy: .immediate) }
+            asked = [:]
+        }
+    }
+
+    func event(_ id: String) -> LiveEvent? {
+        Activity<EventActivity>.activities.first { $0.attributes.id == id }?.content.state.event
+    }
+
+    func join(_ id: String) {
+        guard let call = event(id)?.call else { return }
+        UIApplication.shared.open(call)
+    }
+
+    private func update() async {
+        allowed = ActivityAuthorizationInfo().areActivitiesEnabled
+        guard allowed else { return asked = [:] }
+        let choices = preferences.saved.live
+        let now = Date.now
+        asked = asked.filter { $0.value > now }
+        let picked = choices.pick(Self.most, of: Self.demo ?? upcoming(from: now), at: now)
+        let wanted = Dictionary(picked.map { ($0.id, $0) }) { $1 }
+        let canStart = UIApplication.shared.applicationState == .active
+        for activity in Activity<EventActivity>.activities {
+            await follow(activity, wanted[activity.attributes.id], choices, canStart: canStart)
+        }
+        guard canStart, !Task.isCancelled else { return }
+        for event in picked where asked[event.id] == nil {
+            do {
+                try start(event, choices)
+                asked[event.id] = event.end
+            } catch {
+                Self.log.error("Starting a live event failed: \(error.localizedDescription)")
+                return
+            }
+        }
+    }
+
+    private func follow(_ activity: Activity<EventActivity>, _ event: LiveEvent?, _ choices: LiveChoices, canStart: Bool) async {
+        let id = activity.attributes.id
+        guard let event else {
+            await activity.end(nil, dismissalPolicy: .immediate)
+            asked[id] = nil
+            return
+        }
+        let next = content(event, choices)
+        if activity.activityState == .pending {
+            guard canStart, activity.content.state != next.state || activity.attributes.appears != choices.appears(event) else { return }
+            await activity.end(nil, dismissalPolicy: .immediate)
+            asked[id] = nil
+        } else if activity.content.state != next.state {
+            await activity.update(next)
+        }
+    }
+
+    private func start(_ event: LiveEvent, _ choices: LiveChoices) throws {
+        let appears = choices.appears(event)
+        let attributes = EventActivity(id: event.id, appears: appears)
+        let content = content(event, choices)
+        if appears <= .now {
+            _ = try Activity.request(attributes: attributes, content: content, pushType: nil)
+        } else {
+            let alert = AlertConfiguration(title: "\(event.title)", body: "\(event.detail)", sound: .default)
+            _ = try Activity.request(attributes: attributes, content: content, pushType: nil, style: .standard, alertConfiguration: alert, start: appears)
+        }
+    }
+
+    private func content(_ event: LiveEvent, _ choices: LiveChoices) -> ActivityContent<EventActivity.ContentState> {
+        let state = EventActivity.ContentState(event: event, started: event.start <= .now, showsTitle: choices.showsTitle, tapJoins: choices.tapJoins)
+        return ActivityContent(state: state, staleDate: event.end, relevanceScore: event.start.timeIntervalSinceReferenceDate)
+    }
+
+    private func upcoming(from now: Date) -> [LiveEvent] {
+        eventStore.rows(in: DateInterval(start: now, duration: Self.reach)).filter { !$0.declined && !$0.allDay }.compactMap { row in
+            guard let event = eventStore.event(row) else { return nil }
+            return LiveEvent(
+                spot: EventSpot(event: event.id, calendar: row.calendar, account: event.account, start: row.start),
+                title: row.label, end: row.end, color: event.color ?? EventForm.hex(event.colorId), place: event.placeName, call: event.callLink, isTodo: event.todo != nil)
+        }
+    }
+}
+
+#if DEBUG
+extension LiveEvents {
+    private static let launched = Date.now
+
+    fileprivate static let demo: [LiveEvent]? = switch UserDefaults.standard.string(forKey: "liveDemo") {
+    case "soon": [sample("Design review", in: 9.7, for: 45, place: "Studio B", call: true)]
+    case "now": [sample("Design review", in: -12, for: 45, call: true)]
+    case "scheduled": [sample("Design review", in: 15.4, for: 45, call: true)]
+    case "plain": [sample("Lunch with Maya", in: 5, for: 60, color: "#E8AA25", place: "Tartine")]
+    case "todo": [sample("Book flights", in: -5, for: 30, color: "#42B780", todo: true)]
+    case "ending": [sample("Design review", in: -20, for: 20.6, call: true)]
+    case "wordy": [sample("Quarterly business review with Northwind Industries Holdings leadership team (Q4 FY26)", in: -70, for: 600, color: "#E8AA25",
+                          place: "Benachrichtigungseinstellungen Conference Center", call: true)]
+    default: nil
+    }
+
+    private static func sample(_ title: String, in minutes: Double, for length: Double, color: String = "#6F63D9", place: String? = nil, call: Bool = false, todo: Bool = false) -> LiveEvent {
+        let start = launched + minutes * 60
+        return LiveEvent(
+            spot: EventSpot(event: "demo", calendar: "fixture", account: nil, start: start), title: title, end: start + length * 60,
+            color: color, place: place, call: call ? URL(string: "https://meet.google.com/abc-defg-hij") : nil, isTodo: todo)
+    }
+}
+#else
+extension LiveEvents {
+    fileprivate static let demo: [LiveEvent]? = nil
+}
+#endif
