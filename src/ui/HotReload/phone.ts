@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // Keeps "Moneta Dev" on a real iPhone up to date, on any network. See the README.
 import { $, Glob } from "bun";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, sign } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -10,7 +10,8 @@ import { frontendCommands, recompileArgs } from "./commands";
 interface Config {
   /** The relay's host, without https. */
   host: string;
-  token: string;
+  macToken: string;
+  phoneToken: string;
   /** The iPhone's id in `xcrun devicectl list devices`. */
   device: string;
   /** The branch whose pushes show on the phone. */
@@ -19,6 +20,8 @@ interface Config {
 
 const home = join(homedir(), "Library/Application Support/MonetaLive");
 const config: Config = await Bun.file(join(home, "config.json")).json();
+/** An Ed25519 key that never leaves this Mac. The app holds its public half and ignores whatever it didn't sign. */
+const key = readFileSync(join(home, "key.pem"), "utf8");
 const root = resolve(import.meta.dir, "../../..");
 const out = join(home, "build");
 const app = join(out, "Moneta Dev.app");
@@ -44,7 +47,7 @@ const save = () => Bun.write(statePath, JSON.stringify(state));
 
 const log = (...what: unknown[]) => console.log(new Date().toISOString().slice(11, 23), ...what);
 const relay = (path: string, body?: BodyInit) =>
-  fetch(`https://${config.host}${path}`, { method: "POST", headers: { Authorization: `Bearer ${config.token}` }, body: body ?? null }).then((response) => {
+  fetch(`https://${config.host}${path}`, { method: "POST", headers: { Authorization: `Bearer ${config.macToken}` }, body: body ?? null }).then((response) => {
     if (!response.ok) throw new Error(`The relay answered ${response.status} to ${path}`);
     return response;
   });
@@ -100,7 +103,7 @@ async function fullBuild(why: string): Promise<void> {
 
   await $`rm -rf ${app} && ditto ${out}/App/Build/Products/Debug-iphoneos/MonetaApp.app ${app}`;
   await $`mkdir -p ${app}/Frameworks && ditto ${out}/PhoneReload/Build/Products/Debug-iphoneos/PackageFrameworks/PhoneReload.framework ${app}/Frameworks/PhoneReload.framework`;
-  await Bun.write(join(app, "reload.json"), JSON.stringify({ host: config.host, token: config.token, build }));
+  await Bun.write(join(app, "reload.json"), JSON.stringify({ host: config.host, token: config.phoneToken, key: createPublicKey(key).export({ format: "der", type: "spki" }).subarray(-32).toString("base64"), build }));
   const signature = await $`codesign -dvv ${app} 2>&1`.text();
   const identity = /^Authority=(Apple Development.*)$/m.exec(signature)?.[1];
   if (!identity) throw new Error("The app isn't signed for development.");
@@ -127,7 +130,9 @@ async function install(): Promise<void> {
   log("The phone isn't reachable from here, so it gets a download.");
   await $`rm -rf ${out}/ipa && mkdir -p ${out}/ipa/Payload && ditto ${app} ${out}/ipa/Payload/MonetaApp.app`;
   await $`zip -qry ../app.ipa Payload`.cwd(join(out, "ipa"));
-  await relay(`/app?bundle=${bundle}`, Bun.file(join(out, "app.ipa")));
+  await relay("/app", Bun.file(join(out, "app.ipa")));
+  const manifest = `https://${config.host}/install/${state!.build}/manifest.plist?bundle=${bundle}`;
+  await relay("/step", signed({ install: `itms-services://?action=download-manifest&url=${encodeURIComponent(manifest)}` }));
   await $`rm -rf ${out}/ipa ${out}/app.ipa`;
 }
 
@@ -171,7 +176,13 @@ async function link(objects: string[], name: string): Promise<Uint8Array<ArrayBu
   return Bun.file(dylib).bytes();
 }
 
-const patch = (header: { seq: number; all: boolean; files: string[] }, code: Uint8Array<ArrayBuffer>) => new Blob([JSON.stringify({ build: state!.build, ...header }), "\n", code]);
+type Message = { patch: { build: string; seq: number; all: boolean; files: string[] } } | { note: string } | { install: string };
+
+/** A signature, a line that says what the message is, and any code. */
+function signed(message: Message, code = new Uint8Array()): Uint8Array<ArrayBuffer> {
+  const content = Buffer.concat([Buffer.from(`${JSON.stringify(message)}\n`), code]);
+  return new Uint8Array(Buffer.concat([sign(null, content, key), content]));
+}
 
 let sent = 0;
 
@@ -184,14 +195,14 @@ async function reload(files: string[], now: Record<string, string>): Promise<voi
   const seq = state!.seq + 1;
   const step = await link(Object.values(objects), `step${seq}.dylib`);
   sent = Date.now();
-  const { phones } = (await (await relay("/step", patch({ seq, all: false, files: names }, step))).json()) as { phones: number };
+  const { phones } = (await (await relay("/step", signed({ patch: { build: state!.build, seq, all: false, files: names } }, step))).json()) as { phones: number };
   timings.set(seq, { saved, names });
   Object.assign(state!.objects, objects);
   for (const file of files) state!.running[file] = now[file]!;
   state!.seq = seq;
   log(`Sent ${names.join(", ")} to ${phones} phone(s): compile ${compiled - started} ms, link and sign ${sent - compiled} ms, send ${Date.now() - sent} ms, ${Math.round(step.length / 1024)} KB`);
   const all = await link(Object.values(state!.objects), `all${seq}.dylib`);
-  await relay(`/all?seq=${seq}`, patch({ seq, all: true, files: Object.keys(state!.objects).map((file) => basename(file)) }, all));
+  await relay(`/all?seq=${seq}`, signed({ patch: { build: state!.build, seq, all: true, files: Object.keys(state!.objects).map((file) => basename(file)) } }, all));
   await save();
 }
 
@@ -203,11 +214,11 @@ let refused: string | undefined;
 let socket: WebSocket | undefined;
 
 const note = (text: string) => {
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ note: text }));
+  if (socket?.readyState === WebSocket.OPEN) socket.send(signed({ note: text }));
 };
 
 function listen(): void {
-  socket = new WebSocket(`wss://${config.host}/mac`, { headers: { Authorization: `Bearer ${config.token}` } } as never);
+  socket = new WebSocket(`wss://${config.host}/mac`, { headers: { Authorization: `Bearer ${config.macToken}` } } as never);
   socket.onmessage = ({ data }) => {
     if (data === "pong") return;
     const message = JSON.parse(data) as { phones?: number; seq?: number; ms?: number; failure?: string | null };
