@@ -20,11 +20,7 @@ struct CalendarScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        screen
-            .overlay { cards }
-            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
-            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
-            .sensoryFeedback(.impact(weight: .light), trigger: settings) { _, open in open }
+        opening
             .scopeQuestion()
             .overlay(alignment: .bottom) { failure }
             .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
@@ -32,6 +28,16 @@ struct CalendarScreen: View {
             .background(Color.canvas)
             .environment(\.colorScheme, .light)
             .hotReload()
+    }
+
+    private var opening: some View {
+        screen
+            .overlay { cards }
+            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { (old: String?, new: String?) in old == nil && new != nil }
+            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { (old: String?, new: String?) in
+                old == nil && new != nil && eventStore.opened?.new == false
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: settings) { (_: Bool, open: Bool) in open }
     }
 
     private var screen: some View {
