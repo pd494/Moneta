@@ -70,15 +70,6 @@ final class WeekRow: UIView {
         pills.first { !$0.isHidden && $0.event?.id == id && $0.event?.start == start }
     }
 
-    private func fill() {
-        guard let event else { return }
-        backgroundColor = switch event.answer {
-        case .needsAction: UIColor(Color.canvas)
-        case .tentative: UIColor(patternImage: event.tone.stripes(traitCollection.userInterfaceStyle == .dark ? .dark : .light))
-        case .accepted, .declined: UIColor(event.tone.block)
-        }
-    }
-
     func dim() {
         pills.forEach { $0.dim() }
     }
