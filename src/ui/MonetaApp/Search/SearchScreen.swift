@@ -55,7 +55,7 @@ struct SearchScreen: View {
         }
         .task(id: Ask(text: text, index: index?.id)) {
             guard let index, let found = await Self.search(index, SearchQuery(text)), !Task.isCancelled else { return }
-            results = found
+            results = found.query.isEmpty ? nil : found
         }
         .onChange(of: text) { position.scrollTo(edge: .top) }
         .hotReload()
