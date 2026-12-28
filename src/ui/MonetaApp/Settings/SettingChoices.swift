@@ -49,7 +49,7 @@ struct SettingChoices: View {
             choice(calendar, on: eventStore.isShown(calendar)) { eventStore.toggle(calendar) }
         }
         if accountStore.removable(account) {
-            HoldToDelete(wide: .constant(true), name: "account", verb: "remove", delete: { remove(account) }, ask: { askingRemoval = true })
+            HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: { askingRemoval = true })
                 .padding(.top, 20)
                 .confirmationDialog("Remove this account?", isPresented: $askingRemoval, titleVisibility: .visible) {
                     Button("Remove account", role: .destructive) { remove(account) }

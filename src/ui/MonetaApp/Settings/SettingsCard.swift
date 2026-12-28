@@ -48,6 +48,7 @@ struct SettingsCard: View {
     private func leave() {
         signingOut = true
         Task {
+            await eventStore.sendHeldWrites()
             if (try? await moneta.backend.signOut()) == nil { eventStore.failure = "Couldn't sign out. Try again." }
             signingOut = false
         }

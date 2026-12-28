@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct SlidingPage<Content: View>: View {
+struct SlidingPage<Top: View, Content: View>: View {
     static var header: CGFloat { 70 }
 
     let title: String
@@ -8,6 +8,7 @@ struct SlidingPage<Content: View>: View {
     @Binding var moreBelow: Bool
     @Binding var height: CGFloat
     let back: () -> Void
+    @ViewBuilder let top: Top
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -25,6 +26,7 @@ struct SlidingPage<Content: View>: View {
             .padding(.horizontal, 18)
             .padding(.top, 18)
             .padding(.bottom, 8)
+            top
             ScrollView {
                 content
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { tall in withAnimation(.snappy(duration: 0.3)) { height = tall } }
@@ -41,5 +43,11 @@ struct SlidingPage<Content: View>: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(.white)
         .hotReload()
+    }
+}
+
+extension SlidingPage where Top == EmptyView {
+    init(title: String, footer: CGFloat, moreBelow: Binding<Bool>, height: Binding<CGFloat>, back: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        self.init(title: title, footer: footer, moreBelow: moreBelow, height: height, back: back, top: { EmptyView() }, content: content)
     }
 }
