@@ -267,7 +267,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         }
         guard !pinching else { return }
         let top = days(of: months.week(at: contentOffset.y + months.height / 2), step: 7)
-        let day = top.first(where: calendar.isDateInToday) ?? top[6]
+        let day = top.first { calendar.isDate($0, inSameDayAs: parent.selected) } ?? top.first(where: calendar.isDateInToday) ?? top[6]
         if !calendar.isDate(parent.shown, equalTo: day, toGranularity: .month) { parent.shown = day }
     }
 
