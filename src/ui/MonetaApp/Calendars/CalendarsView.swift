@@ -156,7 +156,7 @@ extension View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text(title).font(.allo(17, weight: 600)).foregroundStyle(Color.cardInk)
+                    Text(title).font(.text(17, weight: 600)).foregroundStyle(Color.cardInk).lineLimit(1).minimumScaleFactor(0.7)
                 }
             }
     }
