@@ -6,18 +6,17 @@ struct Connections: View {
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
-        VStack(spacing: 0) { ForEach(IssueStore.providers, id: \.self, content: row) }.hotReload()
+        ForEach(IssueStore.providers, id: \.self, content: row)
     }
 
-    private func row(_ provider: AccountKind) -> some View {
-        let account = accountStore.account(provider)
-        let expired = account?.status == .needsReauth
-        let invite = accountStore.linking == provider ? "Connecting…" : "Connect"
-        return SettingRow(title: provider.name, detail: expired ? "Needs a new sign-in" : account?.email ?? "Issues as to-dos", urgent: expired, invite: account == nil ? invite : nil) {
-            if let account { show(.account(account)) } else { Task { await accountStore.link(provider, with: browser) } }
-        } leading: {
-            SourceMark(source: provider == .linear ? .linear : .pullRequest, size: 20)
+    @ViewBuilder private func row(_ provider: AccountKind) -> some View {
+        if let account = accountStore.account(provider) {
+            let expired = account.status == .needsReauth
+            SettingLink(title: provider.name, value: expired ? "Sign in" : account.email, urgent: expired) { show(.account(account)) }
+        } else {
+            SettingAction(title: accountStore.linking == provider ? "Connecting…" : "Connect \(provider.name)", busy: accountStore.linking != nil) {
+                Task { await accountStore.link(provider, with: browser) }
+            }
         }
-        .disabled(accountStore.linking != nil)
     }
 }

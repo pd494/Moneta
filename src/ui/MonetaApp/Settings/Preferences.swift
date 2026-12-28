@@ -49,10 +49,7 @@ import SwiftUI
         return TimeInterval((minutes - early) * 60)
     }
 
-    func useZone() {
-        if let zone = saved.zone { setenv("TZ", zone, 1) } else { unsetenv("TZ") }
-        NSTimeZone.resetSystemTimeZone()
-    }
+    func useZone() { TimeZone.use(saved.zone) }
 
     private static var stored: Saved {
         let usual = Saved()

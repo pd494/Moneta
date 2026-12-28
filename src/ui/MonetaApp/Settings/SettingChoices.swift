@@ -7,7 +7,7 @@ struct SettingChoices: View {
 
         var title: String {
             switch self {
-            case .account(let account): account.kind.hasCalendars ? account.email : account.kind.name
+            case .account: "Account"
             case .section(let section): section.title
             case .calendars: "Calendars"
             case .home: "New events"
@@ -17,9 +17,11 @@ struct SettingChoices: View {
             }
         }
 
-        static func == (one: Page, other: Page) -> Bool { one.title == other.title }
+        private var id: String { if case .account(let account) = self { account.id } else { title } }
 
-        func hash(into hasher: inout Hasher) { hasher.combine(title) }
+        static func == (one: Page, other: Page) -> Bool { one.id == other.id }
+
+        func hash(into hasher: inout Hasher) { hasher.combine(id) }
     }
 
     let page: Page
@@ -28,7 +30,7 @@ struct SettingChoices: View {
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        Group {
             switch page {
             case .account(let account): self.account(account)
             case .section(let section): SettingRows(section: section, show: show)
@@ -39,62 +41,41 @@ struct SettingChoices: View {
             case .deletion: AccountDeletion()
             }
         }
-        .sensoryFeedback(.selection, trigger: eventStore.shown)
         .hotReload()
     }
 
     @ViewBuilder private func account(_ account: Account) -> some View {
-        if accountStore.accounts.first(where: { $0.id == account.id })?.status == .needsReauth {
-            Button { Task { await accountStore.link(account.kind, email: account.kind.hasCalendars ? account.email : nil, with: browser) } } label: {
-                Text(accountStore.linking == account.kind ? "Signing in…" : "Sign in again").pill(.white, fill: .violet)
+        SettingGroup(account.kind.hasCalendars ? account.email : account.kind.name) {
+            if accountStore.accounts.first(where: { $0.id == account.id })?.status == .needsReauth {
+                SettingAction(title: accountStore.linking == account.kind ? "Signing in…" : "Sign in again", busy: accountStore.linking != nil) {
+                    Task { await accountStore.link(account.kind, email: account.kind.hasCalendars ? account.email : nil, with: browser) }
+                }
             }
-            .buttonStyle(PressStyle())
-            .disabled(accountStore.linking != nil)
-            .padding(.horizontal, 6)
-            .padding(.bottom, 12)
-        }
-        ForEach(eventStore.calendars(of: account), id: \.id) { calendar in
-            choice(calendar, on: eventStore.isShown(calendar)) { eventStore.toggle(calendar) }
+            ForEach(eventStore.calendars(of: account), id: \.id) { CalendarLine(calendar: $0) }
         }
         if IssueStore.providers.contains(account.kind) {
-            Text("If you remove \(account.kind.name), your to-dos stay, but ticking one off won't close its issue.")
-                .font(.row)
-                .foregroundStyle(Color.muted)
-                .padding(.horizontal, 6)
+            Caption("If you remove \(account.kind.name), your to-dos stay, but ticking one off won't close its issue.")
         }
         if accountStore.removable(account) {
             HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: {
                 popups.ask(PopupQuestion(title: "Remove this account?", choices: [PopupChoice(title: "Remove", destructive: true) { remove(account) }]))
             })
                 .padding(.horizontal, 6)
-                .padding(.top, 20)
         }
     }
 
-    @ViewBuilder private var home: some View {
-        let accounts = accountStore.calendarAccounts.filter { account in eventStore.writable.contains { $0.account == account.id } }
-        ForEach(accounts) { account in
-            if accounts.count > 1 {
-                Text(account.email)
-                    .font(.text(13, weight: 600))
-                    .foregroundStyle(Color.muted)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.horizontal, 6)
-                    .padding(.top, account.id == accounts.first?.id ? 0 : 20)
-                    .padding(.bottom, 4)
-            }
-            ForEach(eventStore.writable.filter { $0.account == account.id }, id: \.id) { calendar in
-                choice(calendar, on: calendar.id == eventStore.home?.id) {
-                    eventStore.setHome(calendar)
-                    done()
+    private var home: some View {
+        ForEach(accountStore.calendarAccounts.filter { account in eventStore.writable.contains { $0.account == account.id } }) { account in
+            VStack(alignment: .leading, spacing: 0) {
+                SectionTitle(account.email).padding(.horizontal, 6).padding(.bottom, 4)
+                ForEach(eventStore.writable.filter { $0.account == account.id }, id: \.id) { calendar in
+                    Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, on: calendar.id == eventStore.home?.id, accent: .violetInk) {
+                        eventStore.setHome(calendar)
+                        done()
+                    }
                 }
             }
         }
-    }
-
-    private func choice(_ calendar: CalendarListEntry, on: Bool, pick: @escaping () -> Void) -> some View {
-        Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, on: on, accent: .violetInk, action: pick)
     }
 
     private func remove(_ account: Account) {

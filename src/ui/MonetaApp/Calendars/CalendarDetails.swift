@@ -21,50 +21,44 @@ struct CalendarDetails: View {
 
     var body: some View {
         let removal = calendar.removal(for: calendarStore.me(on: calendar))
-        ScrollView {
+        SettingPage(title: "Calendar", headed: false) {
             VStack(alignment: .leading, spacing: 0) {
                 CalendarNameField(name: $name, tone: Tone(hex: calendar.backgroundColor), focused: $naming) { naming = false } trailing: {}
                 if !calendar.owned { Caption("Only you see this name and color.") }
-                CalendarColors(chosen: calendar.backgroundColor) { calendarStore.edit(calendar, CalendarEdit(color: $0)) }
-                    .padding(.vertical, 10)
-                if calendar.owned { description }
-                NavigationLink { CalendarAlerts(opened: calendar) } label: {
-                    PageLine(symbol: minutes.isEmpty ? "bell" : "bell.fill", text: alerts)
-                }
-                NavigationLink { AllDayAlerts(calendar: calendar) } label: { PageLine(symbol: "sun.max", text: allDayAlerts) }
-                NavigationLink { CalendarEmails(opened: calendar) } label: { PageLine(symbol: "envelope", text: emails) }
-                if let zone {
-                    if calendar.owned {
-                        NavigationLink { CalendarZone(calendar: calendar) } label: { PageLine(symbol: "globe", text: zone) }
-                    } else {
-                        Line(symbol: "globe") { RowText(zone) }.accessibilityLabel("Time zone, \(zone)")
-                    }
-                }
+                CalendarColors(chosen: calendar.backgroundColor) { calendarStore.edit(calendar, CalendarEdit(color: $0)) }.padding(.top, 10)
+            }
+            SettingGroup("Alerts") {
+                link("Events", alerts) { CalendarAlerts(opened: calendar) }
+                link("All-day events", allDayAlerts) { AllDayAlerts(calendar: calendar) }
+                link("Emails", emails) { CalendarEmails(opened: calendar) }
+            }
+            SettingGroup("Details") {
                 if calendar.owned {
-                    NavigationLink { CalendarSharing(calendar: calendar) } label: { PageLine(symbol: "person.2", text: sharing) }
+                    description
+                    link("Shared with", sharing) { CalendarSharing(calendar: calendar) }
                 } else {
-                    Line(symbol: "eye") { RowText(access) }
+                    fact("You can", access)
                 }
-                Button(action: copyAddress) {
-                    Line(symbol: copied ? "checkmark" : "link", tint: copied ? .violetInk : .soft) { RowText(copied ? "Copied" : "Copy calendar ID") }.contentShape(.rect)
+                if let zone {
+                    if calendar.owned { link("Time zone", zone) { CalendarZone(calendar: calendar) } } else { fact("Time zone", zone) }
                 }
-                if let removal {
+                SettingAction(title: copied ? "Copied" : "Copy calendar ID", run: copyAddress).contentTransition(.opacity)
+            }
+            if let removal {
+                VStack(alignment: .leading, spacing: 0) {
                     HoldToDelete(
                         wide: .constant(true), verb: removal == .delete ? "delete" : "unsubscribe",
                         name: removal == .delete ? "calendar" : "from calendar", delete: remove) { ask(removal) }
-                        .padding(.top, 28)
+                        .padding(.horizontal, 6)
                     if removal == .delete { Caption("This deletes its events for everyone.") }
                 }
             }
-            .buttonStyle(PressStyle())
-            .padding(.horizontal, 18)
-            .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.interactively)
-        .calendarPage("Calendar")
         .task { if calendar.owned { await calendarStore.loadSharing(of: opened) } }
         .onChange(of: naming) { _, typing in if !typing { rename() } }
         .onChange(of: EventStore.label(calendar)) { _, label in if !naming { name = label } }
+        .onChange(of: calendar.description) { _, text in if !describing { about = text ?? "" } }
         .onChange(of: describing) { _, typing in if !typing { describe() } }
         .onDisappear {
             rename()
@@ -73,27 +67,31 @@ struct CalendarDetails: View {
         .hotReload()
     }
 
+    private func link(_ title: String, _ value: String, @ViewBuilder page: () -> some View) -> some View {
+        NavigationLink(destination: page) { SettingLinkLine(title: title, value: value) }.buttonStyle(RowPress())
+    }
+
+    private func fact(_ title: String, _ value: String) -> some View {
+        SettingLine(title: title) { Text(value).font(.row).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle) }.accessibilityElement(children: .combine)
+    }
+
     private var description: some View {
-        Line(symbol: "text.alignleft") {
-            TextField("", text: $about, prompt: Text("Add a description").font(.row).foregroundStyle(Color.hint), axis: .vertical)
-                .font(.row)
-                .foregroundStyle(Color.cardInk)
-                .tint(.violet)
-                .lineLimit(1...6)
-                .focused($describing)
-                .accessibilityLabel("Description")
-        }
+        TextField("", text: $about, prompt: Text("Add a description").font(.row).foregroundStyle(Color.hint), axis: .vertical)
+            .font(.row)
+            .foregroundStyle(Color.cardInk)
+            .tint(.violet)
+            .lineLimit(1...6)
+            .focused($describing)
+            .settingRow()
+            .accessibilityLabel("Description")
     }
 
     private var allDayAlerts: String {
         let chosen = preferences.saved.allDayAlerts[calendar.id] ?? []
-        return chosen.isEmpty ? "No all-day alerts" : chosen.sorted().map(AllDayAlerts.name).joined(separator: ", ")
+        return chosen.isEmpty ? "None" : chosen.count == 1 ? AllDayAlerts.name(chosen[0]) : "\(chosen.count) alerts"
     }
 
-    private var emails: String {
-        let count = calendar.emails.count
-        return count == 0 ? "No emails" : "Emails for \(count) \(count == 1 ? "thing" : "things")"
-    }
+    private var emails: String { calendar.emails.isEmpty ? "None" : "\(calendar.emails.count) on" }
 
     private func copyAddress() {
         UIPasteboard.general.string = calendar.id
@@ -107,31 +105,31 @@ struct CalendarDetails: View {
     private func describe() {
         guard let current, current.owned else { return }
         let typed = about.trimmingCharacters(in: .whitespacesAndNewlines)
-        if typed != current.description ?? "" { calendarStore.edit(current, CalendarEdit(description: typed)) }
+        if typed != (current.description ?? "").trimmingCharacters(in: .whitespacesAndNewlines) { calendarStore.edit(current, CalendarEdit(description: typed)) }
     }
 
     private var minutes: [Int] { EventForm.minutes(calendar.defaultReminders ?? []) }
 
-    private var alerts: String { minutes.isEmpty ? "No alerts" : EventForm.alertText(minutes) }
+    private var alerts: String { minutes.isEmpty ? "None" : EventForm.alertText(minutes) }
 
     private var zone: String? {
-        calendar.timeZone.map { TimeZone(identifier: $0)?.localizedName(for: .generic, locale: .current) ?? $0 }
+        calendar.timeZone.map { TimeZone(identifier: $0).map { ZoneSearch.Place($0).city } ?? $0 }
     }
 
     private var sharing: String {
-        guard let people = calendarStore.people(on: calendar) else { return "Shared with" }
+        guard let people = calendarStore.people(on: calendar) else { return "" }
         return switch people.count {
-        case 0: "Not shared"
-        case 1: people[0].scope.type == .user ? "Shared with 1 person" : "Shared with \(people[0].name)"
-        default: "Shared with \(people.count) people"
+        case 0: "Only you"
+        case 1: people[0].scope.type == .user ? "1 person" : people[0].name
+        default: "\(people.count) people"
         }
     }
 
     private var access: String {
         switch calendar.accessRole {
-        case .writer: "You can make changes"
-        case .reader: "You can see details"
-        default: "You can see busy times"
+        case .writer: "Make changes"
+        case .reader: "See details"
+        default: "See busy times"
         }
     }
 
@@ -156,22 +154,6 @@ struct CalendarDetails: View {
     }
 }
 
-private struct PageLine: View {
-    let symbol: String
-    let text: String
-
-    var body: some View {
-        Line(symbol: symbol) {
-            HStack(spacing: 8) {
-                RowText(text)
-                Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
-            }
-        }
-        .contentShape(.rect)
-        .hotReload()
-    }
-}
-
 struct CalendarNameField<Trailing: View>: View {
     @Binding var name: String
     let tone: Tone
@@ -180,8 +162,8 @@ struct CalendarNameField<Trailing: View>: View {
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
-        HStack(spacing: 14) {
-            ColorDot(tone: tone, size: 12, checked: false).frame(width: 22)
+        HStack(spacing: 10) {
+            ColorDot(tone: tone, size: 12, checked: false)
             TextField("", text: $name, prompt: Text("Calendar name").font(.text(22, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
                 .font(.text(22, weight: 600))
                 .foregroundStyle(Color.cardInk)
@@ -189,12 +171,11 @@ struct CalendarNameField<Trailing: View>: View {
                 .focused(focused)
                 .submitLabel(.done)
                 .onReturn(in: $name) { _ in submit() }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
                 .accessibilityLabel("Calendar name")
             trailing
         }
         .padding(.horizontal, 6)
-        .padding(.top, 8)
         .hotReload()
     }
 }
@@ -235,15 +216,12 @@ private struct CalendarAlerts: View {
     var body: some View {
         let minutes = EventForm.minutes(saved)
         let full = saved.count >= EventForm.mostReminders
-        ScrollView {
+        SettingPage(title: "Alerts") {
             VStack(spacing: 0) {
                 Caption("Used when an event has no alerts of its own.")
                 ReminderChoices(picked: minutes, full: full, accent: .violetInk) { toggle($0, on: minutes.contains($0)) }
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 24)
         }
-        .calendarPage("Alerts")
         .hotReload()
     }
 
