@@ -7,7 +7,7 @@ struct Face: View {
 
     var body: some View {
         Group {
-            if let image = contactBook.portraits[email] ?? contactBook.faces[email] {
+            if let image = contactBook.portrait(for: email) ?? contactBook.faces[email] {
                 Image(uiImage: image).resizable().scaledToFill()
             } else if let url = contactBook.photos[email] {
                 AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { initials }

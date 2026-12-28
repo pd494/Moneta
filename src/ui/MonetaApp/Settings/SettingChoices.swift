@@ -73,7 +73,7 @@ struct SettingChoices: View {
                 SettingLink(title: "Missing an organization?", value: "Open GitHub") { openURL(URL(string: "https://github.com/settings/applications")!) }
             }
         }
-        if !calendars.isEmpty { SettingGroup("Calendars", inset: CalendarLine.inset) { ForEach(calendars) { CalendarLine(calendar: $0) } } }
+        if !calendars.isEmpty { CalendarStack(title: "Calendars", calendars: calendars) }
         if accountStore.removable(account) {
             VStack(alignment: .leading, spacing: 8) {
                 HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: {

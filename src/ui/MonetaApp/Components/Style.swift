@@ -62,6 +62,7 @@ extension Color {
     static var card: Color { live(light: 0xFFFFFF, dark: 0x1C1C21) }
     static var raised: Color { live(light: 0xFFFFFF, dark: 0x2B2B32) }
     static var canvas: Color { live(light: Color(0xFCFAFA), dark: darkCanvas) }
+    static var ground: Color { live(light: Color(0xF1F0F4), dark: darkCanvas) }
     static var scrim: Color { live(light: .black.opacity(0.14), dark: .black.opacity(0.5)) }
     static var gridLine: Color { live(light: 0xEEEEEE, dark: 0x27272C) }
     static var hairline: Color { live(light: Color(0xEEEEEE), dark: .white.opacity(0.085)) }

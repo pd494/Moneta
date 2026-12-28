@@ -34,16 +34,16 @@ import SwiftUI
 
     func load(_ account: Account) {
         guard account.kind.hasCalendars, EventStore.fixture == nil, loaded.insert(account.id).inserted else { return }
-        let email = account.guest.email, saved = Self.portraitFolder.appending(path: account.id), started = session
-        if let data = try? Data(contentsOf: saved) { portraits[email] = UIImage(data: data) }
+        let saved = Self.portraitFolder.appending(path: account.id), started = session
+        if let data = try? Data(contentsOf: saved) { portraits[account.id] = UIImage(data: data) }
         Task {
-            if account.kind == .google, let name = try? await moneta.contacts.owner(of: account.id, photoSize: Self.photoSize).name, session == started { names[email] = name }
+            if account.kind == .google, let name = try? await moneta.contacts.owner(of: account.id, photoSize: Self.photoSize).name, session == started { names[account.guest.email] = name }
         }
         Task {
             do {
                 let data = try await moneta.contacts.photo(of: account, size: Self.photoSize)
-                guard session == started else { return }
-                portraits[email] = data.flatMap(UIImage.init(data:))
+                guard session == started, loaded.contains(account.id) else { return }
+                portraits[account.id] = data.flatMap(UIImage.init(data:))
                 try FileManager.default.createDirectory(at: Self.portraitFolder, withIntermediateDirectories: true)
                 if let data { try data.write(to: saved) } else { try? FileManager.default.removeItem(at: saved) }
             } catch {
@@ -51,6 +51,16 @@ import SwiftUI
                 if session == started { loaded.remove(account.id) }
             }
         }
+    }
+
+    func portrait(for email: String) -> UIImage? {
+        accountStore.calendarAccounts.filter { $0.guest.email == email }.compactMap { portraits[$0.id] }.first
+    }
+
+    func forget(_ account: Account) {
+        loaded.remove(account.id)
+        portraits[account.id] = nil
+        try? FileManager.default.removeItem(at: Self.portraitFolder.appending(path: account.id))
     }
 
     func clear() {

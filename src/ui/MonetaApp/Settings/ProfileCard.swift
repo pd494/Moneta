@@ -6,8 +6,10 @@ struct ProfileCard: View {
 
     var body: some View {
         let name = contactBook.name(of: account.guest)
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 0) {
             WeekBlocks()
+                .padding(18)
+                .background(LinearGradient(colors: [.paleViolet, .paleViolet.opacity(0.4)], startPoint: .top, endPoint: .bottom))
             HStack(spacing: 14) {
                 ProfileFace(size: 52)
                 VStack(alignment: .leading, spacing: 2) {
@@ -17,9 +19,9 @@ struct ProfileCard: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             }
+            .padding(18)
             .accessibilityElement(children: .combine)
         }
-        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .settingCard(corner: 26)
         .hotReload()
@@ -38,7 +40,7 @@ struct AccountFace: View {
     }
 }
 
-private struct WeekBlocks: View {
+struct WeekBlocks: View {
     private static let rows = 6
     private static let row: CGFloat = 14
     private static let gap: CGFloat = 6
@@ -49,7 +51,7 @@ private struct WeekBlocks: View {
             let hoursPerRow = max(1, (last - first) / Double(Self.rows))
             HStack(spacing: Self.gap) {
                 ForEach(days.indices, id: \.self) { place in
-                    column(Self.blocks(of: week[place], first: first, hoursPerRow: hoursPerRow)).opacity(Calendar.current.isDateInToday(days[place]) ? 1 : 0.45)
+                    column(Self.blocks(of: week[place], first: first, hoursPerRow: hoursPerRow)).opacity(Calendar.current.isDateInToday(days[place]) ? 1 : 0.5)
                 }
             }
             .accessibilityHidden(true)
@@ -76,7 +78,7 @@ private struct WeekBlocks: View {
                     if let tone = block.tone {
                         RoundedRectangle(cornerRadius: 5, style: .continuous).fill(tone.faint).padding(.vertical, 1.5)
                     } else {
-                        Circle().fill(Color.rowOff).frame(width: 3, height: 3)
+                        Circle().fill(Color.violetInk.opacity(0.5)).frame(width: 3, height: 3)
                     }
                 }
                 .frame(maxWidth: .infinity)
