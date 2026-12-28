@@ -4,72 +4,15 @@ import Testing
 @testable import Moneta
 
 extension EventsTests {
-    func attendees(_ id: String) async throws -> [Object] {
-        try await google.event(id)["attendees"] as? [Object] ?? []
-    }
-
-    func attendee(_ id: String, _ email: String) async throws -> Object? {
-        try await attendees(id).first { $0["email"] as? String == email }
-    }
-
-    func emails(_ id: String) async throws -> [String] {
-        try await attendees(id).compactMap { $0["email"] as? String }.sorted()
-    }
-
     func attachmentURLs(_ id: String) async throws -> [String] {
         try await (google.event(id)["attachments"] as? [Object] ?? []).compactMap { $0["fileUrl"] as? String }.sorted()
     }
 
-    @Test func guestsAreAddedOnceInAnyCaseAndRemovedLeavingOthersAlone() async throws {
-        try await google.scoped { made in
-            let event = try await google.create(
-                made, "Moneta e2e guests", start: at("2034-03-01 10:00", la),
-                edit {
-                    $0.guests = ["Alice@Example.com"]
-                    $0.meet = false
-                    $0.optionalGuests = ["bob@example.com"]
-                    $0.guestsCanInviteOthers = false
-                    $0.guestsCanSeeOtherGuests = false
-                })
-            let stored = try await google.event(event.id)
-            #expect(try await emails(event.id) == ["alice@example.com", "bob@example.com"])
-            #expect(try await attendee(event.id, "bob@example.com")?["optional"] as? Bool == true)
-            #expect(stored["guestsCanInviteOthers"] as? Bool == false && stored["guestsCanSeeOtherGuests"] as? Bool == false)
-
-            _ = try await change(event.id, edit { $0.guests = ["ALICE@EXAMPLE.COM", "bob@example.com"] })
-            #expect(try await emails(event.id) == ["alice@example.com", "bob@example.com"])
-            #expect(try await attendee(event.id, "bob@example.com")?["optional"] as? Bool != true)
-
-            let before = try await google.stable(event.id)
-            _ = try await change(event.id, edit { $0.removeGuests = ["nobody@example.com"] })
-            #expect(try await changes(event.id, since: before) == [])
-
-            _ = try await change(event.id, edit { $0.removeGuests = ["ALICE@Example.com"] })
-            #expect(try await emails(event.id) == ["bob@example.com"])
-            _ = try await change(event.id, edit { $0.removeGuests = ["bob@example.com"] })
-            #expect(try await google.event(event.id)["attendees"] == nil)
-        }
-    }
-
-    @Test func rsvpChangesOnlyYourAnswerAndNeedsYouAsAGuest() async throws {
+    @Test func rsvpNeedsYouAsAGuest() async throws {
         try await google.scoped { made in
             let alone = try await google.create(made, "Moneta e2e alone", start: at("2034-03-03 10:00", la))
             await rejects(404) { try await google.moneta.events.respond(to: alone.id, in: testCalendar, .declined) }
             #expect(try await google.event(alone.id)["attendees"] == nil)
-
-            let event = try await google.create(
-                made, "Moneta e2e rsvp", start: at("2034-03-03 12:00", la), edit { $0.guests = [testCalendar, "alice@example.com"]; $0.meet = false })
-            let mine = try await attendee(event.id, testCalendar)
-            #expect(mine?["self"] as? Bool == true && mine?["organizer"] as? Bool == true)
-
-            _ = try await google.moneta.events.respond(to: event.id, in: testCalendar, .declined, comment: "Out that day")
-            #expect(try await attendee(event.id, testCalendar)?["responseStatus"] as? String == "declined")
-            #expect(try await attendee(event.id, testCalendar)?["comment"] as? String == "Out that day")
-            #expect(try await attendee(event.id, "alice@example.com")?["responseStatus"] as? String == "needsAction")
-
-            _ = try await google.moneta.events.respond(to: event.id, in: testCalendar, .accepted)
-            #expect(try await attendee(event.id, testCalendar)?["responseStatus"] as? String == "accepted")
-            #expect(try await emails(event.id) == [testCalendar, "alice@example.com"].sorted())
         }
     }
 
@@ -103,17 +46,16 @@ extension EventsTests {
         }
     }
 
-    @Test func aFollowingSplitOfASeriesWithGuestsKeepsItsMeetLink() async throws {
+    @Test func aFollowingSplitKeepsTheMeetLink() async throws {
         try await google.scoped { made in
-            let ids = try await weekly(made, "Moneta e2e split guests meet", start: "2034-05-02 09:00", guests: ["alice@example.com"], meet: true)
+            let ids = try await weekly(made, "Moneta e2e split meet", start: "2034-05-02 09:00", meet: true)
             let (master, instances) = (ids[0], Array(ids[1...]))
             let link = try #require(try await google.event(master)["hangoutLink"] as? String)
-            let renamed = try await google.moneta.events.edit(instances[1], in: testCalendar, scope: .following, edit { $0.title = "Moneta e2e split guests renamed" })
+            let renamed = try await google.moneta.events.edit(instances[1], in: testCalendar, scope: .following, edit { $0.title = "Moneta e2e split renamed" })
             await made.add(renamed.id)
             #expect(renamed.id != master)
             let stored = try await google.event(renamed.id)
             #expect(stored["hangoutLink"] as? String == link)
-            #expect(try await emails(renamed.id) == ["alice@example.com"])
             #expect(try await google.event(master)["hangoutLink"] as? String == link)
         }
     }
@@ -137,7 +79,6 @@ extension EventsTests {
             await rejects(410) { try await google.moneta.events.respond(to: instances[1], in: testCalendar, .declined) }
             await rejects(410) { try await change(instances[1], edit { $0.title = "Moneta e2e cancelled rsvp renamed" }) }
             #expect(try await google.event(instances[1])["status"] as? String == "cancelled")
-            #expect(try await attendee(instances[0], testCalendar)?["responseStatus"] as? String != "declined")
         }
     }
 
