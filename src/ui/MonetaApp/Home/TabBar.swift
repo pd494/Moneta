@@ -1,15 +1,25 @@
 import SwiftUI
 
 struct TabBar: View {
+    enum Corner: Int {
+        case empty, search, profile
+
+        @MainActor static let design = Design("Bar", count: 3)
+        @MainActor static var current: Corner { Corner(rawValue: design.pick) ?? .empty }
+    }
+
     nonisolated static let height: CGFloat = 62
     nonisolated static let clearance: CGFloat = 110
     nonisolated static let grabber: CGFloat = 16
     private static let tabs: CGFloat = 188
     private static let gap: CGFloat = 8
+    private static let side = (tabs + height) / 2 + gap
 
     let panes: Panes
     let space: PaneSpace
     let newEvent: () -> Void
+    let search: () -> Void
+    let settings: () -> Void
     @State private var choosing = false
     @State private var day = Calendar.current.component(.day, from: .now)
     @Environment(\.colorScheme) private var scheme
@@ -33,7 +43,8 @@ struct TabBar: View {
                             choice.frame(width: Self.tabs, height: Self.height)
                                 .glassEffect(.regular.interactive(), in: .capsule)
                         }
-                        add.offset(x: (Self.tabs + Self.height) / 2 + Self.gap)
+                        corner.offset(x: -Self.side)
+                        add.offset(x: Self.side)
                     }
                 }
             }
@@ -118,6 +129,31 @@ struct TabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("New \(title.lowercased())")
+    }
+
+    @ViewBuilder private var corner: some View {
+        switch Corner.current {
+        case .empty: EmptyView()
+        case .search:
+            Button { leave(search) } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.cardInk)
+                    .frame(width: Self.height, height: Self.height)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .accessibilityLabel("Search")
+        case .profile:
+            ProfileButton(size: 46, reach: Self.height, open: { leave(settings) })
+                .glassEffect(.regular.interactive(), in: .circle)
+        }
+    }
+
+    private func leave(_ open: () -> Void) {
+        choosing = false
+        open()
     }
 
     private var add: some View {
