@@ -6,6 +6,7 @@ struct SideSeam: View {
 
     let panes: Panes
     let space: PaneSpace
+    let newEvent: () -> Void
 
     var body: some View {
         Color.clear
@@ -17,7 +18,7 @@ struct SideSeam: View {
     }
 
     private var handle: some View {
-        SplitHandle(panes: panes, space: space)
+        SplitHandle(panes: panes, space: space, newEvent: newEvent)
             .frame(width: 5, height: 36)
             .frame(width: Self.touch, height: Self.grip)
             .contentShape(.rect)
@@ -28,6 +29,7 @@ struct SideSeam: View {
 struct SplitHandle: View {
     let panes: Panes
     let space: PaneSpace
+    let newEvent: () -> Void
 
     var body: some View {
         Capsule()
@@ -36,5 +38,6 @@ struct SplitHandle: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(panes.isSplit ? "Close the split" : "Show both")
             .accessibilityAction { panes.toggleSplit(at: space.center) }
+            .accessibilityActions { if panes.isSplit { Button("New event", action: newEvent) } }
     }
 }

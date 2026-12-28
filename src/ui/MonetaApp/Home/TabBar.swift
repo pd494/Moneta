@@ -86,7 +86,7 @@ struct TabBar: View {
     }
 
     private var handle: some View {
-        SplitHandle(panes: panes, space: space)
+        SplitHandle(panes: panes, space: space, newEvent: newEvent)
             .frame(width: 36, height: 5)
             .frame(width: 120, height: 2 * Self.grabber)
             .contentShape(.rect)

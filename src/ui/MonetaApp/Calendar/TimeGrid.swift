@@ -147,7 +147,7 @@ struct TimeGrid: View {
         let folds = AllDayRow.laneCount(bars) > AllDayRow.collapsedLanes
         let toggle = { withAnimation(.change) { allDayOpen.toggle() } }
         let lane: CGFloat = single ? 28 : 26
-        let start = single ? gutter + Self.inset(step) - 2 : gutter
+        let start = gutter + Self.inset(step) - 2
         let width = (viewport.width - start - Self.trail(step)) / CGFloat(dates.count)
         let collapsed = folds && !allDayOpen
         return HStack(alignment: .top, spacing: 0) {
