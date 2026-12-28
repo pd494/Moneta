@@ -30,6 +30,11 @@ func savedError(_ error: any Error, _ note: String) -> any Error {
     return NotedError(cause: error, errorDescription: error.localizedDescription + "\n" + note)
 }
 
+func isSignedOut(_ error: any Error) -> Bool {
+    if let noted = error as? NotedError { return isSignedOut(noted.cause) }
+    return (error as? HTTPError).map { $0.status == 401 && $0.provider == nil } == true
+}
+
 func isOffline(_ error: any Error) -> Bool {
     if let noted = error as? NotedError { return isOffline(noted.cause) }
     return error is URLError

@@ -611,6 +611,11 @@ import os
         await todos
     }
 
+    func readUnsent() {
+        writes.reload()
+        redrawLoaded()
+    }
+
     func clear() {
         session += 1
         mailing = nil
@@ -619,7 +624,7 @@ import os
         filling?.cancel()
         filling = nil
         refill = false
-        writes.cancelAll()
+        writes.stop()
         synced = LoadedCalendars()
         loaded = synced
         sendingShown?.cancel()

@@ -96,6 +96,28 @@ import Testing
         #expect(RecordServer.bodies.keys.sorted() == ["todo/" + good.id])
     }
 
+    @Test(arguments: [("mt_user.2", ["Milk"]), ("mt_other.1", [])]) func anExpiredSessionKeepsUnsentTodosForTheSamePerson(token: String, kept: [String]) async throws {
+        let todos = try await phone()
+        try await todos.backend.store("mt_user.1")
+        try await todos.add(Todo(title: "Milk"))
+        try await todos.backend.endSession("mt_user.1")
+        try todos.clear()
+        try await todos.backend.store(token)
+        #expect(try await titles(todos) == kept)
+        _ = try await online { try await todos.sync() }
+        #expect(RecordServer.bodies.count == kept.count)
+    }
+
+    @Test func signingOutForgetsUnsentTodos() async throws {
+        let todos = try await phone()
+        try await todos.add(Todo(title: "Milk"))
+        try await todos.backend.signOut()
+        try await todos.add(Todo(title: "Late"))
+        await todos.backend.finishSignOuts()
+        try await todos.backend.store("mt_user")
+        #expect(try await titles(todos).isEmpty)
+    }
+
     @Test func clearedNotesAreSentAsEmptyText() async throws {
         let todos = try await phone()
         var todo = Todo(title: "Milk")
@@ -180,13 +202,6 @@ import Testing
         try await todos.backend.store("mt_user")
         #expect(try await online { try await todos.sync() }.changed)
         #expect(try await titles(todos) == ["New"])
-    }
-
-    @Test func signingOutForgetsTodosAndUnsentChanges() async throws {
-        let todos = try await phone()
-        try await todos.add(Todo(title: "Milk"))
-        try todos.clear()
-        #expect(try await titles(todos).isEmpty)
     }
 
     @Test func blockUpdatesWaitOutAnHourOfServerErrorsAndDoNotBlockTheRest() async throws {
