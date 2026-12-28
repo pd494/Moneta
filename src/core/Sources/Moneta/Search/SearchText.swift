@@ -32,16 +32,27 @@ struct SearchText: Sendable {
         everything = Array(([self.title] + details.map(SearchQuery.fold)).joined(separator: "\n").utf8)
     }
 
+    func contains(_ word: String) -> Bool { Self.contains(everything, Array(word.utf8)) }
+
+    func hasWord(startingWith start: String) -> Bool {
+        let start = Array(start.utf8)
+        return Self.contains(everything, start) { $0 == 0 || !Self.isLetterOrDigit(everything[$0 - 1]) }
+    }
+
+    private static func isLetterOrDigit(_ byte: UInt8) -> Bool {
+        byte >= 0x80 || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) || (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(byte)
+    }
+
     private static func words(in folded: String) -> [String] {
         folded.split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
 
     private static func joined(_ words: [String]) -> [UInt8] { Array((" " + words.joined(separator: " ") + " ").utf8) }
 
-    private static func contains(_ text: [UInt8], _ word: [UInt8]) -> Bool {
+    private static func contains(_ text: [UInt8], _ word: [UInt8], where fits: (Int) -> Bool = { _ in true }) -> Bool {
         guard text.count >= word.count else { return false }
         return (0...text.count - word.count).contains { start in
-            text[start] == word[0] && word.indices.allSatisfy { text[start + $0] == word[$0] }
+            text[start] == word[0] && word.indices.allSatisfy { text[start + $0] == word[$0] } && fits(start)
         }
     }
 }

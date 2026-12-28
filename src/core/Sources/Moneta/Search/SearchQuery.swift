@@ -7,9 +7,7 @@ public struct SearchQuery: Equatable, Sendable {
         var similar: Set<String> = []
 
         func range(in text: Substring) -> Range<String.Index>? {
-            let whole = misspelled.union(similar).compactMap { Self.wholeWord($0, in: text) }
-            return (whole + [text.range(of: self.text, options: folding)].compactMap(\.self))
-                .min { ($0.lowerBound, $1.upperBound) < ($1.lowerBound, $0.upperBound) }
+            earliest([misspelled, similar].joined().map { Self.wholeWord($0, in: text) } + [text.range(of: self.text, options: folding)])
         }
 
         private static func wholeWord(_ word: String, in text: Substring) -> Range<String.Index>? {
@@ -59,9 +57,9 @@ public struct SearchQuery: Equatable, Sendable {
         return pieces
     }
 
-    func excerpt(of text: String, missingFrom title: String) -> String? {
+    func excerpt(of texts: [String], missingFrom title: String) -> String? {
         let missing = words.filter { $0.range(in: title[...]) == nil }
-        for line in text.split(whereSeparator: \.isNewline) {
+        for line in texts.flatMap({ $0.split(whereSeparator: \.isNewline) }) {
             guard let match = first(of: missing, in: line)?.lowerBound else { continue }
             let before = line[..<match].split(separator: " ", omittingEmptySubsequences: false)
             guard before.count > Self.lead else { return String(line) }
@@ -71,6 +69,10 @@ public struct SearchQuery: Equatable, Sendable {
     }
 
     private func first(of words: [Word], in text: Substring) -> Range<String.Index>? {
-        words.compactMap { $0.range(in: text) }.min { ($0.lowerBound, $1.upperBound) < ($1.lowerBound, $0.upperBound) }
+        Self.earliest(words.map { $0.range(in: text) })
+    }
+
+    private static func earliest(_ ranges: [Range<String.Index>?]) -> Range<String.Index>? {
+        ranges.compactMap(\.self).min { ($0.lowerBound, $1.upperBound) < ($1.lowerBound, $0.upperBound) }
     }
 }

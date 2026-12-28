@@ -115,6 +115,8 @@ private func ids(_ days: [SearchResults.Day]) -> [[String]] { days.map { $0.hits
     let events = try [day("lunch", "Lunch", "2027-01-05"), day("launch", "Launch", "2027-01-06"), day("gym", "Gym", "2027-01-07")]
     #expect(try ids(search("lunch", events).upcoming) == [["lunch"]])
     #expect(try ids(search("gmy", events).upcoming) == [["gym"]])
+    let noted = try day("sync", "Sync", "2027-01-08", #""description":"Discuss the product launching""#)
+    #expect(try ids(search("launching", events + [noted]).upcoming) == [["sync"]])
     for text in ["gem", "room 12", "xy", "zzzzz"] { #expect(try results(text, events).isEmpty, "\(text)") }
 }
 
@@ -122,6 +124,8 @@ private func ids(_ days: [SearchResults.Day]) -> [[String]] { days.map { $0.hits
     let events = try [day("right", "Dentist", "2027-01-05"), day("wrong", "Dentsit appt", "2027-01-06"), day("other", "Dentists", "2027-01-07")]
     let found = try results("dentist", events, meanings: Meanings { $0 != "dentsit" } near: { _ in [] })
     #expect(ids(found.exact.upcoming) == [["right"], ["wrong"], ["other"]])
+    let german = try results("essen", [day("meal", "Essen", "2027-01-05"), day("fair", "Messen", "2027-01-06")], meanings: Meanings { _ in false } near: { _ in [] })
+    #expect(try ids(german.exact.upcoming) == [["meal"], ["fair"]])
 }
 
 @Test func anotherWordForTheSameThingIsListedAsSimilar() throws {

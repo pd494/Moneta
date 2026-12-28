@@ -21,6 +21,7 @@ public struct SearchIndex: Sendable, Identifiable {
     private let entries: [Entry]
     private let todos: [(todo: Todo, text: SearchText)]
     private let vocabulary: Set<String>
+    private let forms: [String: [String]]
     private let meanings: Meanings
     private let zone: TimeZone
     private let now: Date
@@ -45,6 +46,7 @@ public struct SearchIndex: Sendable, Identifiable {
         }
         self.todos = todos.map { ($0, SearchText(title: $0.title, details: [$0.notes ?? ""])) }
         vocabulary = Set((entries.map(\.text) + self.todos.map(\.text)).flatMap(\.words))
+        forms = Dictionary(grouping: vocabulary, by: Meanings.singular)
     }
 
     public func results(for typed: SearchQuery) -> SearchResults? {
@@ -56,26 +58,25 @@ public struct SearchIndex: Sendable, Identifiable {
             for index in query.words.indices { query.words[index].similar.formUnion(known(meanings.near(query.words[index].text))) }
             guard let near = found(query) else { return nil }
             similar = near
-        }
-        if exact.isEmpty, similar.isEmpty {
-            query = query.withoutFillers
-            guard let closest = closest(to: query) else { return nil }
-            similar = closest
+            if near.isEmpty {
+                query = query.withoutFillers
+                guard let closest = closest(to: query) else { return nil }
+                similar = closest
+            }
         }
         return SearchResults(query: query, exact: matches(exact, query), similar: matches(nearest(similar), query))
     }
 
     private func known(_ words: some Sequence<String>) -> Set<String> {
-        let words = Set(words.map(Meanings.singular))
-        return vocabulary.filter { words.contains(Meanings.singular($0)) }
+        Set(Set(words.map(Meanings.singular)).flatMap { forms[$0] ?? [] })
     }
 
     private func corrected(_ query: SearchQuery) -> SearchQuery {
         var query = query
         for index in query.words.indices {
             let typed = query.words[index].text
-            if vocabulary.contains(where: { $0.contains(typed) }) {
-                guard typed.count > 4 else { continue }
+            if isSpelledRight(typed) {
+                guard typed.count > 4, meanings.knows(typed) else { continue }
                 query.words[index].misspelled = vocabulary.filter { $0 != typed && Spelling.edits(from: typed, to: $0) != nil && !meanings.knows($0) }
             } else {
                 let edits = Dictionary(uniqueKeysWithValues: vocabulary.compactMap { word in
@@ -88,10 +89,14 @@ public struct SearchIndex: Sendable, Identifiable {
         return query
     }
 
+    private func isSpelledRight(_ typed: String) -> Bool {
+        let texts = [entries.map(\.text), todos.map(\.text)].joined()
+        return texts.contains { $0.hasWord(startingWith: typed) } || meanings.knows(typed) && texts.contains { $0.contains(typed) }
+    }
+
     private func found(_ query: SearchQuery, besides other: Found = Found()) -> Found? {
         let words = query.words.map(SearchText.Matcher.init)
-        let known = Set(other.todos.map(\.todo.id))
-        return found { text in words.allSatisfy { $0.matches(text) } } besides: { other.events[$0] != nil || known.contains($0) }
+        return found(besides: other) { text in words.allSatisfy { $0.matches(text) } }
     }
 
     private func closest(to query: SearchQuery) -> Found? {
@@ -100,18 +105,19 @@ public struct SearchIndex: Sendable, Identifiable {
         func score(_ text: SearchText) -> Int { words.count { $0.matches(text) } }
         let best = (entries.map(\.text) + todos.map(\.text)).map(score).max() ?? 0
         guard best * 2 >= words.count else { return Found() }
-        return found { score($0) == best } besides: { _ in false }
+        return found { score($0) == best }
     }
 
-    private func found(where matches: (SearchText) -> Bool, besides isKnown: (String) -> Bool) -> Found? {
+    private func found(besides other: Found = Found(), where matches: (SearchText) -> Bool) -> Found? {
+        let known = Set(other.todos.map(\.todo.id))
         var found = Found()
         for entry in entries {
             if Task.isCancelled { return nil }
-            guard !isKnown(entry.series), matches(entry.text) else { continue }
-            if let other = found.events[entry.series], !isNearer(entry, than: other) { continue }
+            guard other.events[entry.series] == nil, matches(entry.text) else { continue }
+            if let kept = found.events[entry.series], !isNearer(entry, than: kept) { continue }
             found.events[entry.series] = entry
         }
-        found.todos = todos.filter { !isKnown($0.todo.id) && matches($0.text) }
+        found.todos = todos.filter { !known.contains($0.todo.id) && matches($0.text) }
         return found
     }
 
@@ -157,10 +163,8 @@ public struct SearchIndex: Sendable, Identifiable {
     }
 
     private func detail(of event: Event, title: String, _ query: SearchQuery) -> String? {
-        for text in [event.location ?? ""] + event.guestNames + [event.notes] {
-            if let excerpt = query.excerpt(of: text, missingFrom: title) { return excerpt }
-        }
-        return event.location.flatMap { $0.isEmpty ? nil : $0 }
+        query.excerpt(of: [event.location ?? ""] + event.guestNames + [event.notes], missingFrom: title)
+            ?? event.location.flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
