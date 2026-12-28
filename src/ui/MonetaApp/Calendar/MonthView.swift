@@ -19,7 +19,7 @@ struct MonthView: View {
             }
             .font(.allo(11, weight: 600))
             .padding(.bottom, 6)
-            .overlay(alignment: .bottom) { Hairline() }
+            .overlay(alignment: .bottom) { Hairline(color: .gridLine) }
             .accessibilityHidden(true)
             MonthGrid(selected: selected, shown: $shown, editing: eventStore.opened != nil, finger: todoStore.finger, dropped: todoStore.dropped?.id, open: open)
                 .ignoresSafeArea(edges: .bottom)
