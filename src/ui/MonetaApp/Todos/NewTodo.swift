@@ -16,7 +16,7 @@ struct BlankTodo: View {
             HStack(spacing: 12) {
                 Image(systemName: "plus")
                     .font(.symbol(16, weight: .heavy))
-                    .foregroundStyle(panes.adding ? Color.violetInk : .cardInk)
+                    .foregroundStyle(Color.violetInk)
                     .frame(width: TodoList.box, height: TodoList.box)
                     .accessibilityHidden(true)
                 HStack(spacing: 10) {

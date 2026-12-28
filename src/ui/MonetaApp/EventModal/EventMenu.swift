@@ -5,7 +5,7 @@ struct EventMenu: View {
     let event: Event
     let times: EventStore.Sketch
     let ink: Color
-    var fill: Color?
+    let fill: Color?
     let duplicate: () -> Void
 
     var body: some View {

@@ -277,7 +277,7 @@ struct EventEditor: View {
             .typed(in: .text(Self.titleSize, weight: 600), tint: accent)
             .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { titleWidth = $0 }
-            .opacity(deleting ? 0 : 1)
+            .opacity(deleting && !editable ? 0 : 1)
             if editable {
                 save
             } else if owned {
