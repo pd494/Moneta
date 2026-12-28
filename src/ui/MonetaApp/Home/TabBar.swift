@@ -5,7 +5,6 @@ struct TabBar: View {
     nonisolated static let clearance: CGFloat = 110
     nonisolated static let grabber: CGFloat = 16
     private static let tabs: CGFloat = 188
-    private static let choices: CGFloat = 260
     private static let gap: CGFloat = 8
     private static let flick: CGFloat = 0.14
     private static let notches: CGFloat = 12
@@ -36,9 +35,8 @@ struct TabBar: View {
                 GlassEffectContainer(spacing: Self.gap / 2) {
                     ZStack {
                         if choosing {
-                            choice.frame(width: Self.choices, height: Self.height)
+                            choice.frame(width: Self.tabs, height: Self.height)
                                 .glassEffect(.regular.interactive(), in: .capsule)
-                                .offset(x: (Self.tabs - Self.choices) / 2)
                         }
                         add.offset(x: (Self.tabs + Self.height) / 2 + Self.gap)
                     }
@@ -121,9 +119,9 @@ struct TabBar: View {
 
     private var choice: some View {
         HStack(spacing: 0) {
-            option("New event", .calendar, pick: newEvent)
+            option("Event", .calendar, pick: newEvent)
             Color.cardInk.opacity(0.12).frame(width: 1, height: 22)
-            option("New to-do", .todos) { panes.adding = true }
+            option("To-do", .todos) { panes.adding = true }
         }
     }
 
@@ -144,6 +142,7 @@ struct TabBar: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("New \(title.lowercased())")
     }
 
     private var add: some View {
