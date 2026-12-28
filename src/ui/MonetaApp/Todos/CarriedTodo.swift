@@ -51,6 +51,7 @@ struct CarriedTodo: View {
     let finger: CGPoint
     let event: CalendarEvent
     let detail: String
+    let category: Category?
     let target: CGRect
     let clip: CGRect?
     let monthly: Bool
@@ -65,6 +66,7 @@ struct CarriedTodo: View {
         id = carried.id
         self.finger = finger
         event = CalendarEvent(id: carried.todo.id, title: carried.todo.title, start: start, end: eventStore.sketch?.end ?? start, tone: eventStore.homeTone)
+        category = todoStore.category(of: carried.todo)
         detail = carried.start?.formatted(.dateTime.hour().minute()) ?? ""
         target = carried.slot
         clip = carried.clip
@@ -78,6 +80,7 @@ struct CarriedTodo: View {
 
     init(_ dropped: TodoStore.Dropped) {
         id = dropped.id
+        category = todoStore.category(of: dropped.todo)
         finger = dropped.finger
         monthly = dropped.monthly
         compact = dropped.compact
@@ -166,13 +169,18 @@ private struct TodoBlock: View, Animatable {
             .onAppear { shown = true }
     }
 
+    private var base: Color {
+        guard TodoLook.current == .blocks else { return .white }
+        return moving.category?.tone.block ?? Color(0xEEEEEF)
+    }
+
     private func block(_ size: CGSize) -> some View {
         ZStack(alignment: .topLeading) {
             TodoChip(title: moving.event.label).opacity(max(0, 1 - 2 * tint))
             if tint > 0 { face.opacity(tint) }
         }
         .frame(width: max(0, size.width), height: max(0, size.height), alignment: .topLeading)
-        .background(Color.white.mix(with: moving.event.tone.block, by: tint), in: shape)
+        .background(base.mix(with: moving.event.tone.block, by: tint), in: shape)
         .clipShape(shape)
         .opacity(moving.past ? 1 - 0.3 * tint : 1)
         .background(Color.canvas.opacity(tint), in: shape)
