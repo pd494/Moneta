@@ -31,7 +31,8 @@ func savedError(_ error: any Error, _ note: String) -> any Error {
 }
 
 func isOffline(_ error: any Error) -> Bool {
-    error is URLError || (error as? NotedError)?.cause is URLError
+    if let noted = error as? NotedError { return isOffline(noted.cause) }
+    return error is URLError
 }
 
 func segment(_ value: String) -> String {
