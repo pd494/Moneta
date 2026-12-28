@@ -301,6 +301,7 @@ private func newYorkDay(_ year: Int, _ month: Int, _ day: Int) -> Due {
     ("standup every weekday", "standup", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"),
     ("pay rent every month on the 1st", "pay rent", "FREQ=MONTHLY;BYMONTHDAY=1"),
     ("book club every month on the last friday", "book club", "FREQ=MONTHLY;BYDAY=-1FR"),
+    ("pay rent every month on the 2nd tuesday", "pay rent", "FREQ=MONTHLY;BYDAY=2TU"),
     ("book club on the second tue of every month", "book club", "FREQ=MONTHLY;BYDAY=2TU"),
 ])
 func repeatPhrasesAreCaptured(text: String, title: String, rule: String) async throws {

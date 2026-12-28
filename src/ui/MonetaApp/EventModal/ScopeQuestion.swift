@@ -4,7 +4,9 @@ import SwiftUI
 extension View {
     func scopeQuestion() -> some View {
         onChange(of: eventStore.asking != nil) { _, asking in
-            if asking, let question = eventStore.asking { popups.ask(question.popup) }
+            guard asking, let question = eventStore.asking else { return }
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            popups.ask(question.popup)
         }
     }
 }

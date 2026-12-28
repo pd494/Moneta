@@ -184,7 +184,7 @@ public struct Repeat: Codable, Hashable, Sendable {
     }
 
     static func take(from text: inout String) -> Repeat? {
-        if let match = text.take(/\bevery month on the ([1-9]|[12]\d|3[01])(?:st|nd|rd|th)\b/.ignoresCase()) {
+        if let match = text.take(/\bevery month on the ([1-9]|[12]\d|3[01])(?:st|nd|rd|th)\b(?! (?:mon|tue|wed|thu|fri|sat|sun))/.ignoresCase()) {
             return Repeat(rule: "FREQ=MONTHLY;BYMONTHDAY=\(match.1)")
         }
         if let match = text.take(/\bevery month on the (first|1st|second|2nd|third|3rd|fourth|4th|last) (mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?\b/.ignoresCase())

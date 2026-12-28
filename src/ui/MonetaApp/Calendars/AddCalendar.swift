@@ -11,12 +11,12 @@ struct NewCalendar: View {
 
     var body: some View {
         let tone = Tone(hex: color)
-        SettingPage(title: "New calendar", headed: false) {
-            VStack(alignment: .leading, spacing: 10) {
+        SettingPage(title: "New calendar") {
+            SettingChoiceCard {
                 CalendarNameField(name: $name, tone: tone, focused: $naming, submit: create) {
                     ReadyButton(title: "Create", ready: !typed.isEmpty, tone: tone, action: create)
                 }
-                CalendarColors(chosen: color) { color = $0 }
+                CalendarColors(chosen: color) { color = $0 }.padding(.vertical, 4)
             }
         }
         .scrollDismissesKeyboard(.never)
@@ -41,17 +41,13 @@ struct AddCalendar: View {
     var body: some View {
         let holidays = typed.isEmpty ? HolidayCalendar.all : HolidayCalendar.all.filter { $0.name.localizedStandardContains(typed) }
         SettingPage(title: "Add a calendar") {
-            VStack(alignment: .leading, spacing: 0) {
+            SettingChoiceCard(footer: "Its owner needs to share it with you first.") {
                 HStack(spacing: 8) {
                     AddressField(symbol: "link", prompt: "Email or calendar address", text: $address, typing: $typing, submit: add).lineLimit(1...3)
                     ReadyButton(title: "Add", ready: typed.contains("@"), tone: Tone(hex: CalendarColor.usual.hex), action: add)
                 }
-                Caption("Its owner needs to share it with you first.")
-                if !holidays.isEmpty {
-                    SectionTitle("Holidays").padding(.horizontal, 6).padding(.top, 16).padding(.bottom, 4)
-                    ForEach(holidays, content: holiday)
-                }
             }
+            if !holidays.isEmpty { SettingChoiceCard("Holidays") { ForEach(holidays, content: holiday) } }
         }
         .scrollDismissesKeyboard(.never)
         .hotReload()

@@ -53,6 +53,7 @@ struct RepeatPicker: View {
     private func editor(_ every: EventForm.Every) -> some View {
         let binding = Binding { every } set: { repeats = .every($0) }
         let units = EventForm.Every.Unit.allCases
+        let week = eventStore.weekStart.week.map { $0.rawValue - 1 }
         let count = Binding { every.count } set: { binding.wrappedValue.count = min(max($0, 1), 99) }
         return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
@@ -75,8 +76,9 @@ struct RepeatPicker: View {
             .font(.row)
             if every.unit == .week {
                 HStack(spacing: 0) {
-                    ForEach(eventStore.weekStart.week.map { $0.rawValue - 1 }, id: \.self) { day in
+                    ForEach(week, id: \.self) { day in
                         let on = every.days.contains(day)
+                        if day != week.first { Spacer(minLength: 0) }
                         Button {
                             if on { binding.wrappedValue.days.remove(day) } else { binding.wrappedValue.days.insert(day) }
                         } label: {
@@ -84,7 +86,6 @@ struct RepeatPicker: View {
                                 .pill(on ? accent : Color.muted, fill: on ? nil : Color.chipFill)
                         }
                         .buttonStyle(PressStyle())
-                        .frame(maxWidth: .infinity)
                         .accessibilityLabel(Calendar.current.weekdaySymbols[day])
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }

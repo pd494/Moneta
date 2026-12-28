@@ -22,13 +22,10 @@ struct CalendarDetails: View {
     var body: some View {
         let outlook = eventStore.isOutlook(calendar.id)
         let removal = outlook ? nil : calendar.removal(for: calendarStore.me(on: calendar))
-        SettingPage(title: "Calendar", headed: false) {
-            VStack(alignment: .leading, spacing: 0) {
+        SettingPage(title: "Calendar") {
+            SettingChoiceCard(footer: calendar.owned || outlook ? nil : "Only you see this name and color.") {
                 CalendarNameField(name: $name, tone: Tone(hex: calendar.backgroundColor), focused: $naming) { naming = false } trailing: {}.disabled(outlook && !calendar.owned)
-                if !outlook {
-                    if !calendar.owned { Caption("Only you see this name and color.") }
-                    CalendarColors(chosen: calendar.backgroundColor) { calendarStore.edit(calendar, CalendarEdit(color: $0)) }.padding(.top, 10)
-                }
+                if !outlook { CalendarColors(chosen: calendar.backgroundColor) { calendarStore.edit(calendar, CalendarEdit(color: $0)) }.padding(.vertical, 4) }
             }
             SettingGroup("Alerts") {
                 if !outlook { link("Events", alerts) { CalendarAlerts(opened: calendar) } }
@@ -48,11 +45,10 @@ struct CalendarDetails: View {
                 SettingAction(title: copied ? "Copied" : "Copy calendar ID", run: copyAddress).contentTransition(.opacity)
             }
             if let removal {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 8) {
                     HoldToDelete(
                         wide: .constant(true), verb: removal == .delete ? "delete" : "unsubscribe",
                         name: removal == .delete ? "calendar" : "from calendar", delete: remove) { ask(removal) }
-                        .padding(.horizontal, 6)
                     if removal == .delete { Caption("This deletes its events for everyone.") }
                 }
             }
@@ -179,6 +175,7 @@ struct CalendarNameField<Trailing: View>: View {
             trailing
         }
         .padding(.horizontal, 6)
+        .padding(.vertical, 6)
         .hotReload()
     }
 }
@@ -220,8 +217,7 @@ private struct CalendarAlerts: View {
         let minutes = EventForm.minutes(saved)
         let full = saved.count >= EventForm.mostReminders
         SettingPage(title: "Alerts") {
-            VStack(spacing: 0) {
-                Caption("Used when an event has no alerts of its own.")
+            SettingChoiceCard(footer: "Used when an event has no alerts of its own.") {
                 ReminderChoices(picked: minutes, full: full, accent: .violetInk) { toggle($0, on: minutes.contains($0)) }
             }
         }
