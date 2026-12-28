@@ -328,12 +328,16 @@ private struct Away: ViewModifier {
 }
 
 private struct Haptics: ViewModifier {
+    private var read: String? { eventStore.opened.flatMap { $0.new ? nil : $0.id } }
+
     func body(content: Content) -> some View {
         content
-            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
-            .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in
-                old == nil && new != nil && eventStore.opened?.new == false
-            }
-            .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
+            .sensoryFeedback(trigger: todoStore.opened?.id, tap)
+            .sensoryFeedback(trigger: read, tap)
+            .sensoryFeedback(.error, trigger: eventStore.failure) { (_: String?, failure: String?) in failure != nil }
+    }
+
+    private func tap(from old: String?, to new: String?) -> SensoryFeedback? {
+        old == nil && new != nil ? .impact(weight: .light) : nil
     }
 }
