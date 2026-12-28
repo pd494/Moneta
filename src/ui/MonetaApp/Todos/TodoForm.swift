@@ -92,14 +92,6 @@ extension Priority {
     static let order: [Priority?] = [nil, .low, .medium, .high]
 
     var name: String { rawValue.capitalized }
-
-    var tone: Tone {
-        switch self {
-        case .low: Tone(hex: "#5496EE")
-        case .medium: Tone(hex: "#E07A2F")
-        case .high: Tone(hex: "#FF3B30")
-        }
-    }
 }
 
 extension Todo {
