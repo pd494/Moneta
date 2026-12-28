@@ -34,23 +34,38 @@ extension View {
 }
 
 struct DesignSwitch: View {
+    @State private var turn = 0
+
     var body: some View {
-        VStack(spacing: 6) {
-            ForEach(designBoard.shown, content: row)
+        let shown = designBoard.shown
+        ZStack {
+            if !shown.isEmpty { control(shown[turn % shown.count], of: shown.count) }
         }
-        .animation(.easeOut(duration: 0.15), value: designBoard.shown.map(\.name))
+        .animation(.easeOut(duration: 0.15), value: shown.map(\.name))
         .hotReload()
     }
 
-    private func row(_ design: Design) -> some View {
+    private func control(_ design: Design, of others: Int) -> some View {
         HStack(spacing: 0) {
             arrow("chevron.left", "Previous", design, by: -1)
-            VStack(spacing: 0) {
-                Text(design.name).font(.allo(9, weight: 600)).foregroundStyle(Color.muted)
-                Text("\(design.pick + 1) of \(design.count)").font(.allo(12, weight: 700, digits: true)).foregroundStyle(Color.cardInk)
+            Button { turn += 1 } label: {
+                VStack(spacing: 0) {
+                    HStack(spacing: 2) {
+                        Text(design.name)
+                        if others > 1 { Image(systemName: "chevron.up.chevron.down").font(.system(size: 7, weight: .bold)) }
+                    }
+                    .font(.allo(9, weight: 600))
+                    .foregroundStyle(Color.muted)
+                    Text("\(design.pick + 1) of \(design.count)").font(.allo(12, weight: 700, digits: true)).foregroundStyle(Color.cardInk)
+                }
+                .fixedSize()
+                .frame(minWidth: 34, minHeight: 40)
+                .contentShape(.rect)
             }
-            .fixedSize()
-            .frame(minWidth: 34)
+            .buttonStyle(PressStyle())
+            .disabled(others < 2)
+            .accessibilityLabel("\(design.name), \(design.pick + 1) of \(design.count)")
+            .accessibilityHint(others > 1 ? "Shows the next choice" : "")
             arrow("chevron.right", "Next", design, by: 1)
         }
         .frame(height: 40)
