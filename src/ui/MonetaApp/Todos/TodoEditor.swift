@@ -12,6 +12,7 @@ struct TodoEditor: View {
     @State private var form: TodoForm
     @State private var editing = false
     @State private var open: Panel?
+    @State private var stepsOpen = false
     @State private var customRepeat = false
     @State private var nextStep = TodoForm.Step(title: "")
     @State private var titleHint = "To-do"
@@ -74,11 +75,11 @@ struct TodoEditor: View {
     }
 
     @ViewBuilder private var rows: some View {
+        StepRows(steps: $form.steps, next: $nextStep, open: $stepsOpen, editable: editing, accent: accent, focus: $focus, edit: edit)
         DueRow(due: $form.due, block: eventStore.drawn.blocks[todo.id], open: open == .due, editable: editing, accent: accent, toggle: { toggle(.due) })
         if !todoStore.lists.isEmpty {
             CategoryRow(list: $form.list, category: category, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })
         }
-        StepRows(steps: $form.steps, next: $nextStep, editable: editing, accent: accent, focus: $focus, edit: edit)
         NoteRow(notes: $form.notes, owned: true, editable: editing, accent: accent, focus: $focus, edit: edit)
     }
 
@@ -109,7 +110,14 @@ struct TodoEditor: View {
             .foregroundStyle(Color.cardInk)
             .tint(accent)
             .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-            if editing { save } else { pencil }
+            if editing {
+                save
+            } else {
+                HStack(spacing: 8) {
+                    menu
+                    pencil
+                }
+            }
         }
     }
 
@@ -122,6 +130,23 @@ struct TodoEditor: View {
         .buttonStyle(PressStyle())
         .disabled(!changed)
         .animation(.easeOut(duration: 0.18), value: changed)
+    }
+
+    private var menu: some View {
+        PopupMenu(groups: {
+            [[
+                PopupChoice(title: "Duplicate", symbol: "plus.square.on.square", run: duplicate),
+                PopupChoice(title: "Share", symbol: "square.and.arrow.up") { ShareSheet.show(details) },
+            ]]
+        }) {
+            Image(systemName: "ellipsis").pill(accent)
+        }
+        .accessibilityLabel("More")
+    }
+
+    private var details: String {
+        let steps = todoStore.steps(of: current).map { "\(todoStore.isDone($0) ? "\u{2713}" : "-") \($0.title)" }
+        return ([current.title, current.due?.text] + steps + [current.notes]).compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     private var pencil: some View {
@@ -185,6 +210,11 @@ struct TodoEditor: View {
             }
             todoStore.change(todo, to: form.todo(from: todo, initial: initial), steps: form.steps)
         }
+        closing = true
+    }
+
+    private func duplicate() {
+        todoStore.duplicate(current)
         closing = true
     }
 

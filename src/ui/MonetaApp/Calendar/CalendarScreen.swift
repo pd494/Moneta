@@ -347,6 +347,7 @@ private struct Haptics: ViewModifier {
         content
             .sensoryFeedback(.impact(weight: .light), trigger: card, condition: appears)
             .sensoryFeedback(.error, trigger: eventStore.failure, condition: replaces)
+            .sensoryFeedback(.impact(flexibility: .soft), trigger: todoStore.finishes)
     }
 
     nonisolated private func appears(_ old: String?, _ new: String?) -> Bool { old == nil && new != nil }

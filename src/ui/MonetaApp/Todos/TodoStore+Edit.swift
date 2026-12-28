@@ -66,6 +66,18 @@ extension TodoStore {
         }
     }
 
+    func duplicate(_ todo: Todo) {
+        let steps = steps(of: todo)
+        var copy = Todo(title: todo.title, listId: todo.listId)
+        copy.take(todo, over: copy)
+        add(copy)
+        for step in steps {
+            var fresh = Todo(title: step.title, listId: todo.listId)
+            fresh.parentId = copy.id
+            add(fresh)
+        }
+    }
+
     func read(_ text: String, plain: [String]) async -> TodoSentence? {
         let list = home(category)
         let named = lists.map { (id: $0.id, name: $0.name) }

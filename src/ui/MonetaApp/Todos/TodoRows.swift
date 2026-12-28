@@ -148,6 +148,7 @@ struct StepRows: View {
 
     @Binding var steps: [TodoForm.Step]
     @Binding var next: TodoForm.Step
+    @Binding var open: Bool
     let editable: Bool
     let accent: Color
     var focus: FocusState<EventEditor.Field?>.Binding
@@ -155,19 +156,56 @@ struct StepRows: View {
 
     var body: some View {
         Group {
-            if steps.isEmpty, !editable {
-                AddRow(symbol: "checklist", prompt: "Add subtasks") { edit { Task { focus.wrappedValue = .step(TodoEditor.newStep) } } }
+            if steps.isEmpty, !open {
+                AddRow(symbol: "checklist", prompt: "Add subtasks") {
+                    open = true
+                    edit { Task { focus.wrappedValue = .step(TodoEditor.newStep) } }
+                }
             } else {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach($steps) { $step in row($step) }
-                    if editable { blank }
+                    if !steps.isEmpty { fold }
+                    if open {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach($steps) { $step in row($step) }
+                            if editable { blank }
+                        }
+                        .padding(.top, steps.isEmpty ? 6 : -4)
+                        .padding(.bottom, 6)
+                        .padding(.horizontal, 6)
+                        .transition(.opacity)
+                    }
                 }
-                .padding(.vertical, 6)
-                .padding(.horizontal, 6)
+                .clipped()
             }
         }
         .geometryGroup()
         .hotReload()
+    }
+
+    private var fold: some View {
+        let saved = todoStore.todos.filter { todo in steps.contains { $0.id == todo.id } }
+        let done = saved.count(where: todoStore.isDone)
+        return Button { withAnimation(.snappy(duration: 0.3)) { open.toggle() } } label: {
+            Line(symbol: "checklist", tint: open ? accent : .soft) {
+                HStack(spacing: 8) {
+                    RowText("Subtasks")
+                    Text(done == steps.count ? "All done" : "\(done)/\(steps.count)")
+                        .font(.row)
+                        .foregroundStyle(Color.muted)
+                        .contentTransition(.numericText(value: Double(done)))
+                        .animation(.snappy(duration: 0.25), value: done)
+                        .fixedSize()
+                    Chevron(open: open, accent: accent).frame(width: 24, height: 24)
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Subtasks")
+        .accessibilityValue("\(done) of \(steps.count) done, \(open ? "shown" : "hidden")")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { open.toggle() }
     }
 
     private func row(_ step: Binding<TodoForm.Step>) -> some View {
