@@ -39,6 +39,7 @@ struct TodoList: View {
         .modifier(CarryHaptics())
         .onChange(of: todoStore.category.id) { position = ScrollPosition(edge: .top) }
         .task(id: pace) { await scrollAlong() }
+        .task(id: provider) { if let provider { await issueStore.load(provider) } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             keyboard = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.minY ?? .infinity
         }
@@ -288,7 +289,7 @@ struct TodoList: View {
             (place, frame) = (.category, todoStore.tabs[category] ?? .zero)
             todoStore.move(todo, to: category)
         } else {
-            let row = todoStore.layout.frame(of: todo.id).map { CGRect(origin: $0.origin, size: CGSize(width: CarriedTodo.size.width, height: $0.height)) }
+            let row = todoStore.isListed(todo) ? nil : todoStore.layout.frame(of: todo.id).map { CGRect(origin: $0.origin, size: CGSize(width: CarriedTodo.size.width, height: $0.height)) }
             (place, frame) = (.home, row ?? CGRect(origin: carried.origin, size: .zero))
             if let spot = carried.spot { todoStore.place(todo, at: spot) }
         }
