@@ -10,7 +10,7 @@ struct EventPill: View {
     var chip = false
     let size: CGSize
 
-    private var ink: Color { tone.text(answer) }
+    private var ink: Color { tone.ink(answer) }
 
     var body: some View {
         let height = size.height
@@ -20,7 +20,7 @@ struct EventPill: View {
         let font = Font.allo(points, weight: weight)
         let room = max(0, size.width - Self.narrowEdge - Self.narrowBar - Self.narrowTrail)
         HStack(spacing: 0) {
-            tone.bar(height, slot: narrow ? Self.narrowBar : Grid.bar)
+            tone.bar(height, slot: narrow ? Self.narrowBar : Grid.bar, answer: answer)
             Group {
                 if (chip || height < 24) && detail.isEmpty {
                     Text(title).font(font).lineLimit(1)
@@ -190,19 +190,21 @@ struct Tone: Hashable {
         }
     }
 
-    func text(_ answer: Event.Response) -> Color { answer == .needsAction ? ink : text }
+    func ink(_ answer: Event.Response) -> Color { answer == .needsAction ? ink : onBlock }
+
+    func edge(_ answer: Event.Response) -> Color { answer == .needsAction ? faint : paint.edge }
 
     var faint: Color { paint.faint }
     var fill: Color { paint.fill }
     var block: Color { paint.block }
     var ink: Color { paint.ink }
-    var text: Color { paint.text }
+    var onBlock: Color { paint.onBlock }
     var label: Color { paint.label }
     var onFaint: Color { paint.onFaint }
 
-    func bar(_ height: CGFloat, slot: CGFloat = Grid.bar) -> some View {
+    func bar(_ height: CGFloat, slot: CGFloat = Grid.bar, answer: Event.Response = .accepted) -> some View {
         Capsule()
-            .fill(faint)
+            .fill(edge(answer))
             .frame(width: Self.barWidth, height: barHeight(height))
             .frame(width: slot, alignment: .leading)
     }
@@ -224,7 +226,8 @@ private final class Paint: Sendable {
     let block: Color
     let stripe: Color
     let ink: Color
-    let text: Color
+    let onBlock: Color
+    let edge: Color
     let label: Color
     let onFaint: Color
 
@@ -239,7 +242,8 @@ private final class Paint: Sendable {
         block = Color(light: faint.mix(with: .white, by: 0.64), dark: pastel)
         stripe = Color(light: faint.mix(with: .white, by: 0.8), dark: pastel.mix(with: .darkCanvas, by: 0.2))
         ink = mixed(.black, 0.55, dark: .white, 0.62)
-        text = mixed(.black, 0.55, dark: .black, 0.78)
+        edge = Color(light: faint, dark: faint.mix(with: .black, by: 0.35))
+        onBlock = mixed(.black, 0.55, dark: .black, 0.78)
         label = mixed(.black, 0.35, dark: .white, 0.4)
         let color = faint.resolve(in: EnvironmentValues())
         let luminance = 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue

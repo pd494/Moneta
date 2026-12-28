@@ -257,7 +257,7 @@ private struct MeetingDays: View {
         return Button { picked = index } label: {
             VStack(spacing: 6) {
                 UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4)
-                    .fill(hours[index] > 0 ? Color.violet.opacity(labeled ? 1 : 0.45) : Color.gridLine)
+                    .fill(hours[index] > 0 ? Color.violetInk.opacity(labeled ? 1 : 0.45) : Color.gridLine)
                     .frame(width: 18, height: hours[index] > 0 ? max(4, Self.tallest * CGFloat(hours[index] / most)) : 2)
                     .overlay(alignment: .top) {
                         if labeled {
