@@ -49,6 +49,7 @@ public struct LocalDatabase: Sendable {
         migrator.registerMigration("eventWrites", migrate: CalendarWrites.createTable)
         migrator.registerMigration("todos", migrate: TodoCache.createTables)
         migrator.registerMigration("accounts", migrate: EventCache.createAccountTable)
+        migrator.registerMigration("issues", migrate: IssueCache.createTable)
         try migrator.migrate(queue)
         return queue
     }

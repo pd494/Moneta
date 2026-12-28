@@ -91,7 +91,7 @@ extension AccountKind {
             if EventStore.fixture == nil { try await moneta.backend.unlink(account.id) }
             guard session == started else { return }
             accounts.removeAll { $0.id == account.id }
-            if account.kind == .google { eventStore.accountsChanged() }
+            if account.kind == .google { eventStore.accountsChanged() } else { issueStore.forget(account) }
         } catch {
             Self.log.error("Unlinking \(account.kind.rawValue) failed: \(error.localizedDescription)")
             guard session == started else { return }
