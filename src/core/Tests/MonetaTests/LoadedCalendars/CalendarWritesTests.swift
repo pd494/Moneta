@@ -230,13 +230,31 @@ private func offline(_ name: String) -> (any Error)? { URLError(.notConnectedToI
         #expect(server.results == ["saved delete"])
     }
 
+    @Test(arguments: [("ann", 1), ("ben", 0)]) func anExpiredSessionKeepsUnsentChangesForTheSamePerson(next: String, kept: Int) async throws {
+        let server = try Server()
+        try server.database.open(for: "ann", launching: true)
+        server.failure = { _ in Backend.signedOut }
+        try server.rename(server.one(), to: "Dinner")
+        await server.settle()
+        #expect(server.results.isEmpty)
+        server.writes.stop()
+        #expect(server.writes.changes.isEmpty)
+        try server.database.open(for: next, launching: false)
+        server.failure = { _ in nil }
+        server.writes.reload()
+        await server.settle()
+        #expect(server.sent == Array(repeating: "Dinner", count: 1 + kept))
+        #expect(server.results == Array(repeating: "saved Dinner", count: kept))
+    }
+
     @Test func signingOutForgetsUnsentChanges() async throws {
         let server = try Server()
         server.failure = offline
         try server.rename(server.one(), to: "Dinner")
         await server.settle()
-        server.writes.cancelAll()
-        server.restart()
+        try server.database.clear()
+        server.writes.stop()
+        server.writes.reload()
         #expect(server.writes.changes.isEmpty)
     }
 

@@ -24,7 +24,8 @@ struct ContentView: View {
             guard EventStore.fixture == nil else { return }
             for await value in await moneta.backend.signedInChanges() {
                 signedIn = value
-                if !value { forgetEverything() }
+                Task { await moneta.backend.finishSignOuts() }
+                if value { eventStore.readUnsent() } else { forgetEverything() }
             }
         }
         .hotReload()

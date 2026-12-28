@@ -42,7 +42,7 @@ struct BackendTests {
         try await moneta.backend.signOut()
         #expect(!FileManager.default.fileExists(atPath: file))
         try await moneta.backend.store("mt_e2e.token")
-        try await moneta.backend.signOut(everywhere: true)
+        try await moneta.backend.signOutEverywhere()
         #expect(!FileManager.default.fileExists(atPath: file))
     }
 
