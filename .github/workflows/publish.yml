@@ -73,7 +73,7 @@ jobs:
           repo="repos/$GITHUB_REPOSITORY"
           required=$(gh api "$repo/branches/main" --jq '.protection.required_status_checks.contexts[]')
           while grep -qvxFf <(gh api "$repo/commits/$WORK/check-runs?per_page=100" --jq '.check_runs[].name') <<< "$required"; do
-            ((SECONDS < 600)) || { echo "::error::A required check did not start"; exit 1; }
+            ((SECONDS < 1800)) || { echo "::error::A required check did not start"; exit 1; }
             sleep 10
           done
           gh pr checks "$BRANCH" --repo "$GITHUB_REPOSITORY" --required --watch --fail-fast
