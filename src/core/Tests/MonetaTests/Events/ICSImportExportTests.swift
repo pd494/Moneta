@@ -153,6 +153,19 @@ let sample = """
     #expect(try text(event["reminders"]) == #"{"overrides":[{"method":"email","minutes":90},{"method":"popup","minutes":1440}],"useDefault":false}"#)
 }
 
+@Test func exportWritesTheOrganizerAndEachGuestsAnswer() throws {
+    let json = """
+        [{"id":"g","summary":"Guests","start":{"date":"2027-03-15"},"end":{"date":"2027-03-16"},
+        "organizer":{"email":"jane@example.com","displayName":"Jane"},
+        "attendees":[{"email":"sam@example.com","displayName":"Sam","optional":true,"responseStatus":"declined"},
+        {"email":"pat@example.com","displayName":"Pat","responseStatus":"accepted"}]}]
+        """
+    let ics = try ICS.format(try decode([Event].self, json)).replacingOccurrences(of: "\r\n ", with: "")
+    #expect(ics.contains("ORGANIZER;CN=\"Jane\":mailto:jane@example.com\r\n"))
+    #expect(ics.contains("ATTENDEE;ROLE=OPT-PARTICIPANT;PARTSTAT=DECLINED;CN=\"Sam\":mailto:sam@example.com\r\n"))
+    #expect(ics.contains("ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;CN=\"Pat\":mailto:pat@example.com\r\n"))
+}
+
 @Test func exportWritesEachReminderAsAnAlarmAndReadsThemBack() throws {
     let json = """
         [{"id":"r","summary":"Reminders","start":{"dateTime":"2027-03-14T13:00:00Z","timeZone":"America/New_York"},
