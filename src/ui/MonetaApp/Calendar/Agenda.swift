@@ -79,7 +79,7 @@ struct Agenda: View {
         var next = Plan(range: range)
         for offset in range {
             let day = calendar.date(byAdding: .day, value: offset, to: today)!
-            let events = eventStore.events(on: day).inDayOrder
+            let events = eventStore.listed(on: day)
             guard offset == 0 || !events.isEmpty else { continue }
             if let last = next.days.last, !calendar.isDate(last, equalTo: day, toGranularity: .month) { next.monthStarts.insert(day) }
             next.days.append(day)
@@ -206,7 +206,7 @@ private struct AgendaDetail: View {
     let time: String?
 
     var body: some View {
-        let parts = [time, eventStore.event(event)?.placeName].compactMap(\.self)
+        let parts = [time, eventStore.event(event)?.placeName, event.detail].compactMap(\.self)
         Group {
             if !parts.isEmpty { Text(parts.joined(separator: " \u{00B7} ")).font(.text(13, weight: 500, digits: true)).lineLimit(1) }
         }

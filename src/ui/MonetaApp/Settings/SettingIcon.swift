@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SettingIcon {
-    case accounts, connections, appearance, calendars, events, alerts, island, time, leave
+    case accounts, connections, health, appearance, calendars, events, alerts, island, time, leave
 
     static let size: CGFloat = 32
 
@@ -9,6 +9,7 @@ enum SettingIcon {
         switch self {
         case .accounts: Color(0x6F63D9)
         case .connections: Color(0xD9468A)
+        case .health: Color(0x3E9C8F)
         case .appearance: Color(0xE8862A)
         case .calendars: Color(0xE0453A)
         case .events: Color(0x2F80E4)
@@ -55,6 +56,14 @@ struct SettingIconView: View {
         case .connections:
             Self.block(3, 11, 16, 16, corner: 6)
             stroke(width: 2.3) { $0.addLines([CGPoint(x: 11, y: 15.4), CGPoint(x: 11, y: 22.6)]); $0.addLines([CGPoint(x: 7.4, y: 19), CGPoint(x: 14.6, y: 19)]) }.foregroundStyle(.white)
+        case .health:
+            Path { path in
+                path.move(to: CGPoint(x: 15, y: 22.4))
+                path.addCurve(to: CGPoint(x: 7.4, y: 13.2), control1: CGPoint(x: 10.4, y: 19.4), control2: CGPoint(x: 7.4, y: 16.6))
+                path.addCurve(to: CGPoint(x: 15, y: 11.4), control1: CGPoint(x: 7.4, y: 8.4), control2: CGPoint(x: 13.2, y: 7.4))
+                path.addCurve(to: CGPoint(x: 22.6, y: 13.2), control1: CGPoint(x: 16.8, y: 7.4), control2: CGPoint(x: 22.6, y: 8.4))
+                path.addCurve(to: CGPoint(x: 15, y: 22.4), control1: CGPoint(x: 22.6, y: 16.6), control2: CGPoint(x: 19.6, y: 19.4))
+            }
         case .appearance:
             Path { $0.addArc(center: CGPoint(x: 15, y: 15), radius: 7, startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: false) }
             stroke(width: 2.4) { $0.addEllipse(in: CGRect(x: 8.4, y: 8.4, width: 13.2, height: 13.2)) }
