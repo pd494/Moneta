@@ -70,8 +70,16 @@ extension Todo {
     var finger: CGPoint?
     var dropped: Dropped?
     var selected = Category.all.id
-    var byDate = UserDefaults.standard.object(forKey: TodoStore.byDateKey) as? Bool ?? true {
-        didSet { UserDefaults.standard.set(byDate, forKey: Self.byDateKey) }
+    var byDate: Bool {
+        get { groupsByDate }
+        set {
+            let old = groupsByDate
+            groupsByDate = newValue
+            saveSetting(Self.byDateKey, newValue ? "true" : "false") { [self] in groupsByDate = old }
+        }
+    }
+    private var groupsByDate = UserDefaults.standard.object(forKey: TodoStore.byDateKey) as? Bool ?? true {
+        didSet { UserDefaults.standard.set(groupsByDate, forKey: Self.byDateKey) }
     }
     private(set) var added: String?
     private(set) var finishes = 0
@@ -82,6 +90,11 @@ extension Todo {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(looks), forKey: Self.looksKey) }
     }
     private var finished: [String: Bool] = [:]
+    private(set) var hasUnsent = false
+    @ObservationIgnored private var unshared: [String] = []
+    @ObservationIgnored private var unsharedSettings: [String: String] = [:]
+    @ObservationIgnored private var sharedSettings: Set<String> = []
+    @ObservationIgnored private var styled: Set<String> = []
     @ObservationIgnored private var toggles: [String: Int] = [:]
     private(set) var status = Status.loading
     @ObservationIgnored private var saving = 0
@@ -177,6 +190,10 @@ extension Todo {
             if !synced.refused.isEmpty { eventStore.failure = "Couldn't save a to-do change." }
             if synced.changed { outdated = true }
             if outdated { try await show() }
+            if !outdated {
+                shareLooks()
+                shareSettings()
+            }
         } catch {
             if session == started, status == .loading, !Task.isCancelled { status = .failed }
             Self.log.error("Syncing to-dos failed: \(error.localizedDescription)")
@@ -186,17 +203,75 @@ extension Todo {
     private func show() async throws {
         let started = session, before = changes
         let loaded = try await moneta.todos.everything()
+        let settings = try await moneta.todos.settings()
         guard session == started else { return }
         guard changes == before, saving == 0 else { return outdated = true }
         lists = loaded.lists.enumerated().map { index, list in
-            let look = looks[list.id] ?? Self.look(for: list.id, at: index - 1)
-            if looks[list.id] == nil { looks[list.id] = look }
+            let look = list.look ?? looks[list.id] ?? Self.look(for: list.id, at: index - 1)
+            if looks[list.id] != look { looks[list.id] = look }
             return .list(id: list.id, name: list.name, look: look)
         }
+        if let byDate = settings[Self.byDateKey] { groupsByDate = byDate == "true" }
+        preferences.follow(settings)
+        eventStore.follow(settings)
+        var mine = preferences.settings.merging(eventStore.settings) { $1 }
+        if !groupsByDate { mine[Self.byDateKey] = "false" }
+        unsharedSettings = mine.filter { settings[$0.key] == nil }
         todos = loaded.todos.reversed()
         finished = [:]
         outdated = false
         status = .loaded
+        unshared = loaded.lists.filter { $0.look == nil && looks[$0.id] != Category.plain }.map(\.id)
+    }
+
+    private func shareLooks() {
+        for id in unshared where styled.insert(id).inserted {
+            if let look = looks[id] { sendLook(look, of: id, replacing: look) }
+        }
+        unshared = []
+    }
+
+    private func shareSettings() {
+        for (id, value) in unsharedSettings where sharedSettings.insert(id).inserted { saveSetting(id, value) {} }
+        unsharedSettings = [:]
+    }
+
+    func saveSetting(_ id: String, _ value: String, undo: @escaping @MainActor () -> Void) {
+        unsharedSettings[id] = nil
+        save(failure: "Couldn't save the setting.") {
+            try await moneta.todos.saveSetting(id, value)
+        } undo: { undo() }
+    }
+
+    private func sendLook(_ look: Category.Look, of id: String, replacing old: Category.Look) {
+        save(failure: "Couldn't save the category.") {
+            try await moneta.todos.styleList(id, as: look)
+        } undo: { [self] in
+            show(old, for: id)
+        }
+    }
+
+    private func show(_ look: Category.Look, for id: String) {
+        guard let index = lists.firstIndex(where: { $0.id == id }) else { return }
+        looks[id] = look
+        lists[index] = .list(id: id, name: lists[index].name, look: look)
+    }
+
+    func finishSending(within limit: Duration) async {
+        guard EventStore.fixture == nil else { return }
+        let (sending, end) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            await last?.value
+            await load()
+            await syncing?.value
+            end.finish()
+        }
+        Task {
+            try? await Task.sleep(for: limit)
+            end.finish()
+        }
+        for await _ in sending {}
+        hasUnsent = (try? await moneta.todos.hasUnsent) ?? false
     }
 
     func add(_ todo: Todo) {
@@ -270,7 +345,7 @@ extension Todo {
             selected = id
         }
         save(failure: "Couldn't add the category.") {
-            try await moneta.todos.addList(name: name, id: id)
+            try await moneta.todos.addList(name: name, id: id, look: look)
         } undo: { [self] in
             lists.removeAll { $0.id == id }
             looks[id] = nil
@@ -278,9 +353,9 @@ extension Todo {
     }
 
     func style(_ category: Category, as look: Category.Look) {
-        guard let index = lists.firstIndex(where: { $0.id == category.id }) else { return }
-        looks[category.id] = look
-        lists[index] = .list(id: category.id, name: lists[index].name, look: look)
+        let old = self.look(of: category)
+        show(look, for: category.id)
+        sendLook(look, of: category.id, replacing: old)
     }
 
     func rename(_ category: Category, to name: String) {
@@ -354,12 +429,17 @@ extension Todo {
         todos = []
         opened = nil
         lists = [.inbox]
+        looks = [:]
+        unshared = []
+        unsharedSettings = [:]
+        sharedSettings = []
+        styled = []
+        hasUnsent = false
+        groupsByDate = true
         selected = Category.all.id
         finished = [:]
         carried = nil
         dropped = nil
-        looks = [:]
-        byDate = true
         do {
             try moneta.todos.clear()
         } catch {

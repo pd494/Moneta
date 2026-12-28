@@ -63,11 +63,32 @@ import os
         let done: (Int?) -> Void
     }
 
+    private struct Place: Hashable {
+        let account: String?
+        let id: String
+
+        init(_ calendar: CalendarListEntry) {
+            account = calendar.account
+            id = calendar.id
+        }
+    }
+
+    private enum Sent: Equatable {
+        case saved(UUID), refused
+    }
+
     private(set) var loaded = LoadedCalendars()
     @ObservationIgnored private var synced = LoadedCalendars()
     private(set) var shown = UserDefaults.standard.dictionary(forKey: shownKey) as? [String: Bool] ?? [:]
-    private(set) var weekStart = WeekStart(rawValue: UserDefaults.standard.integer(forKey: weekStartKey)) ?? .monday
-    private var chosenHome = UserDefaults.standard.string(forKey: homeKey)
+    private(set) var weekStart = WeekStart(rawValue: UserDefaults.standard.integer(forKey: weekStartKey)) ?? .monday {
+        didSet {
+            weeks = [:]
+            UserDefaults.standard.set(weekStart.rawValue, forKey: Self.weekStartKey)
+        }
+    }
+    private var chosenHome = UserDefaults.standard.string(forKey: homeKey) {
+        didSet { UserDefaults.standard.set(chosenHome, forKey: Self.homeKey) }
+    }
     private(set) var drawn = Drawn() { didSet { weeks = [:] } }
     var opened: Opened?
     var asking: Question?
@@ -99,6 +120,8 @@ import os
     @ObservationIgnored private var drawing: Task<Void, Never>?
     @ObservationIgnored private var weeks: [Int: (dates: [Date], timed: [[CalendarEvent]], bars: [AllDayRow.Bar])] = [:]
     @ObservationIgnored private var redraw = false
+    @ObservationIgnored private var sentShown: [Place: Sent] = [:]
+    @ObservationIgnored private var sendingShown: Task<Void, Never>?
     @ObservationIgnored private var visible = DateInterval(start: .now, end: Calendar.current.date(byAdding: .weekOfYear, value: 1, to: .now)!)
 
     func isShown(_ calendar: CalendarListEntry) -> Bool {
@@ -107,7 +130,49 @@ import os
 
     func toggle(_ calendar: CalendarListEntry) {
         shown[calendar.id] = !isShown(calendar)
-        UserDefaults.standard.set(shown, forKey: Self.shownKey)
+        keepShown()
+        sentShown = sentShown.filter { $0.key.id != calendar.id }
+        draw()
+        sendShown()
+    }
+
+    private func keepShown() { UserDefaults.standard.set(shown, forKey: Self.shownKey) }
+
+    private func sendShown() {
+        guard Self.fixture == nil, sendingShown == nil else { return }
+        let started = session
+        sendingShown = Task {
+            var sent = false
+            while let calendar = loaded.calendars.first(where: { shown[$0.id] != nil && sentShown[Place($0)] == nil }), let value = shown[calendar.id] {
+                do {
+                    let saved = try await moneta.calendars.on(calendar.account).show(calendar.id, value)
+                    guard session == started else { return }
+                    if shown[calendar.id] != value { continue }
+                    sentShown[Place(calendar)] = saved ? .saved(UUID()) : .refused
+                    if saved { sent = true } else { Self.log.error("Google refused to show or hide a calendar") }
+                } catch {
+                    Self.log.info("Showing or hiding a calendar waits: \(error.localizedDescription)")
+                    break
+                }
+            }
+            guard session == started else { return }
+            sendingShown = nil
+            if sent { refresh() }
+        }
+    }
+
+    private func settleShown(_ arrival: Events.Arrival, sent: [Place: Sent]) {
+        guard case .calendars(let listed, _) = arrival else { return }
+        let settled = listed.filter { calendar in
+            guard shown[calendar.id] != nil, case .saved? = sentShown[Place(calendar)] else { return false }
+            return sent[Place(calendar)] == sentShown[Place(calendar)]
+        }
+        guard !settled.isEmpty else { return }
+        for calendar in settled {
+            shown[calendar.id] = nil
+            sentShown[Place(calendar)] = nil
+        }
+        keepShown()
         draw()
     }
 
@@ -197,15 +262,28 @@ import os
     }
 
     func setHome(_ calendar: CalendarListEntry) {
+        let old = chosenHome
         chosenHome = calendar.id
-        UserDefaults.standard.set(calendar.id, forKey: Self.homeKey)
+        todoStore.saveSetting(Self.homeKey, calendar.id) { [self] in chosenHome = old }
         if !isShown(calendar) { toggle(calendar) }
     }
 
     func setWeekStart(_ day: WeekStart) {
+        let old = weekStart
         weekStart = day
-        weeks = [:]
-        UserDefaults.standard.set(day.rawValue, forKey: Self.weekStartKey)
+        todoStore.saveSetting(Self.weekStartKey, String(day.rawValue)) { [self] in weekStart = old }
+    }
+
+    var settings: [String: String] {
+        var settings: [String: String] = [:]
+        settings[Self.homeKey] = chosenHome
+        if weekStart != .monday { settings[Self.weekStartKey] = String(weekStart.rawValue) }
+        return settings
+    }
+
+    func follow(_ settings: [String: String]) {
+        if let home = settings[Self.homeKey], home != chosenHome { chosenHome = home }
+        if let day = settings[Self.weekStartKey].flatMap(Int.init).flatMap(WeekStart.init), day != weekStart { weekStart = day }
     }
 
     func preferencesChanged() {
@@ -419,7 +497,7 @@ import os
 
     private func redrawLoaded() {
         var latest = synced
-        calendarStore.keepChanges(in: &latest)
+        calendarStore.changes.apply(to: &latest)
         for change in writes.changes { latest.apply(change) }
         loaded = latest
         if let event = opened?.event { opened?.event = loaded.latest(event) }
@@ -512,21 +590,24 @@ import os
 
     private func refresh() {
         writes.resume()
+        calendarStore.changes.resume()
+        sendShown()
         refill = true
         guard filling == nil, Self.fixture == nil else { return }
         let started = session
         filling = Task {
             while refill, session == started {
                 refill = false
-                let sent = writes.sent
+                let sent = writes.sent, sentCalendars = calendarStore.changes.sent, sentShown = sentShown
                 do {
                     for try await arrival in moneta.events.everyCalendar(cachedIn: cache) {
                         guard session == started else { return }
                         let changed = synced.add(arrival)
                         if changed, case .unavailable = arrival { Task { await accountStore.load() } }
                         let confirmed = writes.confirm(sent, by: arrival)
-                        calendarStore.follow(arrival)
-                        if changed || confirmed { redrawLoaded() }
+                        let settled = calendarStore.changes.confirm(sentCalendars, by: arrival)
+                        settleShown(arrival, sent: sentShown)
+                        if changed || confirmed || settled { redrawLoaded() }
                     }
                 } catch {
                     Self.log.error("Loading events failed: \(error.localizedDescription)")
@@ -541,12 +622,22 @@ import os
         draw()
     }
 
-    var hasUnsent: Bool { writes.hasUnsent }
+    var hasUnsent: Bool { writes.hasUnsent || calendarStore.changes.hasUnsent || todoStore.hasUnsent }
 
     func finishSending(within limit: Duration = .seconds(5)) async {
         undoable = nil
         writes.releaseHeld()
+        calendarStore.changes.resume()
+        async let calendars: Void = calendarStore.changes.finishSending(within: limit)
+        async let todos: Void = todoStore.finishSending(within: limit)
         await writes.finishSending(within: limit)
+        _ = await (calendars, todos)
+    }
+
+    func readUnsent() {
+        writes.reload()
+        calendarStore.changes.reload()
+        redrawLoaded()
     }
 
     func clear() {
@@ -557,15 +648,16 @@ import os
         filling?.cancel()
         filling = nil
         refill = false
-        writes.cancelAll()
+        writes.stop()
         synced = LoadedCalendars()
         loaded = synced
+        sendingShown?.cancel()
+        sendingShown = nil
+        sentShown = [:]
         shown = [:]
         UserDefaults.standard.removeObject(forKey: Self.shownKey)
         chosenHome = nil
-        UserDefaults.standard.removeObject(forKey: Self.homeKey)
         weekStart = .monday
-        UserDefaults.standard.removeObject(forKey: Self.weekStartKey)
         drawing?.cancel()
         drawing = nil
         redraw = false

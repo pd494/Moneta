@@ -116,11 +116,11 @@ public struct CalendarListEntry: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-public enum CalendarRemoval: Sendable {
+public enum CalendarRemoval: String, Codable, Sendable {
     case unsubscribe, delete
 }
 
-public struct CalendarEdit: Sendable {
+public struct CalendarEdit: Codable, Sendable {
     public var name: String?
     public var color: String?
     public var reminders: [Reminder]?

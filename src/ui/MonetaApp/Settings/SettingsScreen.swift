@@ -65,7 +65,7 @@ struct SettingsScreen: View {
     private func warnOfLoss() {
         popups.ask(PopupQuestion(
             title: "Some changes haven't been sent",
-            message: "Google can't be reached. Signing out now loses them.",
+            message: "Moneta can't send them right now. Signing out loses them.",
             choices: [PopupChoice(title: "Sign out anyway", destructive: true) { Task { await endSession() } }],
             cancel: "Stay") { signingOut = false })
     }

@@ -22,6 +22,10 @@ extension Todos {
         get async throws { try await cache?.seq() != nil }
     }
 
+    public var hasUnsent: Bool {
+        get async throws { try await cache?.unsent().isEmpty == false }
+    }
+
     public func sync() async throws -> Synced {
         guard let cache else { return Synced() }
         var synced = Synced()
@@ -66,7 +70,7 @@ extension Todos {
             do {
                 try await perform(effect)
             } catch where Events.gone(error) {
-            } catch where isOffline(error) || error is CancellationError {
+            } catch where isOffline(error) || isSignedOut(error) || error is CancellationError {
                 throw error
             } catch {
                 if let status = (error as? HTTPError)?.status, status >= 500 || [401, 408, 429].contains(status) {
