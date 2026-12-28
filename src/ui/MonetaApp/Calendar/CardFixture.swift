@@ -47,7 +47,7 @@ enum CardFixture {
                 "organizer": person("jo@example.com", "Jo", "accepted"), "attendees": invited, "location": "Studio B",
             ]),
             event("weeklyInvite", "Weekly sync", day: 23, [
-                "organizer": person("jo@example.com", "Jo", "accepted"), "attendees": invited, "recurrence": ["RRULE:FREQ=WEEKLY"],
+                "organizer": person("jo@example.com", "Jo", "accepted"), "attendees": answered, "visibility": "private", "recurrence": ["RRULE:FREQ=WEEKLY"],
             ]),
             event("emoji", "👩🏽‍💻🎂🎉 Jo's birthday 🥳", day: 34, [
                 "calendar": "j", "start": ["date": "2027-01-03"], "end": ["date": "2027-01-17"], "recurrence": ["RRULE:FREQ=YEARLY"],
@@ -101,6 +101,14 @@ enum CardFixture {
             ["email": "me@example.com", "self": true, "responseStatus": "needsAction"],
             person("priya@example.com", "Priya", "tentative").merging(["comment": "I might be ten minutes late, please start without me and I'll catch up."]) { $1 },
         ]
+    }
+
+    private static var answered: [[String: Any]] {
+        invited.map { guest in
+            guard guest["self"] as? Bool == true else { return guest }
+            let note = "I'm on the train until 9:15, so I'll join from my phone and move to the room when I arrive. Please go through the hiring plan first. "
+            return guest.merging(["responseStatus": "tentative", "comment": note + note]) { $1 }
+        }
     }
 
     private static var crowd: [[String: Any]] {
