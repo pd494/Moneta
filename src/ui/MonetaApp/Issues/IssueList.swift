@@ -5,13 +5,17 @@ struct IssueList: View {
     let issues: [Issue]
 
     var body: some View {
-        IssueHeader(count: issues.count)
-        ForEach(issues) { IssueRow(issue: $0) }
+        let grouping = issueStore.grouping
+        ForEach(grouping.groups(of: issues)) { group in
+            IssueHeader(title: group.id, count: group.issues.count)
+            ForEach(group.issues) { IssueRow(issue: $0, detail: grouping == .place ? $0.shortDetail : $0.detail) }
+        }
     }
 }
 
 private struct IssueRow: View {
     let issue: Issue
+    let detail: String
 
     var body: some View {
         HStack(spacing: 12) {
@@ -19,7 +23,7 @@ private struct IssueRow: View {
                 SourceMark(source: issue.kind.source).frame(width: TodoList.box)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(issue.title).font(.text(16, weight: 650)).foregroundStyle(Color.cardInk).multilineTextAlignment(.leading)
-                    Text(issue.detail).font(.text(13, weight: 500)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
+                    Text(detail).font(.text(13, weight: 500)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

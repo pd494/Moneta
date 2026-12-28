@@ -45,11 +45,12 @@ struct IssuePicker: View {
 }
 
 struct IssueHeader: View {
+    var title = "Yours"
     let count: Int
 
     var body: some View {
         HStack(spacing: 6) {
-            Text("Yours").foregroundStyle(Color.muted)
+            Text(title).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
             Text(count, format: .number).foregroundStyle(Color.muted)
         }
         .font(.text(13, weight: 700))
