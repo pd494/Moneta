@@ -46,7 +46,7 @@ private struct WeekBlocks: View {
     var body: some View {
         let days = days(of: page(containing: .now, step: 7), step: 7)
         let week = days.map { day in eventStore.events(on: day).inDayOrder.filter { !$0.inAllDayRow && !$0.declined && $0.start >= day } }
-        let hours = zip(days, week).flatMap { day, events in events.flatMap { [$0.start.timeIntervalSince(day), $0.end.timeIntervalSince(day)] } }.map { $0 / 3600 }
+        let hours = zip(days, week).flatMap { day, events in events.flatMap { (event: CalendarEvent) -> [Double] in [event.start.timeIntervalSince(day) / 3600, event.end.timeIntervalSince(day) / 3600] } }
         if let first = hours.min(), let last = hours.max() {
             let hoursPerRow = max(1, (last - first) / Double(Self.rows))
             HStack(spacing: Self.gap) {
