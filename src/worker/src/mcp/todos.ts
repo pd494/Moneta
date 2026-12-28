@@ -192,11 +192,12 @@ export class Todos {
   private async schedule(input: { id: string; start: LocalTime; timeZone?: string | undefined }) {
     const todo = this.find(input.id);
     const [existing] = await this.user.calendar.blocks(todo.id);
-    const properties = { monetaTodo: todo.id, monetaBlock: "1", ...(isDone(todo) && { monetaDone: "true" }) };
+    const properties = { monetaTodo: todo.id, monetaBlock: "1" };
+    const done = isDone(todo);
     const block = { title: todo.title, start: input.start, timeZone: input.timeZone };
-    if (existing === undefined) return this.user.calendar.create({ ...block, calendar: "primary", end: blockEnd(input.start, todo) }, properties);
+    if (existing === undefined) return this.user.calendar.create({ ...block, calendar: "primary", end: blockEnd(input.start, todo) }, { ...properties, ...(done && { monetaDone: "true" }) });
     const end = Zone.isDay(input.start) || Zone.isDay(existing.start) ? blockEnd(input.start, todo) : undefined;
-    return this.user.calendar.update({ ...thisBlock(existing), ...block, end }, properties);
+    return this.user.calendar.update({ ...thisBlock(existing), ...block, end }, { ...properties, monetaDone: done ? "true" : null });
   }
 
   private all(): Todo[] {

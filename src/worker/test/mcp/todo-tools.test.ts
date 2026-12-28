@@ -153,6 +153,16 @@ describe("scheduling to-dos", () => {
     expect(jsonOf(callsTo(calls, events("PATCH", "primary", "block-1")).at(-1))).toMatchObject({ reminders: { useDefault: true, overrides: null } });
   });
 
+  it("opens the done block of a repeating to-do when it is scheduled again", async () => {
+    await appTodos({ "t-1": { title: "Water plants", due: { day: "2030-01-07" }, repeat: { kind: "schedule", rule: "FREQ=WEEKLY" } } });
+    await agent.result("schedule_todo", { id: "t-1", start: "2030-01-07T09:00" });
+    await agent.result("complete_todo", { id: "t-1" });
+    expect(stored.get("block-1")).toMatchObject({ extendedProperties: { shared: { monetaDone: "true" } } });
+    const moved = await agent.result<{ done: boolean }>("schedule_todo", { id: "t-1", start: "2030-01-14T09:00" });
+    expect(moved.done).toBe(false);
+    expect(stored.get("block-1")?.extendedProperties).toEqual({ shared: { monetaTodo: "t-1", monetaBlock: "1" } });
+  });
+
   it("makes a day start a one-day free block", async () => {
     await appTodos({ "t-1": { title: "Errands" } });
     await agent.result("schedule_todo", { id: "t-1", start: "2030-01-07" });
