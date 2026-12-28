@@ -266,12 +266,23 @@ public struct Todo: Codable, Sendable, Identifiable {
     package var source: IssueSource?
 
     public var provider: String? { source?.provider }
+    public var issue: (kind: Issue.Kind, id: String, url: URL)? {
+        guard let source, let url = URL(string: source.url) else { return nil }
+        let kind: Issue.Kind = source.provider == "linear" ? .linearIssue : source.isIssue ? .githubIssue : .githubPullRequest
+        return (kind, source.ref, url)
+    }
 
     public init(id: String = newID(), title: String, listId: String = "inbox") {
         self.id = id
         self.title = title
         self.listId = listId
         orderKey = ""
+    }
+
+    public init(_ issue: Issue, listId: String = "inbox") {
+        self.init(title: issue.title, listId: listId)
+        source = IssueSource(
+            provider: issue.provider.rawValue, ref: issue.id, url: issue.url.absoluteString, title: issue.title, state: issue.isOpen ? "open" : "closed")
     }
 
     public mutating func move(to list: String) {

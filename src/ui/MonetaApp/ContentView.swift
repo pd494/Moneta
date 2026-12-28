@@ -28,6 +28,7 @@ struct ContentView: View {
                 todoStore.clear()
                 contactBook.clear()
                 accountStore.clear()
+                issueStore.clear()
                 popups.dismiss()
                 UserDefaults.standard.removeObject(forKey: SearchScreen.recentKey)
             }

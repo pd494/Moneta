@@ -18,7 +18,7 @@ struct TodoRow: View {
         let done = todoStore.isDone(todo)
         Group {
             switch look {
-            case .rows: TodoLine(todo: todo).overlay(alignment: .bottom) { Color.gridLine.frame(height: 1).padding(.leading, TodoList.side + TodoList.box + 12) }
+            case .rows: TodoLine(todo: todo).rowDivider()
             case .blocks: TodoTile(todo: todo)
             case .next: if leads { TodoLead(todo: todo) } else { TodoLine(todo: todo) }
             }
@@ -241,5 +241,11 @@ struct FinishedTodos: View {
             }
         }
         .hotReload()
+    }
+}
+
+extension View {
+    func rowDivider() -> some View {
+        overlay(alignment: .bottom) { Color.gridLine.frame(height: 1).padding(.leading, TodoList.side + TodoList.box + 12) }
     }
 }

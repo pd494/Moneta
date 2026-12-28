@@ -88,7 +88,8 @@ extension Todo {
     @ObservationIgnored var reading: Task<Void, Never>?
 
     var categories: [Category] {
-        [.all] + lists + Set(todos.compactMap(\.provider)).sorted().map(Category.provider)
+        let linked = accountStore.accounts.map(\.kind).filter(IssueStore.providers.contains).map(\.rawValue)
+        return [.all] + lists + Set(todos.compactMap(\.provider) + linked).sorted().map(Category.provider)
     }
 
     var category: Category { categories.first { $0.id == selected } ?? .all }
@@ -181,10 +182,12 @@ extension Todo {
     }
 
     func add(_ todo: Todo) {
-        if category.provider != nil { selected = Category.all.id }
+        if let provider = category.provider, provider != todo.provider { selected = Category.all.id }
         withAnimation(.spring(duration: 0.3)) { todos.insert(todo, at: 0) }
         save(failure: "Couldn't add the to-do.") {
             try await moneta.todos.add(todo)
+        } saved: { [self] saved in
+            if saved.id != todo.id { outdated = true }
         } undo: { [self] in
             todos.removeAll { $0.id == todo.id }
         }

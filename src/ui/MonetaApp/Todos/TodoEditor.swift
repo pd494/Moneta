@@ -73,6 +73,7 @@ struct TodoEditor: View {
     }
 
     @ViewBuilder private var rows: some View {
+        if let issue = todo.issue { IssueLink(issue: issue) }
         DueRow(due: $form.due, block: eventStore.drawn.blocks[todo.id], open: open == .due, editable: editing, accent: accent, toggle: { toggle(.due) })
         if !todoStore.lists.isEmpty {
             CategoryRow(list: $form.list, category: category, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })

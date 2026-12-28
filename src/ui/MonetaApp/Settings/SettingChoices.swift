@@ -7,7 +7,7 @@ struct SettingChoices: View {
 
         var title: String {
             switch self {
-            case .account(let account): account.email
+            case .account(let account): account.kind == .google ? account.email : account.kind.name
             case .home: "New events"
             case .weekStart: "Week starts on"
             case .appearance: "Appearance"
@@ -38,9 +38,9 @@ struct SettingChoices: View {
     }
 
     @ViewBuilder private func account(_ account: Account) -> some View {
-        if accountStore.google.first(where: { $0.id == account.id })?.status == .needsReauth {
-            Button { Task { await accountStore.link(.google, email: account.email, with: browser) } } label: {
-                Text(accountStore.linking == .google ? "Signing in…" : "Sign in again").pill(.white, fill: .violet)
+        if accountStore.accounts.first(where: { $0.id == account.id })?.status == .needsReauth {
+            Button { Task { await accountStore.link(account.kind, email: account.kind == .google ? account.email : nil, with: browser) } } label: {
+                Text(accountStore.linking == account.kind ? "Signing in…" : "Sign in again").pill(.white, fill: .violet)
             }
             .buttonStyle(PressStyle())
             .disabled(accountStore.linking != nil)
@@ -49,6 +49,12 @@ struct SettingChoices: View {
         }
         ForEach(eventStore.calendars(of: account), id: \.id) { calendar in
             choice(calendar, on: eventStore.isShown(calendar)) { eventStore.toggle(calendar) }
+        }
+        if IssueStore.providers.contains(account.kind) {
+            Text("If you remove \(account.kind.name), your to-dos stay, but ticking one off won't close its issue.")
+                .font(.row)
+                .foregroundStyle(Color.muted)
+                .padding(.horizontal, 6)
         }
         if accountStore.removable(account) {
             HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: {

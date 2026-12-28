@@ -72,6 +72,8 @@ extension AccountKind {
             if kind == .google {
                 contactBook.load(linked)
                 eventStore.accountsChanged()
+            } else {
+                Task { await issueStore.load(kind) }
             }
         } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {
         } catch {

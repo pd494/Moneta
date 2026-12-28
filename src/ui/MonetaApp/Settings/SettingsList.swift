@@ -20,6 +20,7 @@ struct SettingsList: View {
                     Task { await accountStore.link(.google, with: browser) }
                 }
             }
+            section("Connections") { Connections(show: show) }
             section("Calendar") {
                 if let home = eventStore.home {
                     SettingRow("New events", symbol: "calendar.badge.plus", value: EventStore.label(home), dot: Tone(hex: home.backgroundColor).faint) { show(.home) }

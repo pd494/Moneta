@@ -6,7 +6,7 @@ struct ProfileButton: View {
 
     let open: () -> Void
 
-    private var expired: Bool { accountStore.google.contains { $0.status == .needsReauth } }
+    private var expired: Bool { accountStore.accounts.contains { $0.status == .needsReauth } }
 
     var body: some View {
         Button(action: open) {
