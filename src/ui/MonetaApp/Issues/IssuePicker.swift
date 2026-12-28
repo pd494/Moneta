@@ -89,6 +89,16 @@ struct IssueLink: View {
 }
 
 extension View {
+    func adds(_ issue: Issue) -> some View {
+        contentShape(.rect)
+            .onTapGesture { todoStore.add(Todo(issue)) }
+            .carries(issue)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Add \(issue.title), \(issue.detail)")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { todoStore.add(Todo(issue)) }
+    }
+
     func carries(_ issue: Issue) -> some View {
         opacity(todoStore.carried?.todo.issue?.id == issue.id ? 0.25 : 1)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { issueStore.frames[issue.id] = $0 }
