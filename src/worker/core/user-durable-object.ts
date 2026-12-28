@@ -5,6 +5,7 @@ import { LinkTickets, type SignInRefusal } from "../auth/account-link-tickets";
 import { Vault } from "../auth/token-vault";
 import { GoogleChannels } from "../push/google-channels";
 import { GraphSubscriptions } from "../push/graph-subscriptions";
+import { Categories } from "../mcp/categories";
 import { GoogleCalendar } from "../mcp/google-calendar";
 import { McpTools } from "../mcp/mcp-tools";
 import { Todos } from "../mcp/todos";
@@ -34,6 +35,7 @@ export class UserDO extends DurableObject<Env> {
   readonly subscriptions = new GraphSubscriptions(this);
   readonly push = new Push(this);
   readonly calendar = new GoogleCalendar(this);
+  readonly categories = new Categories(this);
   readonly todos = new Todos(this);
   readonly agentTools = new McpTools(this);
   readonly jobs = new Jobs(this.storage, this.db, {

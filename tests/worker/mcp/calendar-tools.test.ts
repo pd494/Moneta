@@ -150,9 +150,9 @@ describe("writing events", () => {
     expect(calls.filter((call) => call.key.startsWith("PATCH"))).toEqual([]);
   });
 
-  it.each(["delete_event", "update_event"])("refuses the series id in %s without scope all", async (tool) => {
+  it.each([["delete_event", {}], ["update_event", { title: "Standup" }]])("refuses the series id in %s without scope all", async (tool, change) => {
     const { agent, calls } = await agentWithSeries();
-    const reply = await agent.call(tool, { id: SERIES.id, title: "Standup" });
+    const reply = await agent.call(tool, { id: SERIES.id, ...change });
     expect(reply).toEqual({ isError: true, text: "this id is the whole series: use scope all, or the id of one occurrence from list_events" });
     expect(calls.filter((call) => /^(PATCH|DELETE)/.test(call.key))).toEqual([]);
   });
