@@ -82,10 +82,8 @@ public struct Todos: Sendable {
         let list = try await list(id)
         guard list.id != "inbox" else { throw HTTPError(400, "Inbox cannot be deleted") }
         let all = try await records("todo", as: Todo.self)
-        let moved = all.filter { $0.listId == list.id }.sorted(by: inListOrder)
-        var keys = try appendedKeys(moved.map(\.id), to: all.filter { $0.listId == "inbox" }.map { ($0.id, $0.orderKey) })
-        let moves = moved.map { set("todo", $0.id, ["listId": .string("inbox"), "orderKey": .string(keys.removeValue(forKey: $0.id)!)]) }
-        try await write(moves + keyPatches("todo", keys) + [remove("list", list.id)])
+        let moves = all.filter { $0.listId == list.id }.map { set("todo", $0.id, ["listId": .string("inbox")]) }
+        try await write(moves + [remove("list", list.id)])
     }
 
     package func todo(_ id: String) async throws -> Todo {
@@ -135,7 +133,7 @@ public struct Todos: Sendable {
         var todo = todo
         try todo.validate()
         let all = try await records("todo", as: Todo.self)
-        var keys = try appendedKeys([todo.id], to: all.filter { $0.listId == todo.listId }.map { ($0.id, $0.orderKey) })
+        var keys = try appendedKeys([todo.id], to: all.map { ($0.id, $0.orderKey) })
         todo.orderKey = keys.removeValue(forKey: todo.id)!
         try await write([set("todo", todo.id, try fields(todo))] + keyPatches("todo", keys))
         return todo
@@ -145,7 +143,7 @@ public struct Todos: Sendable {
         try await edit(id) { $0.move(to: list) }
     }
 
-    package func edit(_ id: String, change: (inout Todo) async throws -> Void) async throws -> Todo {
+    @discardableResult public func edit(_ id: String, change: (inout Todo) async throws -> Void) async throws -> Todo {
         let all = try await records("todo", as: Todo.self)
         let old = try find(id, in: all)
         let (todo, patches) = try await changed(old, in: all, change: change)
@@ -201,7 +199,7 @@ public struct Todos: Sendable {
             copies.append(copy)
         }
         let flat = family.sorted(by: inListOrder)
-        let siblings = all.filter { $0.listId == original.listId }.map { ($0.id, $0.orderKey) }
+        let siblings = all.map { ($0.id, $0.orderKey) }
         var keys = try Self.orderKeys(placing: flat.map { newIDs[$0.id]! }, after: flat.last!.id, among: siblings)
         var patches: [JSON] = []
         for index in copies.indices {
@@ -212,18 +210,18 @@ public struct Todos: Sendable {
         return copies[0]
     }
 
-    package func reorder(_ id: String, after previous: String?) async throws {
+    public func reorder(_ id: String, after previous: String?) async throws {
         let all = try await records("todo", as: Todo.self)
         let todo = try find(id, in: all)
         let family = ([todo] + subtodos(of: id, in: all)).sorted(by: inListOrder)
         if let previous, family.contains(where: { $0.id == previous }) {
             throw HTTPError(400, "a todo cannot be placed after itself or its subtodos")
         }
-        let siblings = all.filter { $0.listId == todo.listId }.map { ($0.id, $0.orderKey) }
+        let siblings = all.map { ($0.id, $0.orderKey) }
         try await write(keyPatches("todo", try Self.orderKeys(placing: family.map(\.id), after: previous, among: siblings)))
     }
 
-    package func delete(_ id: String) async throws {
+    public func delete(_ id: String) async throws {
         let all = try await records("todo", as: Todo.self)
         let todos = [try find(id, in: all)] + subtodos(of: id, in: all)
         try await write(todos.map { remove("todo", $0.id) })
@@ -245,12 +243,7 @@ public struct Todos: Sendable {
         var patches: [JSON] = []
         if todo.listId != old.listId {
             let children = subtodos(of: id, in: all)
-            var keys = try appendedKeys([id] + children.map(\.id), to: all.filter { $0.listId == todo.listId }.map { ($0.id, $0.orderKey) })
-            todo.orderKey = keys.removeValue(forKey: id)!
-            for child in children {
-                patches.append(set("todo", child.id, ["listId": .string(todo.listId), "orderKey": .string(keys.removeValue(forKey: child.id)!)]))
-            }
-            patches += keyPatches("todo", keys)
+            patches = children.map { set("todo", $0.id, ["listId": .string(todo.listId)]) }
         }
         let before = try fields(old)
         let after = try fields(todo)
