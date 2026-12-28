@@ -4,6 +4,7 @@ import { appliedPatches, records } from "../core/schema";
 import type { UserDO } from "../core/user-durable-object";
 
 const PAGE_SIZE = 100;
+const MAX_DATABASE_BYTES = 256 * 1024 * 1024;
 const APPLIED_PATCH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 type Changes = { seq: number; records: StoredRecord[]; more: boolean };
@@ -11,7 +12,8 @@ type Changes = { seq: number; records: StoredRecord[]; more: boolean };
 export class Records {
   constructor(private readonly user: UserDO) {}
 
-  apply(patches: readonly Patch[], now: number, writerSession: SessionId | null): { patchId: string; seq: number }[] {
+  apply(patches: readonly Patch[], now: number, writerSession: SessionId | null): { patchId: string; seq: number }[] | "storageFull" {
+    if (this.user.storage.sql.databaseSize > MAX_DATABASE_BYTES && patches.some((patch) => !patch.delete)) return "storageFull";
     const before = this.currentSeq();
     const acks = this.user.storage.transactionSync(() => patches.map((patch) => ({ patchId: patch.patchId, seq: this.applyOne(patch, now) })));
     const changed = this.rowsAfter(before).all();

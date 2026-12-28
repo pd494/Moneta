@@ -41,6 +41,8 @@ import type { UserDO } from "./user-durable-object";
 export { UserDO } from "./user-durable-object";
 
 export interface Env {
+  USER_REQUESTS: RateLimit;
+  OPEN_REQUESTS: RateLimit;
   USER: DurableObjectNamespace<UserDO>;
   OAUTH_KV: KVNamespace;
   ROUTING_KEY: string;
@@ -62,6 +64,8 @@ export interface Env {
 
 type App = { Bindings: Env & { OAUTH_PROVIDER: OAuthHelpers }; Variables: { session: Rpc.Stub<Session> } };
 
+const TOO_MANY_REQUESTS = "too many requests";
+const OPEN_PATH = /^\/(v1\/session|v1\/oauth\/[^/]+\/(start|callback)|authorize|token|register)$/;
 const MB = 1024 * 1024;
 const MAX_JSON_BYTES = MB;
 const MAX_PATCH_BODY_BYTES = 4 * MB;
@@ -98,6 +102,7 @@ async function revokeAgentGrants(c: Context<App>): Promise<void> {
 
 const authed = createMiddleware<App>(async (c, next) => {
   const token = tokenOf(c);
+  if (!(await c.env.USER_REQUESTS.limit({ key: token.userKey })).success) throw refuse(429, TOO_MANY_REQUESTS);
   using session = await c.env.USER.getByName(token.userKey).authenticate(token.secret);
   if (session === null) throw refuse(401, "invalid session");
   c.set("session", session);
@@ -172,7 +177,9 @@ app.delete("/v1/sessions", authed, async (c) => {
 
 app.post("/v1/records/patches", authed, limit(MAX_PATCH_BODY_BYTES), async (c) => {
   const { patches } = await body(c, Patches);
-  return c.json({ acks: await c.var.session.applyPatches(patches) });
+  const acks = await c.var.session.applyPatches(patches);
+  if (acks === "storageFull") throw refuse(413, "storage limit reached");
+  return c.json({ acks });
 });
 
 app.get("/v1/records", authed, async (c) => c.json(await c.var.session.changesSince(valid(Since, c.req.query("since")))));
@@ -313,12 +320,26 @@ app.onError((error, c) => {
   throw error;
 });
 
-export default new OAuthProvider<Env>({
+async function serveAgent(request: Request, bindings: Env, ctx: ExecutionContext): Promise<Response> {
+  const { userKey } = McpProps.parse(ctx.props);
+  if (!(await bindings.USER_REQUESTS.limit({ key: userKey })).success) return Response.json({ error: TOO_MANY_REQUESTS }, { status: 429 });
+  return bindings.USER.getByName(userKey).serveMcp(request);
+}
+
+const provider = new OAuthProvider<Env>({
   apiRoute: "/mcp",
-  apiHandler: { fetch: (request, bindings, ctx) => bindings.USER.getByName(McpProps.parse(ctx.props).userKey).serveMcp(request) },
+  apiHandler: { fetch: serveAgent },
   defaultHandler: app,
   authorizeEndpoint: "/authorize",
   tokenEndpoint: "/token",
   clientRegistrationEndpoint: "/register",
   resourceMetadata: { resource: `${env.PUBLIC_BASE}/mcp` },
 });
+
+export default {
+  async fetch(request, bindings, ctx) {
+    const key = request.headers.get("cf-connecting-ip") ?? "";
+    if (OPEN_PATH.test(new URL(request.url).pathname) && !(await bindings.OPEN_REQUESTS.limit({ key })).success) return Response.json({ error: TOO_MANY_REQUESTS }, { status: 429 });
+    return provider.fetch(request, bindings, ctx);
+  },
+} satisfies ExportedHandler<Env>;

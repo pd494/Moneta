@@ -261,7 +261,8 @@ export class Todos {
   }
 
   private write(patches: Patch[]): void {
-    this.user.records.apply(Patches.parse({ patches }).patches, Date.now(), null);
+    const acks = this.user.records.apply(Patches.parse({ patches }).patches, Date.now(), null);
+    if (acks === "storageFull") throw new Error("Moneta's storage is full");
   }
 
   private fieldsOf(input: z.output<typeof Fields>, zone: Zone): TodoSet {
