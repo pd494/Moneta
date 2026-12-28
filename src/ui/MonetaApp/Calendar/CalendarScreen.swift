@@ -253,10 +253,10 @@ private struct Haptics: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
             .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in
                 old == nil && new != nil && eventStore.opened?.new == false
             }
-            .sensoryFeedback(.impact(weight: .light), trigger: todoStore.opened?.id) { old, new in old == nil && new != nil }
             .sensoryFeedback(.impact(weight: .light), trigger: settings) { _, open in open }
             .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
     }
