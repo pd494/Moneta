@@ -23,7 +23,7 @@ struct CarriedTodo: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .sensoryFeedback(.impact(weight: .medium), trigger: todoStore.dropped?.id) { _, id in id != nil }
-        .task(id: todoStore.dropped?.landed) { await finish() }
+        .task(id: todoStore.dropped.map { "\($0.id) \($0.landed)" }) { await finish() }
         .hotReload()
     }
 
@@ -41,7 +41,7 @@ struct CarriedTodo: View {
         guard let dropped = todoStore.dropped else { return }
         try? await Task.sleep(for: dropped.landed ? Self.settle : Self.patience)
         guard !Task.isCancelled, todoStore.dropped?.id == dropped.id else { return }
-        if case .slot(let event) = dropped.place, eventStore.lifted == event { eventStore.lifted = nil }
+        if case .slot(let event) = dropped.place, eventStore.lifted?.id == event.id { eventStore.lifted = nil }
         withAnimation(dropped.covers ? nil : .easeOut(duration: 0.15)) { todoStore.dropped = nil }
     }
 }

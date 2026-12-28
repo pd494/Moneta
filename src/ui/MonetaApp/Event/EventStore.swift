@@ -248,6 +248,11 @@ import os
         return block.end.instant(in: drawn.zone).timeIntervalSince(block.start.instant(in: drawn.zone))
     }
 
+    func time(of todo: Todo) -> DateComponents? {
+        guard let block = block(of: todo), !block.start.isDay else { return nil }
+        return Calendar.current.dateComponents(in: drawn.zone, from: block.start.instant(in: drawn.zone))
+    }
+
     func block(_ todo: Todo, at start: Date) {
         let end = start + length(of: todo)
         var edit = EventEdit()

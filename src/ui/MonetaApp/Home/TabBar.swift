@@ -26,7 +26,7 @@ struct TabBar: View {
     var body: some View {
         ZStack {
             if panes.opened > 0 { seam.opacity(splitting).allowsHitTesting(panes.isSplit) }
-            handle.offset(y: -(Self.height / 2 + 8.5) * (1 - panes.opened) + (Divider.current == .sheet ? 10 * panes.opened : 0))
+            handle.offset(y: -(Self.height / 2 + 8.5) * (1 - panes.opened) + (Seam.current == .sheet ? 10 * panes.opened : 0))
             Group {
                 GlassTabs(panes: panes, day: day, enabled: start == nil && !choosing)
                     .frame(width: Self.tabs)
@@ -67,9 +67,9 @@ struct TabBar: View {
         Color.clear
             .frame(height: 44)
             .contentShape(.rect)
-            .overlay(alignment: .leading) { if Divider.current == .next { next } }
+            .overlay(alignment: .leading) { if Seam.current == .next { next } }
             .overlay(alignment: .trailing) {
-                if Divider.current != .sheet { plus }
+                if Seam.current != .sheet { plus }
             }
     }
 
@@ -108,7 +108,7 @@ struct TabBar: View {
 
     private var handle: some View {
         Capsule()
-            .fill(Color.cardInk.opacity(0.25).mix(with: .white, by: Divider.current == .sheet ? 0 : panes.opened))
+            .fill(Color.cardInk.opacity(0.25).mix(with: .white, by: Seam.current == .sheet ? 0 : max(0, 5 * panes.opened - 4)))
             .frame(width: 36, height: 5)
             .frame(width: 120, height: 2 * Self.grabber)
             .contentShape(.rect)

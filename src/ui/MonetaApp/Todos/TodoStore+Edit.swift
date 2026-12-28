@@ -42,8 +42,6 @@ extension TodoStore {
     }
 
     func add(_ title: String, plain: Bool) {
-        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return }
         let written = Todo(title: title, listId: home(category))
         reading = Task { [reading] in
             let todo = plain ? written : await read(title) ?? written
@@ -88,7 +86,6 @@ extension TodoStore {
             for id in removed { try await moneta.todos.delete(id) }
             for step in renamed { try await moneta.todos.edit(step.id) { $0.title = step.title } }
             for step in added { try await moneta.todos.add(step) }
-        } saved: { _ in
         } undo: { [self] in
             restore(touched, from: before)
         }
@@ -99,15 +96,15 @@ extension TodoStore {
         withAnimation(.spring(duration: 0.3)) { todos.removeAll { family.contains($0.id) } }
         save(failure: "Couldn't delete the to-do.") {
             try await moneta.todos.delete(todo.id)
-        } saved: { _ in
         } undo: { [self] in
             restore(family, from: before)
         }
     }
 
     func restore(_ ids: Set<String>, from before: [Todo]) {
-        todos.removeAll { ids.contains($0.id) }
-        for (index, todo) in before.enumerated() where ids.contains(todo.id) { todos.insert(todo, at: min(index, todos.count)) }
+        var restored = todos.filter { !ids.contains($0.id) }
+        for (index, todo) in before.enumerated() where ids.contains(todo.id) { restored.insert(todo, at: min(index, restored.count)) }
+        todos = restored
     }
 
     func family(of todo: Todo) -> Set<String> {
