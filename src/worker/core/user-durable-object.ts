@@ -19,8 +19,9 @@ import { Push } from "../push/device-push";
 import { Records } from "./todo-records";
 import { randomSecret, sameText, sha256 } from "./crypto";
 import { Jobs } from "./job-scheduler";
+import { LiveDesign } from "./live-design";
 import { logError } from "./log";
-import { formatTicket, sessionToken, SessionId, type AccountId, type OAuthKind, type ChannelId, type Grant, type GraphNotification, type Refusal, type SocketMessage, type UserKey } from "./protocol";
+import { formatTicket, sessionToken, SessionId, type AccountId, type DesignChanges, type OAuthKind, type ChannelId, type Grant, type GraphNotification, type Refusal, type SocketMessage, type UserKey } from "./protocol";
 import { SCHEMA, sessions, SINGLE_USER_ID, user } from "./schema";
 import { Session } from "./session";
 import type { Env } from "./worker";
@@ -46,6 +47,7 @@ export class UserDO extends DurableObject<Env> {
   readonly calendars = new Calendars(this);
   readonly contacts = new Contacts(this);
   readonly settings = new Settings(this);
+  readonly design = new LiveDesign(this);
   readonly calendar = new GoogleCalendar(this);
   readonly categories = new Categories(this);
   readonly issues = new Issues(this);
@@ -142,6 +144,12 @@ export class UserDO extends DurableObject<Env> {
   async authenticate(secret: string): Promise<Session | null> {
     const sessionId = await this.sessionFor(secret);
     return sessionId === null ? null : new Session(this, sessionId);
+  }
+
+  changeDesign(changes: DesignChanges): { values: DesignChanges; openApps: number } | null {
+    if (!this.registered()) return null;
+    this.design.change(changes);
+    return { values: this.design.values(), openApps: this.ctx.getWebSockets().length };
   }
 
   receiveGoogleHook(channelId: ChannelId, state: "sync" | "changed"): boolean {

@@ -196,6 +196,7 @@ private final class DayMark: PixelView {
         circle.layer.cornerRadius = Self.circle / 2
         circle.backgroundColor = UIColor(Color.violet)
         addSubview(circle)
+        number.textAlignment = .center
         addSubview(number)
         for label in [other, weekNumber] {
             label.font = .allo(9, weight: 600, digits: true)
@@ -224,7 +225,8 @@ private final class DayMark: PixelView {
         super.layoutSubviews()
         circle.frame = snap(CGRect(x: (bounds.width - Self.circle) / 2, y: Self.middle - Self.circle / 2, width: Self.circle, height: Self.circle))
         let size = number.intrinsicContentSize
-        number.frame = snap(CGRect(x: (bounds.width - size.width) / 2, y: Self.middle - size.height / 2, width: size.width, height: size.height))
+        let width = size.width + 2
+        number.frame = snap(CGRect(x: (bounds.width - width) / 2, y: Self.middle - size.height / 2, width: width, height: size.height))
         let below = other.intrinsicContentSize
         other.frame = snap(CGRect(x: (bounds.width - below.width) / 2, y: bounds.height - below.height + 2, width: below.width, height: below.height))
         weekNumber.frame = snap(CGRect(origin: CGPoint(x: 3, y: 2), size: weekNumber.intrinsicContentSize))

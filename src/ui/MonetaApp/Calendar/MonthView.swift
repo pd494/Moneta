@@ -22,6 +22,7 @@ struct MonthView: View {
             .overlay(alignment: .bottom) { Hairline(color: .gridLine) }
             .accessibilityHidden(true)
             MonthGrid(selected: selected, shown: $shown, editing: eventStore.opened != nil, finger: todoStore.finger, dropped: todoStore.dropped?.id, open: open)
+                .id(liveDesign.version)
                 .ignoresSafeArea(edges: .bottom)
         }
         .hotReload()

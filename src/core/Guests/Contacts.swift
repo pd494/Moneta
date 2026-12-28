@@ -40,7 +40,7 @@ private struct Person: Decodable {
 
     func photo(size: Int?) -> URL? {
         guard let url = photos?.first(where: { $0.default != true })?.url else { return nil }
-        return URL(string: size.map { url.replacing(/=s\d+$/, with: "=s\($0)") } ?? url)
+        return size.map { Contacts.resized(url, to: $0) } ?? URL(string: url)
     }
 }
 
@@ -56,7 +56,7 @@ private struct Matches: Decodable {
 public actor Contacts {
     private static let base = "https://people.googleapis.com/v1/"
 
-    private let google: Google
+    let google: Google
     private var warm: Set<String> = []
 
     init(google: Google) {
@@ -125,6 +125,8 @@ public actor Contacts {
             .request("GET", "people/me", query: ["personFields": "names,photos"], base: Self.base, as: Person.self)
         return (owner.names?.first?.displayName, owner.photo(size: photoSize))
     }
+
+    static func resized(_ photo: String, to size: Int) -> URL? { URL(string: photo.replacing(/=s\d+(-c)?$/) { "=s\(size)\($0.1 ?? "")" }) }
 
     private func people(_ path: String, for text: String, on account: String) async throws -> [Person] {
         let query = ["query": text, "readMask": "names,emailAddresses,photos", "pageSize": "30"]
