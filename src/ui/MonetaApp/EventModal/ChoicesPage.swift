@@ -55,7 +55,7 @@ struct ChoicesPage: View {
     private var choices: some View {
         Group {
             if panel == .alerts { alerts } else {
-                RepeatPicker(form: $form, customizing: $customRepeat, start: start, accent: accent, picked: picked)
+                RepeatPicker(repeats: $form.repeats, customizing: $customRepeat, start: start, accent: accent, picked: picked)
             }
         }
     }

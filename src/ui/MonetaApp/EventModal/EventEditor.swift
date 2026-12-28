@@ -95,7 +95,7 @@ struct EventEditor: View {
 
     private var repeatDetail: String? {
         if case .every(let every) = form.repeats, !owned || every.hidesDays { return every.text }
-        return owned || form.repeats == .never ? nil : form.repeatText(form.repeats, start: times.wrappedValue.start)
+        return owned || form.repeats == .never ? nil : form.repeats.text(start: times.wrappedValue.start)
     }
 
     var body: some View {
@@ -344,7 +344,7 @@ struct EventEditor: View {
             keepTyping()
         }
         if next == .place { placeQuery = form.location }
-        if next == .repeats { customRepeat = form.every != nil }
+        if next == .repeats { customRepeat = form.repeats.every != nil }
         withAnimation(.snappy(duration: 0.3)) { open = next }
     }
 

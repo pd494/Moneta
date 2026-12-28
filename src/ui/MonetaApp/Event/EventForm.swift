@@ -2,7 +2,39 @@ import Moneta
 import SwiftUI
 
 struct EventForm: Equatable {
-    enum Repeat: Hashable { case never, preset(RepeatPreset), every(Every), custom }
+    enum Repeat: Hashable {
+        case never, preset(RepeatPreset), every(Every), custom
+
+        func text(start: Date) -> String {
+            switch self {
+            case .never: "Does not repeat"
+            case .every(let every): every.text
+            case .preset(.daily): "Every day"
+            case .preset(.weekdays): "Every weekday"
+            case .preset(.weekly): "Every \(start.formatted(.dateTime.weekday(.wide)))"
+            case .preset(.monthly): "Monthly on day \(Calendar.current.component(.day, from: start))"
+            case .preset(.yearly): "Every \(start.formatted(.dateTime.month(.abbreviated).day()))"
+            case .custom, .preset: "Custom"
+            }
+        }
+
+        var every: Every? {
+            if case .every(let every) = self { every } else { nil }
+        }
+
+        var short: String? {
+            switch self {
+            case .never: nil
+            case .every(let every): every.short
+            case .preset(.daily): "Daily"
+            case .preset(.weekdays): "Weekdays"
+            case .preset(.weekly): "Weekly"
+            case .preset(.monthly): "Monthly"
+            case .preset(.yearly): "Yearly"
+            case .custom, .preset: "Custom"
+            }
+        }
+    }
 
     struct Every: Hashable {
         enum Unit: String, CaseIterable { case day = "DAILY", week = "WEEKLY", month = "MONTHLY", year = "YEARLY" }
@@ -153,36 +185,6 @@ struct EventForm: Equatable {
         if new || visibility != initial.visibility { edit.visibility = visibility }
         if color != initial.color { edit.colorId = color ?? "" }
         return edit
-    }
-
-    func repeatText(_ repeats: Repeat, start: Date) -> String {
-        switch repeats {
-        case .never: "Does not repeat"
-        case .every(let every): every.text
-        case .preset(.daily): "Every day"
-        case .preset(.weekdays): "Every weekday"
-        case .preset(.weekly): "Every \(start.formatted(.dateTime.weekday(.wide)))"
-        case .preset(.monthly): "Monthly on day \(Calendar.current.component(.day, from: start))"
-        case .preset(.yearly): "Every \(start.formatted(.dateTime.month(.abbreviated).day()))"
-        case .custom, .preset: "Custom"
-        }
-    }
-
-    var every: Every? {
-        if case .every(let every) = repeats { every } else { nil }
-    }
-
-    var repeatShort: String? {
-        switch repeats {
-        case .never: nil
-        case .every(let every): every.short
-        case .preset(.daily): "Daily"
-        case .preset(.weekdays): "Weekdays"
-        case .preset(.weekly): "Weekly"
-        case .preset(.monthly): "Monthly"
-        case .preset(.yearly): "Yearly"
-        case .custom, .preset: "Custom"
-        }
     }
 
     private static func repeatLines(_ rules: [String]) -> [String] { rules.filter { $0.hasPrefix("RRULE:") } }
