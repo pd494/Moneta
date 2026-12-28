@@ -35,7 +35,8 @@ func window(around page: Int) -> ClosedRange<Int> {
 }
 
 @MainActor func days(of page: Int, step: Int) -> [Date] {
-    (0..<step).map { Calendar.current.date(byAdding: .day, value: $0, to: start(of: page, step: step))! }
+    let first = start(of: page, step: step)
+    return (0..<step).map { Calendar.current.date(byAdding: .day, value: $0, to: first)! }
 }
 
 struct TimeGrid: View {
