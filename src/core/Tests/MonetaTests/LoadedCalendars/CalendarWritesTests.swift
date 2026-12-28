@@ -134,6 +134,21 @@ private func offline(_ name: String) -> (any Error)? { URLError(.notConnectedToI
         #expect(server.results == ["saved Dinner"])
     }
 
+    @Test func aCancelledWaitEndsAtOnce() async throws {
+        let server = try Server()
+        let gate = AsyncStream<Void>.makeStream()
+        server.gate = gate.stream
+        try server.rename(server.one(), to: "Dinner")
+        await server.settle()
+        let started = ContinuousClock.now
+        let wait = Task { await server.writes.finishSending(within: .seconds(5)) }
+        wait.cancel()
+        await wait.value
+        #expect(ContinuousClock.now - started < .seconds(2))
+        gate.continuation.finish()
+        await server.settle()
+    }
+
     @Test func aRefusedChangeIsUndoneForGood() async throws {
         let server = try Server()
         server.failure = { _ in HTTPError(403, "no") }
