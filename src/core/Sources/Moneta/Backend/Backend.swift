@@ -2,15 +2,19 @@ import CryptoKit
 import Foundation
 import Security
 
-package enum AccountKind: String, Codable {
+public enum AccountKind: String, Codable, Sendable {
     case google, microsoft, github, linear
 }
 
-package struct Account: Codable {
-    package let id: String
-    package let kind: AccountKind
-    package let email: String
-    package let status: String
+public struct Account: Codable, Identifiable, Sendable {
+    public enum Status: String, Codable, Sendable {
+        case active, needsReauth
+    }
+
+    public let id: String
+    public let kind: AccountKind
+    public let email: String
+    public let status: Status
 }
 
 private struct Me: Decodable {
@@ -69,7 +73,7 @@ public actor Backend {
         return changes
     }
 
-    package func accounts() async throws -> [Account] {
+    public func accounts() async throws -> [Account] {
         let sent = try bearer()
         let accounts = try await request("GET", "v1/me", as: Me.self).accounts
         if session == sent { linked = accounts }
@@ -97,16 +101,32 @@ public actor Backend {
     }
 
     package func link(_ kind: AccountKind, open: @escaping @Sendable (URL) -> Void) async throws -> Account {
-        let reply = try await loopback(open: open) { returnURL, browse in
-            let ticket = try await request("POST", "v1/oauth/\(kind.rawValue)/link-ticket", body: ["return": .string(returnURL)], as: Ticket.self)
-            return Self.queryItems(of: try await browse(ticket.url))
-        }
-        guard let id = reply["account"], let code = reply["code"] else { throw HTTPError(400, "link failed: \(reply["error"] ?? "no account returned")") }
+        try await loopback(open: open) { returnURL, browse in try await link(kind, returnURL: returnURL, browse: browse) }
+    }
+
+    public nonisolated func link(_ kind: AccountKind, returnURL: String, browse: (URL) async throws -> URL) async throws -> Account {
+        let ticket = try await request("POST", "v1/oauth/\(kind.rawValue)/link-ticket", body: ["return": .string(returnURL)], as: Ticket.self)
+        let (id, code) = try Self.linked(from: try await browse(ticket.url))
         _ = try await request("POST", "v1/accounts/\(segment(id))/confirm", body: ["code": .string(code)], as: JSON?.self)
         guard let account = try await accounts().first(where: { $0.id == id }) else {
             throw HTTPError(404, "linked account \(id) is not in the account list")
         }
         return account
+    }
+
+    static func linked(from callback: URL) throws -> (account: String, code: String) {
+        let reply = queryItems(of: callback)
+        if reply["error"] == "access_denied" { throw CancellationError() }
+        guard let id = reply["account"], let code = reply["code"] else {
+            throw HTTPError(400, "link failed: \(reply["error"] ?? "no account returned")", reason: reply["error"])
+        }
+        return (id, code)
+    }
+
+    public func unlink(_ id: String) async throws {
+        _ = try await request("DELETE", "v1/accounts/\(segment(id))", as: JSON?.self)
+        tokens[id] = nil
+        linked?.removeAll { $0.id == id }
     }
 
     public func signOut(everywhere: Bool = false) async throws {

@@ -36,6 +36,14 @@ import Testing
     #expect(await backend.session == nil)
 }
 
+@Test func aLinkCallbackCarriesTheAccountAndItsCode() throws {
+    let linked = try Backend.linked(from: URL(string: "moneta://auth?account=a1&code=c1")!)
+    #expect(linked == ("a1", "c1"))
+    #expect(throws: CancellationError.self) { try Backend.linked(from: URL(string: "moneta://auth?error=access_denied")!) }
+    #expect { try Backend.linked(from: URL(string: "moneta://auth?error=no_refresh_token")!) } throws: { ($0 as? HTTPError)?.reason == "no_refresh_token" }
+    #expect { try Backend.linked(from: URL(string: "moneta://auth?account=a1")!) } throws: { ($0 as? HTTPError)?.message == "link failed: no account returned" }
+}
+
 @Test func theWatcherSeesTheSignedInStateAndANewWatcherReplacesIt() async throws {
     let backend = backend(temporaryPath())
     var first = await backend.signedInChanges().makeAsyncIterator()
@@ -129,7 +137,7 @@ import Testing
     try await backend.store("mt_old")
     StubbedServer.reply = { request in
         let bearer = String(request.value(forHTTPHeaderField: "Authorization")!.dropFirst("Bearer ".count))
-        if request.url!.path() == "/v1/me" { return #"{"accounts":[{"id":"a1","kind":"google","email":"a@b.c","status":"ok"}]}"# }
+        if request.url!.path() == "/v1/me" { return #"{"accounts":[{"id":"a1","kind":"google","email":"a@b.c","status":"active"}]}"# }
         if bearer == "mt_old" { try await backend.store("mt_new") }
         return #"{"accessToken":"token-for-\#(bearer)","expiresAt":32503680000000}"#
     }
