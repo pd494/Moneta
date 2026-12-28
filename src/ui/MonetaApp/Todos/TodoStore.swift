@@ -215,7 +215,7 @@ extension Todo {
         finished = [:]
         outdated = false
         status = .loaded
-        unshared = loaded.lists.filter { $0.look == nil && $0.id != Todo.inbox }.map(\.id)
+        unshared = loaded.lists.filter { $0.look == nil && looks[$0.id] != Category.plain }.map(\.id)
     }
 
     private func shareLooks() {
@@ -420,8 +420,6 @@ extension Todo {
         finished = [:]
         carried = nil
         dropped = nil
-        looks = [:]
-        byDate = true
         do {
             try moneta.todos.clear()
         } catch {
