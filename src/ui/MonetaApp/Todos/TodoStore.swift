@@ -256,7 +256,7 @@ extension Todo {
         looks[category.id] = nil
         withAnimation(.snappy(duration: 0.25)) {
             lists.removeAll { $0.id == category.id }
-            for index in todos.indices where category.holds(todos[index]) { todos[index].move(to: "inbox") }
+            for index in todos.indices where category.holds(todos[index]) { todos[index].listId = "inbox" }
         }
         save(failure: "Couldn't remove the category.") {
             try await moneta.todos.dissolveList(category.id)
