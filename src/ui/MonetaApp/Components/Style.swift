@@ -54,6 +54,7 @@ extension Color {
     static let card = Color(light: 0xFFFFFF, dark: 0x1F1F24)
     static let raised = Color(light: 0xFFFFFF, dark: 0x303038)
     static let canvas = Color(light: Color(0xFCFAFA), dark: darkCanvas)
+    static let ground = Color(light: Color(0xF1F0F4), dark: darkCanvas)
     static let scrim = Color(light: .black.opacity(0.14), dark: .black.opacity(0.5))
     static let gridLine = Color(light: 0xEEEEEE, dark: 0x2B2B31)
     static let hairline = Color(light: Color(0xEEEEEE), dark: .white.opacity(0.085))

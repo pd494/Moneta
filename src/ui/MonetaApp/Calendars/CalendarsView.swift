@@ -27,15 +27,15 @@ struct CalendarsView: View {
         let homes = listed.map(\.account).reduce(into: [String?]()) { if !$0.contains($1) { $0.append($1) } }
         SettingPage(title: "Calendars") {
             ForEach(homes, id: \.self) { home in
-                SettingGroup(accountStore.accounts.first { $0.id == home }?.email ?? "Your calendars", inset: CalendarLine.inset) {
-                    ForEach(Self.ordered(listed.filter { $0.account == home })) { CalendarLine(calendar: $0) }
-                    if home == homes.first { ForEach(arriving) { CalendarName(calendar: $0, on: true).settingRow().opacity(0.4) } }
-                }
+                let account = accountStore.accounts.first { $0.id == home }
+                CalendarStack(
+                    title: account?.email ?? "Your calendars", account: account, calendars: Self.ordered(listed.filter { $0.account == home }),
+                    arriving: home == homes.first ? arriving : [])
             }
             if calendarStore.canAdd {
-                SettingGroup {
-                    NavigationLink { NewCalendar() } label: { SettingLinkLine(title: "New calendar") }.buttonStyle(RowPress())
-                    NavigationLink { AddCalendar(address: $address) } label: { SettingLinkLine(title: "Add a calendar") }.buttonStyle(RowPress())
+                SettingGroup(inset: 30 + SettingAdd.mark) {
+                    NavigationLink { NewCalendar() } label: { SettingAdd(title: "New calendar") }.buttonStyle(RowPress())
+                    NavigationLink { AddCalendar(address: $address) } label: { SettingAdd(symbol: "link", title: "Add a calendar") }.buttonStyle(RowPress())
                 }
             }
         }
@@ -62,8 +62,26 @@ struct SectionTitle: View {
     }
 }
 
-struct CalendarLine: View {
-    static let inset = 30 + CalendarCheck.size
+struct CalendarStack: View {
+    let title: String
+    var account: Account?
+    let calendars: [CalendarListEntry]
+    var arriving: [CalendarListEntry] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SettingHeading(title, account: account)
+            VStack(spacing: 8) {
+                ForEach(calendars) { CalendarLine(calendar: $0) }
+                ForEach(arriving) { CalendarName(calendar: $0, on: true).settingRow().settingCard(corner: CalendarLine.corner, lifted: false).opacity(0.5) }
+            }
+        }
+        .hotReload()
+    }
+}
+
+private struct CalendarLine: View {
+    static let corner: CGFloat = 18
 
     let calendar: CalendarListEntry
 
@@ -87,6 +105,8 @@ struct CalendarLine: View {
             .accessibilityLabel("Details of \(name)")
         }
         .fixedSize(horizontal: false, vertical: true)
+        .settingCard(corner: Self.corner, lifted: on)
+        .animation(.fade, value: on)
         .hotReload()
     }
 }
@@ -100,22 +120,20 @@ private struct CalendarName: View {
             CalendarCheck(tone: Tone(hex: calendar.backgroundColor), on: on)
             SettingWords(title: EventStore.label(calendar)).lineLimit(2).opacity(on ? 1 : 0.5).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .animation(.easeOut(duration: 0.15), value: on)
         .hotReload()
     }
 }
 
-struct CalendarCheck: View {
-    static let size: CGFloat = 26
-    static let corner: CGFloat = 9
+private struct CalendarCheck: View {
+    private static let size: CGFloat = 28
 
     let tone: Tone
     let on: Bool
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Self.corner, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         shape
-            .fill(tone.faint.opacity(on ? 1 : 0))
+            .fill(tone.faint.gradient.opacity(on ? 1 : 0))
             .overlay { shape.strokeBorder(tone.faint, lineWidth: 2) }
             .overlay {
                 Image(systemName: "checkmark")

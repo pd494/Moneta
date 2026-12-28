@@ -8,7 +8,7 @@ struct SettingPage<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
+            VStack(alignment: .leading, spacing: 28) {
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -18,9 +18,9 @@ struct SettingPage<Content: View>: View {
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
-        .background(Color.canvas)
+        .background(Color.ground)
         .background { SwipeBack() }
-        .toolbarBackground(Color.canvas, for: .navigationBar)
+        .toolbarBackground(Color.ground, for: .navigationBar)
         .toolbarBackgroundVisibility(.visible, for: .navigationBar)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)

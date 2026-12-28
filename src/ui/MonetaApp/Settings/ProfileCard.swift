@@ -6,7 +6,7 @@ struct ProfileCard: View {
 
     var body: some View {
         let name = contactBook.name(of: account.guest)
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 0) {
             WeekBlocks()
             HStack(spacing: 14) {
                 AccountFace(account: account, size: 52)
@@ -17,9 +17,9 @@ struct ProfileCard: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             }
+            .padding(18)
             .accessibilityElement(children: .combine)
         }
-        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .settingCard(corner: 26)
         .hotReload()
@@ -49,9 +49,11 @@ private struct WeekBlocks: View {
             let hoursPerRow = max(1, (last - first) / Double(Self.rows))
             HStack(spacing: Self.gap) {
                 ForEach(days.indices, id: \.self) { place in
-                    column(Self.blocks(of: week[place], first: first, hoursPerRow: hoursPerRow)).opacity(Calendar.current.isDateInToday(days[place]) ? 1 : 0.45)
+                    column(Self.blocks(of: week[place], first: first, hoursPerRow: hoursPerRow)).opacity(Calendar.current.isDateInToday(days[place]) ? 1 : 0.5)
                 }
             }
+            .padding(18)
+            .background(LinearGradient(colors: [.paleViolet, .paleViolet.opacity(0.4)], startPoint: .top, endPoint: .bottom))
             .accessibilityHidden(true)
             .hotReload()
         }
@@ -76,7 +78,7 @@ private struct WeekBlocks: View {
                     if let tone = block.tone {
                         RoundedRectangle(cornerRadius: 5, style: .continuous).fill(tone.faint).padding(.vertical, 1.5)
                     } else {
-                        Circle().fill(Color.rowOff).frame(width: 3, height: 3)
+                        Circle().fill(Color.violetInk.opacity(0.5)).frame(width: 3, height: 3)
                     }
                 }
                 .frame(maxWidth: .infinity)

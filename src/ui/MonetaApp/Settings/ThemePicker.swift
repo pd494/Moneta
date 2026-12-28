@@ -5,7 +5,7 @@ struct ThemePicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle("Theme").padding(.horizontal, 16)
+            SettingHeading("Theme")
             HStack(spacing: 12) { ForEach(Appearance.allCases, id: \.self, content: tile) }
         }
         .sensoryFeedback(.selection, trigger: picked)
@@ -29,15 +29,13 @@ struct ThemePicker: View {
     }
 
     private func preview(_ theme: Appearance) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        return ZStack {
+        ZStack {
             if theme != .dark { sketch(.light) }
             if theme == .dark { sketch(.dark) }
             if theme == .system { sketch(.dark).clipShape(LowerCorner()) }
         }
         .frame(height: 88)
-        .clipShape(shape)
-        .overlay { shape.strokeBorder(Color.cardInk.opacity(0.08), lineWidth: 1) }
+        .settingCard(corner: 18)
     }
 
     private func sketch(_ scheme: ColorScheme) -> some View {
@@ -48,7 +46,7 @@ struct ThemePicker: View {
         }
         .padding(.leading, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(Color.card)
+        .background(Color.raised)
         .environment(\.colorScheme, scheme)
     }
 
