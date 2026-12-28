@@ -47,11 +47,11 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Components/EventPill.swift,
+				Components/Style.swift,
 				Fonts/AlloVariable.ttf,
 				HotReload.swift,
 				Live/EventActivity.swift,
 				Live/LiveMarks.swift,
-				Style.swift,
 			);
 			target = A20000000000000000000005 /* MonetaWidgets */;
 		};
@@ -183,7 +183,7 @@
 			mainGroup = A10000000000000000000006;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				A10000000000000000000013 /* XCLocalSwiftPackageReference "../core" */,
+				A10000000000000000000013 /* XCLocalSwiftPackageReference "../.." */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000007 /* Products */;
@@ -381,9 +381,9 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		A10000000000000000000013 /* XCLocalSwiftPackageReference "../core" */ = {
+		A10000000000000000000013 /* XCLocalSwiftPackageReference "../.." */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = ../core;
+			relativePath = ../..;
 		};
 /* End XCLocalSwiftPackageReference section */
 

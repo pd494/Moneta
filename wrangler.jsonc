@@ -1,0 +1,55 @@
+{
+  "name": "moneta",
+  "main": "src/worker/core/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true, "redact_query_string": true, "traces": { "enabled": true } },
+  "env": {
+    "dev": {
+      "vars": {
+        "ROUTING_KEY": "dev-routing-key-not-a-secret",
+        "PUBLIC_BASE": "http://localhost:8787",
+        "VAULT_KEY": "ZGV2LXZhdWx0LWtleS1ub3QtYS1zZWNyZXQtMzJieSE=",
+        "GOOGLE_CLIENT_ID": "dev-google-client",
+        "GOOGLE_CLIENT_SECRET": "dev-google-secret",
+        "MICROSOFT_CLIENT_ID": "dev-microsoft-client",
+        "MICROSOFT_CLIENT_SECRET": "dev-microsoft-secret",
+        "GITHUB_CLIENT_ID": "dev-github-client",
+        "GITHUB_CLIENT_SECRET": "dev-github-secret",
+        "LINEAR_CLIENT_ID": "dev-linear-client",
+        "LINEAR_CLIENT_SECRET": "dev-linear-secret",
+        "APPLE_CLIENT_ID": "dev.pd494.moneta",
+        "APNS_BUNDLE_IDS": "app.moneta.ios,dev.pd494.moneta"
+      },
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "dev-oauth-kv" }],
+      "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]
+    },
+    "staging": {
+      "name": "moneta-staging",
+      "vars": {
+        "PUBLIC_BASE": "https://moneta-staging.prasanthdendukuri.workers.dev",
+        "APPLE_CLIENT_ID": "dev.pd494.moneta",
+        "APNS_BUNDLE_IDS": "app.moneta.ios,dev.pd494.moneta"
+      },
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "d9d565d7bd444b3fbe50a12310aa4391" }],
+      "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["UserDO"] },
+        { "tag": "v2", "new_sqlite_classes": ["FakeProviderDO"] },
+        { "tag": "v3", "deleted_classes": ["FakeProviderDO"] },
+        { "tag": "v4", "deleted_classes": ["UserDO"] },
+        { "tag": "v5", "new_sqlite_classes": ["UserDO"] }
+      ]
+    },
+    "production": {
+      "vars": {
+        "PUBLIC_BASE": "https://REPLACE-ME-production-public-base.invalid",
+        "APPLE_CLIENT_ID": "dev.pd494.moneta",
+        "APNS_BUNDLE_IDS": "app.moneta.ios,dev.pd494.moneta"
+      },
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "REPLACE-ME-production-oauth-kv-id" }],
+      "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]
+    }
+  }
+}

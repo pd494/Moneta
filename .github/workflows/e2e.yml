@@ -31,18 +31,15 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - uses: actions/cache@v6
         with:
-          path: src/core/.build
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('src/core/Package.resolved') }}
+          path: .build
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
       - run: bun install --frozen-lockfile
-        working-directory: src/worker
       - run: bunx wrangler deploy --env staging
-        working-directory: src/worker
       - run: printf '%s' "$MONETA_SESSION" > "$RUNNER_TEMP/moneta-session"
         env:
           MONETA_SESSION: ${{ secrets.MONETA_SESSION }}
       - run: swift test --no-parallel --filter MonetaEndToEndTests
         timeout-minutes: 120
-        working-directory: src/core
         env:
           MONETA_SESSION_FILE: ${{ runner.temp }}/moneta-session
 

@@ -3,7 +3,6 @@
 ## Deploy staging
 
 ```
-cd src/worker
 bun run typecheck && bun run test
 bunx wrangler deploy --env staging
 ```
