@@ -1,0 +1,27 @@
+import SwiftUI
+
+struct ContentView: View {
+    @State private var signedIn = moneta.backend.launchedSignedIn
+
+    var body: some View {
+        Group {
+            if signedIn || EventStore.fixture != nil {
+                CalendarScreen()
+            } else {
+                SignInScreen()
+            }
+        }
+        .preferredColorScheme(.light)
+        .animation(.spring(duration: 0.4), value: signedIn)
+        .task {
+            guard EventStore.fixture == nil else { return }
+            for await value in await moneta.backend.signedInChanges() {
+                signedIn = value
+                guard !value else { continue }
+                eventStore.clear()
+                contactBook.clear()
+            }
+        }
+        .hotReload()
+    }
+}

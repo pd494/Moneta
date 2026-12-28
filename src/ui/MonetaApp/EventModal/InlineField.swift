@@ -1,0 +1,32 @@
+import SwiftUI
+
+struct InlineField: View {
+    @Binding var text: String
+    let prompt: String
+    let accent: Color
+    var focus: FocusState<EventEditor.Field?>.Binding
+    let field: EventEditor.Field
+    var autofocus = true
+
+    var body: some View {
+        TextField("", text: $text, prompt: Text(prompt).font(.row).foregroundStyle(Color.hint), axis: .vertical)
+            .focused(focus, equals: field)
+            .font(.rowValue)
+            .foregroundStyle(Color.cardInk)
+            .tint(accent)
+            .frame(minHeight: 24)
+            .onAppear { if autofocus { focus.wrappedValue = field } }
+            .hotReload()
+    }
+}
+
+extension View {
+    func onReturn(in text: Binding<String>, perform: @escaping (String) -> Void) -> some View {
+        onChange(of: text.wrappedValue) { _, typed in
+            guard typed.contains("\n") else { return }
+            let clean = typed.replacingOccurrences(of: "\n", with: "")
+            text.wrappedValue = clean
+            perform(clean)
+        }
+    }
+}

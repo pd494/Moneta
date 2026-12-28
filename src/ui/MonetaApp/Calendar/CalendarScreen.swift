@@ -1,0 +1,174 @@
+import Moneta
+import SwiftUI
+
+enum CalendarMode: String, CaseIterable {
+    case day = "Day"
+    case week = "Week"
+    case month = "Month"
+}
+
+struct CalendarScreen: View {
+    private static let failureShown = Duration.seconds(3)
+
+    @AppStorage("calendarMode") private var mode = CalendarMode.month
+    @State private var selected = Calendar.current.startOfDay(for: .now)
+    @State private var shown = Date.now
+    @State private var signOutFailed = false
+    @State private var signingOut = false
+    @State private var jumps = 0
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Group {
+                switch mode {
+                case .day: DayView(selected: $selected)
+                case .week: WeekView(selected: $selected)
+                case .month: MonthView(selected: selected, shown: $shown) { open($0) }
+                }
+            }
+            .id(eventStore.drawn.zone)
+            .animation(.easeOut(duration: 0.2), value: mode)
+            .keyframeAnimator(initialValue: 1.0, trigger: jumps) { $0.opacity($1) } keyframes: { _ in
+                MoveKeyframe(0)
+                LinearKeyframe(1, duration: 0.15, timingCurve: .easeOut)
+            }
+        }
+        .task(id: phase) { if phase == .active { await eventStore.load() } }
+        .task {
+            for await _ in NotificationCenter.default.notifications(named: .NSSystemTimeZoneDidChange) {
+                let day = Calendar.current.dateComponents(in: eventStore.drawn.zone, from: selected)
+                eventStore.zoneChanged()
+                selected = Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day))!
+            }
+        }
+        .ignoresSafeArea(.keyboard)
+        .overlay {
+            if let opened = eventStore.opened {
+                EventEditor(opened: opened).id(opened.id)
+            }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: eventStore.opened?.id) { old, new in old == nil && new != nil && eventStore.opened?.new == false }
+        .scopeQuestion()
+        .overlay(alignment: .bottom) { failure }
+        .sensoryFeedback(.error, trigger: eventStore.failure) { _, failure in failure != nil }
+        .onChange(of: mode) { old, _ in
+            if old == .month, !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) {
+                selected = Calendar.current.dateInterval(of: .month, for: shown)!.start
+            }
+        }
+        .animation(.spring(duration: 0.35, bounce: 0.2), value: eventStore.failure)
+        .background(Color.canvas)
+        .environment(\.colorScheme, .light)
+        .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
+        .alert("Sign out of Moneta?", isPresented: $signingOut) {
+            Button("Sign out", role: .destructive) {
+                Task { signOutFailed = (try? await moneta.backend.signOut()) == nil }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .hotReload()
+    }
+
+    @ViewBuilder private var failure: some View {
+        if let message = eventStore.failure {
+            Text(message)
+                .font(.allo(14, weight: 600))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .frame(height: 40)
+                .background(Color.cardInk, in: .capsule)
+                .padding(.bottom, 24)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .task(id: message) {
+                    try? await Task.sleep(for: Self.failureShown)
+                    withAnimation(.spring(duration: 0.3)) { eventStore.failure = nil }
+                }
+                .onTapGesture { withAnimation(.spring(duration: 0.3)) { eventStore.failure = nil } }
+        }
+    }
+
+    private func open(_ day: Date) {
+        selected = Calendar.current.startOfDay(for: day)
+        shown = day
+        mode = .day
+    }
+
+    private var header: some View {
+        let title = mode == .month ? shown : selected
+        return HStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(title.formatted(.dateTime.month(.wide)))
+                    .foregroundStyle(Color.cardInk)
+                Text(title.formatted(.dateTime.year()))
+                    .foregroundStyle(Color.muted)
+            }
+            .font(.allo(24, weight: 700))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .keyframeAnimator(initialValue: 1.0, trigger: title.formatted(.dateTime.month().year())) { content, progress in
+                content.opacity(progress).offset(y: reduceMotion ? 0 : 6 * (1 - progress))
+            } keyframes: { _ in
+                MoveKeyframe(0)
+                LinearKeyframe(1, duration: 0.2, timingCurve: .easeOut)
+            }
+            Spacer()
+            Button("Today") {
+                let today = Calendar.current.startOfDay(for: .now)
+                let pages = abs(selected.timeIntervalSince(today)) / 86400 / (mode == .day ? 1 : 7)
+                withAnimation(mode != .month && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = today }
+                if mode != .month && pages >= 3 { jumps += 1 }
+                shown = .now
+            }
+            .font(.allo(14, weight: 600))
+            .foregroundStyle(Color.violet)
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(Color.violet.opacity(0.1), in: .capsule)
+            .padding(.vertical, 7)
+            .contentShape(.capsule)
+            .buttonStyle(PressStyle())
+            Menu {
+                Picker("View", selection: $mode) {
+                    ForEach(CalendarMode.allCases, id: \.self) { Text($0.rawValue) }
+                }
+                if !eventStore.loaded.calendars.isEmpty {
+                    Menu("Calendars", systemImage: "calendar") {
+                        ForEach(eventStore.loaded.calendars, id: \.id, content: calendarToggle)
+                    }
+                }
+                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                    signingOut = true
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(mode.rawValue)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .bold))
+                }
+                .font(.allo(14, weight: 600))
+                .foregroundStyle(Color.cardInk)
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .background(Color.cardInk.opacity(0.06), in: .capsule)
+                .padding(.vertical, 7)
+                .contentShape(.capsule)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 1)
+    }
+
+    private func calendarToggle(_ calendar: CalendarListEntry) -> some View {
+        Toggle(isOn: Binding { eventStore.isShown(calendar) } set: { _ in eventStore.toggle(calendar) }) {
+            Label {
+                Text(EventStore.label(calendar))
+            } icon: {
+                Image(uiImage: UIImage(systemName: "circle.fill")!.withTintColor(UIColor(Tone(hex: calendar.backgroundColor).faint), renderingMode: .alwaysOriginal))
+            }
+        }
+        .menuActionDismissBehavior(.disabled)
+    }
+}

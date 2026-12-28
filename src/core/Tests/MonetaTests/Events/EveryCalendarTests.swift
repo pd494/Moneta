@@ -1,0 +1,321 @@
+import Foundation
+import Testing
+
+@testable import Moneta
+
+@Suite(.serialized) struct EveryCalendarTests {
+    let moneta: Moneta
+    let file = FileManager.default.temporaryDirectory.appending(path: "moneta-test-\(UUID().uuidString)").path
+
+    init() async throws {
+        moneta = Moneta(backend: URL(string: "https://\(FakeServers.backend)")!, sessionFile: file)
+        try await moneta.backend.store("mt_user")
+        FakeServers.calls = []
+    }
+
+    func load(into start: LoadedCalendars = LoadedCalendars()) async throws -> LoadedCalendars {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        var loaded = start
+        for try await arrival in moneta.events.everyCalendar() { loaded.add(arrival) }
+        return loaded
+    }
+
+    @Test func aCalendarWhosePagesFailTwiceKeepsItsCachedItemsAndTheOthersLoad() async throws {
+        FakeServers.reply = { request in
+            switch request.url!.path() {
+            case "/calendar/v3/users/me/calendarList": (200, ##"{"items":[{"id":"work","summary":"Work","backgroundColor":"#111111"},{"id":"home","summary":"Home","backgroundColor":"#222222"}]}"##)
+            case "/calendar/v3/colors": (500, "")
+            case "/calendar/v3/calendars/work/events" where request.url!.query()?.contains("pageToken") == true: (500, "")
+            case "/calendar/v3/calendars/work/events": (200, #"{"items":[\#(day("fresh"))],"nextPageToken":"two"}"#)
+            case "/calendar/v3/calendars/home/events": (200, #"{"items":[\#(day("h", color: "11"))]}"#)
+            default: FakeServers.backendReply(request)
+            }
+        }
+        var cached = LoadedCalendars()
+        cached.add(.events([try decode(Event.self, day("old"))], calendar: "work"))
+        let loaded = try await load(into: cached)
+        #expect(Set(loaded.events.map(\.id)) == ["old", "h"])
+        #expect(loaded.events.first { $0.id == "h" }?.color == "#222222")
+        #expect(FakeServers.calls.filter { $0.contains("work/events") && $0.contains("pageToken") }.count == 2)
+    }
+
+    @Test func patchOnlyIncludesChangedTimeFields() async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        FakeServers.reply = { request in
+            switch request.url!.path() {
+            case "/calendar/v3/users/me/settings/timezone": (200, #"{"id":"timezone","value":"America/New_York"}"#)
+            case "/calendar/v3/users/me/settings/defaultEventLength": (200, #"{"id":"defaultEventLength","value":"60"}"#)
+            default: FakeServers.backendReply(request)
+            }
+        }
+        var series = try event(timed("2027-01-04 09:00"), timed("2027-01-04 09:30"))
+        series.recurrence = ["RRULE:FREQ=DAILY"]
+        var resize = EventEdit()
+        resize.end = at("2027-01-04 10:00", newYork)
+        let duration = try await moneta.events.eventFields(of: resize, current: series)
+        #expect(Set(duration.keys) == ["end"])
+        var offsetOnly = try event(#"{"dateTime":"2027-01-04T09:00:00-05:00"}"#, #"{"dateTime":"2027-01-04T09:30:00-05:00"}"#)
+        let offsetResize = try await moneta.events.eventFields(of: resize, current: offsetOnly)
+        #expect(Set(offsetResize.keys) == ["end"])
+        var repeatEdit = EventEdit()
+        repeatEdit.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=MO"]
+        let pattern = try await moneta.events.eventFields(of: repeatEdit, current: series)
+        #expect(Set(pattern.keys) == ["recurrence"])
+        offsetOnly.recurrence = series.recurrence
+        let offsetPattern = try await moneta.events.eventFields(of: repeatEdit, current: offsetOnly)
+        #expect(Set(offsetPattern.keys) == ["recurrence"])
+        repeatEdit.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=TU"]
+        let moved = try await moneta.events.eventFields(of: repeatEdit, current: series)
+        #expect(Set(moved.keys) == ["start", "end", "recurrence"])
+    }
+
+    func emailsSent(for event: String, _ write: () async throws -> Void) async throws -> [String] {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        FakeServers.sent = []
+        FakeServers.reply = { request in
+            switch request.url!.path() {
+            case "/calendar/v3/calendars/work/events/one":
+                if request.httpMethod == "PATCH" { FakeServers.sent.append(FakeServers.body(of: request)) }
+                return (200, event)
+            case "/calendar/v3/users/me/settings/autoAddHangouts": return (200, #"{"id":"autoAddHangouts","value":"false"}"#)
+            default: return FakeServers.backendReply(request)
+            }
+        }
+        try await write()
+        return FakeServers.calls.compactMap { URLComponents(string: $0)?.queryItems?.first { $0.name == "sendUpdates" }?.value }
+    }
+
+    @Test(arguments: [(["sam@example.com"], "all"), ([], "none")])
+    func onlyAnEditThatAddsAGuestSendsEmail(added: [String], updates: String) async throws {
+        var edit = EventEdit()
+        edit.title = "Plan"
+        edit.invite(added)
+        let single = #"{"id":"one","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}}"#
+        #expect(try await emailsSent(for: single) { _ = try await moneta.events.edit("one", in: "work", edit) } == [updates])
+        let sent = try #require(FakeServers.sent.first)
+        #expect(added.allSatisfy(sent.contains))
+    }
+
+    @Test func anAnswerIsSentWithOnlyYourOwnReply() async throws {
+        let invite = #"{"id":"one","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"},"attendees":[{"email":"me@example.com","self":true,"responseStatus":"needsAction"},{"email":"jo@example.com","responseStatus":"accepted"}]}"#
+        #expect(try await emailsSent(for: invite) { try await moneta.events.respond(to: "one", in: "work", .tentative, notify: .all) } == ["all"])
+        let sent = try decode([String: JSON].self, try #require(FakeServers.sent.first))
+        #expect(try text(sent["attendees"]) == #"[{"email":"me@example.com","responseStatus":"tentative","self":true}]"#)
+        #expect(try text(sent["attendeesOmitted"]) == "true")
+    }
+
+    @Test(arguments: [
+        (Scope.this, ["two declined"]),
+        (.following, ["series declined", "one accepted"]),
+        (.all, ["series declined"]),
+    ])
+    func anAnswerToARepeatingInviteChangesOneFollowingOrAllEvents(scope: Scope, saved: [String]) async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        func invite(_ id: String, _ day: String, _ fields: String) -> String {
+            #"{"id":"\#(id)","iCalUID":"uid","start":{"date":"\#(day)"},"end":{"date":"\#(day)"},"attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"jo@example.com"}],\#(fields)}"#
+        }
+        let series = invite("series", "2027-01-04", #""recurrence":["RRULE:FREQ=WEEKLY"]"#)
+        let one = invite("one", "2027-01-04", #""recurringEventId":"series","originalStartTime":{"date":"2027-01-04"}"#)
+        let two = invite("two", "2027-01-11", #""recurringEventId":"series","originalStartTime":{"date":"2027-01-11"}"#)
+        FakeServers.sent = []
+        FakeServers.reply = { request in
+            let path = request.url!.path()
+            if request.httpMethod == "PATCH" {
+                let answer = try? JSONDecoder().decode([String: JSON].self, from: Data(FakeServers.body(of: request).utf8))["attendees"]?[0]?["responseStatus"]?.string
+                FakeServers.sent.append("\(request.url!.lastPathComponent) \(answer ?? "")")
+            }
+            return switch path {
+            case "/calendar/v3/calendars/work/events": (200, #"{"items":[\#(series)]}"#)
+            case "/calendar/v3/calendars/work/events/series": (200, series)
+            case "/calendar/v3/calendars/work/events/series/instances": (200, #"{"items":[\#(one),\#(two)]}"#)
+            case "/calendar/v3/calendars/work/events/one": (200, one)
+            case "/calendar/v3/calendars/work/events/two": (200, two)
+            case "/calendar/v3/users/me/settings/timezone": (200, #"{"id":"timezone","value":"America/New_York"}"#)
+            default: FakeServers.backendReply(request)
+            }
+        }
+        try await moneta.events.respond(to: "two", in: "work", scope: scope, .declined)
+        #expect(FakeServers.sent == saved)
+    }
+
+    @Test func declinedEventsAreHiddenFromListUnlessAsked() async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        func invite(_ id: String, _ answer: String) -> String {
+            #"{"id":"\#(id)","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"},"attendees":[{"email":"me@example.com","self":true,"responseStatus":"\#(answer)"}]}"#
+        }
+        let items = #"{"items":[\#(invite("declined", "declined")),\#(invite("kept", "accepted"))]}"#
+        FakeServers.reply = { request in
+            switch request.url!.path() {
+            case "/calendar/v3/calendars/work/events": (200, items)
+            case "/calendar/v3/users/me/settings/timezone": (200, #"{"id":"timezone","value":"America/New_York"}"#)
+            default: FakeServers.backendReply(request)
+            }
+        }
+        #expect(try await moneta.events.list(in: ["work"], showDeclined: false).map(\.id) == ["kept"])
+        #expect(try await moneta.events.list(in: ["work"]).map(\.id) == ["declined", "kept"])
+    }
+
+    @Test func successiveWatchRegistrationsKeepAllAccessibleCalendars() async throws {
+        URLProtocol.registerClass(FakeServers.self)
+        defer {
+            URLProtocol.unregisterClass(FakeServers.self)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        FakeServers.reply = { request in
+            switch request.url!.path() {
+            case "/calendar/v3/users/me/calendarList":
+                return (200, #"{"items":[{"id":"work","summary":"Work","selected":true},{"id":"home","summary":"Home","selected":false}]}"#)
+            case "/v1/accounts/a1/watch":
+                let ids = try? JSONDecoder().decode([String: [String]].self, from: Data(FakeServers.body(of: request).utf8))
+                #expect(ids?["calendars"] == ["work", "home"])
+                return (200, "{}")
+            default: return FakeServers.backendReply(request)
+            }
+        }
+        let updates = moneta.liveUpdates
+        try await updates.register()
+        try await updates.register()
+        #expect(FakeServers.calls.filter { $0.hasSuffix("/watch") }.count == 2)
+    }
+
+    @MainActor @Test func navigationCoalescesAndForegroundResubscribesAfterDisconnect() async throws {
+        let updates = CalendarRefresh()
+        var refreshes = 0
+        var subscriptions = 0
+        for round in 0..<2 {
+            try await updates.watch(subscribe: { receive, retry in
+                subscriptions += 1
+                #expect(refreshes == round * 2 + 1)
+                try await receive(["type": .string("calendarsDirty")])
+                #expect(refreshes == round * 2 + 2)
+                let now = ContinuousClock.now
+                #expect(!updates.needsRefresh(at: now))
+                #expect(updates.needsRefresh(at: now + .seconds(60)))
+                #expect(!updates.needsRefresh(at: now + .seconds(61)))
+                retry(URLError(.networkConnectionLost), .seconds(1))
+                #expect(updates.needsRefresh(at: now + .seconds(62)))
+                #expect(!updates.needsRefresh(at: now + .seconds(63)))
+            }) {
+                refreshes += 1
+            }
+        }
+        #expect(subscriptions == 2)
+    }
+
+    @MainActor @Test func foregroundRefreshReplacesCachedEventsBeforeAnySocketNotice() async throws {
+        FakeServers.reply = { request in
+            switch request.url!.path() {
+            case "/calendar/v3/users/me/calendarList": (200, #"{"items":[{"id":"work","summary":"Work"}]}"#)
+            case "/calendar/v3/colors": (200, #"{"calendar":{},"event":{}}"#)
+            case "/calendar/v3/calendars/work/events": (200, #"{"items":[{"id":"monthly","start":{"date":"2027-01-31"},"end":{"date":"2027-02-01"},"recurrence":["RRULE:FREQ=MONTHLY;BYMONTHDAY=31"]}]}"#)
+            default: FakeServers.backendReply(request)
+            }
+        }
+        var cached = LoadedCalendars()
+        cached.add(.events([try decode(Event.self, day("old"))], calendar: "work"))
+        do {
+            try await CalendarRefresh().watch(moneta.events) {
+                cached = try await self.load(into: cached)
+                throw CancellationError()
+            }
+        } catch is CancellationError {}
+        #expect(cached.events.map(\.id) == ["monthly"])
+        let occurrences = Occurrences(cached.events, zone: newYork)
+        let march = DateInterval(start: at("2027-03-01", newYork), end: at("2027-04-01", newYork))
+        #expect(occurrences.occurrences(in: march).map(\.start) == [at("2027-03-31", newYork)])
+    }
+
+    @Test func anEmptyCalendarListDropsEveryCachedCalendar() async throws {
+        FakeServers.reply = { request in
+            switch request.url!.path() {
+            case "/calendar/v3/users/me/calendarList": (200, #"{"items":[]}"#)
+            case "/calendar/v3/colors": (200, #"{"calendar":{},"event":{}}"#)
+            default: FakeServers.backendReply(request)
+            }
+        }
+        var cached = LoadedCalendars()
+        cached.add(.calendars([try decode(CalendarListEntry.self, #"{"id":"work","summary":"Work"}"#)]))
+        cached.add(.events([try decode(Event.self, day("old"))], calendar: "work"))
+        let loaded = try await load(into: cached)
+        #expect(loaded.calendars.isEmpty)
+        #expect(loaded.events.isEmpty)
+    }
+
+    @Test func aTokenGoogleRejectsIsMintedAgainOnce() async throws {
+        FakeServers.reply = { request in
+            let bearer = request.value(forHTTPHeaderField: "Authorization")
+            return switch request.url!.path() {
+            case "/calendar/v3/users/me/calendarList" where bearer == "Bearer stale": (401, "")
+            case "/calendar/v3/users/me/calendarList": (200, #"{"items":[]}"#)
+            case "/calendar/v3/colors": (200, #"{"calendar":{},"event":{}}"#)
+            case "/v1/accounts/a1/token":
+                (200, #"{"accessToken":"\#(FakeServers.body(of: request).contains("stale") ? "new" : "stale")","expiresAt":32503680000000}"#)
+            default: FakeServers.backendReply(request)
+            }
+        }
+        _ = try await load()
+        #expect(FakeServers.calls.filter { $0.contains("calendarList") }.count == 2)
+    }
+}
+
+private func day(_ id: String, color: String? = nil) -> String {
+    #"{"id":"\#(id)",\#(color.map { #""colorId":"\#($0)","# } ?? "")"start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}}"#
+}
+
+private final class FakeServers: URLProtocol {
+    static let backend = "fake.moneta.example.com"
+    nonisolated(unsafe) static var reply: @Sendable (URLRequest) -> (Int, String) = { _ in (404, "") }
+    nonisolated(unsafe) static var calls: [String] = []
+    nonisolated(unsafe) static var sent: [String] = []
+    static let lock = NSLock()
+
+    static func backendReply(_ request: URLRequest) -> (Int, String) {
+        switch request.url!.path() {
+        case "/v1/me": (200, #"{"accounts":[{"id":"a1","kind":"google","email":"a@b.c","status":"active"}]}"#)
+        case "/v1/accounts/a1/token": (200, #"{"accessToken":"t","expiresAt":32503680000000}"#)
+        default: (404, "")
+        }
+    }
+
+    static func body(of request: URLRequest) -> String {
+        guard let stream = request.httpBodyStream else { return String(decoding: request.httpBody ?? Data(), as: UTF8.self) }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable, case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 { data.append(buffer, count: count) }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { [backend, "www.googleapis.com"].contains(request.url?.host()) }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        Self.lock.withLock { Self.calls.append(request.url!.absoluteString) }
+        let (status, body) = Self.reply(request)
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}

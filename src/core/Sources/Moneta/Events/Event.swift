@@ -1,0 +1,217 @@
+import Foundation
+
+public struct Event: Codable, Sendable, Identifiable {
+    public enum Time: Codable, Sendable {
+        case day(DateComponents)
+        case moment(Date, zone: String?)
+
+        private enum Keys: String, CodingKey {
+            case date, dateTime, timeZone
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: Keys.self)
+            if let text = try container.decodeIfPresent(String.self, forKey: .date) {
+                let parts = text.split(separator: "-").compactMap { Int($0) }
+                guard parts.count == 3 else {
+                    throw DecodingError.dataCorruptedError(forKey: .date, in: container, debugDescription: text)
+                }
+                self = .day(DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+            } else {
+                self = .moment(
+                    try container.decode(Date.self, forKey: .dateTime), zone: try container.decodeIfPresent(String.self, forKey: .timeZone))
+            }
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: Keys.self)
+            switch self {
+            case .day(let day):
+                try container.encode(day.text, forKey: .date)
+            case .moment(let date, let zone):
+                try container.encode(date, forKey: .dateTime)
+                try container.encodeIfPresent(zone, forKey: .timeZone)
+            }
+        }
+
+        public var isDay: Bool {
+            if case .day = self { true } else { false }
+        }
+
+        package var zone: TimeZone? {
+            if case .moment(_, let identifier?) = self { TimeZone(identifier: identifier) } else { nil }
+        }
+
+        public func instant(in zone: TimeZone) -> Date {
+            switch self {
+            case .day(let day): Calendar.gregorian(zone).date(from: day)!
+            case .moment(let date, _): date
+            }
+        }
+    }
+
+    public enum Response: String, Codable, Sendable, CaseIterable {
+        case needsAction, accepted, declined, tentative
+    }
+
+    public enum Visibility: String, Codable, Sendable {
+        case `default`, `public`, `private`, confidential
+    }
+
+    public enum Availability: String, Codable, Sendable, CaseIterable {
+        case busy = "opaque"
+        case free = "transparent"
+    }
+
+    package enum Kind: String, Codable {
+        case `default`, birthday, focusTime, fromGmail, outOfOffice, workingLocation
+    }
+
+    package enum AutoDecline: String, Codable {
+        case declineNone, declineAllConflictingInvitations, declineOnlyNewConflictingInvitations
+    }
+
+    package enum ChatStatus: String, Codable {
+        case available, doNotDisturb
+    }
+
+    public struct Attendee: Codable, Sendable {
+        private enum CodingKeys: String, CodingKey {
+            case email, displayName, responseStatus, optional, organizer, comment, additionalGuests, resource
+            case me = "self"
+        }
+
+        public let email: String
+        public var displayName: String?
+        public var responseStatus: Response?
+        public var optional: Bool?
+        public var organizer: Bool?
+        package var comment: String?
+        package var additionalGuests: Int?
+        package var resource: Bool?
+        package var me: Bool?
+
+        func has(_ address: String) -> Bool { email.caseInsensitiveCompare(address) == .orderedSame }
+    }
+
+    package struct Attachment: Codable {
+        package let fileUrl: String
+        package var title: String?
+        package var mimeType: String?
+        package var iconLink: String?
+        package var fileId: String?
+    }
+
+    package struct Conference: Codable {
+        package struct EntryPoint: Codable {
+            package let entryPointType: String
+            package let uri: String?
+        }
+
+        package let entryPoints: [EntryPoint]?
+    }
+
+    public struct Reminders: Codable, Sendable {
+        public var useDefault: Bool
+        public var overrides: [Reminder]?
+
+        public init(useDefault: Bool, overrides: [Reminder]? = nil) {
+            self.useDefault = useDefault
+            self.overrides = overrides
+        }
+    }
+
+    package enum WorkingPlace: String, Codable, CaseIterable {
+        case homeOffice, officeLocation, customLocation
+    }
+
+    public internal(set) var id: String
+    public internal(set) var status: String?
+    public let summary: String?
+    public let description: String?
+    public let location: String?
+    public internal(set) var start: Time
+    public internal(set) var end: Time
+    public internal(set) var recurrence: [String]?
+    public internal(set) var recurringEventId: String?
+    public internal(set) var originalStartTime: Time?
+    package let iCalUID: String?
+    package let htmlLink: String?
+    public let organizer: Attendee?
+    public internal(set) var attendees: [Attendee]?
+    package let guestsCanModify: Bool?
+    package let guestsCanInviteOthers: Bool?
+    package let guestsCanSeeOtherGuests: Bool?
+    package let hangoutLink: String?
+    package let conferenceData: Conference?
+    package let attachments: [Attachment]?
+    public let reminders: Reminders?
+    public let colorId: String?
+    public let visibility: Visibility?
+    public let transparency: Availability?
+    package let eventType: Kind?
+    package let focusTimeProperties: JSON?
+    package let outOfOfficeProperties: JSON?
+    package let workingLocationProperties: JSON?
+    package let extendedProperties: [String: [String: String]]?
+    public var calendar: String?
+    public internal(set) var color: String?
+
+    init(_ raw: [String: JSON]) throws {
+        var item = raw
+        if item["status"]?.string == "cancelled", let slot = item["originalStartTime"] {
+            item["start"] = item["start"] ?? slot
+            item["end"] = item["end"] ?? slot
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        self = try decoder.decode(Event.self, from: JSONEncoder().encode(item))
+    }
+
+    public var videoLink: String? {
+        hangoutLink ?? conferenceData?.entryPoints?.first { $0.entryPointType == "video" }?.uri
+    }
+
+    public var canChange: Bool {
+        attendees?.isEmpty != false || organizer?.me == true || guestsCanModify == true
+    }
+
+    public var myAnswer: Response? {
+        attendees?.first { $0.me == true }.map { $0.responseStatus ?? .needsAction }
+    }
+
+    public var invited: Bool { myAnswer != nil && organizer?.me != true }
+
+    public var declined: Bool { myAnswer == .declined }
+
+    func answered(_ response: Response) -> Event {
+        var event = self
+        if let mine = attendees?.firstIndex(where: { $0.me == true }) { event.attendees?[mine].responseStatus = response }
+        return event
+    }
+
+    package func matches(who: String? = nil, place: String? = nil, without: String? = nil) -> Bool {
+        if let who, !who.isEmpty {
+            var names = [organizer?.email, organizer?.displayName]
+            for guest in attendees ?? [] { names += [guest.email, guest.displayName] }
+            if !names.contains(where: { contains($0, who) }) { return false }
+        }
+        if let place, !place.isEmpty, !contains(location, place) { return false }
+        if let without, !without.isEmpty, [summary, description, location].contains(where: { contains($0, without) }) { return false }
+        return true
+    }
+}
+
+private func contains(_ text: String?, _ part: String) -> Bool {
+    text?.range(of: part, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+}
+
+extension DateComponents {
+    package var text: String { String(format: "%04d-%02d-%02d", year!, month!, day!) }
+}
+
+extension Calendar {
+    func days(from start: Date, to end: Date) -> Int {
+        dateComponents([.day], from: startOfDay(for: start), to: startOfDay(for: end)).day!
+    }
+}
