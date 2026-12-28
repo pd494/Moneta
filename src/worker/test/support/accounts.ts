@@ -12,7 +12,7 @@ export const ACCESS_LIFETIME_SECONDS = 3600;
 const AUTHORIZATION_CODE = "provider-code";
 
 export function identityClaims(kind: AccountKind, { subject, email }: Grant): Record<string, unknown> {
-  if (kind === "microsoft") return { oid: subject, email };
+  if (kind === "microsoft") return { tid: "tenant", oid: subject, email };
   return { sub: subject, email, email_verified: true };
 }
 
