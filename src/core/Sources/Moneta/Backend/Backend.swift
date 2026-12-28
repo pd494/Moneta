@@ -69,6 +69,8 @@ public actor Backend {
         return changes
     }
 
+    public var signedOut: Bool { session == nil && unreadableSession == nil }
+
     public func registerDevice(_ token: Data, sandbox: Bool, bundleID: String) async throws {
         let token = token.map { String(format: "%02x", $0) }.joined()
         let body: JSON = ["token": .string(token), "environment": .string(sandbox ? "sandbox" : "production"), "bundleId": .string(bundleID)]

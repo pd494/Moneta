@@ -9,6 +9,7 @@ import os
 @MainActor @Observable final class EventAlerts: NSObject {
     nonisolated static let refreshID = "app.moneta.ios.alerts"
     private static let refreshDelay: TimeInterval = 900
+    private static let refreshLimit = Duration.seconds(20)
     private static let log = Logger(subsystem: "app.moneta", category: "alerts")
 
     private enum Action: String { case join, snooze }
@@ -72,8 +73,19 @@ import os
     }
 
     func refresh() async {
+        let sync = Task { await eventStore.refreshInBackground() }
+        let limit = Task {
+            try await Task.sleep(for: Self.refreshLimit)
+            sync.cancel()
+        }
+        let saved = await withTaskCancellationHandler { await sync.value } onCancel: { sync.cancel() }
+        limit.cancel()
+        if await moneta.backend.signedOut {
+            eventStore.clear()
+            return clear()
+        }
         askForRefresh()
-        await eventStore.refreshInBackground()
+        guard saved else { return }
         plan()
         await planning?.value
     }
