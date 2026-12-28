@@ -2,9 +2,21 @@ import Moneta
 import SwiftUI
 
 enum CalendarMode: String, CaseIterable {
+    case agenda = "List"
     case day = "Day"
+    case threeDays = "3 days"
     case week = "Week"
     case month = "Month"
+
+    var step: Int {
+        switch self {
+        case .day: 1
+        case .threeDays: 3
+        case .agenda, .week, .month: 7
+        }
+    }
+
+    var pages: Bool { self != .agenda && self != .month }
 }
 
 struct CalendarScreen: View {
@@ -19,6 +31,7 @@ struct CalendarScreen: View {
     @State private var managingCalendars = false
     @State private var reviewingWeek = false
     @State private var jumps = 0
+    @State private var jumping = false
     @State private var panes = Panes()
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -44,7 +57,7 @@ struct CalendarScreen: View {
             .overlay { cards }
             .animation(.easeOut(duration: 0.18), value: searching)
             .sheet(isPresented: $managingCalendars) { CalendarsSheet() }
-            .sheet(isPresented: $reviewingWeek) { YourWeek(day: mode == .month ? shown : selected) }
+            .sheet(isPresented: $reviewingWeek) { YourWeek(day: mode.pages ? selected : shown) }
             .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
             .alert("Sign out of Moneta?", isPresented: $signingOut) {
                 Button("Sign out", role: .destructive) {
@@ -79,7 +92,7 @@ struct CalendarScreen: View {
                 show(start)
             }
             .onChange(of: mode) { old, _ in
-                if old == .month, !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) {
+                if !old.pages, !Calendar.current.isDate(selected, equalTo: shown, toGranularity: .month) {
                     selected = Calendar.current.dateInterval(of: .month, for: shown)!.start
                 }
             }
@@ -135,7 +148,8 @@ struct CalendarScreen: View {
             Group {
                 switch mode {
                 case .day: DayView(selected: $selected)
-                case .week: WeekView(selected: $selected)
+                case .threeDays, .week: WeekView(selected: $selected, step: mode.step).id(mode)
+                case .agenda: Agenda(selected: selected, shown: $shown)
                 case .month: MonthView(selected: selected, shown: $shown) { open($0) }
                 }
             }
@@ -186,16 +200,16 @@ struct CalendarScreen: View {
 
     private func show(_ moment: Date) {
         let day = Calendar.current.startOfDay(for: moment)
-        let pages = abs(selected.timeIntervalSince(day)) / 86400 / (mode == .day ? 1 : 7)
-        withAnimation(mode != .month && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = day }
-        if mode != .month && pages >= 3 { jumps += 1 }
+        let pages = abs(selected.timeIntervalSince(day)) / 86400 / Double(mode.step)
+        withAnimation(mode.pages && pages < 3 ? .easeOut(duration: 0.35) : nil) { selected = day }
+        if mode.pages && pages >= 3 { jumps += 1 }
         shown = moment
     }
 
     private func newEvent() {
         let calendar = Calendar.current
         var day = selected
-        if mode == .month, !calendar.isDate(selected, equalTo: shown, toGranularity: .month) {
+        if !mode.pages, !calendar.isDate(selected, equalTo: shown, toGranularity: .month) {
             day = calendar.dateInterval(of: .month, for: shown)!.start
         }
         let start = calendar.isDateInToday(day)
@@ -218,11 +232,22 @@ struct CalendarScreen: View {
     }
 
     private var header: some View {
-        let title = mode == .month ? shown : selected
+        let title = mode.pages ? selected : shown
         return HStack(spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                monthTitle(title, .wide)
-                monthTitle(title, .abbreviated)
+            Button { jumping = true } label: {
+                ViewThatFits(in: .horizontal) {
+                    monthTitle(title, .wide)
+                    monthTitle(title, .abbreviated)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityHint("Goes to a date")
+            .popover(isPresented: $jumping) {
+                JumpToDate(day: title) { day in
+                    jumping = false
+                    show(day)
+                }
             }
             .keyframeAnimator(initialValue: 1.0, trigger: title.formatted(.dateTime.month().year())) { content, progress in
                 content.opacity(progress).offset(y: reduceMotion ? 0 : 6 * (1 - progress))

@@ -1,15 +1,14 @@
 import SwiftUI
 
 struct WeekView: View {
-    private static let step = 7
-
     @Binding var selected: Date
+    let step: Int
     @State private var offset = ScrollOffset()
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            TimeGrid(selected: $selected, step: Self.step, scrolled: { offset.x = $0 })
+            TimeGrid(selected: $selected, step: step, scrolled: { offset.x = $0 })
         }
         .hotReload()
     }
@@ -20,8 +19,8 @@ struct WeekView: View {
                 .font(.allo(10, weight: 600))
                 .foregroundStyle(Color.muted)
                 .padding(.leading, TimeGrid.edge)
-                .frame(width: TimeGrid.gutter(Self.step) - TimeGrid.overhang, alignment: .leading)
-            DayLabels(pages: window(around: page(containing: selected, step: Self.step)), step: Self.step, offset: offset)
+                .frame(width: TimeGrid.gutter(step) - TimeGrid.overhang, alignment: .leading)
+            DayLabels(pages: window(around: page(containing: selected, step: step)), step: step, offset: offset)
         }
     }
 }

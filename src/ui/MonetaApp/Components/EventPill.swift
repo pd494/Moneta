@@ -42,18 +42,10 @@ struct EventPill: View {
         .padding(.trailing, narrow ? Self.narrowTrail : Grid.trail)
         .frame(width: size.width, height: height, alignment: .leading)
         .strikethrough(answer == .declined)
-        .background { surface(RoundedRectangle(cornerRadius: Self.radius(height), style: .continuous)) }
+        .background { tone.surface(RoundedRectangle(cornerRadius: Self.radius(height), style: .continuous), answer) }
         .clipped()
         .opacity(answer == .declined ? 0.5 : 1)
         .hotReload()
-    }
-
-    @ViewBuilder private func surface(_ shape: RoundedRectangle) -> some View {
-        switch answer {
-        case .needsAction: shape.fill(Color.canvas).overlay { shape.strokeBorder(tone.faint, lineWidth: Tone.outline) }
-        case .tentative: shape.fill(ImagePaint(image: Image(uiImage: tone.stripes)))
-        case .accepted, .declined: shape.fill(tone.block)
-        }
     }
 
     private func wide(font: Font, uiFont: UIFont, lines: Int) -> some View {
@@ -169,6 +161,14 @@ struct Tone: Hashable {
         }
         Self.striped[self] = image
         return image
+    }
+
+    @MainActor @ViewBuilder func surface(_ shape: RoundedRectangle, _ answer: Event.Response) -> some View {
+        switch answer {
+        case .needsAction: shape.fill(Color.canvas).overlay { shape.strokeBorder(faint, lineWidth: Self.outline) }
+        case .tentative: shape.fill(ImagePaint(image: Image(uiImage: stripes)))
+        case .accepted, .declined: shape.fill(block)
+        }
     }
 
     var fill: Color { faint.mix(with: .white, by: 0.8) }

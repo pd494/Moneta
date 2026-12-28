@@ -19,13 +19,20 @@ func window(around page: Int) -> ClosedRange<Int> {
 
 private var anchor: Date { Calendar.current.date(from: DateComponents(year: 2001, month: 1, day: 1))! }
 
+private func daysSinceAnchor(_ day: Date) -> Int {
+    Calendar.current.dateComponents([.day], from: anchor, to: Calendar.current.startOfDay(for: day)).day!
+}
+
+private func lead(_ step: Int) -> Int {
+    step == CalendarMode.threeDays.step ? daysSinceAnchor(.now) % step : 0
+}
+
 func start(of page: Int, step: Int) -> Date {
-    Calendar.current.date(byAdding: .day, value: page * step, to: anchor)!
+    Calendar.current.date(byAdding: .day, value: page * step + lead(step), to: anchor)!
 }
 
 func page(containing day: Date, step: Int) -> Int {
-    let days = Calendar.current.dateComponents([.day], from: anchor, to: Calendar.current.startOfDay(for: day)).day!
-    return Int((Double(days) / Double(step)).rounded(.down))
+    Int((Double(daysSinceAnchor(day) - lead(step)) / Double(step)).rounded(.down))
 }
 
 func days(of page: Int, step: Int) -> [Date] {
