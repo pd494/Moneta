@@ -49,6 +49,11 @@ struct SettingRows: View {
 
     @ViewBuilder private func look(_ saved: Binding<Preferences.Saved>) -> some View {
         ThemePicker(picked: Binding { appearance } set: { preferences.setTheme($0) })
+        if liveDesign.hasValues {
+            SettingGroup {
+                SettingSwitch(title: "Live design", on: Binding { liveDesign.isOn } set: { liveDesign.isOn = $0 })
+            }
+        }
         SettingGroup("Calendar") {
             SettingSwitch(title: "Weekends", on: saved.weekends)
             SettingSwitch(title: "Week numbers", on: saved.weekNumbers)

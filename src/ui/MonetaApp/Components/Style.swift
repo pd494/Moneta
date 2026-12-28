@@ -36,34 +36,42 @@ extension Color {
 
     init(light: Color, dark: Color) {
         let (light, dark) = (UIColor(light), UIColor(dark))
-        self.init(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+        self.init(UIColor { ($0.userInterfaceStyle == .dark ? dark : light).resolvedColor(with: $0) })
     }
 
-    static let violet = Color(light: 0x6F63D9, dark: 0x5F54C4)
-    static let violetInk = Color(light: 0x6F63D9, dark: 0x9D93F5)
-    static let violetWash = Color(light: Color(0x6F63D9).opacity(0.1), dark: Color(0x9D93F5).opacity(0.14))
-    static let paleViolet = Color(light: 0xDCD7FB, dark: 0x37325F)
-    static let paleGray = Color(light: 0xE3E3E3, dark: 0x44444D)
-    static let free = Color(light: 0x1B8045, dark: 0x45C07A)
-    static let busy = Color(light: 0xD70015, dark: 0xFF6961)
-    static let nowLine = Color(light: 0xFF3B30, dark: 0xFF5A50)
-    static let firstDay = Color.nowLine.opacity(0.15)
-    static let darkInk = Color(0x1C1C1E)
-    static let darkCanvas = Color(0x141417)
-    static let cardInk = Color(light: darkInk, dark: Color(0xF2F2F4))
-    static let card = Color(light: 0xFFFFFF, dark: 0x1C1C21)
-    static let raised = Color(light: 0xFFFFFF, dark: 0x2B2B32)
-    static let canvas = Color(light: Color(0xFCFAFA), dark: darkCanvas)
-    static let scrim = Color(light: .black.opacity(0.14), dark: .black.opacity(0.5))
-    static let gridLine = Color(light: 0xEEEEEE, dark: 0x27272C)
-    static let hairline = Color(light: Color(0xEEEEEE), dark: .white.opacity(0.085))
-    static let muted = Color(light: 0x6E6E73, dark: 0xACACB0)
-    static let soft = Color(0x8E8E93)
-    static let chipFill = Color(light: 0xF1F1F5, dark: 0x3B3B44)
-    static let chipInk = Color(light: 0x3A3A3C, dark: 0xD6D6DA)
-    static let moreFill = Color.soft.opacity(0.16)
-    static let rowOff = Color(light: 0xC2C2C8, dark: 0x606066)
-    static let grabber = Color(light: 0xDCDCE0, dark: 0x545456)
+    private static func live(_ name: String = #function, light: UInt32, dark: UInt32) -> Color {
+        live(name, light: Color(light), dark: Color(dark))
+    }
+
+    private static func live(_ name: String = #function, light: @autoclosure () -> Color, dark: @autoclosure () -> Color) -> Color {
+        liveDesign.color(name, light: light, dark: dark)
+    }
+
+    static var violet: Color { live(light: 0x6F63D9, dark: 0x5F54C4) }
+    static var violetInk: Color { live(light: 0x6F63D9, dark: 0x9D93F5) }
+    static var violetWash: Color { live(light: Color(0x6F63D9).opacity(0.1), dark: Color(0x9D93F5).opacity(0.14)) }
+    static var paleViolet: Color { live(light: 0xDCD7FB, dark: 0x37325F) }
+    static var paleGray: Color { live(light: 0xE3E3E3, dark: 0x44444D) }
+    static var free: Color { live(light: 0x1B8045, dark: 0x45C07A) }
+    static var busy: Color { live(light: 0xD70015, dark: 0xFF6961) }
+    static var nowLine: Color { live(light: 0xFF3B30, dark: 0xFF5A50) }
+    static var firstDay: Color { nowLine.opacity(0.15) }
+    static var darkInk: Color { live(light: 0x1C1C1E, dark: 0x1C1C1E) }
+    static var darkCanvas: Color { live(light: 0x141417, dark: 0x141417) }
+    static var cardInk: Color { live(light: darkInk, dark: Color(0xF2F2F4)) }
+    static var card: Color { live(light: 0xFFFFFF, dark: 0x1C1C21) }
+    static var raised: Color { live(light: 0xFFFFFF, dark: 0x2B2B32) }
+    static var canvas: Color { live(light: Color(0xFCFAFA), dark: darkCanvas) }
+    static var scrim: Color { live(light: .black.opacity(0.14), dark: .black.opacity(0.5)) }
+    static var gridLine: Color { live(light: 0xEEEEEE, dark: 0x27272C) }
+    static var hairline: Color { live(light: Color(0xEEEEEE), dark: .white.opacity(0.085)) }
+    static var muted: Color { live(light: 0x6E6E73, dark: 0xACACB0) }
+    static var soft: Color { live(light: 0x8E8E93, dark: 0x8E8E93) }
+    static var chipFill: Color { live(light: 0xF1F1F5, dark: 0x3B3B44) }
+    static var chipInk: Color { live(light: 0x3A3A3C, dark: 0xD6D6DA) }
+    static var moreFill: Color { soft.opacity(0.16) }
+    static var rowOff: Color { live(light: 0xC2C2C8, dark: 0x606066) }
+    static var grabber: Color { live(light: 0xDCDCE0, dark: 0x545456) }
 }
 
 extension View {
@@ -77,10 +85,14 @@ extension View {
 }
 
 extension Animation {
-    static let press = spring(duration: 0.12)
-    static let fade = easeOut(duration: 0.18)
-    static let follow = timingCurve(0.32, 0.72, 0, 1, duration: 0.16)
-    static let change = snappy(duration: 0.24)
-    static let settle = spring(duration: 0.344)
-    static let pop = spring(duration: 0.28, bounce: 0.3)
+    private static func seconds(_ builtIn: Double, _ name: String = #function) -> Double {
+        liveDesign.number(name, builtIn, in: 0.05...1.5)
+    }
+
+    static var press: Animation { spring(duration: seconds(0.12)) }
+    static var fade: Animation { easeOut(duration: seconds(0.18)) }
+    static var follow: Animation { timingCurve(0.32, 0.72, 0, 1, duration: seconds(0.16)) }
+    static var change: Animation { snappy(duration: seconds(0.24)) }
+    static var settle: Animation { spring(duration: seconds(0.344)) }
+    static var pop: Animation { spring(duration: seconds(0.28), bounce: 0.3) }
 }

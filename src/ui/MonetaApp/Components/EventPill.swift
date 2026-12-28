@@ -128,7 +128,7 @@ struct EventPill: View {
 }
 
 struct Tone: Hashable {
-    private static let paints = Mutex<[UInt32: Paint]>([:])
+    private static let paints = Mutex<(version: Int, made: [UInt32: Paint])>((0, [:]))
 
     static let blue = Tone(hex: "#5496EE")
     static let yellow = Tone(hex: "#E8AA25")
@@ -139,15 +139,18 @@ struct Tone: Hashable {
     static let lengthWeight: CGFloat = 500
 
     private let hex: UInt32
-    private let paint: Paint
 
     init(hex: String?) {
-        let hex = hex.flatMap { UInt32($0.dropFirst(), radix: 16) } ?? 0x5496EE
-        self.hex = hex
-        paint = Self.paints.withLock { paints in
-            if let paint = paints[hex] { return paint }
+        self.hex = hex.flatMap { UInt32($0.dropFirst(), radix: 16) } ?? 0x5496EE
+    }
+
+    private var paint: Paint {
+        let version = liveDesign.version
+        return Self.paints.withLock { paints in
+            if paints.version != version { paints = (version, [:]) }
+            if let paint = paints.made[hex] { return paint }
             let paint = Paint(hex)
-            paints[hex] = paint
+            paints.made[hex] = paint
             return paint
         }
     }
@@ -159,10 +162,12 @@ struct Tone: Hashable {
     static let barWidth: CGFloat = 2.25
     static let outline: CGFloat = 1.25
     private static let stripe: CGFloat = 8
-    @MainActor private static var striped: [ColorScheme: [Tone: UIImage]] = [:]
+    @MainActor private static var striped: (version: Int, made: [ColorScheme: [Tone: UIImage]]) = (0, [:])
 
     @MainActor func stripes(_ scheme: ColorScheme) -> UIImage {
-        if let made = Self.striped[scheme]?[self] { return made }
+        let version = liveDesign.version
+        if Self.striped.version != version { Self.striped = (version, [:]) }
+        if let made = Self.striped.made[scheme]?[self] { return made }
         let side = Self.stripe
         let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
         let (back, line) = (UIColor(paint.stripe).resolvedColor(with: traits), UIColor(block).resolvedColor(with: traits))
@@ -178,7 +183,7 @@ struct Tone: Hashable {
                 path.stroke()
             }
         }
-        Self.striped[scheme, default: [:]][self] = image
+        Self.striped.made[scheme, default: [:]][self] = image
         return image
     }
 
@@ -233,17 +238,18 @@ private final class Paint: Sendable {
 
     init(_ hex: UInt32) {
         let faint = Color(hex)
+        func amount(_ name: String, _ builtIn: Double) -> Double { liveDesign.number(name, builtIn, in: 0...1) }
         func mixed(_ light: Color, _ amount: Double, dark: Color, _ darkAmount: Double) -> Color {
             Color(light: faint.mix(with: light, by: amount), dark: faint.mix(with: dark, by: darkAmount))
         }
         self.faint = faint
         fill = mixed(.white, 0.8, dark: .darkCanvas, 0.7)
-        let pastel = faint.mix(with: .white, by: 0.5).mix(with: .darkCanvas, by: 0.14)
+        let pastel = faint.mix(with: .white, by: amount("eventPastel", 0.5)).mix(with: .darkCanvas, by: amount("eventShade", 0.14))
         block = Color(light: faint.mix(with: .white, by: 0.64), dark: pastel)
         stripe = Color(light: faint.mix(with: .white, by: 0.8), dark: pastel.mix(with: .darkCanvas, by: 0.2))
         ink = mixed(.black, 0.55, dark: .white, 0.62)
-        edge = Color(light: faint, dark: faint.mix(with: .black, by: 0.35))
-        onBlock = mixed(.black, 0.55, dark: .black, 0.78)
+        edge = Color(light: faint, dark: faint.mix(with: .black, by: amount("eventEdge", 0.35)))
+        onBlock = mixed(.black, 0.55, dark: .black, amount("eventInk", 0.78))
         label = mixed(.black, 0.35, dark: .white, 0.4)
         let color = faint.resolve(in: EnvironmentValues())
         let luminance = 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
