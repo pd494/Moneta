@@ -137,3 +137,22 @@ func theBodySaysHowFarAheadTheEventIs(_ minutes: Int, _ words: String) throws {
     #expect(loaded.event(alerts[2], zone: newYork)?.id == "s_2")
     #expect(loaded.event(alerts[1], zone: newYork) == nil)
 }
+
+@Test(arguments: [
+    (#""location":"https://zoom.us/j/98765?pwd=Xk2""#, "https://zoom.us/j/98765?pwd=Xk2"),
+    (#""location":"Room 4 or https://acme.zoom.us/j/1.""#, "https://acme.zoom.us/j/1"),
+    (#""location":"Room 4","description":"Agenda https://docs.google.com/a\nJoin: <a href=\"https://teams.microsoft.com/l/meetup-join/19\">here</a>""#, "https://teams.microsoft.com/l/meetup-join/19"),
+    (#""location":"https://zoom.us/j/1","hangoutLink":"https://meet.google.com/abc""#, "https://meet.google.com/abc"),
+    (#""location":"https://zoom.us""#, nil),
+    (#""location":"https://notzoom.us/j/1","description":"http://zoom.us/j/1""#, nil),
+])
+func aCallLinkIsFoundInThePlaceAndTheNotes(_ details: String, _ link: String?) throws {
+    #expect(try event(details).callLink?.absoluteString == link)
+}
+
+@Test func theClockFollowsTheTwentyFourHourSetting() {
+    let afternoon = at("2027-01-04 14:05", newYork), midnight = at("2027-01-04 00:00", newYork)
+    let british = Locale(identifier: "en_GB"), american = Locale(identifier: "en_US")
+    #expect([afternoon, midnight].map { $0.clock(in: newYork, locale: british) } == ["14:05", "0:00"])
+    #expect([afternoon, midnight].map { $0.clock(in: newYork, locale: american) } == ["2:05 pm", "12:00 am"])
+}

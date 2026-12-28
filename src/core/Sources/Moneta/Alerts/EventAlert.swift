@@ -28,7 +28,7 @@ public struct EventAlert: Codable, Equatable, Sendable {
         id = "\(calendar)|\(event.id)|\(Int(start.timeIntervalSince1970))|\(Int(fires.timeIntervalSince1970))"
         let summary = event.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         title = summary.isEmpty ? "(No title)" : summary
-        call = event.videoLink.flatMap { URL(string: $0) }.flatMap { $0.scheme == "https" ? $0 : nil }
+        call = event.callLink
         let name = event.location?.split(whereSeparator: { $0 == "," || $0.isNewline }).first?.trimmingCharacters(in: .whitespaces) ?? ""
         place = name.isEmpty || name.contains("://") ? nil : name
         allDay = event.start.isDay
@@ -101,9 +101,14 @@ public struct EventAlert: Codable, Equatable, Sendable {
 }
 
 extension Date {
-    public func clock(in zone: TimeZone) -> String {
+    public func clock(in zone: TimeZone, locale: Locale = .autoupdatingCurrent) -> String {
         let parts = Calendar.gregorian(zone).dateComponents([.hour, .minute], from: self)
         let hour = parts.hour!
+        if locale.fullDayClock { return String(format: "%d:%02d", hour, parts.minute!) }
         return String(format: "%d:%02d %@", (hour + 11) % 12 + 1, parts.minute!, hour < 12 ? "am" : "pm")
     }
+}
+
+extension Locale {
+    public var fullDayClock: Bool { hourCycle == .zeroToTwentyThree || hourCycle == .oneToTwentyFour }
 }

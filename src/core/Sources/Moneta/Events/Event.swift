@@ -181,6 +181,21 @@ public struct Event: Codable, Sendable, Identifiable {
         hangoutLink ?? conferenceData?.entryPoints?.first { $0.entryPointType == "video" }?.uri
     }
 
+    public var callLink: URL? {
+        if let videoLink { return URL(string: videoLink).flatMap { $0.scheme == "https" ? $0 : nil } }
+        return [location ?? "", notes].lazy.compactMap(Self.callLink).first
+    }
+
+    private static func callLink(in text: String) -> URL? {
+        text.matches(of: /https:\/\/[^\s<>"')\]]+/).lazy.compactMap { URL(string: String($0.output).trimmingCharacters(in: .punctuationCharacters.subtracting(["/"]))) }.first { url in
+            guard let host = url.host()?.lowercased(), url.path().count > 1 else { return false }
+            return callHosts.contains { host == $0 || host.hasSuffix("." + $0) }
+        }
+    }
+
+    private static let callHosts = ["zoom.us", "zoomgov.com", "meet.google.com", "teams.microsoft.com", "teams.live.com", "webex.com", "facetime.apple.com",
+                                    "whereby.com", "gotomeeting.com", "chime.aws", "meet.jit.si", "around.co"]
+
     public var canChange: Bool {
         attendees?.isEmpty != false || organizer?.me == true || guestsCanModify == true
     }
