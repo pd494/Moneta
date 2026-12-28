@@ -20,6 +20,7 @@ struct AccountDeletion: View {
                 .frame(maxWidth: .infinity, minHeight: 34)
             } else {
                 HoldToDelete(wide: .constant(true), name: "account", delete: delete, ask: { asking = true })
+                    .padding(.horizontal, 6)
             }
         }
         .animation(.easeOut(duration: 0.15), value: deleting)

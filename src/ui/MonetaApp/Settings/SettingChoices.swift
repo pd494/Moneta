@@ -55,6 +55,7 @@ struct SettingChoices: View {
         }
         if accountStore.removable(account) {
             HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: { askingRemoval = true })
+                .padding(.horizontal, 6)
                 .padding(.top, 20)
                 .confirmationDialog("Remove this account?", isPresented: $askingRemoval, titleVisibility: .visible) {
                     Button("Remove account", role: .destructive) { remove(account) }
