@@ -5,17 +5,15 @@ import WidgetKit
 struct TodayWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "Today", provider: DayTimeline()) { TodayView(entry: $0) }
-            .configurationDisplayName("Today")
-            .description("The rest of today's events and your open to-dos.")
+            .configurationDisplayName("Next 12 hours")
+            .description("The hours ahead, what fills them and your to-dos.")
             .supportedFamilies([.systemMedium, .systemLarge])
     }
 }
 
 struct TodayView: View {
-    private static let gap: CGFloat = 3
-    private static let mediumRows = 3
-    private static let largeRows = 8
-    private static let largeTodos = 3
+    private static let largeRows = 5
+    private static let eventRows = 3
 
     let entry: DayEntry
     @Environment(\.widgetFamily) private var family
@@ -23,9 +21,15 @@ struct TodayView: View {
     var body: some View {
         Group {
             if let day = entry.planned {
-                VStack(alignment: .leading, spacing: 6) {
-                    header(day)
-                    content(day)
+                let large = family == .systemLarge
+                VStack(alignment: .leading, spacing: 0) {
+                    header(day, counted: !large)
+                    Ribbon(day: day, named: true).frame(height: large ? 52 : 34).padding(.top, 10)
+                    Hours(day: day).padding(.top, 4)
+                    if large { details(day) } else {
+                        Spacer(minLength: 2)
+                        notes(day, rows: 1)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
@@ -36,76 +40,50 @@ struct TodayView: View {
         .widgetURL(WidgetLink.day(entry.date).url())
     }
 
-    private func header(_ day: WidgetDay) -> some View {
+    private func header(_ day: WidgetDay, counted: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
-            Text(day.date.formatted(.dateTime.weekday(.wide)))
-            Text(day.date.formatted(.dateTime.day())).foregroundStyle(Color.violetInk).widgetAccentable()
+            Text(day.label).foregroundStyle(Color.secondary)
+            Text(day.until).widgetAccentable()
             Spacer(minLength: 8)
-            if day.timed.isEmpty, !day.unplannedTodos.isEmpty {
-                Text("No more events").font(.allo(12, weight: 500)).foregroundStyle(.secondary)
+            if counted, !day.unplannedTodos.isEmpty {
+                Link(destination: WidgetLink.todos.url()) { count(day).font(.allo(13, weight: 700)).foregroundStyle(Color.violetInk) }
             }
         }
-        .font(.allo(15, weight: 700))
+        .font(.allo(20, weight: 700, digits: true))
         .lineLimit(1)
-        .frame(height: 18)
+        .minimumScaleFactor(0.8)
     }
 
-    @ViewBuilder private func content(_ day: WidgetDay) -> some View {
-        let events = day.allDay.count + day.timed.count, todos = day.unplannedTodos.count
-        if events == 0, todos == 0 {
-            quiet(day)
-        } else if family == .systemLarge {
-            let room = max(Self.largeRows - min(todos, Self.largeTodos), 1)
-            agenda(day, rows: min(events, room))
-            self.todos(day, rows: Self.largeRows - min(events, room))
-        } else {
-            HStack(alignment: .top, spacing: 12) {
-                agenda(day, rows: Self.mediumRows)
-                self.todos(day, rows: Self.mediumRows)
-            }
-        }
-    }
-
-    private func quiet(_ day: WidgetDay) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Nothing else today").font(.allo(19, weight: 700))
+    @ViewBuilder private func notes(_ day: WidgetDay, rows: Int) -> some View {
+        if day.agenda.isEmpty {
             if let tomorrow = day.tomorrow {
-                HStack(spacing: 5) {
-                    Text("Tomorrow \(tomorrow.start.clock)").foregroundStyle(.secondary).fixedSize()
-                    Text(tomorrow.title).privacySensitive()
-                }
-                .font(.allo(13, weight: 600))
-                .lineLimit(1)
+                EventNote(event: tomorrow, time: "Tomorrow \(tomorrow.start.clock)")
+            } else {
+                Text("Nothing planned").font(.allo(13, weight: 600)).foregroundStyle(Color.secondary)
             }
-        }
-        .frame(maxHeight: .infinity, alignment: .center)
-    }
-
-    @ViewBuilder private func agenda(_ day: WidgetDay, rows: Int) -> some View {
-        let shown = day.agenda(rows: rows), hidden = day.allDay.count + day.timed.count - shown.count
-        if !shown.isEmpty {
-            VStack(alignment: .leading, spacing: Self.gap) {
-                ForEach(shown) { AgendaRow(event: $0, now: day.date) }
-                more(hidden)
-            }
+        } else {
+            Pairs(items: Array(day.agenda.prefix(rows * 2)), spacing: 10) { EventNote(event: $0) }
         }
     }
 
-    @ViewBuilder private func todos(_ day: WidgetDay, rows: Int) -> some View {
+    @ViewBuilder private func details(_ day: WidgetDay) -> some View {
         let todos = day.unplannedTodos
+        let wanted = max(1, (day.agenda.count + 1) / 2)
+        let rows = min(wanted, todos.isEmpty ? Self.largeRows : todos.count > 4 ? 2 : Self.eventRows)
+        notes(day, rows: rows).padding(.top, 14)
+        Spacer(minLength: 8)
         if !todos.isEmpty {
             Link(destination: WidgetLink.todos.url()) {
-                VStack(alignment: .leading, spacing: Self.gap) {
-                    ForEach(todos.prefix(rows)) { TodoRow(todo: $0) }
-                    more(todos.count - rows)
+                VStack(alignment: .leading, spacing: 8) {
+                    count(day).font(.allo(13, weight: 600)).foregroundStyle(Color.secondary)
+                    Pairs(items: Array(todos.prefix((Self.largeRows - rows) * 2)), spacing: 6) { TodoChip(todo: $0, late: day.late.contains($0.id)) }
                 }
             }
         }
     }
 
-    @ViewBuilder private func more(_ count: Int) -> some View {
-        if count > 0 {
-            Text("+\(count) more").font(.allo(11, weight: 600)).foregroundStyle(Color.secondary).frame(height: 14)
-        }
+    private func count(_ day: WidgetDay) -> Text {
+        let count = day.unplannedTodos.count
+        return Text(count == 1 ? "1 to-do" : "\(count) to-dos")
     }
 }

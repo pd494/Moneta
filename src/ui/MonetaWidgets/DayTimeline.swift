@@ -16,6 +16,8 @@ struct DayEntry: TimelineEntry {
 }
 
 struct DayTimeline: TimelineProvider {
+    private static let step: TimeInterval = 1800
+
     func placeholder(in context: Context) -> DayEntry { .sample }
 
     func getSnapshot(in context: Context, completion: @escaping (DayEntry) -> Void) {
@@ -28,7 +30,8 @@ struct DayTimeline: TimelineProvider {
         guard let snapshot = WidgetSnapshot.saved() else {
             return completion(Timeline(entries: [DayEntry(date: now, snapshot: nil)], policy: .never))
         }
-        let entries = snapshot.changes(from: now, in: .current).map { DayEntry(date: $0, snapshot: snapshot) }
+        let steps = stride(from: Self.step, to: WidgetDay.reach, by: Self.step).map { now + $0 }
+        let entries = Set(snapshot.changes(from: now, in: .current) + steps).sorted().map { DayEntry(date: $0, snapshot: snapshot) }
         completion(Timeline(entries: entries, policy: .after(Calendar.current.dateInterval(of: .day, for: now)!.end)))
     }
 }

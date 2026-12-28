@@ -3,35 +3,16 @@ import SwiftUI
 import WidgetKit
 
 struct WidgetPaint {
-    let tone: Tone
-    let scheme: ColorScheme
-    let mode: WidgetRenderingMode
+    private let tone: Tone
+    private let colored: Bool
 
-    init(_ event: WidgetSnapshot.Event?, scheme: ColorScheme, mode: WidgetRenderingMode) {
-        tone = Tone(hex: event?.color ?? "#6F63D9")
-        self.scheme = scheme
-        self.mode = mode
+    init(_ event: WidgetSnapshot.Event, mode: WidgetRenderingMode) {
+        tone = Tone(hex: event.color ?? "#6F63D9")
+        colored = mode == .fullColor
     }
 
-    private var colored: Bool { mode == .fullColor }
-
-    var ink: Color {
-        guard colored else { return .primary }
-        return scheme == .dark ? tone.faint.mix(with: .white, by: 0.72) : tone.ink
-    }
-
-    var fill: Color {
-        guard colored else { return .primary.opacity(0.12) }
-        return tone.faint.opacity(scheme == .dark ? 0.26 : 0.3)
-    }
-
-    var bar: Color { colored ? tone.faint : .primary }
-    var solid: Color { colored ? tone.faint : .primary.opacity(0.26) }
-    var onSolid: Color { colored ? tone.onFaint : .primary }
-
-    var backdrop: Color {
-        scheme == .dark ? tone.faint.mix(with: .black, by: 0.74) : tone.faint.mix(with: .white, by: 0.72)
-    }
+    var fill: Color { colored ? tone.faint : .primary }
+    var ink: Color { colored ? tone.onFaint : .black }
 }
 
 extension Date {

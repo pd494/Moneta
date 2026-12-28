@@ -10,7 +10,8 @@ import WidgetKit
                              todos: [todo(long, "💼"), todo("🥛🍞🧀", "🛒")])
     static let crowded = entry(8, 0, events: (9...18).map { event("Meeting \($0)", $0, $0 + 1, "#5496EE") } + [holiday], todos: (1...14).map { todo("To-do \($0)", "🏠") })
     static let allDay = entry(12, 0, events: [holiday], todos: [todo("Renew passport", nil)])
-    static let evening = entry(20, 0, events: [event("Standup", 33, 34, "#42B780")], todos: [])
+    static let evening = entry(20, 0, events: [event("Standup", 33, 34, "#42B780")],
+                               todos: [WidgetSnapshot.Todo(id: "late", title: "Send Q4 numbers to Sam", emoji: "💼", due: at(-48))])
     static let finished = entry(20, 0, events: [], todos: [], lastDone: at(0))
     static let signedOut = DayEntry(date: at(12), snapshot: nil)
 
