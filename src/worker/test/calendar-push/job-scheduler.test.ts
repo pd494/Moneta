@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { linkAccount, signIn } from "../support/accounts";
 import { accessReply, channelWatch, openChannel, watch } from "../support/calendars";
 import { TOKEN_ENDPOINT } from "../support/endpoints";
@@ -14,6 +14,8 @@ const SHORT_LIVED_SECONDS = 60;
 const FIRST_RETRY_MS = 30 * SECOND_MS;
 const LONGEST_RETRY_MS = HOUR_MS;
 const MANY_ATTEMPTS = 10;
+const JOBS_PER_ALARM = 10;
+const MORE_THAN_ONE_ALARM = 12;
 const APPLIED_PATCH_RETENTION_MS = 30 * DAY_MS;
 
 type JobRow = { run_at: number; attempts: number };
@@ -55,6 +57,20 @@ describe("a failing job", () => {
 
     await execIn(session, "UPDATE jobs SET attempts = ? WHERE kind = 'renewChannel'", MANY_ATTEMPTS);
     expectDelay(await failedRenewalDelay(session), LONGEST_RETRY_MS);
+  });
+});
+
+describe("many due jobs", () => {
+  it("run ten at a time and set the alarm for the rest", async () => {
+    const session = await signIn();
+    for (let index = 0; index < MORE_THAN_ONE_ALARM; index += 1) {
+      await execIn(session, "INSERT INTO jobs (id, kind, run_at, payload) VALUES (?, 'renewChannel', 1, ?)", `renewChannel:${index}`, JSON.stringify({ channelId: `gone-${index}` }));
+    }
+    const left = async () => (await rowsIn(session, "SELECT id FROM jobs WHERE kind = 'renewChannel'")).length;
+
+    await runDueJobs(session);
+    expect(await left()).toBe(MORE_THAN_ONE_ALARM - JOBS_PER_ALARM);
+    await vi.waitFor(async () => expect(await left()).toBe(0));
   });
 });
 

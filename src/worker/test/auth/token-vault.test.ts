@@ -103,6 +103,16 @@ describe("minting a token", () => {
     expect((await me(session)).accounts.find((summary) => summary.id === account)?.status).toBe("active");
   });
 
+  it("gives up on a provider that never answers, then refreshes on the next request", async () => {
+    const { session, account } = await googleAccount();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(AbortSignal.abort(new Error("timed out")));
+    fakeProviders({ [TOKEN_ENDPOINT.google]: () => new Promise(() => {}) });
+    expect((await mint(session, account)).status).toBe(502);
+
+    refreshReplies();
+    expect((await mint(session, account)).status).toBe(200);
+  });
+
   it("answers 404 for an unknown account, 400 for a malformed id and 401 without a session", async () => {
     const session = await signIn();
     const unknown = await mint(session, "0".repeat(ACCOUNT_ID_HEX_LENGTH));
