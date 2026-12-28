@@ -33,6 +33,7 @@ struct IssueCards: View {
             .gesture(Swipe(begins: { _ in todoStore.carried == nil }) { pull($0, moved: $1, speed: $2) })
         }
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+        .onChange(of: issues.first?.id) { pulled = nil }
         .sensoryFeedback(.selection, trigger: aim) { _, aim in aim != 0 }
         .hotReload()
     }

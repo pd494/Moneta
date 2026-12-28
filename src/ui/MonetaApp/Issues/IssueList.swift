@@ -34,7 +34,7 @@ private struct IssueRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(PressStyle())
-        .overlay(alignment: .bottom) { Color.gridLine.frame(height: 1).padding(.leading, TodoList.side + TodoList.box + 12) }
+        .rowDivider()
         .carries(issue)
         .accessibilityLabel("Add \(issue.title), \(issue.detail)")
         .hotReload()

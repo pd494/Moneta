@@ -242,7 +242,7 @@ struct CalendarScreen: View {
                 .contentShape(.capsule)
             }
             .overlay(alignment: .topTrailing) {
-                if accountStore.google.contains(where: { $0.status == .needsReauth }) {
+                if accountStore.accounts.contains(where: { $0.status == .needsReauth }) {
                     Circle().fill(Color.nowLine).frame(width: 9, height: 9).padding(.top, 5).accessibilityLabel("An account needs a new sign-in")
                 }
             }

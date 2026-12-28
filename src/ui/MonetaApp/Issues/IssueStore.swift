@@ -42,7 +42,9 @@ import os
     }
 
     func load() async {
-        for provider in Self.providers { await load(provider) }
+        async let github: Void = load(.github)
+        async let linear: Void = load(.linear)
+        _ = await (github, linear)
     }
 
     func load(_ provider: AccountKind) async {
@@ -80,14 +82,5 @@ extension Issue.Kind {
         case .githubPullRequest: .pullRequest
         case .linearIssue: .linear
         }
-    }
-}
-
-struct SourceMark: View {
-    let source: Source
-    var size: CGFloat = 16
-
-    var body: some View {
-        source.mark.fill(source.color, style: FillStyle(eoFill: true)).frame(width: size, height: size).accessibilityHidden(true)
     }
 }
