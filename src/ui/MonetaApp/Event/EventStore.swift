@@ -477,7 +477,7 @@ import os
 
     private func redrawLoaded() {
         var latest = synced
-        calendarStore.keepChanges(in: &latest)
+        calendarStore.changes.apply(to: &latest)
         for change in writes.changes { latest.apply(change) }
         loaded = latest
         if let event = opened?.event { opened?.event = loaded.latest(event) }
@@ -579,6 +579,7 @@ import os
 
     private func refresh() {
         writes.resume()
+        calendarStore.changes.resume()
         sendShown()
         refill = true
         guard filling == nil, Self.fixture == nil else { return }
@@ -586,16 +587,16 @@ import os
         filling = Task {
             while refill, session == started {
                 refill = false
-                let sent = writes.sent, sentShown = sentShown
+                let sent = writes.sent, sentCalendars = calendarStore.changes.sent, sentShown = sentShown
                 do {
                     for try await arrival in moneta.events.everyCalendar(cachedIn: cache) {
                         guard session == started else { return }
                         let changed = synced.add(arrival)
                         if changed, case .unavailable = arrival { Task { await accountStore.load() } }
                         let confirmed = writes.confirm(sent, by: arrival)
-                        calendarStore.follow(arrival)
+                        let settled = calendarStore.changes.confirm(sentCalendars, by: arrival)
                         settleShown(arrival, sent: sentShown)
-                        if changed || confirmed { redrawLoaded() }
+                        if changed || confirmed || settled { redrawLoaded() }
                     }
                 } catch {
                     Self.log.error("Loading events failed: \(error.localizedDescription)")
@@ -610,18 +611,21 @@ import os
         draw()
     }
 
-    var hasUnsent: Bool { writes.hasUnsent || todoStore.hasUnsent }
+    var hasUnsent: Bool { writes.hasUnsent || calendarStore.changes.hasUnsent || todoStore.hasUnsent }
 
     func finishSending(within limit: Duration = .seconds(5)) async {
         undoable = nil
         writes.releaseHeld()
+        calendarStore.changes.resume()
+        async let calendars: Void = calendarStore.changes.finishSending(within: limit)
         async let todos: Void = todoStore.finishSending(within: limit)
         await writes.finishSending(within: limit)
-        await todos
+        _ = await (calendars, todos)
     }
 
     func readUnsent() {
         writes.reload()
+        calendarStore.changes.reload()
         redrawLoaded()
     }
 

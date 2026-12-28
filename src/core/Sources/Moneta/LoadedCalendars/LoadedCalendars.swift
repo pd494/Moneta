@@ -93,10 +93,9 @@ public struct LoadedCalendars: Sendable {
         items[source] = items[source]?.map { $0.colored(byCalendar: calendar.backgroundColor) }
     }
 
-    public mutating func drop(_ ids: Set<String>) {
-        guard !ids.isEmpty else { return }
-        listed.removeAll { ids.contains($0.id) }
-        items = items.filter { !ids.contains($0.key.calendar ?? "") }
+    public mutating func drop(_ calendar: String, of account: String?) {
+        listed.removeAll { $0.id == calendar && $0.account == account }
+        items[Source(account: account, calendar: calendar)] = nil
     }
 
     public mutating func apply(_ change: Change) {
