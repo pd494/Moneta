@@ -43,27 +43,37 @@ extension Color {
     static let violetInk = Color(light: 0x6F63D9, dark: 0x9D93F5)
     static let violetWash = Color(light: Color(0x6F63D9).opacity(0.1), dark: Color(0x9D93F5).opacity(0.14))
     static let paleViolet = Color(light: 0xDCD7FB, dark: 0x37325F)
-    static let paleGray = Color(light: 0xE3E3E3, dark: 0x414141)
+    static let paleGray = Color(light: 0xE3E3E3, dark: 0x484852)
     static let free = Color(light: 0x1B8045, dark: 0x45C07A)
     static let busy = Color(light: 0xD70015, dark: 0xFF6961)
     static let nowLine = Color(light: 0xFF3B30, dark: 0xFF5A50)
     static let firstDay = Color.nowLine.opacity(0.15)
     static let darkInk = Color(0x1C1C1E)
-    static let darkCanvas = Color(0x1A1A1A)
+    static let darkCanvas = Color(0x19191D)
     static let cardInk = Color(light: darkInk, dark: Color(0xF2F2F4))
-    static let card = Color(light: 0xFFFFFF, dark: 0x202020)
-    static let raised = Color(light: 0xFFFFFF, dark: 0x2B2B2B)
+    static let card = Color(light: 0xFFFFFF, dark: 0x1F1F24)
+    static let raised = Color(light: 0xFFFFFF, dark: 0x303038)
     static let canvas = Color(light: Color(0xFCFAFA), dark: darkCanvas)
     static let scrim = Color(light: .black.opacity(0.14), dark: .black.opacity(0.5))
-    static let gridLine = Color(light: 0xEEEEEE, dark: 0x2D2D2D)
+    static let gridLine = Color(light: 0xEEEEEE, dark: 0x2B2B31)
     static let hairline = Color(light: Color(0xEEEEEE), dark: .white.opacity(0.085))
     static let muted = Color(light: 0x6E6E73, dark: 0xACACB0)
     static let soft = Color(0x8E8E93)
-    static let chipFill = Color(light: 0xF1F1F5, dark: 0x393939)
+    static let chipFill = Color(light: 0xF1F1F5, dark: 0x40404A)
     static let chipInk = Color(light: 0x3A3A3C, dark: 0xD6D6DA)
     static let moreFill = Color.soft.opacity(0.16)
     static let rowOff = Color(light: 0xC2C2C8, dark: 0x606066)
     static let grabber = Color(light: 0xDCDCE0, dark: 0x545456)
+}
+
+extension View {
+    func rim(_ shape: some InsettableShape) -> some View {
+        overlay {
+            shape
+                .strokeBorder(LinearGradient(colors: [Color(light: .clear, dark: .white.opacity(0.16)), Color(light: .clear, dark: .white.opacity(0.04))], startPoint: .top, endPoint: .bottom))
+                .allowsHitTesting(false)
+        }
+    }
 }
 
 extension Animation {
