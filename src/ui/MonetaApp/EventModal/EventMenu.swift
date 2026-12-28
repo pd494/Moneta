@@ -1,0 +1,34 @@
+import Moneta
+import SwiftUI
+
+struct EventMenu: View {
+    let event: Event
+    let times: EventStore.Sketch
+    let accent: Color
+    let duplicate: () -> Void
+
+    var body: some View {
+        Menu {
+            Button("Duplicate", systemImage: "plus.square.on.square", action: duplicate)
+            if let link = event.htmlLink {
+                Button("Copy link", systemImage: "link") { UIPasteboard.general.string = link }
+            }
+            ShareLink(item: details) { Label("Share", systemImage: "square.and.arrow.up") }
+        } label: {
+            Image(systemName: "ellipsis").pill(accent)
+        }
+        .accessibilityLabel("More")
+        .hotReload()
+    }
+
+    private var details: String {
+        let title = event.summary.flatMap { $0.isEmpty ? nil : $0 } ?? "(No title)"
+        return [title, when, event.location, event.videoLink].compactMap(\.self).joined(separator: "\n")
+    }
+
+    private var when: String {
+        let last = max(times.start, times.allDay ? times.end - 1 : times.end)
+        let days = Date.IntervalFormatStyle.interval.weekday().month().day()
+        return (times.start..<last).formatted(times.allDay ? days : days.hour().minute())
+    }
+}

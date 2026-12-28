@@ -1,7 +1,16 @@
 import Foundation
 
 extension Event {
-    fileprivate var myResponse: Response? { myAnswer ?? (organizer?.me == true ? .accepted : nil) }
+    var myResponse: Response? { myAnswer ?? (organizer?.me == true ? .accepted : nil) }
+
+    var otherGuests: [Attendee] { (attendees ?? []).filter { $0.me != true && $0.resource != true } }
+
+    func busySpan(from: Date, to: Date) -> Range<Date>? {
+        guard case .moment(let start, _) = start, case .moment(let end, _) = end else { return nil }
+        if declined || transparency == .free || eventType == .outOfOffice { return nil }
+        let first = max(start, from), last = min(end, to)
+        return first < last ? first..<last : nil
+    }
 }
 
 private let longestMeeting: TimeInterval = 8 * 3600
@@ -22,7 +31,11 @@ package struct Insights: Encodable {
     package let colors: [Share]
     package let people: [Share]
 
-    package init(events: [Event], from: Date, to: Date, calendars entries: [CalendarListEntry], palette: Palette) throws {
+    package init(events: [Event], from: Date, to: Date, calendars: [CalendarListEntry], palette: Palette) throws {
+        try self.init(events: events, from: from, to: to) { try Self.colorName(of: $0, calendars: calendars, palette: palette) }
+    }
+
+    init(events: [Event], from: Date, to: Date, color: (Event) throws -> String) rethrows {
         var oneOnOne: [Range<Date>] = []
         var group: [Range<Date>] = []
         var needResponse: [Range<Date>] = []
@@ -30,23 +43,19 @@ package struct Insights: Encodable {
         var byColor: [String: [Range<Date>]] = [:]
         var byPerson: [String: [Range<Date>]] = [:]
         for event in events {
-            guard case .moment(let start, _) = event.start, case .moment(let end, _) = event.end else { continue }
-            if event.declined || event.transparency == .free || event.eventType == .outOfOffice { continue }
-            let first = max(start, from)
-            let last = min(end, to)
-            if first >= last { continue }
-            let span = first..<last
+            guard let span = event.busySpan(from: from, to: to) else { continue }
             if event.eventType == .focusTime {
                 focus.append(span)
                 continue
             }
-            let others = (event.attendees ?? []).filter { $0.me != true && $0.resource != true }
-            if others.isEmpty || end.timeIntervalSince(start) >= longestMeeting { continue }
+            let others = event.otherGuests
+            let length = event.end.instant(in: .gmt).timeIntervalSince(event.start.instant(in: .gmt))
+            if others.isEmpty || length >= longestMeeting { continue }
             let response = event.myResponse
             if response == .needsAction { needResponse.append(span) }
             if response != .accepted { continue }
             if others.count == 1 { oneOnOne.append(span) } else { group.append(span) }
-            byColor[try Self.colorName(of: event, calendars: entries, palette: palette), default: []].append(span)
+            byColor[try color(event), default: []].append(span)
             if others.count > largestMeetingForPeople { continue }
             for guest in others where guest.responseStatus != .declined { byPerson[guest.email.lowercased(), default: []].append(span) }
         }
@@ -70,7 +79,7 @@ package struct Insights: Encodable {
         return color
     }
 
-    private static func hours(_ spans: [Range<Date>]) -> Double {
+    static func hours(_ spans: [Range<Date>]) -> Double {
         var total = 0.0
         var covered = Date.distantPast
         for span in spans.sorted(by: { $0.lowerBound < $1.lowerBound }) {
@@ -83,7 +92,7 @@ package struct Insights: Encodable {
         return total / 3600
     }
 
-    private static func ranked(_ spans: [String: [Range<Date>]]) -> [Insights.Share] {
+    static func ranked(_ spans: [String: [Range<Date>]]) -> [Insights.Share] {
         let shares = spans.map { Insights.Share(name: $0.key, hours: hours($0.value)) }
         return shares.sorted { first, second in
             if first.hours != second.hours { return first.hours > second.hours }

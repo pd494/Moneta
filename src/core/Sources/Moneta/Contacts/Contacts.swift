@@ -1,10 +1,17 @@
 import Foundation
 
-public struct Contact: Encodable, Sendable {
+public struct Contact: Encodable, Hashable, Sendable {
     public let person: String
     public let name: String?
     public let email: String
     public let photo: URL?
+
+    public init(person: String, name: String?, email: String, photo: URL?) {
+        self.person = person
+        self.name = name
+        self.email = email
+        self.photo = photo
+    }
 }
 
 private struct Person: Decodable {

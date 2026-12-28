@@ -46,6 +46,8 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
 
     public var changes: [LoadedCalendars.Change] { entries.keys.sorted().compactMap { entries[$0]?.write.change } }
 
+    public var hasUnsent: Bool { entries.values.contains { !$0.sent } }
+
     public var sent: Set<Int> { Set(entries.filter(\.value.sent).keys) }
 
     @discardableResult public func add(_ write: EventWrite, heldFor delay: Duration? = nil) -> Int {

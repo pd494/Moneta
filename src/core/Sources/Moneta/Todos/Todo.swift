@@ -5,7 +5,16 @@ public enum Priority: String, Codable, Sendable, CaseIterable {
     case low, medium, high
 }
 
+struct FoundDate: Sendable {
+    let range: Range<String.Index>
+    let start: Date
+    let end: Date?
+    let allDay: Bool
+}
+
 public enum Due: Codable, Hashable, Sendable {
+    typealias Finder = @Sendable (_ text: String, _ zone: TimeZone, _ now: Date) async -> FoundDate?
+
     case day(DateComponents)
     case at(Date)
 
@@ -55,14 +64,16 @@ public enum Due: Codable, Hashable, Sendable {
         }
     }
 
-    static func first(in text: String, zone: TimeZone, now: Date) async -> (range: Range<String.Index>, due: Due, minutes: Int?)? {
+    static func first(
+        in text: String, zone: TimeZone, now: Date, find: Finder = detected
+    ) async -> (range: Range<String.Index>, due: Due, minutes: Int?)? {
         let calendar = Calendar.gregorian(zone)
         if let match = text.firstMatch(of: /\bin ([1-9]\d{0,2}) (minutes?|mins?|hours?|hrs?)\b/.ignoresCase()) {
             let minutes = Int(match.1)! * (match.2.lowercased().hasPrefix("h") ? 60 : 1)
             let later = calendar.dateInterval(of: .minute, for: now.addingTimeInterval(TimeInterval(minutes * 60)))!.start
             return (match.range, .at(later), nil)
         }
-        guard let detected = await firstEvent(in: text, zone: zone, now: now) else {
+        guard let detected = await find(text, zone, now) else {
             guard let match = text.firstMatch(of: /\bthis weekend\b|\bon the ([1-9]|[12]\d|3[01])(?:st|nd|rd|th)\b/.ignoresCase()) else { return nil }
             let target = match.1.map { DateComponents(day: Int($0)!) } ?? DateComponents(weekday: 7)
             let day = calendar.nextDate(after: calendar.startOfDay(for: now) - 1, matching: target, matchingPolicy: .strict)!
@@ -94,13 +105,13 @@ public enum Due: Codable, Hashable, Sendable {
         return (range, .at(date), Int(end.timeIntervalSince(detected.start) / 60))
     }
 
-    private static func firstEvent(in text: String, zone: TimeZone, now: Date) async -> (range: Range<String.Index>, start: Date, end: Date?, allDay: Bool)? {
+    @Sendable static func detected(in text: String, zone: TimeZone, now: Date) async -> FoundDate? {
         var options = DataDetector.Options()
         options.documentDate = now
         options.documentTimeZone = zone
         for await match in text.dataDetectorMatches(.calendarEvent, options: options) {
             guard let range = match.range, case .calendarEvent(let event) = match.details, let start = event.startDate else { continue }
-            return (range, start, event.endDate, event.allDay)
+            return FoundDate(range: range, start: start, end: event.endDate, allDay: event.allDay)
         }
         return nil
     }
@@ -294,34 +305,16 @@ public struct Todo: Codable, Sendable, Identifiable {
 
     package init(parsing text: String, lists: [TodoList], in zone: TimeZone, now: Date = .now) async throws {
         var rest = text
-        var estimate: Int?
-        if let match = rest.take(/\bfor ([1-9]\d{0,3}) ?(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\b/.ignoresCase()) {
-            estimate = Int(match.1)! * (match.2.lowercased().hasPrefix("h") ? 60 : 1)
-        }
         let list = TodoList.take(from: &rest, in: lists)
         let priority = rest.take(/(?:^|\s)!(low|medium|high)(?=\s|$)/.ignoresCase()).flatMap { Priority(rawValue: $0.1.lowercased()) }
-        let repeating = Repeat.take(from: &rest)
-        rest = rest.replacing(/(\b[a-z]+ )?\b(1[0-2]|[1-9])-(1[0-2]|[1-9])\b(?![\/\d])/.ignoresCase()) {
-            $0.1?.contains(/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/.ignoresCase()) == true ? String($0.0) : "\($0.1 ?? "")from \($0.2) to \($0.3)"
-        }
-        rest = rest.replacing(/(?:\bat )?\b(noon|midnight)\b/.ignoresCase()) { "at \($0.1)" }
-        rest = rest.replacing(/\bat (1[0-2]|[1-9])(:[0-5]\d)?(?![\w:]|\s*[ap]m\b)/.ignoresCase()) {
-            "at \($0.1)\($0.2 ?? "")" + (7..<12 ~= Int($0.1)! ? "am" : "pm")
-        }
-        var due: Due?
-        if let found = await Due.first(in: rest, zone: zone, now: now) {
-            rest.remove(found.range)
-            due = found.due
-            estimate = estimate ?? found.minutes
-        }
-        rest = rest.split(whereSeparator: \.isWhitespace).joined(separator: " ").trimmingCharacters(in: .init(charactersIn: " ,.:;-"))
+        let timing = await Timing(takenFrom: &rest, in: zone, now: now)
         if rest.isEmpty { throw HTTPError(400, "the text needs a title") }
-        if let repeating { due = try repeating.next(after: due, in: zone, now: now, inclusive: true) }
+        let due = try timing.repeating?.next(after: timing.due, in: zone, now: now, inclusive: true) ?? timing.due
         self.init(title: rest, listId: list?.id ?? "inbox")
         self.due = due
-        self.estimateMinutes = estimate
+        self.estimateMinutes = timing.minutes
         self.priority = priority
-        self.repeat = repeating
+        self.repeat = timing.repeating
     }
 
     func validate() throws {
@@ -333,6 +326,46 @@ public struct Todo: Codable, Sendable, Identifiable {
     public static func newID() -> String {
         String(UUID().uuidString.lowercased().replacing("-", with: "").prefix(12))
     }
+}
+
+struct Timing {
+    private(set) var due: Due?
+    private(set) var minutes: Int?
+    let repeating: Repeat?
+    private(set) var namesDay = false
+
+    init(takenFrom text: inout String, in zone: TimeZone, now: Date, find: Due.Finder = Due.detected) async {
+        var rest = text
+        if let match = rest.take(/\bfor ([1-9]\d{0,3}) ?(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\b/.ignoresCase()) {
+            minutes = Int(match.1)! * (match.2.lowercased().hasPrefix("h") ? 60 : 1)
+        }
+        repeating = Repeat.take(from: &rest)
+        var spelled: [(typed: String, full: String)] = []
+        func spell(_ typed: Substring, _ full: String) -> String {
+            spelled.append((String(typed), full))
+            return full
+        }
+        rest = rest.replacing(/(\b[a-z]+ )?\b(1[0-2]|[1-9])-(1[0-2]|[1-9])\b(?![\/\d])/.ignoresCase()) {
+            $0.1?.contains(/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/.ignoresCase()) == true ? String($0.0)
+                : spell($0.0, "\($0.1 ?? "")from \($0.2) to \($0.3)")
+        }
+        rest = rest.replacing(/(?:\bat )?\b(noon|midnight)\b/.ignoresCase()) { spell($0.0, "at \($0.1)") }
+        rest = rest.replacing(/\bat (1[0-2]|[1-9])(:[0-5]\d)?(?![\w:]|\s*[ap]m\b)/.ignoresCase()) {
+            spell($0.0, "at \($0.1)\($0.2 ?? "")" + (7..<12 ~= Int($0.1)! ? "am" : "pm"))
+        }
+        if let found = await Due.first(in: rest, zone: zone, now: now, find: find) {
+            let phrase = rest[found.range]
+            due = found.due
+            namesDay = phrase.contains(/\d\/\d|\d{4}|tonight/.ignoresCase())
+                || phrase.replacing(/noon|midnight|am|pm|to|from|at/.ignoresCase(), with: "").contains(where: \.isLetter)
+            minutes = minutes ?? found.minutes
+            rest.remove(found.range)
+        }
+        for word in spelled.reversed() { rest = rest.replacing(word.full, with: word.typed) }
+        text = rest.split(whereSeparator: \.isWhitespace).joined(separator: " ").trimmingCharacters(in: .init(charactersIn: " ,.:;-"))
+    }
+
+    var isEmpty: Bool { due == nil && minutes == nil && repeating == nil }
 }
 
 let maxEstimate = 1440
