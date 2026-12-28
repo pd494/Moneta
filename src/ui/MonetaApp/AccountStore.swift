@@ -50,6 +50,9 @@ extension AccountKind {
         } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {
         } catch {
             Self.log.error("Linking \(kind.rawValue) failed: \(error.localizedDescription)")
+            let known = accounts
+            await load()
+            guard session == started, accounts == known else { return }
             eventStore.failure = "Couldn't connect \(kind.name)."
         }
     }
@@ -61,6 +64,7 @@ extension AccountKind {
             if session == started { accounts.removeAll { $0.id == account.id } }
         } catch {
             Self.log.error("Unlinking \(account.kind.rawValue) failed: \(error.localizedDescription)")
+            guard session == started else { return }
             eventStore.failure = "Couldn't disconnect \(account.kind.name)."
         }
     }

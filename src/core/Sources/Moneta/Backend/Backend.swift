@@ -6,9 +6,13 @@ public enum AccountKind: String, Codable, Sendable {
     case google, microsoft, github, linear
 }
 
-public struct Account: Codable, Identifiable, Sendable {
+public struct Account: Codable, Equatable, Identifiable, Sendable {
     public enum Status: String, Codable, Sendable {
         case active, needsReauth
+
+        public init(from decoder: any Decoder) throws {
+            self = Status(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .active
+        }
     }
 
     public let id: String
@@ -49,6 +53,8 @@ public actor Backend {
     private(set) var session: String?
     private var unreadableSession: (any Error)?
     private var linked: [Account]?
+    private var asked = 0
+    private var answered = 0
     private var tokens: [String: (value: String, expires: Date)] = [:]
     private var signedInWatcher: AsyncStream<Bool>.Continuation?
     public nonisolated let launchedSignedIn: Bool
@@ -75,8 +81,13 @@ public actor Backend {
 
     public func accounts() async throws -> [Account] {
         let sent = try bearer()
+        asked += 1
+        let turn = asked
         let accounts = try await request("GET", "v1/me", as: Me.self).accounts
-        if session == sent { linked = accounts }
+        guard session == sent else { return accounts }
+        guard turn > answered else { return linked ?? accounts }
+        answered = turn
+        linked = accounts
         return accounts
     }
 
@@ -126,6 +137,7 @@ public actor Backend {
     public func unlink(_ id: String) async throws {
         _ = try await request("DELETE", "v1/accounts/\(segment(id))", as: JSON?.self)
         tokens[id] = nil
+        answered = asked
         linked?.removeAll { $0.id == id }
     }
 
@@ -163,7 +175,9 @@ public actor Backend {
             try endSession(sent)
             throw Self.signedOut
         }
-        if session == sent { tokens[account.id] = (minted.accessToken, Date(timeIntervalSince1970: minted.expiresAt / 1000)) }
+        if session == sent, linked?.contains(where: { $0.id == account.id }) == true {
+            tokens[account.id] = (minted.accessToken, Date(timeIntervalSince1970: minted.expiresAt / 1000))
+        }
         return minted.accessToken
     }
 
