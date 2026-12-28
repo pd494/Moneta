@@ -167,6 +167,16 @@ import Testing
         #expect(await backend.session == "mt_apple")
     }
 
+    @Test func theServerSaysWhichSignInsWorkAndUnknownOnesAreLeftOut() async throws {
+        let backend = Backend(url: URL(string: "https://\(StubbedServer.host)")!, sessionFile: temporaryPath())
+        StubbedServer.reply = { request in
+            request.url?.path() == "/v1/sign-in" ? (200, #"{"kinds":["google","apple","later"]}"#) : (404, "")
+        }
+        URLProtocol.registerClass(StubbedServer.self)
+        defer { URLProtocol.unregisterClass(StubbedServer.self) }
+        #expect(try await backend.signInKinds() == [.google, .apple])
+    }
+
     @Test func appleSignInWithoutAKeyOnTheServerIsUnavailable() async throws {
         let backend = Backend(url: URL(string: "https://\(StubbedServer.host)")!, sessionFile: temporaryPath())
         StubbedServer.reply = { _ in (503, #"{"error":"sign-in with Apple is not set up","reason":"unavailable"}"#) }

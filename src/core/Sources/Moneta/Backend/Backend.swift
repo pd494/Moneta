@@ -42,6 +42,10 @@ private struct Ticket: Decodable {
     let url: URL
 }
 
+private struct SignInKinds: Decodable {
+    let kinds: [String]
+}
+
 private struct SignInCode: Decodable {
     let code: String
 }
@@ -143,6 +147,10 @@ public actor Backend {
         if reply["error"] == "access_denied" { throw CancellationError() }
         guard let code = reply["code"] else { throw HTTPError(400, "sign-in failed: \(reply["error"] ?? "no code returned")", reason: reply["error"]) }
         try await openSession(code: code, verifier: verifier)
+    }
+
+    public nonisolated func signInKinds() async throws -> [AccountKind] {
+        try await send("GET", url.appending(path: "v1/sign-in"), bearer: nil, as: SignInKinds.self).kinds.compactMap(AccountKind.init)
     }
 
     public nonisolated func signIn(withAppleCode appleCode: String, verifier: String) async throws {

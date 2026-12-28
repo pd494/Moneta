@@ -3,7 +3,11 @@ import Moneta
 import SwiftUI
 
 struct SignInScreen: View {
+    private static let boardHeight: CGFloat = 420
+
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
+    @Environment(\.scenePhase) private var phase
+    @AppStorage("offersApple") private var offersApple = false
     @State private var signingIn = false
     @State private var failure: String?
 
@@ -20,12 +24,15 @@ struct SignInScreen: View {
                 .foregroundStyle(.white)
                 .padding(.top, 10)
                 .padding(.bottom, 14)
-            CardBoard().zIndex(1)
+            board.zIndex(1)
             VStack(spacing: 10) {
-                AppleButton { credential in
-                    attempt(.apple) { try await credential.get().signIn() }
+                if offersApple {
+                    AppleButton { credential in
+                        attempt(.apple) { try await credential.get().signIn() }
+                    }
+                    .disabled(signingIn)
+                    .transition(.opacity)
                 }
-                .disabled(signingIn)
                 SignInButton(title: "Continue with Google", action: { signIn(with: .google) }) {
                     Text("G").font(.allo(18, weight: 800))
                 }
@@ -55,11 +62,25 @@ struct SignInScreen: View {
         .background { Color.violet.ignoresSafeArea() }
         .environment(\.colorScheme, .light)
         .preferredColorScheme(.dark)
+        .animation(.fade, value: offersApple)
+        .task(id: phase) {
+            guard phase == .active, let kinds = try? await moneta.backend.signInKinds() else { return }
+            offersApple = kinds.contains(.apple)
+        }
         .task(id: failure) {
             guard failure != nil, (try? await Task.sleep(for: .seconds(4))) != nil else { return }
             failure = nil
         }
         .hotReload()
+    }
+
+    private var board: some View {
+        GeometryReader { space in
+            let scale = min(1, max(0.5, space.size.height / Self.boardHeight))
+            CardBoard()
+                .frame(width: space.size.width / scale, height: space.size.height / scale)
+                .scaleEffect(scale, anchor: .topLeading)
+        }
     }
 
     private func signIn(with kind: AccountKind) {
