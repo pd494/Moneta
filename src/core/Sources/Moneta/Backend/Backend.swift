@@ -56,6 +56,7 @@ public actor Backend {
     private let ended: SessionStore
     private let database: LocalDatabase?
     private(set) var session: String?
+    private var forgetsLateChanges = false
     private var unreadableSession: (any Error)?
     private var linked: [Account]?
     private var asked = 0
@@ -154,7 +155,7 @@ public actor Backend {
 
     public func signOut() throws {
         let token = try bearer()
-        try database?.clear()
+        try forget()
         try ended.save((endedSessions() + [token]).joined(separator: "\n"))
         try store(nil)
     }
@@ -165,12 +166,14 @@ public actor Backend {
             _ = try await send("DELETE", url.appending(path: "v1/sessions"), bearer: sent, as: JSON?.self)
         } catch let error as HTTPError where error.status == 401 {}
         guard session == sent else { return }
-        try database?.clear()
         try store(nil)
+        try forget()
     }
 
     public func finishSignOuts() async {
         do {
+            if forgetsLateChanges, session == nil { try database?.clear() }
+            forgetsLateChanges = false
             for token in try endedSessions() {
                 do {
                     _ = try await send("DELETE", url.appending(path: "v1/session"), bearer: token, as: JSON?.self)
@@ -183,6 +186,11 @@ public actor Backend {
         }
     }
 
+    private func forget() throws {
+        forgetsLateChanges = true
+        try database?.clear()
+    }
+
     private func endedSessions() throws -> [String] {
         try ended.read()?.split(separator: "\n").map(String.init) ?? []
     }
@@ -191,8 +199,8 @@ public actor Backend {
 
     public func deleteAccount() async throws {
         _ = try await request("DELETE", "v1/me", as: JSON?.self)
-        try database?.clear()
         try store(nil)
+        try forget()
     }
 
     nonisolated func request<T: Decodable>(

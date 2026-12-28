@@ -35,7 +35,7 @@ public struct LocalDatabase: Sendable {
     }
 
     private static func clear(_ db: Database) throws {
-        try db.execute(sql: "DELETE FROM calendar; DELETE FROM eventWrite; DELETE FROM todoRecord; DELETE FROM todoCursor; DELETE FROM todoWrite")
+        try db.execute(sql: "DELETE FROM calendar; DELETE FROM account; DELETE FROM eventWrite; DELETE FROM todoRecord; DELETE FROM todoCursor; DELETE FROM todoWrite")
     }
 
     private static func open(_ file: URL) throws -> DatabaseQueue {

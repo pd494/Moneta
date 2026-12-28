@@ -112,6 +112,8 @@ import Testing
         let todos = try await phone()
         try await todos.add(Todo(title: "Milk"))
         try await todos.backend.signOut()
+        try await todos.add(Todo(title: "Late"))
+        await todos.backend.finishSignOuts()
         try await todos.backend.store("mt_user")
         #expect(try await titles(todos).isEmpty)
     }
