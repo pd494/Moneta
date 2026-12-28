@@ -77,7 +77,7 @@ struct MenuCard: View {
             HStack(spacing: 24) {
                 Text(choice.title).font(.text(15, weight: choice.on ? 600 : 400))
                 Spacer(minLength: 0)
-                if let symbol = choice.symbol { Image(systemName: symbol).font(.symbol(14, weight: .regular)).frame(width: 20) }
+                if let symbol = choice.on ? "checkmark" : choice.symbol { Image(systemName: symbol).font(.symbol(14, weight: choice.on ? .semibold : .regular)).frame(width: 20) }
             }
             .foregroundStyle(choice.destructive ? Color.nowLine : .cardInk)
             .lineLimit(1)
@@ -85,17 +85,7 @@ struct MenuCard: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(.rect)
         }
-        .buttonStyle(MenuPress(on: choice.on))
+        .buttonStyle(RowPress(corner: Self.corner))
         .accessibilityAddTraits(choice.on ? .isSelected : [])
-    }
-
-    private struct MenuPress: ButtonStyle {
-        let on: Bool
-
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .background(Color.chipFill.opacity(on || configuration.isPressed ? 1 : 0), in: .rect(cornerRadius: MenuCard.corner, style: .continuous))
-                .animation(.press, value: configuration.isPressed)
-        }
     }
 }
