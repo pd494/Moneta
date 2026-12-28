@@ -25,7 +25,7 @@ public struct Moneta: Sendable {
         liveUpdates = LiveUpdates(backend: backend, calendars: calendars)
         insights = TimeInsights(calendars: calendars, events: events)
         issues = Issues(backend: backend)
-        timeBlocking = TimeBlocking(calendars: calendars, events: events)
+        timeBlocking = TimeBlocking(events: events)
         todos = Todos(backend: backend, issues: issues, timeBlocking: timeBlocking)
         capture = SentenceCapture(todos: todos, contacts: contacts)
     }

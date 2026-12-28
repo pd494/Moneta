@@ -37,7 +37,7 @@ struct SettingChoices: View {
 
     @ViewBuilder private func account(_ account: Account) -> some View {
         if accountStore.google.first(where: { $0.id == account.id })?.status == .needsReauth {
-            Button { Task { await accountStore.link(.google, with: browser) } } label: {
+            Button { Task { await accountStore.link(.google, email: account.email, with: browser) } } label: {
                 Text(accountStore.linking == .google ? "Signing in…" : "Sign in again").pill(.white, fill: .violet)
             }
             .buttonStyle(PressStyle())

@@ -45,6 +45,7 @@ struct CalendarScreen: View {
             .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, panes.isSplit ? 11 : TabBar.height + TabBar.grabber) }
             .overlay { CarriedTodo() }
             .offers(Divider.design, when: panes.isSplit)
+            .offers(ProfileButton.place, when: !panes.isSplit && panes.tab == .calendar)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
             .task(id: phase) { if phase == .active { await accountStore.load() } }
@@ -113,7 +114,7 @@ struct CalendarScreen: View {
                 }
             }
             .id(eventStore.drawn.zone)
-            .id(eventStore.weekStart)
+            .id(mode == .day ? nil : eventStore.weekStart)
             .animation(.easeOut(duration: 0.2), value: mode)
             .keyframeAnimator(initialValue: 1.0, trigger: jumps) { $0.opacity($1) } keyframes: { _ in
                 MoveKeyframe(0)
@@ -192,6 +193,7 @@ struct CalendarScreen: View {
     private var header: some View {
         let title = mode == .month ? shown : selected
         return HStack(spacing: 8) {
+            if ProfileButton.place.pick == 1 { ProfileButton { settings = true } }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(title.formatted(.dateTime.month(.wide)))
                     .foregroundStyle(Color.cardInk)
@@ -227,7 +229,6 @@ struct CalendarScreen: View {
                 Picker("View", selection: $mode) {
                     ForEach(CalendarMode.allCases, id: \.self) { Text($0.rawValue) }
                 }
-                Button("Settings", systemImage: "gearshape") { settings = true }
             } label: {
                 HStack(spacing: 4) {
                     Text(mode.rawValue)
@@ -242,11 +243,7 @@ struct CalendarScreen: View {
                 .padding(.vertical, 7)
                 .contentShape(.capsule)
             }
-            .overlay(alignment: .topTrailing) {
-                if accountStore.google.contains(where: { $0.status == .needsReauth }) {
-                    Circle().fill(Color.nowLine).frame(width: 9, height: 9).padding(.top, 5).accessibilityLabel("An account needs a new sign-in")
-                }
-            }
+            if ProfileButton.place.pick == 0 { ProfileButton { settings = true } }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 1)

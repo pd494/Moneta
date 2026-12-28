@@ -68,6 +68,10 @@ public struct Events: Sendable {
                 }
                 if failures.count == accounts.count { throw failures[0] }
                 continuation.finish()
+            } catch let error as HTTPError where error.reason == Backend.missingAccount {
+                try? await cache.keep(accounts: [])
+                continuation.yield(.accounts([]))
+                continuation.finish(throwing: error)
             } catch {
                 continuation.finish(throwing: error)
             }

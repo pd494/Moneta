@@ -23,7 +23,7 @@ struct Face: View {
     private var email: String { guest.email }
 
     private var initials: some View {
-        Text((contactBook.people.first { $0.email == email } ?? guest).initials)
+        Text(EventForm.Guest(email: email, name: contactBook.name(of: guest)).initials)
             .font(.allo(size * 0.45, weight: 600))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -88,6 +88,12 @@ describe("starting an authorization", () => {
     expect(searchParams.get("state")).not.toContain("127.0.0.1");
   });
 
+  it("suggests the account that needs a new sign-in", async () => {
+    const { searchParams } = locationOf(await send(await linkStart(await signIn(), "google", "me@example.com")));
+    expect(searchParams.get("login_hint")).toBe("me@example.com");
+    expect(searchParams.get("prompt")).toBe("consent");
+  });
+
   it("asks Microsoft for offline access and calendar scopes", async () => {
     const { searchParams } = locationOf(await send(signInStart("microsoft", CHALLENGE)));
     expect(searchParams.get("scope")).toBe("openid email profile offline_access Calendars.ReadWrite User.Read");
