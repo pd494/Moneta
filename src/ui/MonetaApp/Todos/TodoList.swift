@@ -5,7 +5,7 @@ struct TodoList: View {
     static let side: CGFloat = 16
     static let box: CGFloat = 20
     static let row: CGFloat = 50
-    static let typingHeight = Panes.underBar + splitHeader + 3 * row
+    static let typingHeight = Panes.underBar + splitHeader + MiniDay.height + 2 * row
     private static let header: CGFloat = 44
     private static let splitHeader: CGFloat = 32
     private static let title: CGFloat = 24
@@ -16,6 +16,7 @@ struct TodoList: View {
     let panes: Panes
     let top: CGFloat
     @Binding var mode: CalendarMode
+    @State private var timing: String?
     @State private var previousMode: CalendarMode?
     @State private var width: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -43,7 +44,7 @@ struct TodoList: View {
                     empty
                 }
             }
-            .gesture(Swipe(begins: { !panes.isSplit && panes.tab == .todos && todoStore.carried == nil }) { swipe($0, moved: $1, speed: $2) })
+            .gesture(Swipe(begins: { !panes.isSplit && panes.tab == .todos && timing == nil && todoStore.carried == nil }) { swipe($0, moved: $1, speed: $2) })
         }
         .animation(.easeOut(duration: 0.2), value: panes.adding)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
@@ -117,6 +118,30 @@ struct TodoList: View {
     }
 
     private func row(_ todo: Todo) -> some View {
+        VStack(spacing: 0) {
+            line(todo)
+            if timing == todo.id {
+                MiniDay(title: todo.title, length: eventStore.length(of: todo), placed: eventStore.drawn.blocks[todo.id], todo: todo.id) { place(todo, at: $0) }
+                    .transition(.opacity)
+            }
+        }
+        .clipped()
+        .overlay(alignment: .bottom) { Color.gridLine.frame(height: 1).padding(.leading, Self.side + Self.box + 12) }
+    }
+
+    private func toggleTimes(_ todo: Todo) {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { timing = timing == todo.id ? nil : todo.id }
+    }
+
+    private func place(_ todo: Todo, at start: Date) {
+        eventStore.block(todo, at: start)
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            if timing == todo.id, eventStore.drawn.blocks[todo.id] == start { toggleTimes(todo) }
+        }
+    }
+
+    private func line(_ todo: Todo) -> some View {
         let done = todoStore.isDone(todo)
         return HStack(spacing: 12) {
             box(done: done) { todoStore.toggle(todo) }
@@ -131,10 +156,10 @@ struct TodoList: View {
             if todoStore.category.id == Category.all.id, let category = todoStore.category(of: todo) {
                 CategoryIcon(category: category, size: 13).foregroundStyle(category.tone.faint).frame(width: 18)
             }
+            if !done { TimeButton(open: timing == todo.id) { toggleTimes(todo) } }
         }
         .padding(.horizontal, Self.side)
         .frame(minHeight: Self.row)
-        .overlay(alignment: .bottom) { Color.gridLine.frame(height: 1).padding(.leading, Self.side + Self.box + 12) }
         .contentShape(.rect)
         .opacity(todoStore.carried?.todo.id == todo.id ? 0.25 : 1)
         .onTapGesture { todoStore.toggle(todo) }
@@ -144,6 +169,7 @@ struct TodoList: View {
         .accessibilityValue([done ? "Done" : nil, todoStore.category(of: todo)?.name, eventStore.drawn.blocks[todo.id].map { "Scheduled \(time($0))" }].compactMap(\.self).joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { todoStore.toggle(todo) }
+        .accessibilityAction(named: "Pick a time") { toggleTimes(todo) }
     }
 
     private func box(done: Bool, toggle: @escaping () -> Void) -> some View {

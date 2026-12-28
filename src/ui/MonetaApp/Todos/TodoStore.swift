@@ -127,9 +127,9 @@ extension Todo {
         }
     }
 
-    func add(_ title: String) {
+    @discardableResult func add(_ title: String) -> Todo? {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return }
+        guard !title.isEmpty else { return nil }
         if category.provider != nil { selected = Category.all.id }
         let todo = Todo(title: title, listId: home(category))
         withAnimation(.spring(duration: 0.3)) { todos.insert(todo, at: 0) }
@@ -139,6 +139,7 @@ extension Todo {
         } undo: { [self] in
             todos.removeAll { $0.id == todo.id }
         }
+        return todo
     }
 
     func toggle(_ todo: Todo) {
