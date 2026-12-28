@@ -409,11 +409,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     @Test func aDeleteOnAnAccountThatWasRemovedFails() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: FakeServers.sessionFile)
-        }
         FakeServers.reply = { FakeServers.backendReply($0) }
         await #expect { try await moneta.events.on("removed").delete("e", in: "work") } throws: { !Events.gone($0) }
     }
@@ -432,11 +427,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     @Test func aToDosBlocksAreFoundOnEveryAccount() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: FakeServers.sessionFile)
-        }
         FakeServers.reply = { request in
             let second = request.value(forHTTPHeaderField: "Authorization") == "Bearer t2"
             let block = { (id: String) in #"{"items":[{"id":"\#(id)","start":{"date":"2027-01-31"},"end":{"date":"2027-02-01"},"extendedProperties":{"shared":{"monetaTodo":"t"}}}]}"# }
@@ -468,11 +458,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     }
 
     @Test func liveUpdatesWatchEveryGoogleAccount() async throws {
-        URLProtocol.registerClass(FakeServers.self)
-        defer {
-            URLProtocol.unregisterClass(FakeServers.self)
-            try? FileManager.default.removeItem(atPath: FakeServers.sessionFile)
-        }
         serveTwoAccounts()
         try await moneta.liveUpdates.register()
         #expect(FakeServers.calls.filter { $0.hasSuffix("/watch") }.count == 2)
