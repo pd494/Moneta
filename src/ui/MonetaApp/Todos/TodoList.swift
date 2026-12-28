@@ -2,7 +2,6 @@ import Moneta
 import SwiftUI
 
 struct TodoList: View {
-    private static let adding = Design("New to-do", count: 2)
     static let side: CGFloat = 16
     static let box: CGFloat = 20
     static let row: CGFloat = 50
@@ -34,13 +33,12 @@ struct TodoList: View {
             header
             CategoryTabs(panes: panes)
             BlankTodo(panes: panes)
-                .frame(height: Self.adding.pick == 0 || panes.adding ? nil : 0, alignment: .top)
+                .frame(height: panes.adding ? nil : 0, alignment: .top)
                 .clipped()
-                .accessibilityHidden(Self.adding.pick == 1 && !panes.adding)
+                .accessibilityHidden(!panes.adding)
             list(entries)
         }
         .animation(.fade, value: panes.adding)
-        .offers(Self.adding, when: panes.shows(.todos))
         .offers(IssueLook.design, when: panes.shows(.todos) && waiting != nil)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
         .modifier(CarryHaptics())
@@ -140,7 +138,7 @@ struct TodoList: View {
         .overlay(alignment: .trailing) {
             HStack(spacing: 0) {
                 if todoStore.category.id == Category.all.id { grouping }
-                if Self.adding.pick == 1 { plus }
+                plus
             }
         }
         .padding(.horizontal, Self.side)
