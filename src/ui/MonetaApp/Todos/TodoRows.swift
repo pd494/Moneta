@@ -12,15 +12,16 @@ struct DueRow: View {
     let toggle: () -> Void
 
     var body: some View {
+        let shown = due ?? block.map { .at($0) }
         VStack(alignment: .leading, spacing: 0) {
             Button(action: toggle) {
                 Line(symbol: "calendar", tint: open ? accent : .soft) {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 8) {
-                            RowText(due?.text ?? "Add a date", on: due != nil)
+                            RowText(shown?.text ?? "Add a date", on: shown != nil)
                             if editable { Chevron(open: open, accent: accent) }
                         }
-                        if let block {
+                        if let block, shown != .at(block) {
                             Text("On your calendar \(Due.name(block)), \(EventForm.clock(block))")
                                 .font(.text(13, weight: 600))
                                 .foregroundStyle(Color.soft)
