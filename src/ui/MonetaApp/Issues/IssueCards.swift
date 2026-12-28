@@ -20,7 +20,7 @@ struct IssueCards: View {
                 ForEach(Array(issues.prefix(Self.shown).enumerated()), id: \.element.id) { index, issue in
                     card(issue, first: index == 0)
                         .scaleEffect(1 - CGFloat(index) * 0.05, anchor: .bottom)
-                        .offset(x: pulled?.id == issue.id ? pulled!.x : 0, y: CGFloat(index) * Self.step)
+                        .offset(x: offset(of: issue), y: CGFloat(index) * Self.step)
                         .zIndex(Double(-index))
                         .transition(.opacity)
                         .allowsHitTesting(index == 0)
@@ -36,6 +36,11 @@ struct IssueCards: View {
         .onChange(of: issues.first?.id) { pulled = nil }
         .sensoryFeedback(.selection, trigger: aim) { _, aim in aim != 0 }
         .hotReload()
+    }
+
+    private func offset(of issue: Issue) -> CGFloat {
+        guard let pulled, pulled.id == issue.id else { return 0 }
+        return pulled.x
     }
 
     private var aim: Int {
