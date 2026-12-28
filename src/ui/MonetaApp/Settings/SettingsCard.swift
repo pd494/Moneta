@@ -13,12 +13,13 @@ struct SettingsCard: View {
     @State private var losingChanges = false
 
     var body: some View {
-        Card(closing: closing, paged: page != nil, target: nil, pageHeight: pageHeight, leave: { _ in closing = true }, left: closed) {
-            HStack {
-                Text("Settings").font(.text(22, weight: 600)).foregroundStyle(Color.cardInk).accessibilityAddTraits(.isHeader)
-                Spacer()
-                DesignSwitch(only: Self.design)
-            }
+        Card(tall: true, closing: closing, paged: page != nil, target: nil, pageHeight: pageHeight, leave: { _ in closing = true }, left: closed) {
+            Text("Settings")
+                .font(.text(17, weight: 600))
+                .foregroundStyle(Color.cardInk)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .overlay(alignment: .trailing) { DesignSwitch(only: Self.design) }
         } rows: {
             if Self.design.pick == 0 { SettingsList(show: show) } else { SettingsBoard(show: show) }
         } actions: {
@@ -28,7 +29,7 @@ struct SettingsCard: View {
             }
         } page: { footer in
             if let page {
-                SlidingPage(title: page.title, footer: footer, moreBelow: $pageBelow, height: $pageHeight, back: { show(nil) }) {
+                SlidingPage(centered: true, title: page.title, footer: footer, moreBelow: $pageBelow, height: $pageHeight, back: { show(nil) }) {
                     SettingChoices(page: page) { show(nil) }
                 }
             }
