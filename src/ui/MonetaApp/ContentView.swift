@@ -4,11 +4,14 @@ struct ContentView: View {
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var signedIn = moneta.backend.launchedSignedIn
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         Group {
             if signedIn || EventStore.fixture != nil {
                 CalendarScreen()
+                    .task { await widgetFeed.follow() }
+                    .onChange(of: phase) { _, phase in if phase != .active { widgetFeed.save() } }
             } else {
                 SignInScreen()
             }
@@ -32,6 +35,7 @@ struct ContentView: View {
                 todoStore.clear()
                 contactBook.clear()
                 accountStore.clear()
+                widgetFeed.clear()
                 popups.dismiss()
                 UserDefaults.standard.removeObject(forKey: SearchScreen.recentKey)
             }
