@@ -72,7 +72,7 @@ struct FindTimeList: View {
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 6)
-            .padding(.bottom, 12)
+            .padding(.bottom, 18)
     }
 
     private func openings(_ day: GuestAvailability.Day) -> some View {

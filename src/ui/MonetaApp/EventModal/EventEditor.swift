@@ -246,7 +246,7 @@ struct EventEditor: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 8)
                 .accessibilityHidden(true)
-            titleRow.padding(.top, 8)
+            titleRow.padding(.top, 8).fixedSize(horizontal: false, vertical: true)
             if opened.new { SentenceRow(typed: typed, form: $form, times: times, tone: tone) }
         }
         .padding(.horizontal, 18)
@@ -268,6 +268,7 @@ struct EventEditor: View {
                     TextField("", text: $form.title, prompt: Text(titleHint).font(.text(Self.titleSize, weight: 400)).foregroundStyle(Color.hint), axis: .vertical)
                         .fixedSize(horizontal: false, vertical: true)
                         .focused($focus, equals: .title)
+                        .lineLimit(1...(keyboard > 0 ? 4 : 8))
                         .submitLabel(.done)
                         .onReturn(in: $form.title) { _ in if !useSentence() { focus = nil } }
                 } else {
