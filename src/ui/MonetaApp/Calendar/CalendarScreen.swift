@@ -17,6 +17,7 @@ struct CalendarScreen: View {
     @State private var signingOut = false
     @State private var searching = false
     @State private var managingCalendars = false
+    @State private var reviewingWeek = false
     @State private var jumps = 0
     @State private var panes = Panes()
     @Environment(\.scenePhase) private var phase
@@ -43,6 +44,7 @@ struct CalendarScreen: View {
             .overlay { cards }
             .animation(.easeOut(duration: 0.18), value: searching)
             .sheet(isPresented: $managingCalendars) { CalendarsSheet() }
+            .sheet(isPresented: $reviewingWeek) { YourWeek(day: mode == .month ? shown : selected) }
             .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
             .alert("Sign out of Moneta?", isPresented: $signingOut) {
                 Button("Sign out", role: .destructive) {
@@ -257,6 +259,7 @@ struct CalendarScreen: View {
                 if !eventStore.loaded.calendars.isEmpty {
                     Button("Calendars", systemImage: "calendar") { managingCalendars = true }
                 }
+                Button("Your week", systemImage: "chart.bar") { reviewingWeek = true }
                 Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                     signingOut = true
                 }

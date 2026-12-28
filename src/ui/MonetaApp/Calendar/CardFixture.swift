@@ -55,6 +55,20 @@ enum CardFixture {
         ]
     }
 
+    static var week: [[String: Any]] {
+        let weekly = ["RRULE:FREQ=WEEKLY"], fortnightly = ["RRULE:FREQ=WEEKLY;INTERVAL=2"]
+        return [
+            event("w-standup", "Standup", day: 1, hours: 0.5, ["attendees": Array(crowd.prefix(5)), "recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"]]),
+            event("w-jo", "Jo 1:1", day: 1, hour: 11, hours: 1, ["attendees": [me, person("jo@example.com", "Jo", "accepted")], "recurrence": weekly]),
+            event("w-review", "Design review", day: 2, hour: 13, hours: 1.5, ["attendees": crowd, "recurrence": weekly, "color": "#E07A2F", "colorId": "6"]),
+            event("w-client", "Northwind quarterly review", day: 3, hour: 10, hours: 3, ["attendees": Array(crowd.prefix(6)), "recurrence": fortnightly, "color": "#D50000", "colorId": "11"]),
+            event("w-focus", "Focus", day: 4, hour: 13, hours: 3, ["eventType": "focusTime", "recurrence": weekly, "color": "#5496EE", "colorId": "9"]),
+            event("w-gym", "Gym", day: 3, hour: 18, hours: 1, ["calendar": "j", "recurrence": weekly]),
+            event("w-piano", "Piano", day: 5, hour: 10, hours: 0.75, ["calendar": "j", "recurrence": weekly, "color": "#42B780", "colorId": "10"]),
+            event("w-dinner", "Dinner", day: 5, hour: 19, hours: 2, ["calendar": "j", "recurrence": weekly, "color": "#D9468A", "colorId": "4"]),
+        ]
+    }
+
     static var sharing: [AclRule] {
         [
             AclRule(email: "me@example.com", role: .owner),
@@ -97,8 +111,8 @@ enum CardFixture {
         return person
     }
 
-    private static func event(_ id: String, _ title: String, day: Int, hours: Double = 2, from zone: String = TimeZone.current.identifier, to endZone: String? = nil, _ details: [String: Any]) -> [String: Any] {
-        let start = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: day, hour: 9))!
+    private static func event(_ id: String, _ title: String, day: Int, hour: Int = 9, hours: Double = 2, from zone: String = TimeZone.current.identifier, to endZone: String? = nil, _ details: [String: Any]) -> [String: Any] {
+        let start = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour))!
         let event: [String: Any] = [
             "id": id, "summary": title, "calendar": "fixture", "organizer": me,
             "start": ["dateTime": start.timeIntervalSinceReferenceDate, "timeZone": zone],
