@@ -64,3 +64,14 @@ private func picked(_ events: [LiveEvent], _ limit: Int = 5, _ change: (inout Li
     #expect(event.call != nil)
     #expect(try JSONEncoder().encode(event).count < 3700)
 }
+
+@Test func theLongestLiveEventLeavesRoomInAnActivity() throws {
+    let long = String(repeating: "🎂/", count: 2000)
+    let id = String(repeating: "a", count: 200)
+    let link = "https://meet.google.com/" + String(repeating: "a/", count: 735)
+    let event = LiveEvent(
+        spot: EventSpot(event: id, calendar: id, account: "someone@example.com", start: now), title: long, end: now + 1800, color: "#6F63D9", place: long,
+        call: URL(string: link))
+    #expect(event.call != nil)
+    #expect(try JSONEncoder().encode(event).count < 4096 - 200)
+}

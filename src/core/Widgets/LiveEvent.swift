@@ -2,7 +2,7 @@ import Foundation
 
 public struct LiveEvent: Codable, Hashable, Sendable, Identifiable {
     private static let mostText = 240
-    private static let mostLink = 2000
+    private static let mostLink = 1500
     private static let shortMove: TimeInterval = 4 * 3600
 
     public let spot: EventSpot

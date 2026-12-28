@@ -16,7 +16,7 @@ struct AlertedEvents: ViewModifier {
                 case .background: eventAlerts.askForRefresh()
                 default: break
                 }
-                liveEvents.plan()
+                liveEvents.moved(to: phase)
             }
             .onChange(of: eventStore.opened == nil) { _, closed in if closed { eventAlerts.cardClosed() } }
             .onChange(of: tapped?.id, initial: true) {
