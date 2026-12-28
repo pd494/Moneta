@@ -41,8 +41,16 @@ func fixtureCalendars(_ data: String) -> LoadedCalendars {
 }
 
 private func loadedCalendars(_ calendars: [[String: Any]], _ events: [[String: Any]]) -> LoadedCalendars {
-    let items = Dictionary(grouping: events) { $0["calendar"] as! String }
-    return try! JSONDecoder().decode(LoadedCalendars.self, from: JSONSerialization.data(withJSONObject: ["calendars": calendars, "items": items]))
+    var loaded = LoadedCalendars()
+    loaded.add(.calendars(decoded(calendars)))
+    for (calendar, events) in Dictionary(grouping: decoded(events) as [Event], by: { $0.calendar ?? "" }) {
+        loaded.add(.events(events, calendar: calendar))
+    }
+    return loaded
+}
+
+private func decoded<Item: Decodable>(_ items: [[String: Any]]) -> [Item] {
+    try! JSONDecoder().decode([Item].self, from: JSONSerialization.data(withJSONObject: items))
 }
 
 private let blue = "#5496EE"

@@ -50,7 +50,7 @@ struct EventsTests {
         try await google.scoped { made in
             let event = try await google.create(made, "Moneta e2e every calendar", start: at("2027-03-03 09:00", la))
             var found = LoadedCalendars()
-            for try await arrival in google.moneta.events.everyCalendar() { found.add(arrival) }
+            for try await arrival in google.moneta.events.everyCalendar(cachedIn: EventCache(LocalDatabase())) { found.add(arrival) }
             #expect(found.calendars.contains { $0.id == testCalendar })
             let loaded = try #require(found.events.first { $0.id == event.id })
             #expect(loaded.calendar == testCalendar)
