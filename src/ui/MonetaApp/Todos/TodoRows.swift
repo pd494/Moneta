@@ -93,7 +93,8 @@ struct DueRow: View {
 
 struct CategoryRow: View {
     @Binding var list: String
-    let category: Category?
+    let category: Category
+    let options: [Category]
     let open: Bool
     let editable: Bool
     let accent: Color
@@ -103,15 +104,10 @@ struct CategoryRow: View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: toggle) {
                 HStack(spacing: 14) {
-                    Group {
-                        if let category {
-                            CategoryIcon(category: category, size: 16)
-                        } else {
-                            Image(systemName: "tag").font(.symbol(16, weight: .bold)).foregroundStyle(open ? accent : .soft)
-                        }
-                    }
-                    .frame(width: 22, height: 24)
-                    RowText(category?.name ?? "Add a category", on: category != nil)
+                    CategoryIcon(category: category, size: 16)
+                        .foregroundStyle(category.tone.faint)
+                        .frame(width: 22, height: 24)
+                    RowText(category.name, on: true)
                     if editable { Chevron(open: open, accent: accent).frame(width: 24, height: 24) }
                 }
                 .padding(.vertical, 12)
@@ -121,9 +117,8 @@ struct CategoryRow: View {
             .buttonStyle(PressStyle())
             if open {
                 VStack(spacing: 0) {
-                    Choice(title: "None", on: category == nil, accent: accent) { pick("inbox") }
-                    ForEach(todoStore.lists) { option in
-                        Choice(title: option.name, dot: option.tone.faint, last: option.id == todoStore.lists.last?.id, on: option.list == list, accent: accent) { pick(option.id) }
+                    ForEach(options) { option in
+                        Choice(title: option.name, dot: option.tone.faint, last: option.id == options.last?.id, on: option.id == category.id, accent: accent) { pick(todoStore.home(option)) }
                     }
                 }
                 .padding(.top, -8)

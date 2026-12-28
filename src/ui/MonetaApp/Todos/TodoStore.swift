@@ -77,7 +77,7 @@ extension Todo {
     private(set) var finishes = 0
     @ObservationIgnored var tabs: [String: CGRect] = [:]
     @ObservationIgnored var layout = Layout()
-    private(set) var lists: [Category] = []
+    private(set) var lists = [Category.inbox]
     private var looks: [String: Category.Look] = UserDefaults.standard.data(forKey: TodoStore.looksKey).flatMap { try? JSONDecoder().decode([String: Category.Look].self, from: $0) } ?? [:] {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(looks), forKey: Self.looksKey) }
     }
@@ -101,23 +101,31 @@ extension Todo {
 
     func open(in category: Category) -> Int { todos.count { $0.parentId == nil && !isDone($0) && category.holds($0) } }
 
-    func category(of todo: Todo) -> Category? {
-        lists.first { $0.list == todo.listId } ?? todo.provider.map(Category.provider)
+    var movable: ArraySlice<Category> { lists.dropFirst() }
+
+    func category(of todo: Todo) -> Category {
+        lists.first { $0.holds(todo) } ?? todo.provider.map(Category.provider) ?? lists[0]
+    }
+
+    func category(of todo: Todo, in list: String) -> Category {
+        var moved = todo
+        moved.move(to: list)
+        return category(of: moved)
     }
 
     func category(at point: CGPoint, for todo: Todo) -> String? {
         categories.first { category in
-            category.provider == nil && home(category) != todo.listId && tabs[category.id]?.contains(point) == true
+            category.list.map { $0 != todo.listId } == true && tabs[category.id]?.contains(point) == true
         }?.id
     }
 
-    var nextLook: Category.Look { Self.look(at: lists.count) }
+    var nextLook: Category.Look { Self.look(at: movable.count) }
 
     func look(of category: Category) -> Category.Look { looks[category.id] ?? nextLook }
 
     private static func look(at index: Int) -> Category.Look { Category.Look(tone: Category.tones[index % Category.tones.count].hex) }
 
-    func home(_ category: Category) -> String { category.list ?? "inbox" }
+    func home(_ category: Category) -> String { category.list ?? Todo.inbox }
 
     func hover(from start: Date, to end: Date) {
         guard let title = carried?.todo.title else { return }
@@ -136,7 +144,7 @@ extension Todo {
     func load() async {
         #if DEBUG
         if EventStore.fixture != nil {
-            if status != .loaded { (lists, todos, status) = (TodoFixture.lists, TodoFixture.todos, .loaded) }
+            if status != .loaded { (lists, todos, status) = (TodoFixture.chosen.lists, TodoFixture.chosen.todos, .loaded) }
             return
         }
         #endif
@@ -175,8 +183,8 @@ extension Todo {
         let loaded = try await moneta.todos.everything()
         guard session == started else { return }
         guard changes == before, saving == 0 else { return outdated = true }
-        lists = loaded.lists.filter { $0.id != "inbox" }.enumerated().map { index, list in
-            let look = looks[list.id] ?? Self.look(at: index)
+        lists = loaded.lists.enumerated().map { index, list in
+            let look = looks[list.id] ?? (list.id == Todo.inbox ? Category.plain : Self.look(at: index - 1))
             if looks[list.id] == nil { looks[list.id] = look }
             return .list(id: list.id, name: list.name, look: look)
         }
@@ -247,7 +255,7 @@ extension Todo {
     func addCategory(_ name: String, look: Category.Look) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
-        if let existing = categories.first(where: { $0.name.lowercased() == name.lowercased() }) { return selected = existing.id }
+        if let existing = named(name) { return selected = existing.id }
         let id = Todo.newID()
         looks[id] = look
         withAnimation(.snappy(duration: 0.25)) {
@@ -271,7 +279,7 @@ extension Todo {
     func rename(_ category: Category, to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, let old = lists.first(where: { $0.id == category.id })?.name, name != old,
-              !categories.contains(where: { $0.id != category.id && $0.name.lowercased() == name.lowercased() }) else { return }
+              named(name).map({ $0.id == category.id }) ?? true else { return }
         show(name, for: category)
         save(failure: "Couldn't rename the category.") {
             try await moneta.todos.renameList(category.id, to: name)
@@ -280,15 +288,19 @@ extension Todo {
         }
     }
 
+    private func named(_ name: String) -> Category? {
+        categories.first { $0.name.lowercased() == name.lowercased() } ?? categories.first { $0.id == name.lowercased() }
+    }
+
     private func show(_ name: String, for category: Category) {
         guard let index = lists.firstIndex(where: { $0.id == category.id }) else { return }
         lists[index] = .list(id: category.id, name: name, look: look(of: category))
     }
 
     func reorder(_ category: Category, to index: Int) {
-        guard let old = lists.firstIndex(where: { $0.id == category.id }), lists.indices.contains(index), index != old else { return }
+        guard let old = lists.firstIndex(where: { $0.id == category.id }), movable.indices.contains(index), index != old else { return }
         place(category.id, at: index)
-        let previous = index > 0 ? lists[index - 1].id : nil
+        let previous = index > 1 ? lists[index - 1].id : nil
         save(failure: "Couldn't move the category.") {
             try await moneta.todos.reorderList(category.id, after: previous)
         } undo: { [self] in
@@ -304,12 +316,12 @@ extension Todo {
     }
 
     func remove(_ category: Category) {
-        guard let position = lists.firstIndex(where: { $0.id == category.id }) else { return }
+        guard let position = movable.firstIndex(where: { $0.id == category.id }) else { return }
         let look = looks[category.id], held = Set(todos.filter(category.holds).map(\.id))
         looks[category.id] = nil
         withAnimation(.snappy(duration: 0.25)) {
             lists.removeAll { $0.id == category.id }
-            for index in todos.indices where held.contains(todos[index].id) { todos[index].listId = "inbox" }
+            for index in todos.indices where held.contains(todos[index].id) { todos[index].listId = Todo.inbox }
         }
         save(failure: "Couldn't remove the category.") {
             try await moneta.todos.dissolveList(category.id)
@@ -334,7 +346,7 @@ extension Todo {
         status = .loading
         todos = []
         opened = nil
-        lists = []
+        lists = [.inbox]
         selected = Category.all.id
         finished = [:]
         carried = nil

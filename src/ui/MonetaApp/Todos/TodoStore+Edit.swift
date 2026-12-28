@@ -2,11 +2,9 @@ import Moneta
 import SwiftUI
 
 extension TodoStore {
-    static let loose = "inbox"
-
     struct Section: Identifiable {
         let id: String
-        let category: Category?
+        let category: Category
         let todos: [Todo]
     }
 
@@ -14,9 +12,9 @@ extension TodoStore {
 
     func sections(of todos: [Todo]) -> [Section] {
         let groups = Dictionary(grouping: top(of: todos).filter { !isPast($0) }, by: section)
-        let order = category.id == Category.all.id ? categories.dropFirst().map(\.id) + [Self.loose] : [category.id]
-        return order.compactMap { id in
-            groups[id].map { todos in Section(id: id, category: categories.first { $0.id == id }, todos: dated ? todos.sorted { rank($0) < rank($1) } : todos) }
+        let shown = category.id == Category.all.id ? Array(categories.dropFirst()) : [category]
+        return shown.compactMap { category in
+            groups[category.id].map { todos in Section(id: category.id, category: category, todos: dated ? todos.sorted { rank($0) < rank($1) } : todos) }
         }
     }
 
@@ -27,7 +25,7 @@ extension TodoStore {
     var dated: Bool { byDate || category.id != Category.all.id }
 
     func section(of todo: Todo) -> String {
-        category.id == Category.all.id ? category(of: todo)?.id ?? Self.loose : category.id
+        category.id == Category.all.id ? category(of: todo).id : category.id
     }
 
     func rank(_ todo: Todo) -> Date {
@@ -83,7 +81,7 @@ extension TodoStore {
         let named = lists.map { (id: $0.id, name: $0.name) }
         guard var sentence = try? await TodoSentence(text, plain: plain, lists: named, in: .current), !sentence.phrases.isEmpty else { return nil }
         if let minutes = sentence.todo.estimateMinutes, !(1...1440).contains(minutes) { sentence.todo.estimateMinutes = nil }
-        if sentence.todo.listId == "inbox" { sentence.todo.move(to: list) }
+        if !sentence.phrases.contains(where: { text[$0].hasPrefix("@") }) { sentence.todo.move(to: list) }
         return sentence
     }
 

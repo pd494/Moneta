@@ -71,7 +71,7 @@ struct TodoList: View {
         LazyVStack(spacing: 0) {
             ForEach(entries) { entry in
                 Group {
-                    if let todo = entry.todo { TodoRow(todo: todo, open: open) } else { TodoHeader(category: entry.category) }
+                    if let todo = entry.todo { TodoRow(todo: todo, open: open) } else if let category = entry.category { TodoHeader(category: category) }
                 }
                 .padding(.top, entry.spaced ? Self.pause : 0)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.measured(entry.id, $0) }

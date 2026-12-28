@@ -18,7 +18,7 @@ struct TodoRow: View {
             .accessibilityAction { open(todo) }
             .accessibilityAction(named: done ? "Mark as not done" : "Mark as done") { todoStore.toggle(todo) }
             .accessibilityActions {
-                ForEach(todoStore.lists.filter { $0.list != todo.listId }) { list in
+                ForEach(todoStore.lists.filter { $0.list != todo.listId && todoStore.accepts(todo, in: $0.id) }) { list in
                     Button("Move to \(list.name)") { todoStore.move(todo, to: list.id) }
                 }
             }
@@ -28,7 +28,7 @@ struct TodoRow: View {
     private func details(done: Bool) -> String {
         let steps = todoStore.steps(of: todo)
         let finished = steps.isEmpty ? nil : "\(steps.count(where: todoStore.isDone)) of \(steps.count) subtasks done"
-        return [done ? "Done" : nil, todo.estimateMinutes.map(Todo.length), finished, todo.priority.map { "\($0.name) priority" }, todoStore.category(of: todo)?.name]
+        return [done ? "Done" : nil, todo.estimateMinutes.map(Todo.length), finished, todo.priority.map { "\($0.name) priority" }, todoStore.category(of: todo).name]
             .compactMap(\.self).joined(separator: ", ")
     }
 }
@@ -112,15 +112,15 @@ private struct TodoTime: View {
 }
 
 struct TodoHeader: View {
-    let category: Category?
+    let category: Category
 
     var body: some View {
         HStack(spacing: 6) {
-            if let category { CategoryIcon(category: category, size: 13).foregroundStyle(Color.muted) }
-            Text(category?.name ?? "No category")
+            CategoryIcon(category: category, size: 13).foregroundStyle(Color.muted)
+            Text(category.name)
         }
         .font(.text(14, weight: 700))
-        .foregroundStyle(category == nil ? Color.muted : .cardInk)
+        .foregroundStyle(Color.cardInk)
         .lineLimit(1)
         .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
         .padding(.horizontal, TodoList.side)

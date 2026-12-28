@@ -267,7 +267,9 @@ public struct Todo: Codable, Sendable, Identifiable {
 
     public var provider: String? { source?.provider }
 
-    public init(id: String = newID(), title: String, listId: String = "inbox") {
+    public static let inbox = "inbox"
+
+    public init(id: String = newID(), title: String, listId: String = Todo.inbox) {
         self.id = id
         self.title = title
         self.listId = listId
