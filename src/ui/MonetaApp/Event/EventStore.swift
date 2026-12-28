@@ -132,7 +132,7 @@ import os
     func monthWeek(_ week: Int) -> (dates: [Date], timed: [[CalendarEvent]], bars: [AllDayRow.Bar]) {
         _ = drawn
         if let cached = weeks[week] { return cached }
-        let dates = days(of: week, step: 7)
+        let dates = columns(of: week, step: 7)
         let events = dates.map(self.events)
         let built = (dates, events.map { $0.filter { !$0.inAllDayRow } }, AllDayRow.bars(events.flatMap(\.self), across: dates))
         weeks[week] = built
@@ -203,10 +203,15 @@ import os
         UserDefaults.standard.set(day.rawValue, forKey: Self.weekStartKey)
     }
 
+    func preferencesChanged() {
+        weeks = [:]
+        draw()
+    }
+
     var homeTone: Tone { Tone(hex: home?.backgroundColor) }
 
     func draft(at start: Date) -> Bool {
-        sketch = Sketch(start: start, end: start + 3600, allDay: false, tone: homeTone)
+        sketch = Sketch(start: start, end: start + preferences.eventLength, allDay: false, tone: homeTone)
         guard draft() else {
             sketch = nil
             return false
@@ -245,6 +250,9 @@ import os
         var edit = edit
         edit.id = draft.id
         guard let calendar = edit.calendar ?? draft.calendar else { return }
+        let allowed = preferences.saved
+        edit.guestsCanSeeOtherGuests = allowed.guestsCanSeeOthers
+        if !isOutlook(calendar) { (edit.guestsCanModify, edit.guestsCanInviteOthers) = (allowed.guestsCanChange, allowed.guestsCanInvite) }
         create(edit, in: calendar)
     }
 
@@ -547,6 +555,8 @@ import os
         UserDefaults.standard.removeObject(forKey: Self.shownKey)
         chosenHome = nil
         UserDefaults.standard.removeObject(forKey: Self.homeKey)
+        weekStart = .monday
+        UserDefaults.standard.removeObject(forKey: Self.weekStartKey)
         drawing?.cancel()
         drawing = nil
         redraw = false
@@ -568,7 +578,8 @@ import os
                 redraw = false
                 let shown = Set(loaded.calendars.filter(isShown).map(\.id))
                 let stamp = version
-                guard var next = try? await Self.build(loaded, shown, .current, visible), !Task.isCancelled else { return }
+                let finished = preferences.saved.finishedTodos ? [] : Set(todoStore.todos.filter(todoStore.isDone).map(\.id))
+                guard var next = try? await Self.build(loaded, shown, preferences.saved.events, finished, .current, visible), !Task.isCancelled else { return }
                 next.version = stamp
                 drawn = next
                 if let landing = sketch?.landing, stamp >= landing { sketch = nil }
@@ -578,8 +589,8 @@ import os
         }
     }
 
-    @concurrent private static func build(_ loaded: LoadedCalendars, _ shown: Set<String>, _ zone: TimeZone, _ visible: DateInterval) async throws -> Drawn {
-        let items = loaded.events(shownIn: shown)
+    @concurrent private static func build(_ loaded: LoadedCalendars, _ shown: Set<String>, _ choices: ShownEvents, _ finished: Set<String>, _ zone: TimeZone, _ visible: DateInterval) async throws -> Drawn {
+        let items = loaded.events(shownIn: shown, with: choices, finished: finished)
         try Task.checkCancellation()
         let occurrences = Occurrences(items, zone: zone)
         try Task.checkCancellation()

@@ -140,6 +140,9 @@ struct EventEditor: View {
         .onChange(of: eventAlerts.tapped) { _, tapped in if tapped != nil { leave() } }
         .onOpenURL { if WidgetLink($0) != nil { leave() } }
         .onChange(of: form.title) { _, title in if typed.offer?.hasDetails != true { eventStore.sketch?.title = title } }
+        .onChange(of: form.guests.isEmpty) { _, alone in
+            if opened.new, !alone, preferences.saved.addsMeet, !eventStore.isOutlook(form.calendar) { form.meet = true }
+        }
         .onChange(of: firstDay) { old, new in form.follow(from: old, to: new, initial: initial) }
         .onChange(of: times.wrappedValue.allDay) { _, allDay in if opened.new { form.follow(allDay: allDay) } }
         .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }

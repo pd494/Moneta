@@ -30,7 +30,7 @@ struct GridPage: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(days(of: page, step: step), id: \.self) { day in
+            ForEach(columns(of: page, step: step), id: \.self) { day in
                 column(day)
             }
         }
@@ -138,7 +138,10 @@ struct GridPage: View {
         let fold = Double(EventPill.foldWidth / width)
         let sorted = eventStore.events(on: day)
             .filter { !$0.inAllDayRow }
-            .map { Slot(event: $0, top: hours($0.start, in: day), bottom: hours($0.end, in: day)) }
+            .map { event in
+                let top = hours(event.start, in: day), bottom = hours(event.end, in: day)
+                return Slot(event: event, top: top, bottom: preferences.saved.roomyShortEvents ? min(max(bottom, top + 0.5), 24) : bottom)
+            }
             .sorted { ($0.top, $1.bottom, $0.event.title, $0.event.id) < ($1.top, $0.bottom, $1.event.title, $1.event.id) }
         var placed: [Slot] = []
         var row: Range<Int> = 0..<0

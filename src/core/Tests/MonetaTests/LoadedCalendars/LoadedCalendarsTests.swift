@@ -151,3 +151,21 @@ private let guest = #","attendees":[{"email":"me@example.com","self":true,"respo
     #expect(colors == ["plain": "#16a765", "own": "#dc2127", "other": "#f691b2"])
     #expect(loaded.calendars.map(\.backgroundColor) == ["#16a765", "#f691b2"])
 }
+
+@Test func eventsYouChoseToHideStayAway() throws {
+    let loaded = try twoAccounts(
+        one: [
+            copy("no", guest.replacing("accepted", with: "declined")).replacing("shared", with: "1"),
+            copy("open", guest.replacing("accepted", with: "needsAction")).replacing("shared", with: "2"),
+            copy("mail", #","eventType":"fromGmail""#).replacing("shared", with: "3"), copy("own").replacing("shared", with: "4"),
+        ], two: [])
+    func shown(_ change: (inout ShownEvents) -> Void) -> Set<String> {
+        var preferences = ShownEvents()
+        change(&preferences)
+        return Set(loaded.events(shownIn: ["mine"], with: preferences).map(\.id))
+    }
+    #expect(shown { _ in } == ["no", "open", "mail", "own"])
+    #expect(shown { $0.declined = false } == ["open", "mail", "own"])
+    #expect(shown { $0.unanswered = false } == ["no", "mail", "own"])
+    #expect(shown { $0.fromGmail = false } == ["no", "open", "own"])
+}

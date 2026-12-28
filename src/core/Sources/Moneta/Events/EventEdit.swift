@@ -31,9 +31,9 @@ public struct EventEdit: Codable, Sendable {
     public var guests: [String] = []
     package var optionalGuests: [String] = []
     public var removeGuests: [String] = []
-    package var guestsCanModify: Bool?
-    package var guestsCanInviteOthers: Bool?
-    package var guestsCanSeeOtherGuests: Bool?
+    public var guestsCanModify: Bool?
+    public var guestsCanInviteOthers: Bool?
+    public var guestsCanSeeOtherGuests: Bool?
     public var meet: Bool?
     package var attachments: [String] = []
     package var removeAttachments: [String] = []

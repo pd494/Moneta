@@ -34,12 +34,18 @@ public struct EventAlert: Codable, Equatable, Sendable {
         body = wording(in: zone)
     }
 
-    public static func soonest(_ limit: Int, of events: [Event], in calendars: [CalendarListEntry], after now: Date, zone: TimeZone) -> [EventAlert] {
+    public static func soonest(
+        _ limit: Int, of events: [Event], in calendars: [CalendarListEntry], allDay: [String: [Int]] = [:], answeredOnly: Bool = false,
+        after now: Date, zone: TimeZone
+    ) -> [EventAlert] {
         let defaults = Dictionary(calendars.map { (LoadedCalendars.Source(account: $0.account, calendar: $0.id), $0.defaultReminders ?? []) }) { $1 }
         var leads: [[TimeInterval]] = []
         let items = events.filter { event in
             guard let reminders = defaults[event.source] else { return false }
-            let lead = Self.leads(of: event, defaults: reminders)
+            if answeredOnly, event.myAnswer == .needsAction { return false }
+            let lead = event.start.isDay && event.reminders?.useDefault != false && !event.declined
+                ? (allDay[event.calendar ?? ""] ?? []).map { TimeInterval($0 * 60) }
+                : Self.leads(of: event, defaults: reminders)
             guard !lead.isEmpty || event.recurringEventId != nil else { return false }
             leads.append(lead)
             return true
@@ -49,7 +55,7 @@ public struct EventAlert: Codable, Equatable, Sendable {
         var found: [(fires: Date, occurrence: Occurrences.Occurrence)] = []
         for reach in reaches {
             let last = now + reach * day
-            found = occurrences.occurrences(in: DateInterval(start: now, end: last + longest + 1)).flatMap { occurrence in
+            found = occurrences.occurrences(in: DateInterval(start: now, end: last + max(longest, 0) + 1)).flatMap { occurrence in
                 leads[occurrence.item].map { (occurrence.start - $0, occurrence) }.filter { $0.0 > now && $0.0 <= last }
             }
             if found.count >= limit { break }

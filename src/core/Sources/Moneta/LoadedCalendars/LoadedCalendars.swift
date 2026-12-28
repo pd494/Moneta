@@ -31,6 +31,11 @@ public struct LoadedCalendars: Sendable {
 
     public var events: [Event] { events(in: calendars) }
 
+    public func events(shownIn shown: Set<String>, with preferences: ShownEvents, finished: Set<String> = []) -> [Event] {
+        let events = events(shownIn: shown)
+        return preferences == ShownEvents() && finished.isEmpty ? events : events.filter { preferences.includes($0) && $0.todo.map(finished.contains) != true }
+    }
+
     public func events(shownIn shown: Set<String>) -> [Event] {
         let sources = calendars.filter { shown.contains($0.id) }
         let events = events(in: sources)
