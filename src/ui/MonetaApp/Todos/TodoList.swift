@@ -15,7 +15,6 @@ struct TodoList: View {
     private static let flickSpeed: CGFloat = 400
     private static let edge: CGFloat = 40
     private static let pause: CGFloat = 14
-    private static let landing = UnitPoint(x: 0.5, y: 0.2)
     private static let nudge: CGFloat = 12
     private static let scrollStep: CGFloat = 7
 
@@ -236,10 +235,15 @@ struct TodoList: View {
     private func reveal() async {
         guard let added = todoStore.added else { return }
         try? await Task.sleep(for: .milliseconds(50))
-        var clear = todoStore.layout.viewport
+        if todoStore.layout.rows[added] == nil { position.scrollTo(id: added) }
+        for _ in 0..<30 where todoStore.layout.rows[added] == nil { try? await Task.sleep(for: .milliseconds(16)) }
+        let layout = todoStore.layout
+        guard added == todoStore.added, let row = layout.rows[added], let frame = layout.frame(of: added) else { return }
+        var clear = layout.viewport
         clear.size.height -= covered
-        if let frame = todoStore.layout.frame(of: added), clear.contains(frame) { return }
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { position.scrollTo(id: added, anchor: Self.landing) }
+        if clear.contains(frame) { return }
+        let end = max(layout.content.height + covered - layout.viewport.height, 0)
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { position.scrollTo(y: min(max(row.minY - Self.row, 0), end)) }
     }
 
     private func scrollAlong() async {
