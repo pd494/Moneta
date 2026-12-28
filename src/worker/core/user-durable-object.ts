@@ -10,6 +10,7 @@ import { Categories } from "../mcp/categories";
 import { Contacts } from "../mcp/contacts";
 import { Google } from "../mcp/google";
 import { GoogleCalendar } from "../mcp/google-calendar";
+import { Issues } from "../mcp/issues";
 import { McpTools } from "../mcp/mcp-tools";
 import { Settings } from "../mcp/settings";
 import { Todos } from "../mcp/todos";
@@ -44,6 +45,7 @@ export class UserDO extends DurableObject<Env> {
   readonly settings = new Settings(this);
   readonly calendar = new GoogleCalendar(this);
   readonly categories = new Categories(this);
+  readonly issues = new Issues(this);
   readonly todos = new Todos(this);
   readonly agentTools = new McpTools(this);
   readonly jobs = new Jobs(this.storage, this.db, {
