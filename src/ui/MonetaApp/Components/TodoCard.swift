@@ -56,7 +56,7 @@ struct TodoCard: View {
             .padding(.trailing, block ? Grid.trail : 9.5)
             .padding(.vertical, block ? 0 : 8)
             .frame(width: block ? size.width : nil, height: block ? size.height : nil, alignment: .leading)
-            .background(block ? tone.fill : Color.card, in: .rect(cornerRadius: block ? min(8, size.height / 4) : 11, style: .continuous))
+            .background(block ? tone.fill : Color.raised, in: .rect(cornerRadius: block ? min(8, size.height / 4) : 11, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .strokeBorder(Color.cardInk.opacity(block ? 0 : 0.18), lineWidth: 1.25)
