@@ -181,6 +181,11 @@ public struct Event: Codable, Sendable, Identifiable {
         hangoutLink ?? conferenceData?.entryPoints?.first { $0.entryPointType == "video" }?.uri
     }
 
+    public var placeName: String? {
+        let name = location?.split(whereSeparator: { $0 == "," || $0.isNewline }).first?.trimmingCharacters(in: .whitespaces) ?? ""
+        return name.isEmpty || name.contains("://") ? nil : name
+    }
+
     public var callLink: URL? {
         if let videoLink { return URL(string: videoLink).flatMap { $0.scheme == "https" ? $0 : nil } }
         return [location ?? "", notes].lazy.compactMap(Self.callLink).first

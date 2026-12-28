@@ -56,9 +56,7 @@ public struct EventSentenceReader: Sendable {
         var places: [String: String] = [:]
         var people: Set<Contact> = []
         for event in loaded.events {
-            if let location = event.location, let name = location.split(separator: ",").first, !location.hasPrefix("http") {
-                places[SearchQuery.fold(String(name))] = location
-            }
+            if let location = event.location, let name = event.placeName { places[SearchQuery.fold(name)] = location }
             for guest in event.attendees ?? [] where guest.me != true && guest.resource != true && guest.displayName != nil {
                 let email = guest.email.lowercased()
                 if !mine.contains(email) { people.insert(Contact(person: email, name: guest.displayName, email: email, photo: nil)) }

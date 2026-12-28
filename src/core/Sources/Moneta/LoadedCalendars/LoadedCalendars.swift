@@ -200,11 +200,12 @@ public struct LoadedCalendars: Sendable {
 
     public func guestNews(of event: Event, scope: Scope, edit: EventEdit?, zone: TimeZone, now: Date = .now) -> GuestNews? {
         let event = latest(event)
-        let guests = event.otherGuests.count { $0.organizer != true }
+        let added = (edit?.guests ?? []) + (edit?.optionalGuests ?? [])
+        let guests = event.otherGuests.count { $0.organizer != true } + added.count
         let details = edit?.guestDetails ?? []
-        guard event.organizedByMe, guests > 0, edit == nil || !details.isEmpty, (edit?.notify ?? Notify.none) == Notify.none else { return nil }
+        guard event.organizedByMe, guests > 0, edit == nil || !details.isEmpty else { return nil }
         let end = max(lastEnd(of: event, scope: scope, zone: zone), edit?.end ?? edit?.start ?? .distantPast)
-        guard end > now || edit?.repeats == true else { return nil }
+        guard end > now || edit?.repeats == true || !added.isEmpty else { return nil }
         return GuestNews(guests: guests, details: details)
     }
 
