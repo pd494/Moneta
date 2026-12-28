@@ -65,12 +65,10 @@ struct LiveClock: View {
 
     var body: some View {
         Group {
-            if stale, state.started {
+            if state.isOver(stale: stale) {
                 Text("Over")
-            } else if state.started || stale {
-                Text(timerInterval: state.event.start...state.event.end, countsDown: true)
             } else {
-                Text(timerInterval: state.event.start.addingTimeInterval(-Self.day)...state.event.start, countsDown: true)
+                Text(timerInterval: span, countsDown: true)
             }
         }
         .font(.allo(size, weight: 700, digits: true))
@@ -81,7 +79,9 @@ struct LiveClock: View {
         .hotReload()
     }
 
-    private var long: Bool {
-        (state.started || stale ? state.event.end : state.event.start).timeIntervalSinceNow >= Self.hour
+    private var long: Bool { span.upperBound.timeIntervalSinceNow >= Self.hour }
+
+    private var span: ClosedRange<Date> {
+        state.started || stale ? state.event.start...state.event.end : state.event.start.addingTimeInterval(-Self.day)...state.event.start
     }
 }

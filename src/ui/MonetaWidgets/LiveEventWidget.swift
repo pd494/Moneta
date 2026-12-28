@@ -24,9 +24,9 @@ struct LiveEventWidget: Widget {
                     VStack(spacing: 12) {
                         HStack(spacing: 12) {
                             LiveWords(state: state)
-                            if !(context.isStale && state.started) { JoinPill(event: state.event) }
+                            JoinPill(state: state, stale: context.isStale)
                         }
-                        LiveProgress(event: state.event)
+                        LiveProgress(event: state.event).progressViewStyle(.linear)
                     }
                     .padding(.horizontal, 6)
                     .padding(.top, 6)
@@ -64,8 +64,8 @@ private struct LockScreenEvent: View {
                 LiveCountdown(state: state, stale: stale, size: 22)
             }
             HStack(spacing: 14) {
-                LiveProgress(event: state.event)
-                if !(stale && state.started) { JoinPill(event: state.event) }
+                LiveProgress(event: state.event).progressViewStyle(.linear)
+                JoinPill(state: state, stale: stale)
             }
         }
         .padding(16)
@@ -103,7 +103,6 @@ private struct LiveProgress: View {
 
     var body: some View {
         ProgressView(timerInterval: event.start...event.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-            .progressViewStyle(.linear)
             .tint(event.tone.faint)
             .accessibilityHidden(true)
     }
@@ -116,12 +115,10 @@ private struct LiveRing: View {
     var body: some View {
         let event = state.event
         ZStack {
-            if stale, state.started {
+            if state.isOver(stale: stale) {
                 Circle().strokeBorder(event.tone.faint.opacity(0.4), lineWidth: 3)
             } else {
-                ProgressView(timerInterval: event.start...event.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-                    .progressViewStyle(.circular)
-                    .tint(event.tone.faint)
+                LiveProgress(event: event).progressViewStyle(.circular)
             }
             Image(systemName: event.symbol)
                 .font(.system(size: 8, weight: .bold))
@@ -133,10 +130,12 @@ private struct LiveRing: View {
 }
 
 private struct JoinPill: View {
-    let event: LiveEvent
+    let state: EventActivity.ContentState
+    let stale: Bool
 
     var body: some View {
-        if event.call != nil {
+        let event = state.event
+        if event.call != nil, !state.isOver(stale: stale) {
             Link(destination: WidgetLink.join(event.id).url()) {
                 Text("Join")
                     .font(.allo(15, weight: 700))

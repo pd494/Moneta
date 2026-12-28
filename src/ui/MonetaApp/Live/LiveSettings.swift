@@ -9,16 +9,16 @@ struct LiveSettings: View {
 
     var body: some View {
         Group {
-            if choices.kind != .none { LivePreview(choices: choices) }
+            if live { LivePreview(choices: choices) }
             if !liveEvents.allowed { LiveOffRow() }
             SettingGroup {
                 SettingMenu(title: "Show", options: LiveChoices.Kind.allCases, picked: $choices.kind, name: Self.name)
-                if choices.kind != .none {
+                if live {
                     SettingMenu(title: "Appears", options: Self.leads, picked: $choices.minutesBefore) { $0 == 0 ? "At the start" : "\($0) min before" }
                     SettingLink(title: "Calendars", value: shownCount) { show(.liveCalendars) }
                 }
             }
-            if choices.kind != .none {
+            if live {
                 SettingGroup {
                     SettingSwitch(title: "Name beside the time", on: $choices.showsTitle)
                     SettingSwitch(title: "Tap to join", note: "Opens the call instead of the event", on: $choices.tapJoins)
@@ -27,6 +27,8 @@ struct LiveSettings: View {
         }
         .hotReload()
     }
+
+    private var live: Bool { choices.kind != .none }
 
     private var shownCount: String {
         let calendars = LiveCalendars.all

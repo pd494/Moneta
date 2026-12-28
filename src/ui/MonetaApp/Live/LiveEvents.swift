@@ -19,7 +19,7 @@ import os
     @ObservationIgnored private var planning: Task<Void, Never>?
 
     func plan() {
-        guard Self.demo != nil || !eventStore.loaded.calendars.isEmpty, EventStore.fixture == nil || Self.demo != nil else { return }
+        guard Self.demo != nil || !eventStore.loaded.calendars.isEmpty && EventStore.fixture == nil else { return }
         let last = planning
         last?.cancel()
         planning = Task {
@@ -157,6 +157,7 @@ extension LiveEvents {
     case "soon": [sample("Design review", in: 9.7, for: 45, place: "Studio B", call: true)]
     case "now": [sample("Design review", in: -12, for: 45, call: true)]
     case "scheduled": [sample("Design review", in: 15.4, for: 45, call: true)]
+    case "starting": [sample("Design review", in: 1, for: 45, call: true)]
     case "plain": [sample("Lunch with Maya", in: 5, for: 60, color: "#E8AA25", place: "Tartine")]
     case "todo": [sample("Book flights", in: -5, for: 30, color: "#42B780", todo: true)]
     case "ending": [sample("Design review", in: -20, for: 20.6, call: true)]

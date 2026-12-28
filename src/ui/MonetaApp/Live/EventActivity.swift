@@ -18,4 +18,6 @@ extension EventActivity.ContentState {
     var detail: String { [hours, event.place].compactMap(\.self).joined(separator: " · ") }
 
     var link: WidgetLink { tapJoins && event.call != nil ? .join(event.id) : .event(event.id) }
+
+    func isOver(stale: Bool) -> Bool { stale && started }
 }
