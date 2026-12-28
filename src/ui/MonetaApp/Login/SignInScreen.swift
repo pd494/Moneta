@@ -46,6 +46,7 @@ struct SignInScreen: View {
                 }
             }
             .animation(.fade, value: failure)
+            .padding(.bottom, 32)
         }
         .background { Color.violet.ignoresSafeArea() }
         .environment(\.colorScheme, .light)
