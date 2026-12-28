@@ -82,10 +82,9 @@ public struct Issues: Sendable {
 
     private func search(_ text: String, in provider: AccountKind, state: Issue.Filter) async throws -> [Issue] {
         guard provider == .github else { return try await linear.search(text, state: state) }
-        let mine = try await github.search("\(text) assignee:@me", state: state)
-            + github.search("\(text) is:pr review-requested:@me", state: state)
-        var seen = Set<URL>()
-        return mine.filter { seen.insert($0.url).inserted }
+        async let issues = github.search("\(text) is:issue archived:false (author:@me OR assignee:@me)", state: state)
+        async let pulls = github.search("\(text) is:pr archived:false (author:@me OR assignee:@me OR review-requested:@me)", state: state)
+        return try await pulls + issues
     }
 
     package func issue(_ reference: Issue.Reference) async throws -> Issue {
