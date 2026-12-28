@@ -15,6 +15,7 @@ struct TodoList: View {
     private static let flickSpeed: CGFloat = 400
     private static let edge: CGFloat = 40
     private static let pause: CGFloat = 14
+    private static let landing = UnitPoint(x: 0.5, y: 0.2)
     private static let nudge: CGFloat = 12
     private static let scrollStep: CGFloat = 7
 
@@ -25,6 +26,7 @@ struct TodoList: View {
     @State private var width: CGFloat = 1
     @State private var position = ScrollPosition(edge: .top)
     @State private var pace: CGFloat = 0
+    @State private var keyboard = CGFloat.infinity
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -44,6 +46,9 @@ struct TodoList: View {
         .modifier(CarryHaptics())
         .onChange(of: todoStore.category.id) { position = ScrollPosition(edge: .top) }
         .task(id: pace) { await scrollAlong() }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            keyboard = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.minY ?? .infinity
+        }
         .onChange(of: todoStore.added) { Task { await reveal() } }
         .hotReload()
     }
@@ -78,7 +83,7 @@ struct TodoList: View {
         .coordinateSpace(.named(TodoStore.Layout.space))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { todoStore.layout.content = $0 }
         .gesture(LongPress(enabled: eventStore.opened == nil && todoStore.opened == nil, inWindow: true) { carry($0, to: $1) })
-        .padding(.bottom, TabBar.clearance)
+        .padding(.bottom, covered)
     }
 
     @ViewBuilder private var empty: some View {
@@ -224,13 +229,17 @@ struct TodoList: View {
         return point.y > max(viewport.maxY - TabBar.clearance, origin.y + Self.nudge) ? 1 : 0
     }
 
+    private var covered: CGFloat {
+        panes.adding ? max(todoStore.layout.viewport.maxY - keyboard, TabBar.clearance) : TabBar.clearance
+    }
+
     private func reveal() async {
         guard let added = todoStore.added else { return }
         try? await Task.sleep(for: .milliseconds(50))
         var clear = todoStore.layout.viewport
-        clear.size.height -= TabBar.clearance
+        clear.size.height -= covered
         if let frame = todoStore.layout.frame(of: added), clear.contains(frame) { return }
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { position.scrollTo(id: added, anchor: .center) }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { position.scrollTo(id: added, anchor: Self.landing) }
     }
 
     private func scrollAlong() async {
