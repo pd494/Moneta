@@ -230,7 +230,7 @@ struct CalendarScreen: View {
                 Button("Sign out anyway", role: .destructive) { Task { await signOut() } }
                 Button("Stay", role: .cancel) {}
             } message: {
-                Text("Google can't be reached. Signing out now loses them.")
+                Text("Moneta can't send them right now. Signing out loses them.")
             }
     }
 

@@ -6,10 +6,7 @@ struct Category: Identifiable {
         case mark(Mark), emoji(String)
     }
 
-    struct Look: Codable {
-        var tone: String
-        var emoji: String?
-    }
+    typealias Look = TodoList.Look
 
     static let all = Category(id: "all", name: "All", icon: .emoji("🗂️"), tone: Tone(hex: "#6F63D9"))
     static let tones = EventForm.colors.map { (hex: String(format: "#%06X", $0.hex), name: $0.name) }

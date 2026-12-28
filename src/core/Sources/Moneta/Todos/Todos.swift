@@ -4,6 +4,11 @@ import os
 private let log = Logger(subsystem: "app.moneta", category: "todos")
 private let gap = 1 << 32
 
+private struct SavedSetting: Decodable {
+    let id: String
+    let value: String
+}
+
 public struct Todos: Sendable {
     let backend: Backend
     let issues: Issues
@@ -32,9 +37,9 @@ public struct Todos: Sendable {
         throw HTTPError(404, "no list named \(nameOrID)")
     }
 
-    @discardableResult public func addList(name: String, id: String = Todo.newID()) async throws -> TodoList {
+    @discardableResult public func addList(name: String, id: String = Todo.newID(), look: TodoList.Look? = nil) async throws -> TodoList {
         try check(listName: name)
-        var list = TodoList(id: id, name: name, orderKey: "")
+        var list = TodoList(id: id, name: name, orderKey: "", look: look)
         let siblings = try await lists().filter { $0.id != "inbox" }.map { ($0.id, $0.orderKey) }
         var keys = try appendedKeys([list.id], to: siblings)
         list.orderKey = keys.removeValue(forKey: list.id)!
@@ -47,8 +52,22 @@ public struct Todos: Sendable {
         guard list.id != "inbox" else { throw HTTPError(400, "Inbox is built in and cannot be renamed") }
         try check(listName: name)
         list.name = name
-        try await write([set("list", list.id, try fields(list))])
+        try await write([set("list", list.id, ["name": .string(name)])])
         return list
+    }
+
+    public func styleList(_ id: String, as look: TodoList.Look) async throws {
+        let list = try await list(id)
+        try await write([set("list", list.id, ["look": JSON(look)])])
+    }
+
+    public func settings() async throws -> [String: String] {
+        let settings = try await records("setting", as: SavedSetting.self)
+        return Dictionary(settings.map { ($0.id, $0.value) }) { $1 }
+    }
+
+    public func saveSetting(_ id: String, _ value: String) async throws {
+        try await write([set("setting", id, ["value": .string(value)])])
     }
 
     public func reorderList(_ id: String, after previous: String?) async throws {

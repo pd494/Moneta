@@ -57,6 +57,15 @@ public struct Calendars: Sendable {
         return try await google.request("PATCH", "users/me/calendarList/\(segment(id))", query: query, body: .object(listFields), as: CalendarListEntry.self)
     }
 
+    public func show(_ id: String, _ shown: Bool) async throws -> Bool {
+        do {
+            _ = try await edit(id, selected: shown)
+            return true
+        } catch let error as HTTPError where (400..<500).contains(error.status) && ![401, 408, 429].contains(error.status) {
+            return false
+        }
+    }
+
     public func delete(_ id: String) async throws {
         try await google.request("DELETE", "calendars/\(segment(id))")
     }
