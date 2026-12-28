@@ -16,6 +16,7 @@ struct CalendarScreen: View {
     @State private var signOutFailed = false
     @State private var signingOut = false
     @State private var searching = false
+    @State private var managingCalendars = false
     @State private var jumps = 0
     @State private var panes = Panes()
     @Environment(\.scenePhase) private var phase
@@ -41,6 +42,7 @@ struct CalendarScreen: View {
         screen
             .overlay { cards }
             .animation(.easeOut(duration: 0.18), value: searching)
+            .sheet(isPresented: $managingCalendars) { CalendarsSheet() }
             .alert("Could not sign out. Try again.", isPresented: $signOutFailed) {}
             .alert("Sign out of Moneta?", isPresented: $signingOut) {
                 Button("Sign out", role: .destructive) {
@@ -253,9 +255,7 @@ struct CalendarScreen: View {
                     ForEach(CalendarMode.allCases, id: \.self) { Text($0.rawValue) }
                 }
                 if !eventStore.loaded.calendars.isEmpty {
-                    Menu("Calendars", systemImage: "calendar") {
-                        ForEach(eventStore.loaded.calendars, id: \.id, content: calendarToggle)
-                    }
+                    Button("Calendars", systemImage: "calendar") { managingCalendars = true }
                 }
                 Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                     signingOut = true
@@ -289,17 +289,6 @@ struct CalendarScreen: View {
         .font(.allo(24, weight: 700))
         .lineLimit(1)
         .minimumScaleFactor(0.7)
-    }
-
-    private func calendarToggle(_ calendar: CalendarListEntry) -> some View {
-        Toggle(isOn: Binding { eventStore.isShown(calendar) } set: { _ in eventStore.toggle(calendar) }) {
-            Label {
-                Text(EventStore.label(calendar))
-            } icon: {
-                Image(uiImage: UIImage(systemName: "circle.fill")!.withTintColor(UIColor(Tone(hex: calendar.backgroundColor).faint), renderingMode: .alwaysOriginal))
-            }
-        }
-        .menuActionDismissBehavior(.disabled)
     }
 }
 

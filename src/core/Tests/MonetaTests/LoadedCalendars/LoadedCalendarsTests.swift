@@ -84,3 +84,15 @@ func anAllDayEventStaysOnItsDateInEveryZone(_ identifier: String) throws {
     #expect(calendar.dateComponents([.year, .month, .day, .hour], from: start) == DateComponents(year: 2027, month: 1, day: 1, hour: 0))
     #expect(calendar.dateComponents([.day], from: start, to: newYear.end.instant(in: zone)).day == 1)
 }
+
+@Test func aNewCalendarColorReachesItsEventsButNotTheirOwnColors() throws {
+    var loaded = LoadedCalendars()
+    loaded.add(.calendars([work, home]))
+    let own = try item(#"{"id":"own","colorId":"11","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}}"#)
+    loaded.add(.events([try named("plain"), own], calendar: "work"))
+    loaded.add(.events([try named("other", in: home)], calendar: "home"))
+    loaded.replace(work.applying(CalendarEdit(color: "#16a765")))
+    let colors = Dictionary(uniqueKeysWithValues: loaded.events.map { ($0.id, $0.color) })
+    #expect(colors == ["plain": "#16a765", "own": "#dc2127", "other": "#f691b2"])
+    #expect(loaded.calendars.map(\.backgroundColor) == ["#16a765", "#f691b2"])
+}

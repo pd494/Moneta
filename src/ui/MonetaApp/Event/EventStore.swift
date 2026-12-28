@@ -156,7 +156,7 @@ import os
     }
 
     static func label(_ calendar: CalendarListEntry) -> String {
-        calendar.primary == true ? "Personal" : calendar.name
+        calendar.primary == true && calendar.name.contains("@") ? "Personal" : calendar.name
     }
 
     func calendar(of event: Event) -> CalendarListEntry? {
@@ -366,11 +366,18 @@ import os
 
     private func redrawLoaded() {
         var latest = synced
+        calendarStore.keepChanges(in: &latest)
         for change in writes.changes { latest.apply(change) }
         loaded = latest
         if let event = opened?.event { opened?.event = loaded.latest(event) }
         version += 1
         draw()
+    }
+
+    func update(refreshing: Bool = false, _ change: (inout LoadedCalendars) -> Void = { _ in }) {
+        change(&synced)
+        redrawLoaded()
+        if refreshing || filling != nil { refresh() }
     }
 
     private func commit(
@@ -451,6 +458,7 @@ import os
                         guard session == started else { return }
                         let changed = synced.add(arrival)
                         let confirmed = writes.confirm(sent, by: arrival)
+                        calendarStore.follow(arrival)
                         if changed || confirmed { redrawLoaded() }
                     }
                 } catch {

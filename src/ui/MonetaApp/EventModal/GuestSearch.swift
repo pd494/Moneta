@@ -299,7 +299,7 @@ struct GuestSearch: View {
         focus.wrappedValue = .guests
     }
 
-    private static func known() -> [EventForm.Guest] {
+    static func known() -> [EventForm.Guest] {
         let mine = Set(eventStore.loaded.calendars.map { $0.id.lowercased() })
         var seen: [String: (guest: EventForm.Guest, count: Int)] = [:]
         for event in eventStore.loaded.events {

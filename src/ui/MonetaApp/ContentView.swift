@@ -20,6 +20,7 @@ struct ContentView: View {
                 guard !value else { continue }
                 eventStore.clear()
                 eventAlerts.clear()
+                calendarStore.clear()
                 todoStore.clear()
                 contactBook.clear()
                 UserDefaults.standard.removeObject(forKey: SearchScreen.recentKey)

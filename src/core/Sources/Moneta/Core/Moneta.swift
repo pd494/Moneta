@@ -2,7 +2,7 @@ import Foundation
 
 public struct Moneta: Sendable {
     public let backend: Backend
-    package let calendars: Calendars
+    public let calendars: Calendars
     public let events: Events
     public let contacts: Contacts
     package let findTime: FindTime

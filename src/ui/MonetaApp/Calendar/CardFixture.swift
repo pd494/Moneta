@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import Moneta
 
 enum CardFixture {
     static var calendars: [[String: Any]] {
@@ -51,6 +52,15 @@ enum CardFixture {
             event("emoji", "👩🏽‍💻🎂🎉 Jo's birthday 🥳", day: 34, [
                 "calendar": "j", "start": ["date": "2027-01-03"], "end": ["date": "2027-01-17"], "recurrence": ["RRULE:FREQ=YEARLY"],
             ]),
+        ]
+    }
+
+    static var sharing: [AclRule] {
+        [
+            AclRule(email: "me@example.com", role: .owner),
+            AclRule(email: "bartholomew.fitzgerald@northwind-industries-holdings.example.com", role: .writer),
+            AclRule(email: "aleksandra@example.com", role: .reader),
+            AclRule(email: "jo@example.com", role: .freeBusyReader),
         ]
     }
 

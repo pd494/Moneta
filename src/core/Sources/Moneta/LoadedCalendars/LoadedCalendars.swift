@@ -51,6 +51,19 @@ public struct LoadedCalendars: Sendable {
         return true
     }
 
+    public mutating func replace(_ calendar: CalendarListEntry) {
+        guard let index = calendars.firstIndex(where: { $0.id == calendar.id && $0.account == calendar.account }) else { return }
+        calendars[index] = calendar
+        let source = Source(account: calendar.account, calendar: calendar.id)
+        items[source] = items[source]?.map { $0.colored(byCalendar: calendar.backgroundColor) }
+    }
+
+    public mutating func drop(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        calendars.removeAll { ids.contains($0.id) }
+        items = items.filter { !ids.contains($0.key.calendar ?? "") }
+    }
+
     public mutating func apply(_ change: Change) {
         for event in change.removed + change.added {
             items[event.source]?.removeAll { $0.id == event.id }
