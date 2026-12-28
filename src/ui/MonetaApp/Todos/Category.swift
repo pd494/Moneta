@@ -332,7 +332,7 @@ private struct NewCategory: View {
                 CategoryIcon(category: category, size: 13)
                     .foregroundStyle(category.tone.faint)
                     .frame(width: 26, height: 26)
-                    .background(.white, in: .circle)
+                    .background(Color.card, in: .circle)
                     .padding(.leading, 4)
                     .frame(width: 44, height: 44, alignment: .leading)
                     .contentShape(.rect)

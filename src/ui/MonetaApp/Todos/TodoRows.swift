@@ -301,7 +301,7 @@ struct TodoActions: View {
                 Image(systemName: symbol)
                 if let text { Text(text) }
             }
-            .pill(tone.map { $0.faint.mix(with: .black, by: 0.35) } ?? Color.hint, fill: tone?.fill ?? Color.chipFill)
+            .pill(tone?.label ?? Color.hint, fill: tone?.fill ?? Color.chipFill)
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(name)

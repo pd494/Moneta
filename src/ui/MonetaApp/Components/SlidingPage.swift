@@ -39,7 +39,7 @@ struct SlidingPage<Content: View>: View {
             .scrollDismissesKeyboard(.never)
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(.white)
+        .background(Color.card)
         .hotReload()
     }
 }

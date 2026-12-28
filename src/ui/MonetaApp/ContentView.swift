@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ContentView: View {
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var signedIn = moneta.backend.launchedSignedIn
 
     var body: some View {
@@ -11,7 +12,7 @@ struct ContentView: View {
                 SignInScreen()
             }
         }
-        .preferredColorScheme(.light)
+        .preferredColorScheme(appearance.scheme)
         .animation(.spring(duration: 0.4), value: signedIn)
         .task {
             guard EventStore.fixture == nil else { return }

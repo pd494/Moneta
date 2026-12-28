@@ -64,14 +64,14 @@ struct EventActions: View {
                 Image(systemName: symbol)
                 if let text { Text(text) }
             }
-            .pill(on ? tone.faint.mix(with: .black, by: 0.35) : Color.hint, fill: on ? tone.fill : Color.chipFill)
+            .pill(on ? tone.label : Color.hint, fill: on ? tone.fill : Color.chipFill)
             .overlay(alignment: .topTrailing) {
                 if on, badged {
                     badge()
                         .foregroundStyle(tone.ink)
                         .frame(width: 16, height: 16)
                         .background(tone.block, in: .circle)
-                        .overlay { Circle().stroke(.white, lineWidth: 1.5) }
+                        .overlay { Circle().stroke(Color.card, lineWidth: 1.5) }
                         .offset(x: 3, y: -3)
                         .transition(.scale.combined(with: .opacity))
                 }
@@ -128,7 +128,7 @@ struct InviteAnswer: View {
                 let on = answer == choice.response
                 Button { pick(choice.response) } label: {
                     Text(choice.name)
-                        .pill(on ? .white : Color.chipInk, fill: on ? Color.cardInk : Color.chipFill)
+                        .pill(on ? Color.card : Color.chipInk, fill: on ? Color.cardInk : Color.chipFill)
                         .frame(minHeight: 44)
                         .contentShape(.rect)
                 }

@@ -158,7 +158,7 @@ struct EventEditor: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
-        .background(.white, in: shape)
+        .background(Color.card, in: shape)
         .clipShape(shape)
         .shadow(color: .black.opacity(0.18), radius: 22, y: 14)
         .frame(height: height)
