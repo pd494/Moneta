@@ -49,7 +49,7 @@ struct Agenda: View {
 
     private func more(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
-            .font(.allo(13, weight: 600))
+            .font(.text(13, weight: 600))
             .foregroundStyle(Color.violetInk)
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(.rect)
@@ -109,7 +109,7 @@ private struct AgendaDay: View {
         VStack(alignment: .leading, spacing: 0) {
             if opensMonth {
                 Text(day.formatted(.dateTime.month(.wide).year()))
-                    .font(.allo(17, weight: 700))
+                    .font(.text(17, weight: 700))
                     .foregroundStyle(Color.cardInk)
                     .padding(.top, 20)
                     .padding(.bottom, 6)
