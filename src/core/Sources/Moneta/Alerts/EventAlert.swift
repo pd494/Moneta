@@ -7,7 +7,7 @@ public struct EventAlert: Codable, Equatable, Sendable {
     public let id: String
     public let event: String
     public let calendar: String
-    let account: String?
+    public let account: String?
     public let title: String
     public let start: Date
     public let call: URL?
