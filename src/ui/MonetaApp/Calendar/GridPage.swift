@@ -50,7 +50,7 @@ struct GridPage: View {
             if SleepOnGrid.look != .event {
                 ForEach(healthStore.sleep(on: day), id: \.start) { sleep in
                     let row = HealthEntry.sleep(sleep).row
-                    SleepOnGrid(sleep: sleep, day: day, width: proxy.size.width, scaled: scaled)
+                    SleepOnGrid(sleep: sleep, day: day, width: proxy.size.width, scaled: scaled, covers: all)
                         .onTapGesture { eventStore.open(row) }
                         .speaks(row)
                 }

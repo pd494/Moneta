@@ -13,30 +13,39 @@ struct SleepOnGrid: View {
     let day: Date
     let width: CGFloat
     let scaled: CGFloat
+    let covers: [Slot]
     private var entry: HealthEntry { .sleep(sleep) }
 
     var body: some View {
         let top = GridPage.hours(sleep.start, in: day), bottom = GridPage.hours(sleep.end, in: day)
         let height = max((bottom - top) * scaled - 2 * GridPage.gap, GridPage.shortest)
         let narrow = width < 80
+        let foot = clearing(from: bottom * scaled)
         SleepWave(steps: steps(from: top), vertical: true)
             .fill(entry.tone.faint.opacity(0.2))
             .frame(width: max(0, width - 2), height: height)
             .clipShape(.rect(cornerRadius: EventPill.radius(height), style: .continuous))
             .overlay(alignment: .bottomLeading) {
-                if height >= Self.labeled, entry.ends(on: day) {
+                if foot - top * scaled >= Self.labeled, entry.ends(on: day) {
                     Text(narrow ? HealthEntry.short(entry.length) : "\(entry.title) \(HealthEntry.short(entry.length))")
                         .font(.allo(narrow ? EventPill.narrowPoints : 12, weight: 600))
                         .foregroundStyle(entry.tone.label)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .padding(.horizontal, narrow ? 3 : 8)
-                        .padding(.bottom, narrow ? 3 : 5)
+                        .padding(.bottom, (narrow ? 3 : 5) + bottom * scaled - foot)
                 }
             }
             .contentShape(.rect)
             .offset(y: top * scaled + GridPage.gap)
             .hotReload()
+    }
+
+    private func clearing(from bottom: CGFloat) -> CGFloat {
+        covers.reversed().reduce(bottom) { foot, slot in
+            let top = slot.top * scaled, end = max(slot.bottom * scaled, top + GridPage.shortest)
+            return top < foot && end > foot - Self.labeled ? top : foot
+        }
     }
 
     private func steps(from top: Double) -> [SleepWave.Step] {
