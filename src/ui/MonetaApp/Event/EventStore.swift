@@ -244,10 +244,8 @@ import os
         var edit = edit
         edit.id = draft.id
         guard let calendar = edit.calendar ?? draft.calendar else { return }
-        if !edit.guests.isEmpty {
-            let allowed = preferences.saved
-            (edit.guestsCanModify, edit.guestsCanInviteOthers, edit.guestsCanSeeOtherGuests) = (allowed.guestsCanChange, allowed.guestsCanInvite, allowed.guestsCanSeeOthers)
-        }
+        let allowed = preferences.saved
+        (edit.guestsCanModify, edit.guestsCanInviteOthers, edit.guestsCanSeeOtherGuests) = (allowed.guestsCanChange, allowed.guestsCanInvite, allowed.guestsCanSeeOthers)
         create(edit, in: calendar)
     }
 

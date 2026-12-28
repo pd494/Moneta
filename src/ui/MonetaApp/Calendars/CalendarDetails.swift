@@ -65,6 +65,7 @@ struct CalendarDetails: View {
         .task { if calendar.owned { await calendarStore.loadSharing(of: opened) } }
         .onChange(of: naming) { _, typing in if !typing { rename() } }
         .onChange(of: EventStore.label(calendar)) { _, label in if !naming { name = label } }
+        .onChange(of: calendar.description) { _, text in if !describing { about = text ?? "" } }
         .onChange(of: describing) { _, typing in if !typing { describe() } }
         .onDisappear {
             rename()
@@ -107,7 +108,7 @@ struct CalendarDetails: View {
     private func describe() {
         guard let current, current.owned else { return }
         let typed = about.trimmingCharacters(in: .whitespacesAndNewlines)
-        if typed != current.description ?? "" { calendarStore.edit(current, CalendarEdit(description: typed)) }
+        if typed != (current.description ?? "").trimmingCharacters(in: .whitespacesAndNewlines) { calendarStore.edit(current, CalendarEdit(description: typed)) }
     }
 
     private var minutes: [Int] { EventForm.minutes(calendar.defaultReminders ?? []) }
