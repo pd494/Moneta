@@ -63,7 +63,7 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
 
     public func resume() {
         for (id, entry) in entries.sorted(by: { $0.key < $1.key }) {
-            guard !entry.sent, !entry.held, !entry.resting, entry.call == nil, !waits(id) else { continue }
+            guard !entry.sent, !entry.held, !entry.resting, entry.call == nil, !waits(id, entry.write.change) else { continue }
             entries[id]?.call = Task { await attempt(id, entry.write) }
         }
     }
@@ -102,9 +102,8 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
         save { try $0.execute(sql: "DELETE FROM eventWrite") }
     }
 
-    private func waits(_ id: Int) -> Bool {
-        guard let change = entries[id]?.write.change else { return false }
-        return entries.contains { $0.key < id && !$0.value.sent && $0.value.write.change.overlaps(change) }
+    private func waits(_ id: Int, _ change: LoadedCalendars.Change) -> Bool {
+        entries.contains { $0.key < id && !$0.value.sent && $0.value.write.change.overlaps(change) }
     }
 
     private func attempt(_ id: Int, _ write: EventWrite) async {
