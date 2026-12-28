@@ -68,8 +68,7 @@ struct IssueCards: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: Self.height * max(1, textSize.scale))
-        .background(Color.card, in: .rect(cornerRadius: 20, style: .continuous))
-        .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+        .background { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.card).shadow(color: .black.opacity(0.08), radius: 8, y: 3) }
         if first { face.carries(issue) } else { face }
     }
 

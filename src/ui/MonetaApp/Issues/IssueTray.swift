@@ -21,19 +21,15 @@ struct IssueTray: View {
 
     private func chip(_ issue: Issue) -> some View {
         let tone = Category.provider(issue.provider.rawValue).tone
-        return Button { todoStore.add(Todo(issue)) } label: {
-            HStack(spacing: 8) {
-                SourceMark(source: issue.kind.source, size: 14)
-                Text(issue.title).font(.text(14, weight: 600)).foregroundStyle(tone.ink).lineLimit(1).frame(maxWidth: Self.widest)
-                Image(systemName: "plus").font(.symbol(11, weight: .bold)).foregroundStyle(tone.ink.opacity(0.6))
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 12)
-            .frame(height: 44)
-            .background(tone.fill, in: .rect(cornerRadius: 13, style: .continuous))
+        return HStack(spacing: 8) {
+            SourceMark(source: issue.kind.source, size: 14)
+            Text(issue.title).font(.text(14, weight: 600)).foregroundStyle(tone.ink).lineLimit(1).frame(maxWidth: Self.widest)
+            Image(systemName: "plus").font(.symbol(11, weight: .bold)).foregroundStyle(tone.ink.opacity(0.6))
         }
-        .buttonStyle(PressStyle())
-        .carries(issue)
-        .accessibilityLabel("Add \(issue.title), \(issue.detail)")
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 12)
+        .frame(height: 44)
+        .background(tone.fill, in: .rect(cornerRadius: 13, style: .continuous))
+        .adds(issue)
     }
 }

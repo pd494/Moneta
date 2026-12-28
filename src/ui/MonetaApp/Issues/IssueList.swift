@@ -14,29 +14,24 @@ private struct IssueRow: View {
     let issue: Issue
 
     var body: some View {
-        Button { todoStore.add(Todo(issue)) } label: {
-            HStack(spacing: 12) {
-                SourceMark(source: issue.kind.source).frame(width: TodoList.box)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(issue.title).font(.text(16, weight: 500)).foregroundStyle(Color.cardInk).multilineTextAlignment(.leading)
-                    Text(issue.detail).font(.text(13, weight: 500)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "plus")
-                    .font(.symbol(12, weight: .bold))
-                    .foregroundStyle(Color.violetInk)
-                    .frame(width: 28, height: 28)
-                    .background(Color.violet.opacity(0.1), in: .circle)
+        HStack(spacing: 12) {
+            SourceMark(source: issue.kind.source).frame(width: TodoList.box)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(issue.title).font(.text(16, weight: 500)).foregroundStyle(Color.cardInk).multilineTextAlignment(.leading)
+                Text(issue.detail).font(.text(13, weight: 500)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
             }
-            .padding(.vertical, 10)
-            .padding(.horizontal, TodoList.side)
-            .frame(minHeight: TodoList.row)
-            .contentShape(.rect)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "plus")
+                .font(.symbol(12, weight: .bold))
+                .foregroundStyle(Color.violetInk)
+                .frame(width: 28, height: 28)
+                .background(Color.violet.opacity(0.1), in: .circle)
         }
-        .buttonStyle(PressStyle())
+        .padding(.vertical, 10)
+        .padding(.horizontal, TodoList.side)
+        .frame(minHeight: TodoList.row)
+        .adds(issue)
         .rowDivider()
-        .carries(issue)
-        .accessibilityLabel("Add \(issue.title), \(issue.detail)")
         .hotReload()
     }
 }
