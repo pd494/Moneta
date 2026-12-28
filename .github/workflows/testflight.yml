@@ -29,7 +29,12 @@ jobs:
     if: needs.keys.outputs.ready == 'true'
     runs-on: xcode-27
     timeout-minutes: 30
+    outputs: &result
+      started: ${{ steps.start.outputs.started }}
+      done: ${{ steps.done.outputs.done }}
     steps: &upload
+      - id: start
+        run: echo started=yes >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
           ref: feat/faces-tab-bar
@@ -60,25 +65,30 @@ jobs:
           P
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Moneta.xcarchive" -exportPath "$RUNNER_TEMP/out" -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
             -allowProvisioningUpdates -authenticationKeyID "$KEY" -authenticationKeyIssuerID "$ISSUER" -authenticationKeyPath "$RUNNER_TEMP/key.p8"
+      - id: done
+        run: echo done=yes >> "$GITHUB_OUTPUT"
       - if: always()
         run: rm -f "$RUNNER_TEMP/key.p8"
   upload2:
-    needs: upload1
-    if: always() && needs.upload1.result == 'cancelled'
+    needs: [keys, upload1]
+    if: always() && needs.keys.outputs.ready == 'true' && !contains(needs.*.outputs.started, 'yes')
     runs-on: xcode-27
     timeout-minutes: 30
+    outputs: *result
     steps: *upload
   upload3:
-    needs: upload2
-    if: always() && needs.upload2.result == 'cancelled'
+    needs: [keys, upload1, upload2]
+    if: always() && needs.keys.outputs.ready == 'true' && !contains(needs.*.outputs.started, 'yes')
     runs-on: xcode-27
     timeout-minutes: 30
+    outputs: *result
     steps: *upload
   upload4:
-    needs: upload3
-    if: always() && needs.upload3.result == 'cancelled'
+    needs: [keys, upload1, upload2, upload3]
+    if: always() && needs.keys.outputs.ready == 'true' && !contains(needs.*.outputs.started, 'yes')
     runs-on: xcode-27
     timeout-minutes: 30
+    outputs: *result
     steps: *upload
   before:
     needs: keys
@@ -93,7 +103,7 @@ jobs:
       - run: pip install -q "pyjwt[crypto]" && python3 .scratch/asc.py
   ready:
     needs: [upload1, upload2, upload3, upload4]
-    if: always() && contains(needs.*.result, 'success')
+    if: always() && contains(needs.*.outputs.done, 'yes')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env: *asc
