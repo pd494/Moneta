@@ -274,7 +274,7 @@ app.get(`/v1/oauth/${PROVIDER}/callback`, async (c) => {
 app.get("/authorize", async (c) => {
   const helpers = c.env.OAUTH_PROVIDER;
   const request = await helpers.parseAuthRequest(c.req.raw).catch(invalidAuthorization("invalid authorization request"));
-  const details = await helpers.describeConsent(request);
+  const details = await helpers.describeConsent(request).catch(invalidAuthorization("the app could not be verified"));
   const consent = await helpers.beginConsent(request);
   consent.headers.set("content-type", "text/html; charset=utf-8");
   return new Response(consentPage(details, consent.handle), { headers: consent.headers });

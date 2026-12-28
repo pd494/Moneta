@@ -116,6 +116,32 @@ describe("completing to-dos", () => {
   });
 });
 
+describe("when Google fails", () => {
+  it.each(["complete_todo", "delete_todo"])("%s changes nothing, so it can be tried again", async (tool) => {
+    await appTodos({ "t-1": { title: "Water plants", due: { day: "2030-01-07" }, repeat: { kind: "schedule", rule: "FREQ=WEEKLY" } } });
+    const before = await records();
+    fakeProviders({ ...googleCalendar(), [events("GET")]: () => new Response("down", { status: 503 }) });
+    expect((await agent.call(tool, { id: "t-1" })).isError).toBe(true);
+    expect(await records()).toEqual(before);
+  });
+});
+
+describe("a repeating time block", () => {
+  it("is deleted once as a series, past its changed and cancelled occurrences", async () => {
+    await appTodos({ "t-1": { title: "Run" } });
+    const extendedProperties = { shared: { monetaTodo: "t-1" } };
+    const times = { start: { dateTime: "2030-01-07T09:00:00-05:00" }, end: { dateTime: "2030-01-07T09:30:00-05:00" } };
+    const store = eventStore([], [
+      { id: "moved", status: "confirmed", recurringEventId: "run", extendedProperties, ...times },
+      { id: "gone", status: "cancelled", recurringEventId: "run", extendedProperties },
+      { id: "run", status: "confirmed", recurrence: ["RRULE:FREQ=WEEKLY"], extendedProperties, ...times },
+    ]);
+    const googleCalls = fakeProviders({ ...googleCalendar(), ...store.replies });
+    await agent.result("delete_todo", { id: "t-1" });
+    expect(googleCalls.filter((call) => call.key.startsWith("DELETE")).map((call) => call.key)).toEqual([events("DELETE", "primary", "run")]);
+  });
+});
+
 describe("deleting to-dos", () => {
   it("deletes the sub-to-dos and the time block", async () => {
     await appTodos({ "t-1": { title: "Trip" }, "t-2": { title: "Pack", parentId: "t-1" }, "t-3": { title: "Other" }, "t-4": { title: "Socks", parentId: "t-2" } });

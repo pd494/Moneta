@@ -6,6 +6,7 @@ import { McpTools, type Tool } from "./mcp-tools";
 
 const GOOGLE_CALENDAR_API = "https://www.googleapis.com/calendar/v3";
 const DEFAULT_LENGTH = { hours: 1 };
+const DEFAULT_DAYS = { days: 1 };
 const REFUSALS = {
   notFound: "the Google account is gone",
   needsReauth: "the Google account needs a new sign-in in Moneta",
@@ -29,7 +30,8 @@ const GoogleEvent = z.object({
   attendees: z.array(z.looseObject({ email: z.string(), responseStatus: z.string().optional() })).optional(),
   extendedProperties: z.object({ shared: z.record(z.string(), z.string()).optional() }).optional(),
 });
-const EventPage = z.object({ items: z.array(GoogleEvent), nextPageToken: z.string().optional() });
+const LiveEvents = z.array(z.looseObject({ status: z.string() })).transform((items) => items.filter(({ status }) => status !== "cancelled")).pipe(z.array(GoogleEvent));
+const EventPage = z.object({ items: LiveEvents, nextPageToken: z.string().optional() });
 const CalendarPage = z.object({
   items: z.array(
     z.object({
@@ -73,7 +75,7 @@ const OneEvent = OnCalendar.extend({
 const EventChange = OneEvent.extend(EventFields.partial().shape).extend({ addGuests: z.array(Email).optional(), removeGuests: z.array(Email).optional() });
 const Range = Place.extend({ from: LocalTime, to: LocalTime });
 
-type Account = { id: AccountId; email: string };
+type Account = { id: AccountId; email: string; status: string };
 type CalendarEvent = ReturnType<GoogleCalendar["shown"]>;
 
 const eventsPath = (calendar: string) => `calendars/${segment(calendar)}/events`;
@@ -192,18 +194,21 @@ export class GoogleCalendar {
     const times = () => {
       const start = local(event.start);
       const newStart = change.start ?? start;
-      const length = Zone.isDay(start) && !Zone.isDay(newStart) ? DEFAULT_LENGTH : Zone.between(start, local(event.end));
+      const allDay = Zone.isDay(newStart);
+      const switched = Zone.isDay(start) !== allDay;
+      const switchedLength = allDay ? DEFAULT_DAYS : DEFAULT_LENGTH;
+      const length = switched ? switchedLength : Zone.between(start, local(event.end));
       const newEnd = change.end ?? Zone.plus(newStart, length);
       checkSpan(newStart, newEnd);
       const seriesStart = local(target.start);
-      if (target !== event && Zone.isDay(newStart) !== Zone.isDay(seriesStart)) throw new Error("a series cannot change between all-day and timed, so delete it and create a new one");
+      if (target !== event && allDay !== Zone.isDay(seriesStart)) throw new Error("a series cannot change between all-day and timed, so delete it and create a new one");
       const slot = local(event.originalStartTime ?? event.start);
       const movedStart = target === event ? newStart : change.start === undefined ? seriesStart : Zone.plus(seriesStart, Zone.between(slot, newStart));
-      const toTimed = Zone.isDay(start) && !Zone.isDay(newStart) && change.reminders === undefined;
       return {
         start: this.when(movedStart, zone),
         end: this.when(Zone.plus(movedStart, Zone.between(newStart, newEnd)), zone),
-        ...(toTimed && { reminders: { useDefault: true, overrides: null } }),
+        ...(switched && { transparency: allDay ? "transparent" : "opaque" }),
+        ...(switched && !allDay && change.reminders === undefined && { reminders: { useDefault: true, overrides: null } }),
       };
     };
     const guests = () => {
@@ -237,13 +242,14 @@ export class GoogleCalendar {
 
   async blocks(todoId: string): Promise<CalendarEvent[]> {
     const found = await Promise.all(
-      this.accounts().map(async (account) => {
+      this.accounts().filter(({ status }) => status === "active").map(async (account) => {
         const [zone, calendars] = await Promise.all([this.zone(undefined, account.email), this.calendarList(account)]);
         const writable = calendars.filter(isWritable);
         const pages = await Promise.all(
           writable.map(async ({ id }) => {
             const page = EventPage.parse(await this.call(account, "GET", eventsPath(id), { sharedExtendedProperty: `monetaTodo=${todoId}` }));
-            return page.items.filter((event) => event.status !== "cancelled").map((event) => this.shown(event, account, id, zone));
+            const series = new Set(page.items.map((event) => event.id));
+            return page.items.filter(({ recurringEventId }) => recurringEventId === undefined || !series.has(recurringEventId)).map((event) => this.shown(event, account, id, zone));
           }),
         );
         return pages.flat();
@@ -316,12 +322,16 @@ export class GoogleCalendar {
   }
 
   private async call(account: Account, method: string, path: string, query: Record<string, string> = {}, body?: unknown): Promise<unknown> {
-    const token = await this.user.vault.mint(account.id);
-    if (typeof token === "string") throw new Error(REFUSALS[token]);
     const url = new URL(`${GOOGLE_CALENDAR_API}/${path}`);
     url.search = new URLSearchParams(query).toString();
-    const headers = { authorization: `Bearer ${token.accessToken}`, "content-type": "application/json" };
-    const response = await fetch(url, { method, headers, ...(body !== undefined && { body: JSON.stringify(body) }) });
+    const send = async (rejected?: string) => {
+      const token = await this.user.vault.mint(account.id, rejected);
+      if (typeof token === "string") throw new Error(REFUSALS[token]);
+      const headers = { authorization: `Bearer ${token.accessToken}`, "content-type": "application/json" };
+      return { token: token.accessToken, response: await fetch(url, { method, headers, ...(body !== undefined && { body: JSON.stringify(body) }) }) };
+    };
+    const first = await send();
+    const { response } = first.response.status === 401 ? await send(first.token) : first;
     if (!response.ok) throw new Error(`Google Calendar answered ${response.status}: ${await response.text()}`);
     return response.status === 204 ? null : response.json();
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { callback, grantFor, signIn } from "../support/accounts";
+import { callback, codeExchange, finishAuthorization, grantFor, signIn } from "../support/accounts";
 import { AGENT_REDIRECT, allow, authorizePath, connectAgent, decide, MCP_URL, openConsent, registerClient, type Consent } from "../support/agent";
 import { newPkce } from "../support/crypto";
 import { ORIGIN } from "../support/endpoints";
@@ -85,6 +85,13 @@ describe("MCP authorization", () => {
     const agent = await connectAgent(grant);
     const listed = await agent.result<{ todos: { id: string; title: string }[] }>("list_todos", { timeZone: "UTC" });
     expect(listed.todos).toEqual([expect.objectContaining({ id: "t-1", title: "from the app" })]);
+  });
+
+  it("refuses a Google account that has never signed in to Moneta", async () => {
+    const { state, browser } = await allow(await consentFor());
+    const outcome = await finishAuthorization("google", state, codeExchange("google", grantFor()), browser);
+    expect(Object.fromEntries(outcome)).toMatchObject({ error: "access_denied", error_description: "open Moneta and sign in with this Google account first" });
+    expect(outcome.has("code")).toBe(false);
   });
 
   it("returns a denied Google consent to the agent with its state and no code", async () => {

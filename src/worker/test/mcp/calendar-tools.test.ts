@@ -165,6 +165,17 @@ describe("writing events", () => {
     expect(jsonOf(callsTo(calls, events("PATCH", "primary", "offsite"))[0])).toMatchObject({ start: { dateTime: "2027-01-05T09:00:00" }, end: { dateTime: "2027-01-05T10:00:00" } });
   });
 
+  it("makes a timed event a free day, and a day event busy at its new time", async () => {
+    const agent = await connectAgent();
+    const call: StoredEvent = { id: "call", status: "confirmed", start: { dateTime: "2027-01-05T10:00:00-05:00" }, end: { dateTime: "2027-01-05T11:00:00-05:00" } };
+    const calls = fakeProviders({ ...googleCalendar(), ...eventStore([], [call]).replies });
+    await agent.result("update_event", { id: "call", start: "2027-01-06" });
+    await agent.result("update_event", { id: "call", start: "2027-01-06T14:00" });
+    const [toDay, toTimed] = callsTo(calls, events("PATCH", "primary", "call")).map((patch) => jsonOf(patch));
+    expect(toDay).toMatchObject({ start: { date: "2027-01-06" }, end: { date: "2027-01-07" }, transparency: "transparent" });
+    expect(toTimed).toMatchObject({ start: { dateTime: "2027-01-06T14:00:00" }, transparency: "opaque" });
+  });
+
   it("deletes the whole series from an occurrence", async () => {
     const { agent, calls } = await agentWithSeries();
     expect(await agent.result("delete_event", { id: OCCURRENCE.id, scope: "all" })).toEqual({ deleted: "standup" });
@@ -186,6 +197,14 @@ describe("Google failures", () => {
     const agent = await connectAgent();
     fakeProviders({ [TOKEN_ENDPOINT.google]: () => Response.json({ error: "invalid_grant" }, { status: 400 }) });
     expect(await agent.call("list_calendars")).toEqual({ isError: true, text: "the Google account needs a new sign-in in Moneta" });
+  });
+
+  it("asks for a new token once when Google rejects the cached one", async () => {
+    const agent = await connectAgent();
+    let refusals = 1;
+    const calls = fakeProviders({ ...googleCalendar(), [CALENDAR_LIST]: () => (refusals-- > 0 ? new Response("expired", { status: 401 }) : Response.json({ items: [] })) });
+    expect(await agent.result("list_calendars")).toEqual([]);
+    expect(callsTo(calls, CALENDAR_LIST)).toHaveLength(2);
   });
 
   it("passes Google's refusal to the agent", async () => {

@@ -81,6 +81,12 @@ export class UserDO extends DurableObject<Env> {
     return formatTicket(userKey, await this.tickets.issueSignInCode(challenge));
   }
 
+  async connectAgent(grant: Grant): Promise<boolean> {
+    if (!this.registered()) return false;
+    await this.vault.store(grant);
+    return true;
+  }
+
   serveMcp(request: Request): Promise<Response> {
     return this.agentTools.serve(request);
   }

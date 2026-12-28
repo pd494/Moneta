@@ -137,7 +137,7 @@ export class OAuth {
     const userKey = UserKey.parse(await hmacHex({ key: this.env.ROUTING_KEY, message: identity }));
     const user = this.env.USER.getByName(userKey);
     if (state.intent === "signin") return this.returnTo(state, { code: await user.signInCode({ userKey, identity, grant, challenge: state.challenge }) });
-    await user.enroll({ userKey, identity, grant });
+    if (!(await user.connectAgent(grant))) return this.returnTo(state, { error: ACCESS_DENIED, error_description: "open Moneta and sign in with this Google account first" });
     const { redirectTo } = await helpers.completeAuthorization({ request: state.request, userId: userKey, metadata: {}, scope: state.request.scope, props: { userKey } });
     return redirectTo;
   }

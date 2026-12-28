@@ -1,7 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { exports } from "cloudflare:workers";
 import { expect } from "vitest";
-import { codeExchange, finishAuthorization, grantFor, type Grant } from "./accounts";
+import { codeExchange, finishAuthorization, grantFor, signIn, type Grant } from "./accounts";
 import { newPkce } from "./crypto";
 import { ORIGIN } from "./endpoints";
 import { locationOf, send } from "./http";
@@ -55,12 +55,14 @@ export function authorizePath(clientId: string, challenge: string, redirectUri =
   return `/authorize?${new URLSearchParams(params)}`;
 }
 
-export async function connectAgent(grant: Partial<Grant> = {}): Promise<Agent> {
+export async function connectAgent(known?: Grant): Promise<Agent> {
+  const grant = known ?? grantFor();
+  if (known === undefined) await signIn(grant);
   const clientId = await registerClient();
   const { verifier, challenge } = await newPkce();
   const consent = await openConsent(authorizePath(clientId, challenge));
   const { state, browser } = await allow(consent);
-  const outcome = await finishAuthorization("google", state, codeExchange("google", grantFor(grant)), browser);
+  const outcome = await finishAuthorization("google", state, codeExchange("google", grant), browser);
   expect(outcome.get("state")).toBe(CLIENT_STATE);
   const form = { grant_type: "authorization_code", code: outcome.get("code") ?? "", redirect_uri: AGENT_REDIRECT, client_id: clientId, code_verifier: verifier, resource: MCP_URL };
   const tokens = await send("/token", { method: "POST", body: new URLSearchParams(form) });

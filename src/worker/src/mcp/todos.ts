@@ -97,8 +97,8 @@ export class Todos {
     McpTools.tool({
       name: "complete_todo",
       title: "Complete to-do",
-      description: "Marks a to-do done, or open again with completed false. A repeating to-do moves to its next due date instead.",
-      input: Id.extend({ completed: z.boolean().default(true) }),
+      description: "Marks a to-do done, or open again with completed false. A repeating to-do moves to its next due date instead. A linked GitHub or Linear issue does not change.",
+      input: Id.extend({ completed: z.boolean().default(true), timeZone: z.string().optional() }),
       annotations: { destructiveHint: false },
       run: (input) => this.complete(input),
     }),
@@ -151,7 +151,7 @@ export class Todos {
     const moves = listId === old.listId ? [] : [...family.map((id) => setTodo(id, { listId })), ...this.keyPatches(this.appendedKeys(family, listId, all))];
     const fields = this.fieldsOf(input, zone);
     const patches = [...(Object.keys(fields).length > 0 ? [setTodo(old.id, fields)] : []), ...moves];
-    if (patches.length > 0) this.write(patches);
+    if (input.repeat) this.nextDue(input.repeat, fields.due ?? old.due, zone, true);
     const retitled = input.title !== undefined && input.title !== old.title;
     const resized = input.estimateMinutes !== undefined && input.estimateMinutes !== old.estimateMinutes;
     if (retitled || resized) {
@@ -160,31 +160,29 @@ export class Todos {
         await this.user.calendar.update({ ...wholeBlock(block), title: input.title, end });
       }
     }
+    if (patches.length > 0) this.write(patches);
     return this.shown(this.find(old.id), zone);
   }
 
-  private async complete(input: { id: string; completed: boolean }) {
-    const zone = await this.user.calendar.zone();
+  private async complete(input: { id: string; completed: boolean; timeZone?: string | undefined }) {
+    const zone = await this.user.calendar.zone(input.timeZone);
     const todo = this.find(input.id);
     const repeat = input.completed ? todo.repeat : null;
-    if (repeat) {
-      const reopened = this.subtodos(todo.id, this.all()).filter(isDone);
-      this.write([setTodo(todo.id, { due: this.nextDue(repeat.rule, todo.due, zone, false) }), ...reopened.map((child) => setTodo(child.id, { completedAt: null }))]);
-    } else {
-      this.write([setTodo(todo.id, { completedAt: input.completed ? Date.now() : null })]);
-    }
+    const change = repeat ? { due: this.nextDue(repeat.rule, todo.due, zone, false) } : { completedAt: input.completed ? Date.now() : null };
     for (const block of await this.user.calendar.blocks(todo.id)) {
       if (block.done !== input.completed) await this.user.calendar.update(wholeBlock(block), { monetaDone: input.completed ? "true" : null });
     }
+    const reopened = repeat ? this.subtodos(todo.id, this.all()).filter(isDone) : [];
+    this.write([setTodo(todo.id, change), ...reopened.map((child) => setTodo(child.id, { completedAt: null }))]);
     return this.shown(this.find(todo.id), zone);
   }
 
   private async delete(input: { id: string }) {
     const family = [this.find(input.id), ...this.subtodos(input.id, this.all())];
-    this.write(family.map((todo): Patch => ({ patchId: crypto.randomUUID(), kind: "todo", id: todo.id, delete: true })));
     for (const todo of family) {
       for (const block of await this.user.calendar.blocks(todo.id)) await this.user.calendar.delete(wholeBlock(block));
     }
+    this.write(family.map((todo): Patch => ({ patchId: crypto.randomUUID(), kind: "todo", id: todo.id, delete: true })));
     return { deleted: family.map((todo) => todo.id) };
   }
 
