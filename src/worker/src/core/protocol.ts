@@ -131,6 +131,7 @@ const TODO_FIELDS = {
     .strictObject({ provider: z.enum(["github", "linear"]), ref: z.string().max(256), url: z.string().max(2048), title: z.string().max(500), state: z.enum(["open", "closed"]) })
     .nullable(),
 };
+export const DEFAULT_LIST = "inbox";
 const look = z.strictObject({ tone: z.string().regex(/^#[0-9A-Fa-f]{6}$/), emoji: z.string().max(32).optional() });
 const LIST_FIELDS = { name: z.string().max(200), orderKey, look: look.optional() };
 const SETTING_FIELDS = { value: z.string().max(4000) };
@@ -154,7 +155,12 @@ export const LocalTime = z
   .brand<"LocalTime">();
 export const McpProps = z.object({ userKey: UserKey });
 export const McpAuthRequest = z.custom<AuthRequest>((value) => typeof value === "object" && value !== null);
-export const Patches = z.object({ patches: z.array(Patch).min(1).max(MAX_PATCHES) });
+export const Patches = z.object({
+  patches: z
+    .array(Patch.refine((patch) => !(patch.kind === "list" && patch.delete && patch.id === DEFAULT_LIST), "the default list cannot be deleted"))
+    .min(1)
+    .max(MAX_PATCHES),
+});
 
 export type RecordKind = Patch["kind"];
 export type Patch = z.infer<typeof Patch>;

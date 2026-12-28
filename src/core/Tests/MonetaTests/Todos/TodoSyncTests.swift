@@ -141,6 +141,46 @@ import Testing
         #expect(try await titles(todos).isEmpty)
     }
 
+    @Test func settingsAndCategoryLooksReachTheServer() async throws {
+        let todos = try await phone()
+        let look = CategoryLook(tone: "#6F63D9", emoji: "🏠")
+        try await todos.addList(name: "Home", id: "home")
+        try await todos.styleList("home", as: look)
+        try await todos.saveSetting("todosByDate", "true")
+        try await todos.saveSetting("todosByDate", "false")
+        #expect(try await todos.settings() == ["todosByDate": "false"])
+        #expect(try await todos.hasUnsent)
+        #expect(try await online { try await todos.sync() }.refused.isEmpty)
+        #expect(try await !todos.hasUnsent)
+        #expect(RecordServer.bodies["setting/todosByDate"] == ["value": .string("false")])
+        RecordServer.put("setting/todosByDate", ["value": .string("true")])
+        try await todos.backend.store("mt_user")
+        #expect(try await online { try await todos.sync() }.changed)
+        #expect(try await todos.settings() == ["todosByDate": "true"])
+        #expect(try await todos.everything().lists.first { $0.id == "home" }?.look == look)
+    }
+
+    @Test func theInboxCanHaveALook() async throws {
+        let todos = try await phone()
+        let look = CategoryLook(tone: "#6F63D9", emoji: "📥")
+        try await todos.styleList("inbox", as: look)
+        #expect(try await online { try await todos.sync() }.refused.isEmpty)
+        let inbox = try #require(try await todos.everything().lists.first)
+        #expect(inbox.name == "Inbox" && inbox.look == look)
+    }
+
+    @Test func renamingACategoryKeepsTheLookChangedElsewhere() async throws {
+        let todos = try await phone()
+        try await todos.addList(name: "Home", id: "home", look: CategoryLook(tone: "#111111"))
+        _ = try await online { try await todos.sync() }
+        try await todos.renameList("home", to: "House")
+        RecordServer.put("list/home", ["name": .string("Home"), "orderKey": .string("1"), "look": ["tone": .string("#222222")]])
+        try await todos.backend.store("mt_user")
+        _ = try await online { try await todos.sync() }
+        let list = try #require(try await todos.everything().lists.first { $0.id == "home" })
+        #expect(list.name == "House" && list.look?.tone == "#222222")
+    }
+
     @Test func aFailingServerKeepsTheChange() async throws {
         let todos = try await phone()
         try await todos.add(Todo(title: "Milk"))
@@ -183,6 +223,26 @@ import Testing
         try await todos.backend.store("mt_user")
         #expect(try await online { try await todos.sync() }.refused.count == 1)
         #expect(try await cache.unsent().isEmpty)
+    }
+
+    @Test func theInboxCanBeRenamedAndStaysFirst() async throws {
+        let todos = try await phone()
+        try await todos.addList(name: "Home", id: "home")
+        try await todos.renameList(Todo.inbox, to: "Someday")
+        try await todos.add(Todo(title: "Milk"))
+        #expect(try await todos.everything().lists.map(\.name) == ["Someday", "Home"])
+        await #expect(throws: HTTPError.self) { try await todos.renameList(Todo.inbox, to: " ") }
+        await #expect(throws: HTTPError.self) { try await todos.dissolveList(Todo.inbox) }
+        #expect(try await todos.everything().todos.map(\.listId) == [Todo.inbox])
+        #expect(try await online { try await todos.sync() }.refused.isEmpty)
+        #expect(RecordServer.bodies["list/inbox"] == ["name": .string("Someday"), "orderKey": .string("0")])
+    }
+
+    @Test func aTodoWhoseListIsGoneShowsInTheInbox() async throws {
+        let todos = try await phone()
+        RecordServer.put("todo/a", ["title": .string("A"), "listId": .string("gone"), "orderKey": .string("1")])
+        _ = try await online { try await todos.sync() }
+        #expect(try await todos.everything().todos.map(\.listId) == [Todo.inbox])
     }
 
     @Test func aTodoDeletedElsewhereBeforeTheFirstFullSyncGoesAway() async throws {

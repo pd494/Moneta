@@ -2,7 +2,7 @@ import Moneta
 import SwiftUI
 
 struct CalendarEvent: Hashable, Identifiable {
-    static let over = 0.7
+    @MainActor static var over: Double { preferences.saved.fadesPast ? 0.7 : 1 }
 
     let id: String
     let title: String

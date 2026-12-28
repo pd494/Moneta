@@ -36,7 +36,7 @@ struct CalendarSharing: View {
     @FocusState private var typing: Bool
 
     var body: some View {
-        ScrollView {
+        SettingPage(title: "Shared with") {
             VStack(alignment: .leading, spacing: 0) {
                 if let people = calendarStore.people(on: calendar) {
                     field
@@ -52,12 +52,9 @@ struct CalendarSharing: View {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 88)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 24)
             .animation(.snappy(duration: 0.22), value: calendarStore.people(on: calendar)?.map(\.id))
         }
         .scrollDismissesKeyboard(.never)
-        .calendarPage("Shared with")
         .onChange(of: typing) { _, typing in if typing { contactBook.load(asking: true) } }
         .hotReload()
     }

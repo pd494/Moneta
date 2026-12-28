@@ -7,8 +7,8 @@ enum CardFixture {
 
     static var accounts: [Account] {
         let accounts = [("me", "me@example.com", "active"), ("job", "aleksandra.wisniewska@northwind-industries.example.com", "active"), ("school", "sam@school.example.com", "needsReauth")]
-        let json = accounts.prefix(several ? 3 : 1).map { ["id": $0, "kind": "google", "email": $1, "status": $2] }
-        return try! JSONDecoder().decode([Account].self, from: JSONSerialization.data(withJSONObject: json))
+        let json = accounts.prefix(several ? 3 : 1).map { ["id": $0, "kind": $0 == "school" ? "microsoft" : "google", "email": $1, "status": $2] }
+        return try! JSONDecoder().decode([Account].self, from: JSONSerialization.data(withJSONObject: json + IssueFixture.accounts))
     }
 
     private static var job: [[String: Any]] {
@@ -17,6 +17,7 @@ enum CardFixture {
              "backgroundColor": "#5496EE"],
             ["id": "launch", "account": "job", "summary": "Launch plan", "selected": true, "accessRole": "writer", "backgroundColor": "#42B780"],
             ["id": "oncall", "account": "job", "summary": "On call", "selected": false, "accessRole": "reader", "backgroundColor": "#E8AA25"],
+            ["id": "classes", "account": "school", "summary": "Classes", "selected": true, "accessRole": "owner", "backgroundColor": "#4ECDC4"],
         ]
     }
 

@@ -21,18 +21,24 @@ struct DayTimeline: TimelineProvider {
     func placeholder(in context: Context) -> DayEntry { .sample }
 
     func getSnapshot(in context: Context, completion: @escaping (DayEntry) -> Void) {
-        let snapshot = WidgetSnapshot.saved()
+        let snapshot = Self.saved()
         completion(snapshot == nil && context.isPreview ? .sample : DayEntry(date: .now, snapshot: snapshot))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<DayEntry>) -> Void) {
         let now = Date.now
-        guard let snapshot = WidgetSnapshot.saved() else {
+        guard let snapshot = Self.saved() else {
             return completion(Timeline(entries: [DayEntry(date: now, snapshot: nil)], policy: .never))
         }
         let steps = stride(from: Self.step, to: WidgetDay.reach, by: Self.step).map { now + $0 }
         let entries = Set(snapshot.changes(from: now, in: .current) + steps).sorted().map { DayEntry(date: $0, snapshot: snapshot) }
         completion(Timeline(entries: entries, policy: .after(Calendar.current.dateInterval(of: .day, for: now)!.end)))
+    }
+
+    private static func saved() -> WidgetSnapshot? {
+        let snapshot = WidgetSnapshot.saved()
+        TimeZone.use(snapshot?.zone)
+        return snapshot
     }
 }
 

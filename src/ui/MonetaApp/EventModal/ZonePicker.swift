@@ -2,7 +2,7 @@ import Moneta
 import SwiftUI
 
 struct ZonePicker: View {
-    private static let recentKey = "recentZones"
+    static let recentKey = "recentZones"
     private static let mostRecent = 3
 
     let query: String
@@ -35,7 +35,7 @@ struct ZonePicker: View {
     }
 
     private func row(_ place: ZoneSearch.Place) -> some View {
-        let here = place.zone.identifier == TimeZone.current.identifier ? "Your phone" : place.country
+        let here = place.zone.identifier == TimeZone.current.identifier ? (preferences.saved.zone == nil ? "Your phone" : "Your time zone") : place.country
         let note = [here, ZoneSearch.offset(of: place.zone, at: .now)].compactMap { $0 }.joined(separator: " \u{00B7} ")
         return Choice(title: place.city, note: note, detail: EventForm.clock(.now, in: place.zone), on: place.zone.identifier == picked.identifier, accent: accent) {
             pick(place.zone)

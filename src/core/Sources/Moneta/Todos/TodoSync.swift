@@ -22,6 +22,10 @@ extension Todos {
         get async throws { try await cache?.seq() != nil }
     }
 
+    public var hasUnsent: Bool {
+        get async throws { try await cache?.unsent().isEmpty == false }
+    }
+
     public func sync() async throws -> Synced {
         guard let cache else { return Synced() }
         var synced = Synced()

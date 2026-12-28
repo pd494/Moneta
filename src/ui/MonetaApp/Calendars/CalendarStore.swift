@@ -24,7 +24,8 @@ import os
     @ObservationIgnored private var writes: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var session = 0
 
-    private var mine: CalendarListEntry? { eventStore.loaded.calendars.first { $0.primary == true } }
+    private var mine: CalendarListEntry? { eventStore.loaded.calendars.first { $0.primary == true && !eventStore.isOutlook($0.id) } }
+    var canAdd: Bool { mine != nil }
 
     func me(on calendar: CalendarListEntry) -> String? {
         eventStore.loaded.calendars.first { $0.primary == true && $0.account == calendar.account }?.id

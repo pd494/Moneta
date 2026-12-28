@@ -135,6 +135,12 @@ function redirect(c: Context, location: string) {
   return c.redirect(location, 302);
 }
 
+function withParams(url: string, params: Record<string, string>) {
+  const target = new URL(url);
+  for (const [name, value] of Object.entries(params)) target.searchParams.set(name, value);
+  return target.href;
+}
+
 const app = new Hono<App>();
 
 app.use(async (c, next) => {
@@ -248,6 +254,7 @@ app.get(`/v1/oauth/${PROVIDER}/start`, async (c) => {
   const start = valid(Start, c.req.query());
   const oauth = new OAuth(c.env, provider);
   const origin = new URL(c.req.url).origin;
+  if (!oauth.configured) return redirect(c, withParams(start.return, { error: "unavailable" }));
   if (start.intent === "signin") {
     if (!SIGN_IN_KINDS.includes(provider)) throw refuse(400, `sign-in is not available for ${provider}`);
     return redirect(c, await oauth.authorizationUrl({ origin, flow: { intent: "signin", returnUrl: start.return, challenge: start.challenge } }));

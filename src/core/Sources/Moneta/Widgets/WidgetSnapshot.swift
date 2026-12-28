@@ -45,6 +45,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var todos: [Todo]
     public var knowsTodos: Bool
     public var lastDone: Date?
+    public var zone: String?
 
     public init(events: [Event] = [], eventsEnd: Date = .distantPast, todos: [Todo] = [], knowsTodos: Bool = true, lastDone: Date? = nil) {
         self.events = events
