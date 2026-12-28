@@ -1,0 +1,10 @@
+.build/
+.swiftpm/
+.vitest
+.wrangler
+.dev.vars
+dist/
+node_modules/
+worker-configuration.d.ts
+Team.xcconfig
+xcuserdata/
