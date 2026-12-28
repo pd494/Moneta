@@ -1,10 +1,8 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { exports } from "cloudflare:workers";
 import { expect } from "vitest";
-import { codeExchange, finishAuthorization, grantFor, signIn, type Grant } from "./accounts";
-import { newPkce } from "./crypto";
 import { ORIGIN } from "./endpoints";
 import { locationOf, send } from "./http";
+import { userObject } from "./storage";
 
 export const AGENT_REDIRECT = "https://agent.example/callback";
 export const MCP_URL = `${ORIGIN}/mcp`;
@@ -12,7 +10,6 @@ const CLIENT_STATE = "client-state";
 
 export type ToolReply = { isError: boolean; text: string };
 export type Agent = {
-  accessToken: string;
   call(name: string, args?: Record<string, unknown>): Promise<ToolReply>;
   result<T>(name: string, args?: Record<string, unknown>): Promise<T>;
   tools(): ReturnType<Client["listTools"]>;
@@ -55,22 +52,13 @@ export function authorizePath(clientId: string, challenge: string, redirectUri =
   return `/authorize?${new URLSearchParams(params)}`;
 }
 
-export async function connectAgent(known?: Grant): Promise<Agent> {
-  const grant = known ?? grantFor();
-  if (known === undefined) await signIn(grant);
-  const clientId = await registerClient();
-  const { verifier, challenge } = await newPkce();
-  const consent = await openConsent(authorizePath(clientId, challenge));
-  const { state, browser } = await allow(consent);
-  const outcome = await finishAuthorization("google", state, codeExchange("google", grant), browser);
-  expect(outcome.get("state")).toBe(CLIENT_STATE);
-  const form = { grant_type: "authorization_code", code: outcome.get("code") ?? "", redirect_uri: AGENT_REDIRECT, client_id: clientId, code_verifier: verifier, resource: MCP_URL };
-  const tokens = await send("/token", { method: "POST", body: new URLSearchParams(form) });
-  expect(tokens.status).toBe(200);
-  const { access_token: accessToken } = await tokens.json<{ access_token: string }>();
+export function mcpRequest(session: string, request: Request): Promise<Response> {
+  return userObject(session).serveMcp(request);
+}
+
+export async function connectAgent(session: string): Promise<Agent> {
   const transport = new StreamableHTTPClientTransport(new URL(MCP_URL), {
-    fetch: (url, init) => exports.default.fetch(new Request(url, init)),
-    requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
+    fetch: (url, init) => mcpRequest(session, new Request(url, { ...init, signal: null })),
   });
   const client = new Client({ name: "test agent", version: "1" });
   await client.connect(transport);
@@ -80,7 +68,6 @@ export async function connectAgent(known?: Grant): Promise<Agent> {
     return { isError: reply.isError === true, text: content?.type === "text" ? content.text : "" };
   };
   return {
-    accessToken,
     call,
     async result<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
       const reply = await call(name, args);

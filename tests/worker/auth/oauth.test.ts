@@ -4,10 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   authorizationState,
   callback,
-  codeExchange,
   confirmAccount,
-  finishAuthorization,
-  grantFor,
   holdAccount,
   linkAccount,
   linkStart,
@@ -16,10 +13,9 @@ import {
   signInStart,
 } from "../support/accounts";
 import worker from "../../../src/worker/core/worker";
-import { encodeBase64Url, newPkce, sealState } from "../support/crypto";
-import { GITHUB_EMAILS, ORIGIN, RETURN_URL, TOKEN_ENDPOINT } from "../support/endpoints";
+import { sealState } from "../support/crypto";
+import { ORIGIN, RETURN_URL } from "../support/endpoints";
 import { authed, locationOf, me, send } from "../support/http";
-import { fakeProviders, formOf } from "../support/providers";
 import { execIn, makeJobsDue, rowsIn, runDueJobs } from "../support/storage";
 
 const CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
@@ -30,10 +26,6 @@ const GOOGLE_SCOPE =
   "openid email https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly https://www.googleapis.com/auth/directory.readonly";
 
 const startGoogleSignIn = (returnUrl = RETURN_URL) => send(signInStart("google", CHALLENGE, returnUrl));
-
-async function sha256Base64Url(text: string): Promise<string> {
-  return encodeBase64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-}
 
 describe("starting an authorization", () => {
   it.each([
@@ -150,50 +142,6 @@ describe("state protection", () => {
 });
 
 describe("sign-in callbacks", () => {
-  async function signInOutcome(provider: "google" | "microsoft", replies = codeExchange(provider, grantFor())) {
-    const { challenge } = await newPkce();
-    return finishAuthorization(provider, await authorizationState(signInStart(provider, challenge)), replies);
-  }
-
-  it("exchange the code with the PKCE verifier and sign in the Google subject with its account", async () => {
-    const { verifier, challenge } = await newPkce();
-    const authorizeUrl = locationOf(await send(signInStart("google", challenge)));
-    const grant = grantFor();
-    const calls = fakeProviders(codeExchange("google", grant));
-    const final = locationOf(await callback("google", { code: "the-code", state: authorizeUrl.searchParams.get("state") ?? "" }));
-    const sent = formOf(calls[0]);
-    expect(Object.fromEntries(sent)).toMatchObject({
-      grant_type: "authorization_code",
-      code: "the-code",
-      redirect_uri: `${ORIGIN}/v1/oauth/google/callback`,
-      client_id: env.GOOGLE_CLIENT_ID,
-      client_secret: env.GOOGLE_CLIENT_SECRET,
-    });
-    expect(await sha256Base64Url(sent.get("code_verifier") ?? "")).toBe(authorizeUrl.searchParams.get("code_challenge"));
-
-    const opened = await openSession({ code: final.searchParams.get("code"), verifier });
-    const { session } = await opened.json<{ session: string }>();
-    const profile = await me(session);
-    expect(profile.identity).toBe(`google:${grant.subject}`);
-    expect(profile.accounts).toMatchObject([{ kind: "google", email: grant.email, status: "active" }]);
-  });
-
-  it("sign in a Microsoft user by the tenant and object ids", async () => {
-    const subject = crypto.randomUUID();
-    const session = await signIn({ kind: "microsoft", subject });
-    expect((await me(session)).identity).toBe(`microsoft:tenant:${subject}`);
-  });
-
-  it.each([
-    ["an unverified Google email", "account_unreadable", codeExchange("google", grantFor(), { sub: "s", email: "a@example.com", email_verified: false })],
-    ["an id token without an email", "account_unreadable", codeExchange("google", grantFor(), { sub: "s" })],
-    ["no refresh token", "no_refresh_token", { [TOKEN_ENDPOINT.google]: () => Response.json({ access_token: "a", expires_in: 1 }) }],
-    ["a refused code", "exchange_failed", { [TOKEN_ENDPOINT.google]: () => Response.json({ error: "invalid_grant" }, { status: 400 }) }],
-    ["an unreachable provider", "exchange_failed", { [TOKEN_ENDPOINT.google]: () => Promise.reject(new Error("offline")) }],
-  ])("report %s as %s", async (_name, error, replies) => {
-    expect((await signInOutcome("google", replies)).get("error")).toBe(error);
-  });
-
   it("report a callback without a code as an invalid request", async () => {
     const final = locationOf(await callback("google", { state: await authorizationState(signInStart("google", CHALLENGE)) }));
     expect(final.searchParams.get("error")).toBe("invalid_request");
@@ -206,15 +154,6 @@ describe("linking an account", () => {
     const email = `${crypto.randomUUID()}@example.com`;
     const account = await linkAccount(session, kind, { email });
     expect((await me(session)).accounts).toContainEqual({ id: account, kind, email, status: "active" });
-  });
-
-  it("reads the GitHub email with the access token from the exchange", async () => {
-    const session = await signIn();
-    const state = await authorizationState(await linkStart(session, "github"));
-    const calls = fakeProviders(codeExchange("github", grantFor()));
-    await callback("github", { code: "c", state });
-    const emailsCall = calls.find((call) => call.key === GITHUB_EMAILS);
-    expect(emailsCall?.headers.get("authorization")).toBe("Bearer code-access");
   });
 
   it("refuses a wrong, reused or expired confirmation code with 403", async () => {

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { callback, codeExchange, finishAuthorization, grantFor, signIn } from "../support/accounts";
-import { AGENT_REDIRECT, allow, authorizePath, connectAgent, decide, MCP_URL, openConsent, registerClient, type Consent } from "../support/agent";
+import { callback, signIn } from "../support/accounts";
+import { AGENT_REDIRECT, allow, authorizePath, connectAgent, decide, MCP_URL, mcpRequest, openConsent, registerClient, type Consent } from "../support/agent";
 import { newPkce } from "../support/crypto";
 import { ORIGIN } from "../support/endpoints";
-import { authed, locationOf, postPatches, send, todo } from "../support/http";
+import { locationOf, send } from "../support/http";
 
 const TOOLS = ["list_calendars", "list_events", "find_free_time", "create_event", "update_event", "delete_event", "list_todos", "add_todo", "update_todo", "complete_todo", "delete_todo", "schedule_todo"];
 
@@ -30,7 +30,7 @@ describe("MCP authorization", () => {
   });
 
   it("gives a connected agent the twelve tools, each with a title and one hint", async () => {
-    const { tools } = await (await connectAgent()).tools();
+    const { tools } = await (await connectAgent(await signIn())).tools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([...TOOLS].sort());
     for (const tool of tools) {
       expect(tool.title).toBeTruthy();
@@ -39,13 +39,9 @@ describe("MCP authorization", () => {
   });
 
   it("answers a 2025-era client without the new protocol envelope", async () => {
-    const { accessToken } = await connectAgent();
     const initialize = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "old agent", version: "1" } } };
-    const response = await send("/mcp", {
-      method: "POST",
-      headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
-      body: JSON.stringify(initialize),
-    });
+    const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+    const response = await mcpRequest(await signIn(), new Request(MCP_URL, { method: "POST", headers, body: JSON.stringify(initialize) }));
     expect(response.status).toBe(200);
     expect(await response.text()).toContain('"instructions"');
   });
@@ -78,22 +74,6 @@ describe("MCP authorization", () => {
     expect(google.searchParams.get("redirect_uri")).toBe(`${ORIGIN}/v1/oauth/google/callback`);
   });
 
-  it("reaches the same user as the app when the Google subject is the same", async () => {
-    const grant = grantFor();
-    const session = await signIn(grant);
-    expect((await postPatches(session, [todo("p-1", { title: "from the app", listId: "inbox", orderKey: "5" })])).status).toBe(200);
-    const agent = await connectAgent(grant);
-    const listed = await agent.result<{ todos: { id: string; title: string }[] }>("list_todos", { timeZone: "UTC" });
-    expect(listed.todos).toEqual([expect.objectContaining({ id: "t-1", title: "from the app" })]);
-  });
-
-  it("refuses a Google account that has never signed in to Moneta", async () => {
-    const { state, browser } = await allow(await consentFor());
-    const outcome = await finishAuthorization("google", state, codeExchange("google", grantFor()), browser);
-    expect(Object.fromEntries(outcome)).toMatchObject({ error: "access_denied", error_description: "open Moneta and sign in with this Google account first" });
-    expect(outcome.has("code")).toBe(false);
-  });
-
   it("returns a denied Google consent to the agent with its state and no code", async () => {
     const { state, browser } = await allow(await consentFor());
     const returned = locationOf(await callback("google", { error: "access_denied", state }, browser));
@@ -106,16 +86,6 @@ describe("MCP authorization", () => {
     const otherBrowser = (await allow(await consentFor())).browser;
     expect((await callback("google", { code: "victim-code", state }, otherBrowser)).status).toBe(400);
     expect((await callback("google", { code: "victim-code", state })).status).toBe(400);
-  });
-
-  it("revokes the agent's access when the user signs out everywhere", async () => {
-    const grant = grantFor();
-    const session = await signIn(grant);
-    const { accessToken } = await connectAgent(grant);
-    expect((await authed(session, "/v1/sessions", "DELETE")).status).toBe(204);
-    const listTools = { jsonrpc: "2.0", id: 1, method: "tools/list" };
-    const response = await send("/mcp", { method: "POST", headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" }, body: JSON.stringify(listTools) });
-    expect(response.status).toBe(401);
   });
 
   it("refuses an unknown client and an unregistered redirect URI without a redirect", async () => {

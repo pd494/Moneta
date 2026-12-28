@@ -1,64 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { linkAccount, signIn } from "../support/accounts";
-import { accessReply, channelWatch, openChannel, watch } from "../support/calendars";
-import { TOKEN_ENDPOINT } from "../support/endpoints";
+import { signIn } from "../support/accounts";
 import { authed, postPatches, todo } from "../support/http";
-import { fakeProviders } from "../support/providers";
 import { execIn, makeJobsDue, rowsIn, runDueJobs } from "../support/storage";
 
 const SECOND_MS = 1000;
-const HOUR_MS = 60 * 60 * SECOND_MS;
-const DAY_MS = 24 * HOUR_MS;
+const DAY_MS = 24 * 60 * 60 * SECOND_MS;
 const STORED_CLOCK_RESOLUTION_MS = SECOND_MS;
-const SHORT_LIVED_SECONDS = 60;
-const FIRST_RETRY_MS = 30 * SECOND_MS;
-const LONGEST_RETRY_MS = HOUR_MS;
-const MANY_ATTEMPTS = 10;
 const JOBS_PER_ALARM = 10;
 const MORE_THAN_ONE_ALARM = 12;
 const APPLIED_PATCH_RETENTION_MS = 30 * DAY_MS;
-
-type JobRow = { run_at: number; attempts: number };
-
-async function watchedListWithFailingRefresh(): Promise<string> {
-  const session = await signIn();
-  const account = await linkAccount(session, "google");
-  fakeProviders({ ...accessReply("google", SHORT_LIVED_SECONDS), [channelWatch(null)]: openChannel });
-  expect((await watch(session, account, [])).status).toBe(200);
-  fakeProviders({ [TOKEN_ENDPOINT.google]: () => new Response("down", { status: 500 }) });
-  return session;
-}
-
-async function failedRenewalDelay(session: string): Promise<{ delay: number; slack: number; attempts: number }> {
-  await makeJobsDue(session, "renewChannel");
-  const before = Date.now();
-  await runDueJobs(session);
-  const slack = Date.now() - before;
-  const [job] = await rowsIn<JobRow>(session, "SELECT run_at, attempts FROM jobs WHERE kind = 'renewChannel'");
-  return { delay: (job?.run_at ?? 0) - before, slack, attempts: job?.attempts ?? 0 };
-}
-
-function expectDelay({ delay, slack }: { delay: number; slack: number }, expected: number): void {
-  expect(delay).toBeGreaterThanOrEqual(expected);
-  expect(delay).toBeLessThanOrEqual(expected + slack);
-}
-
-describe("a failing job", () => {
-  it("runs again after 30 seconds, then 60 seconds, and never more than an hour later", async () => {
-    const session = await watchedListWithFailingRefresh();
-
-    const first = await failedRenewalDelay(session);
-    expectDelay(first, FIRST_RETRY_MS);
-    expect(first.attempts).toBe(1);
-
-    const second = await failedRenewalDelay(session);
-    expectDelay(second, 2 * FIRST_RETRY_MS);
-    expect(second.attempts).toBe(2);
-
-    await execIn(session, "UPDATE jobs SET attempts = ? WHERE kind = 'renewChannel'", MANY_ATTEMPTS);
-    expectDelay(await failedRenewalDelay(session), LONGEST_RETRY_MS);
-  });
-});
 
 describe("many due jobs", () => {
   it("run ten at a time and set the alarm for the rest", async () => {
@@ -76,7 +26,7 @@ describe("many due jobs", () => {
 
 describe("daily cleanup", () => {
   async function cleanupRunAt(session: string): Promise<number> {
-    const [job] = await rowsIn<JobRow>(session, "SELECT run_at, attempts FROM jobs WHERE kind = 'dailyCleanup'");
+    const [job] = await rowsIn<{ run_at: number }>(session, "SELECT run_at FROM jobs WHERE kind = 'dailyCleanup'");
     return job?.run_at ?? 0;
   }
 

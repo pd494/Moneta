@@ -41,12 +41,8 @@ export async function connect(session: string): Promise<Socket> {
 
 export async function connectGreeted(session: string): Promise<Socket> {
   const socket = await connect(session);
-  await expectHello(socket);
-  return socket;
-}
-
-export async function expectHello(socket: Socket): Promise<void> {
   expect(await socket.next()).toMatchObject({ type: "hello" });
+  return socket;
 }
 
 export async function expectSilence(socket: Socket): Promise<void> {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { openSession, signIn, signInCode } from "../support/accounts";
+import { openSession, sessionsOfOneUser, signIn, signInCode } from "../support/accounts";
 import { bearer, me, postPatches, send, todo, userKeyOf } from "../support/http";
 import { connectGreeted, expectSilence } from "../support/socket";
 import { execIn, makeJobsDue, NOTHING_STORED, rowsIn, runDueJobs, storedIn } from "../support/storage";
@@ -16,13 +16,6 @@ const someSecret = "A".repeat(SECRET_LENGTH);
 function status(session: string | null): Promise<number> {
   const headers = session === null ? {} : bearer(session);
   return send("/v1/me", { headers }).then((response) => response.status);
-}
-
-async function sessionsOfOneUser(count: number): Promise<string[]> {
-  const subject = crypto.randomUUID();
-  const sessions: string[] = [];
-  for (let index = 0; index < count; index += 1) sessions.push(await signIn({ subject }));
-  return sessions;
 }
 
 async function lastUses(session: string): Promise<number[]> {
