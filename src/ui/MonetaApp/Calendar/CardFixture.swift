@@ -6,9 +6,14 @@ enum CardFixture {
     private static let several = UserDefaults.standard.string(forKey: "calendarData") == "accounts"
 
     static var accounts: [Account] {
+        if UserDefaults.standard.string(forKey: "calendarData") == "none" { return decoded([["id": "apple", "kind": "apple", "email": "", "status": "active"]] + IssueFixture.accounts) }
         let accounts = [("me", "me@example.com", "active"), ("job", "aleksandra.wisniewska@northwind-industries.example.com", "active"), ("school", "sam@school.example.com", "needsReauth")]
         let json = accounts.prefix(several ? 3 : 1).map { ["id": $0, "kind": "google", "email": $1, "status": $2] }
-        return try! JSONDecoder().decode([Account].self, from: JSONSerialization.data(withJSONObject: json + IssueFixture.accounts))
+        return decoded(json + IssueFixture.accounts)
+    }
+
+    private static func decoded(_ accounts: [[String: String]]) -> [Account] {
+        try! JSONDecoder().decode([Account].self, from: JSONSerialization.data(withJSONObject: accounts))
     }
 
     private static var job: [[String: Any]] {

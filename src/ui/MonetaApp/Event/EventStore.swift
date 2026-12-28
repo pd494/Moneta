@@ -233,7 +233,11 @@ import os
     }
 
     func draft(in calendar: CalendarListEntry? = nil) -> Bool {
-        guard let sketch, let calendar = calendar ?? home else { return false }
+        guard let sketch else { return false }
+        guard let calendar = calendar ?? home else {
+            accountStore.wantsCalendar = accountStore.needsCalendar
+            return false
+        }
         var edit = EventEdit()
         edit.id = Self.newID
         edit.title = ""
@@ -284,7 +288,7 @@ import os
         edit.start = start
         edit.end = end
         guard let calendar = home else {
-            failure = "Couldn't schedule the to-do."
+            if accountStore.needsCalendar { accountStore.wantsCalendar = true } else { failure = "Couldn't schedule the to-do." }
             return land(nil)
         }
         edit.id = Self.newID

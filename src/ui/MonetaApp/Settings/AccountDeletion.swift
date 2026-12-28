@@ -5,7 +5,7 @@ struct AccountDeletion: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("This deletes your Moneta account, your to-dos and your connections. Your calendars and events stay in Google.")
+            Text("This deletes your Moneta account, your to-dos and your connections. Events in your own calendars stay.")
                 .font(.row)
                 .foregroundStyle(Color.muted)
                 .fixedSize(horizontal: false, vertical: true)

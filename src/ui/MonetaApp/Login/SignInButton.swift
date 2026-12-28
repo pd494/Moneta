@@ -2,20 +2,19 @@ import SwiftUI
 
 struct SignInButton<Icon: View>: View {
     let title: String
-    let primary: Bool
     let action: () -> Void
     @ViewBuilder let icon: Icon
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 icon.frame(width: 16, height: 16)
                 Text(title)
-                    .font(.allo(14, weight: 600))
+                    .font(.allo(17, weight: 600))
             }
-            .frame(maxWidth: .infinity, minHeight: 40)
-            .foregroundStyle(primary ? Color.cardInk : .white)
-            .background(primary ? Color.white : Color.cardInk, in: .capsule)
+            .frame(maxWidth: .infinity, minHeight: AppleButton.height)
+            .foregroundStyle(Color.darkInk)
+            .background(.white, in: .capsule)
         }
         .buttonStyle(PressStyle())
         .hotReload()

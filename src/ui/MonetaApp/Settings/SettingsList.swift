@@ -9,6 +9,7 @@ struct SettingsList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             section("Accounts") {
+                if accountStore.account(.apple) != nil { AppleAccount() }
                 ForEach(accountStore.calendarAccounts) { account in
                     SettingRow(title: contactBook.names[account.email] ?? account.email, detail: detail(account), urgent: account.status == .needsReauth) {
                         show(.account(account))

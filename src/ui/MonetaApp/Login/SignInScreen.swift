@@ -22,12 +22,16 @@ struct SignInScreen: View {
                 .padding(.bottom, 14)
             CardBoard().zIndex(1)
             VStack(spacing: 10) {
-                SignInButton(title: "Continue with Google", primary: true, action: { signIn(with: .google) }) {
-                    Text("G").font(.allo(16, weight: 800))
+                AppleButton { credential in
+                    attempt(.apple) { try await credential.get().signIn() }
                 }
                 .disabled(signingIn)
-                SignInButton(title: "Continue with Outlook", primary: false, action: { signIn(with: .microsoft) }) {
-                    Image(systemName: "envelope.fill").font(.system(size: 13.5, weight: .semibold))
+                SignInButton(title: "Continue with Google", action: { signIn(with: .google) }) {
+                    Text("G").font(.allo(18, weight: 800))
+                }
+                .disabled(signingIn)
+                SignInButton(title: "Continue with Outlook", action: { signIn(with: .microsoft) }) {
+                    Image(systemName: "envelope.fill").font(.system(size: 15, weight: .semibold))
                 }
                 .disabled(signingIn)
             }
@@ -58,15 +62,21 @@ struct SignInScreen: View {
     }
 
     private func signIn(with kind: AccountKind) {
+        attempt(kind) {
+            try await moneta.backend.signIn(with: kind, returnURL: WebAuthenticationSession.returnURL) { start in
+                try await webAuthenticationSession.moneta(start)
+            }
+        }
+    }
+
+    private func attempt(_ kind: AccountKind, _ signIn: @escaping () async throws -> Void) {
         signingIn = true
         failure = nil
         Task {
             defer { signingIn = false }
             do {
-                try await moneta.backend.signIn(with: kind, returnURL: WebAuthenticationSession.returnURL) { start in
-                    try await webAuthenticationSession.moneta(start)
-                }
-            } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {
+                try await signIn()
+            } catch ASWebAuthenticationSessionError.canceledLogin, ASAuthorizationError.canceled, is CancellationError {
             } catch {
                 failure = Backend.unavailable(error) ? "\(kind.name) isn't available yet." : "Could not sign in. Try again."
             }

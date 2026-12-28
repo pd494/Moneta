@@ -3,7 +3,7 @@ import Foundation
 import Security
 
 public enum AccountKind: String, Codable, Sendable {
-    case google, microsoft, github, linear
+    case google, microsoft, github, linear, apple
 
     public static let withCalendars = [google, microsoft]
     public var hasCalendars: Bool { Self.withCalendars.contains(self) }
@@ -30,6 +30,10 @@ private struct Me: Decodable {
 
 private struct Ticket: Decodable {
     let url: URL
+}
+
+private struct SignInCode: Decodable {
+    let code: String
 }
 
 private struct Session: Decodable {
@@ -110,6 +114,16 @@ public actor Backend {
         let reply = Self.queryItems(of: try await browse(start))
         if reply["error"] == "access_denied" { throw CancellationError() }
         guard let code = reply["code"] else { throw HTTPError(400, "sign-in failed: \(reply["error"] ?? "no code returned")", reason: reply["error"]) }
+        try await openSession(code: code, verifier: verifier)
+    }
+
+    public nonisolated func signIn(withAppleCode appleCode: String, verifier: String) async throws {
+        let body: JSON = ["code": .string(appleCode), "challenge": .string(Self.challenge(for: verifier))]
+        let code = try await send("POST", url.appending(path: "v1/apple/code"), bearer: nil, body: body, as: SignInCode.self).code
+        try await openSession(code: code, verifier: verifier)
+    }
+
+    private nonisolated func openSession(code: String, verifier: String) async throws {
         let body: JSON = ["code": .string(code), "verifier": .string(verifier)]
         let token = try await send("POST", url.appending(path: "v1/session"), bearer: nil, body: body, as: Session.self).session
         try await store(token)
@@ -206,12 +220,12 @@ public actor Backend {
         }
         let known = try await accounts()
         guard let account = pick(from: known) else { throw Self.missing(kind.rawValue) }
-        let onlyCalendars = kind.hasCalendars && known.count { $0.kind.hasCalendars } == 1
+        let signsIn = kind.hasCalendars && known.count { $0.kind.hasCalendars } == 1 && !known.contains { $0.kind == .apple }
         let sent = try bearer()
         let minted: Minted
         do {
             minted = try await request("POST", "v1/accounts/\(account.id)/token", body: rejected.map { ["rejected": .string($0)] }, as: Minted.self)
-        } catch let error as HTTPError where error.status == 409 && onlyCalendars {
+        } catch let error as HTTPError where error.status == 409 && signsIn {
             _ = try? await send("DELETE", url.appending(path: "v1/session"), bearer: sent, as: JSON?.self)
             try endSession(sent)
             throw Self.signedOut
@@ -265,11 +279,11 @@ public actor Backend {
         }
     }
 
-    static func makeVerifier() -> String {
+    public static func makeVerifier() -> String {
         base64URL(SymmetricKey(size: SymmetricKeySize(bitCount: verifierByteCount * 8)).withUnsafeBytes { Data($0) })
     }
 
-    static func challenge(for verifier: String) -> String {
+    public static func challenge(for verifier: String) -> String {
         base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
     }
 
