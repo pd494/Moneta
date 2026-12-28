@@ -1,0 +1,89 @@
+name: Publish
+
+on:
+  push:
+    branches: ['*/project-thread-*']
+
+permissions:
+  contents: read
+  checks: read
+  statuses: read
+  pull-requests: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+
+jobs:
+  publish:
+    if: startsWith(github.event.head_commit.message, 'open ') || startsWith(github.event.head_commit.message, 'merge ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment:
+      name: publish
+      deployment: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read the request
+        id: request
+        run: |
+          read -r action branch extra <<< "$(git log -1 --format=%s)"
+          work=$(git rev-parse HEAD^)
+          owner=$(git log -1 --format=%ae origin/main)
+
+          [[ -z $extra && $branch =~ ^(feat|fix|chore|refactor|ci|docs|test|perf)/[a-z0-9._-]+$ ]] || { echo "::error::Bad branch name"; exit 1; }
+          git diff --quiet HEAD^ HEAD || { echo "::error::The request commit must be empty"; exit 1; }
+          [[ $(git log --format='%ae%n%ce' "origin/main..$work" | sort -u) == "$owner" ]] || { echo "::error::Every commit must be from the owner"; exit 1; }
+          ! git log --format=%B "origin/main..$work" | grep -qi '^co-authored-by:' || { echo "::error::Remove the co-authors"; exit 1; }
+
+          git log -1 --format=%b | sed -n 1p | tr -d '\n' > "$RUNNER_TEMP/title"
+          git log -1 --format=%b | sed 1,2d > "$RUNNER_TEMP/body"
+          [[ $action == merge || -s $RUNNER_TEMP/body ]] || { echo "::error::The title or the body is missing"; exit 1; }
+
+          { echo "action=$action"; echo "branch=$branch"; echo "work=$work"; } >> "$GITHUB_OUTPUT"
+
+      - name: Open or update the pull request
+        if: steps.request.outputs.action == 'open'
+        env:
+          GH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          BRANCH: ${{ steps.request.outputs.branch }}
+          WORK: ${{ steps.request.outputs.work }}
+        run: |
+          gh auth setup-git
+          git push origin "$WORK:refs/heads/$BRANCH"
+          pulls="repos/$GITHUB_REPOSITORY/pulls"
+          number=$(gh api "$pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:$BRANCH" --jq '.[0].number // empty')
+          if [[ $number ]]; then
+            gh api -X PATCH "$pulls/$number" -F title=@"$RUNNER_TEMP/title" -F body=@"$RUNNER_TEMP/body" --jq .html_url
+          else
+            gh api "$pulls" -f base=main -f head="$BRANCH" -F title=@"$RUNNER_TEMP/title" -F body=@"$RUNNER_TEMP/body" --jq .html_url
+          fi
+
+      - name: Wait for the required checks
+        if: steps.request.outputs.action == 'merge'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.request.outputs.branch }}
+        run: gh pr checks "$BRANCH" --repo "$GITHUB_REPOSITORY" --required --watch --fail-fast
+
+      - name: Merge the pull request
+        if: steps.request.outputs.action == 'merge'
+        env:
+          GH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          BRANCH: ${{ steps.request.outputs.branch }}
+          WORK: ${{ steps.request.outputs.work }}
+        run: |
+          pulls="repos/$GITHUB_REPOSITORY/pulls"
+          IFS=$'\t' read -r number title < <(gh api "$pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:$BRANCH" --jq '.[] | [.number, .title] | join("\t")')
+          [[ $number ]] || { echo "::error::No open pull request for $BRANCH"; exit 1; }
+          gh api -X PUT "$pulls/$number/merge" -f merge_method=squash -f sha="$WORK" -f commit_title="$title (#$number)" -f commit_message= --jq .message
+
+      - name: Delete the request branch
+        env:
+          GH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          gh auth setup-git
+          git push origin --delete "$GITHUB_REF"

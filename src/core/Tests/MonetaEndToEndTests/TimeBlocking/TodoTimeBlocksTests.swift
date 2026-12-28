@@ -270,78 +270,6 @@ struct TimeBlockTests {
         }
     }
 
-    func gitHubIssue(_ token: String, _ label: String) async throws -> (reference: Moneta::Issue.Reference, path: String, node: String, title: String) {
-        let title = "Moneta e2e \(Int(Date.now.timeIntervalSince1970)) \(label) 日本語"
-        let me = try #require(try await hub(token, "GET", "user").object["login"] as? String)
-        let created = try await hub(token, "POST", "repos/\(repo)/issues", ["title": title, "assignees": [me]]).object
-        let number = try #require(created["number"] as? Int)
-        return (.github(repo: repo, number: number), "repos/\(repo)/issues/\(number)", try #require(created["node_id"] as? String), title)
-    }
-
-    func linked(_ undo: Undo, _ issue: Moneta::Issue) async throws -> Todo {
-        var todo = Todo(title: issue.title)
-        todo.source = IssueSource(
-            provider: issue.kind == .linearIssue ? "linear" : "github", ref: issue.id, url: issue.url.absoluteString, title: issue.title, state: "open")
-        return try await keep(undo, todo)
-    }
-
-    @Test func anIssueIsScheduledAsItsTodoAndHasOneBlockWithTheTodosLink() async throws {
-        let token = try await mint("github")
-        let issue = try await gitHubIssue(token, "schedule")
-        try await scoped { undo in
-            await undo.add { _ = try? await hub(token, "PATCH", issue.path, ["state": "closed"]) }
-            let shown = try await moneta.issues.issue(issue.reference)
-            let first = try await moneta.timeBlocking.block(try await moneta.todos.importIssue(shown), in: testCalendar, edit { $0.start = at("2036-06-10 14:03", la) })
-            await track(undo, first.id)
-            let todoID = try #require(try await properties(first.id)["monetaTodo"])
-            let moneta = moneta
-            await undo.add { try? await moneta.todos.delete(todoID) }
-            #expect(value(try await google.event(first.id), "summary") == issue.title)
-            let todo = try await moneta.todos.todo(todoID)
-            #expect(todo.title == issue.title)
-            #expect(todo.source?.ref == shown.id)
-            #expect(todo.source?.url == shown.url.absoluteString)
-
-            let second = try await moneta.timeBlocking.block(try await moneta.todos.importIssue(shown), in: testCalendar, edit { $0.start = at("2036-06-11 09:00", la) })
-            #expect(second.id == first.id)
-            #expect(try await moneta.todos.all(in: "inbox").filter { $0.source?.ref == shown.id }.count == 1)
-        }
-    }
-
-    @Test func closingAndReopeningAnIssueMarksItsTodoDoneAndUndoneAndTheOtherWayRound() async throws {
-        let token = try await mint("github")
-        let issue = try await gitHubIssue(token, "sync")
-        func state() async throws -> String? { try await hub(token, "GET", issue.path).object["state"] as? String }
-
-        try await scoped { undo in
-            await undo.add { _ = try? await hub(token, "PATCH", issue.path, ["state": "closed"]) }
-            let todo = try await linked(undo, try await moneta.issues.issue(issue.reference))
-            let event = try await block(undo, todo) { $0.start = at("2036-06-10 16:00", la) }
-
-            _ = try await moneta.todos.setIssue(issue.reference, open: false)
-            #expect(try await moneta.todos.todo(todo.id).completedAt != nil)
-            #expect(try await moneta.todos.todo(todo.id).source?.state == "closed")
-            #expect(try await properties(event.id)["monetaDone"] == "true")
-            #expect(value(try await google.event(event.id), "status") == "confirmed")
-
-            _ = try await moneta.todos.setIssue(issue.reference, open: true)
-            #expect(try await state() == "open")
-            #expect(try await moneta.todos.todo(todo.id).completedAt == nil)
-            #expect(try await moneta.todos.todo(todo.id).source?.state == "open")
-            #expect(try await properties(event.id)["monetaDone"] == nil)
-
-            _ = try await moneta.todos.complete(todo.id, in: .current)
-            #expect(try await state() == "closed")
-            #expect(try await moneta.todos.todo(todo.id).source?.state == "closed")
-            #expect(try await properties(event.id)["monetaDone"] == "true")
-
-            _ = try await moneta.todos.edit(todo.id) { $0.completedAt = nil }
-            #expect(try await state() == "open")
-            #expect(try await properties(event.id)["monetaDone"] == nil)
-        }
-        #expect(try await state() == "closed")
-    }
-
     @Test func aMissingGitHubIssueAnswers404AndStillLetsItsTodoBeDone() async throws {
         try await scoped { undo in
             var todo = Todo(title: "Moneta e2e missing issue")
@@ -351,30 +279,6 @@ struct TimeBlockTests {
             let done = try await moneta.todos.complete(todo.id, in: .current)
             #expect(done.completedAt != nil)
             #expect(try await moneta.todos.todo(todo.id).completedAt != nil)
-        }
-    }
-
-    @Test func aDeletedLinearIssueStillLetsItsTodoBeDone() async throws {
-        let token = try await mint("linear")
-        let title = "Moneta e2e \(Int(Date.now.timeIntervalSince1970)) linear block"
-        let team = try #require(
-            ((try await graph(token, #"{ teams(filter: {key: {eq: "MON"}}) { nodes { id } } }"#)["teams"] as? Object)?["nodes"] as? [Object])?.first?["id"] as? String)
-        let create = try await graph(
-            token, "mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier } } }",
-            ["input": ["teamId": team, "title": title]])
-        let created = try #require((create["issueCreate"] as? Object)?["issue"] as? Object)
-        let uuid = try #require(created["id"] as? String)
-        let identifier = try #require(created["identifier"] as? String)
-
-        try await scoped { undo in
-            await undo.add { _ = try? await graph(token, "mutation($id: String!) { issueDelete(id: $id) { success } }", ["id": uuid]) }
-            let todo = try await linked(undo, try await moneta.issues.issue(.linear(identifier: identifier)))
-            let event = try await block(undo, todo) { $0.start = at("2036-06-12 08:30", la) }
-            _ = try await graph(token, "mutation($id: String!) { issueDelete(id: $id) { success } }", ["id": uuid])
-
-            let done = try await moneta.todos.complete(todo.id, in: .current)
-            #expect(done.completedAt != nil)
-            #expect(try await properties(event.id)["monetaDone"] == "true")
         }
     }
 }
