@@ -22,9 +22,12 @@ struct ContentView: View {
                 signedIn = value
                 guard !value else { continue }
                 eventStore.clear()
+                eventAlerts.clear()
+                calendarStore.clear()
                 todoStore.clear()
                 contactBook.clear()
                 accountStore.clear()
+                UserDefaults.standard.removeObject(forKey: SearchScreen.recentKey)
             }
         }
         .hotReload()

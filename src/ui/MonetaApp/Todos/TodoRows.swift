@@ -43,7 +43,7 @@ struct DueRow: View {
             HStack(spacing: 8) {
                 quick("Today", 0)
                 quick("Tomorrow", 1)
-                if daysToMonday > 1 { quick("Next week", daysToMonday) }
+                if daysToNextWeek > 1 { quick("Next week", daysToNextWeek) }
                 Spacer(minLength: 0)
                 if due != nil {
                     Button { due = nil } label: { Image(systemName: "xmark").pill(Color.muted, fill: Color.chipFill) }
@@ -83,7 +83,7 @@ struct DueRow: View {
         self.due = Due(Calendar.current.date(bySettingHour: clock.hour!, minute: clock.minute!, second: 0, of: day)!, timed: true)
     }
 
-    private var daysToMonday: Int { (9 - Calendar.current.component(.weekday, from: .now) - 1) % 7 + 1 }
+    private var daysToNextWeek: Int { (eventStore.weekStart.rawValue - Calendar.current.component(.weekday, from: .now) + 6) % 7 + 1 }
 
     private var date: Binding<Date> {
         Binding { due?.start ?? .now } set: { due = Due($0, timed: due?.timed == true) }

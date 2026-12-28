@@ -9,11 +9,13 @@ struct SharedEvents {
     private let events: [Event]
     private let accounts: [String?]
     private let writable: Set<String>
+    private let unavailable: Set<String?>
 
-    init(_ events: [Event], accounts: [String?], writable: Set<String>) {
+    init(_ events: [Event], accounts: [String?], writable: Set<String>, unavailable: Set<String?>) {
         self.events = events
         self.accounts = accounts
         self.writable = writable
+        self.unavailable = unavailable
     }
 
     var shownOnce: [Event] {
@@ -36,8 +38,8 @@ struct SharedEvents {
         copies.min { rank($0) < rank($1) }
     }
 
-    private func rank(_ event: Event) -> (Int, Int, Int) {
+    private func rank(_ event: Event) -> (Int, Int, Int, Int) {
         let changeable = event.canChange && writable.contains(event.calendar ?? "")
-        return (event.declined ? 1 : 0, changeable ? 0 : 1, accounts.firstIndex(of: event.account) ?? accounts.count)
+        return (unavailable.contains(event.account) ? 1 : 0, event.declined ? 1 : 0, changeable ? 0 : 1, accounts.firstIndex(of: event.account) ?? accounts.count)
     }
 }

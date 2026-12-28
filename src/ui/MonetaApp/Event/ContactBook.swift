@@ -14,7 +14,7 @@ import SwiftUI
     @ObservationIgnored private var session = 0
 
     func photo(for email: String) {
-        guard looked.insert(email).inserted else { return }
+        guard EventStore.fixture == nil, looked.insert(email).inserted else { return }
         let started = session
         Task {
             let found = try? await moneta.contacts.search(email, photoSize: 96)
@@ -22,6 +22,16 @@ import SwiftUI
             let match = found?.first { $0.email.lowercased() == email }
             if let url = match?.photo { photos[email] = url }
             if let name = match?.name, !name.isEmpty { names[email] = name }
+        }
+    }
+
+    func load(_ account: Account) {
+        guard photos[account.email] == nil else { return }
+        let started = session
+        Task {
+            guard let owner = try? await moneta.contacts.owner(of: account.id, photoSize: 96), session == started else { return }
+            if let photo = owner.photo { photos[account.email] = photo }
+            if let name = owner.name { names[account.email] = name }
         }
     }
 

@@ -97,9 +97,11 @@ func anAllDaySeriesKeepsItsDateInEveryZone(zone: TimeZone) throws {
     #expect(before.map(occurrences.event).map(\.id) == ["s_20261214T170000Z"])
 }
 
-@Test func aTimeThatDaylightSavingSkipsIsNotAnOccurrenceAndUsesNoCount() throws {
+@Test func aTimeThatDaylightSavingSkipsIsShownAnHourLaterAndCounts() throws {
     let daily = try decode(Event.self, #"{"id":"s","start":\#(timed("2027-03-12 02:30", losAngeles)),"end":\#(timed("2027-03-12 03:00", losAngeles)),"recurrence":["RRULE:FREQ=DAILY;COUNT=4"]}"#)
-    #expect(starts([daily], "2027-03-12", "2027-03-20") == ["2027-03-12T10:30:00Z", "2027-03-13T10:30:00Z", "2027-03-15T09:30:00Z", "2027-03-16T09:30:00Z"])
+    #expect(starts([daily], "2027-03-12", "2027-03-20") == ["2027-03-12T10:30:00Z", "2027-03-13T10:30:00Z", "2027-03-14T10:30:00Z", "2027-03-15T09:30:00Z"])
+    let monthly = try decode(Event.self, #"{"id":"m","start":\#(timed("2027-02-14 02:30", losAngeles)),"end":\#(timed("2027-02-14 03:00", losAngeles)),"recurrence":["RRULE:FREQ=MONTHLY;BYSETPOS=1;BYMONTHDAY=14"]}"#)
+    #expect(starts([monthly], "2027-02-01", "2027-04-20") == ["2027-02-14T10:30:00Z", "2027-03-14T10:30:00Z", "2027-04-14T09:30:00Z"])
 }
 
 @Test func exruleRemovesTheWeekends() throws {
