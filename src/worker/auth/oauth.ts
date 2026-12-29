@@ -12,6 +12,8 @@ const ACCESS_DENIED = "access_denied";
 export const GITHUB_API_BASE = "https://api.github.com";
 export const GITHUB_HEADERS = { accept: "application/vnd.github+json", "user-agent": "moneta" };
 export const LINEAR_API_URL = "https://api.linear.app/graphql";
+export const ZOOM_API_BASE = "https://api.zoom.us/v2";
+const ZOOM_REVOKE_URL = "https://zoom.us/oauth/revoke";
 const GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 const LINEAR_REVOKE_URL = "https://api.linear.app/oauth/revoke";
 
@@ -43,6 +45,12 @@ const PROVIDERS = {
     client: "LINEAR",
     params: { scope: "read,write" },
   },
+  zoom: {
+    authorizeUrl: "https://zoom.us/oauth/authorize",
+    tokenUrl: "https://zoom.us/oauth/token",
+    client: "ZOOM",
+    params: {},
+  },
 } as const satisfies Record<OAuthKind, { authorizeUrl: string; tokenUrl: string; client: Uppercase<OAuthKind>; params: Record<string, string> }>;
 
 const TokenReply = z.union([
@@ -50,6 +58,7 @@ const TokenReply = z.union([
   z.object({ access_token: z.string().min(1), refresh_token: z.string().optional(), id_token: z.string().optional(), expires_in: z.number().optional() }),
 ]);
 const GithubEmails = z.array(z.object({ email: z.unknown(), primary: z.boolean(), verified: z.boolean() }));
+const ZoomUser = z.object({ email: Email });
 const LinearViewer = z.object({ data: z.object({ viewer: z.object({ email: Email }) }) });
 
 export function idTokenOf<Claims extends z.ZodType>(claims: Claims) {
@@ -91,10 +100,17 @@ export class OAuth {
     return Boolean(this.env[`${PROVIDERS[this.kind].client}_CLIENT_ID`]);
   }
 
+  get revokesAccess(): boolean {
+    return this.kind === "github" || this.kind === "zoom";
+  }
+
   async requestToken(grant: Record<string, string>): Promise<TokenReply> {
     const provider = PROVIDERS[this.kind];
-    const body = new URLSearchParams({ ...grant, client_id: this.env[`${provider.client}_CLIENT_ID`], client_secret: this.env[`${provider.client}_CLIENT_SECRET`] });
-    const response = await fetchWithTimeout(provider.tokenUrl, { method: "POST", body, headers: { accept: "application/json" } }, TOKEN_TIMEOUT_MS);
+    const isZoom = this.kind === "zoom";
+    const client = { client_id: this.env[`${provider.client}_CLIENT_ID`], client_secret: this.env[`${provider.client}_CLIENT_SECRET`] };
+    const body = new URLSearchParams({ ...grant, ...(!isZoom && client) });
+    const headers = { accept: "application/json", ...(isZoom && { authorization: this.basic() }) };
+    const response = await fetchWithTimeout(provider.tokenUrl, { method: "POST", body, headers }, TOKEN_TIMEOUT_MS);
     const reply = TokenReply.parse(await response.json());
     if (!response.ok && !("error" in reply)) throw new Error(`token endpoint answered ${response.status}`);
     return reply;
@@ -154,7 +170,7 @@ export class OAuth {
     if (state.intent === "link") {
       const held = await this.env.USER.getByName(state.userKey).holdGrant(grant);
       if (held === null) {
-        await this.revoke(this.kind === "github" ? reply.access_token : reply.refresh_token).catch((error: unknown) => logError("revoking a grant failed", { kind: this.kind }, error));
+        await this.revoke(this.revokesAccess ? reply.access_token : reply.refresh_token).catch((error: unknown) => logError("revoking a grant failed", { kind: this.kind }, error));
         return fail("account_deleted");
       }
       return this.returnTo(state, { account: held.id, code: held.code });
@@ -183,10 +199,11 @@ export class OAuth {
       case "linear":
         return fetchWithTimeout(LINEAR_REVOKE_URL, { method: "POST", body: new URLSearchParams({ token, token_type_hint: "refresh_token" }) });
       case "github": {
-        const { GITHUB_CLIENT_ID: id, GITHUB_CLIENT_SECRET: secret } = this.env;
-        const headers = { ...GITHUB_HEADERS, authorization: `Basic ${btoa(`${id}:${secret}`)}` };
-        return fetchWithTimeout(`${GITHUB_API_BASE}/applications/${id}/grant`, { method: "DELETE", headers, body: JSON.stringify({ access_token: token }) });
+        const headers = { ...GITHUB_HEADERS, authorization: this.basic() };
+        return fetchWithTimeout(`${GITHUB_API_BASE}/applications/${this.env.GITHUB_CLIENT_ID}/grant`, { method: "DELETE", headers, body: JSON.stringify({ access_token: token }) });
       }
+      case "zoom":
+        return fetchWithTimeout(ZOOM_REVOKE_URL, { method: "POST", headers: { authorization: this.basic() }, body: new URLSearchParams({ token }) });
       case "microsoft":
         return null;
       default: {
@@ -194,6 +211,11 @@ export class OAuth {
         return _exhaustive;
       }
     }
+  }
+
+  private basic(): string {
+    const { client } = PROVIDERS[this.kind];
+    return `Basic ${btoa(`${this.env[`${client}_CLIENT_ID`]}:${this.env[`${client}_CLIENT_SECRET`]}`)}`;
   }
 
   private stateAad(): string {
@@ -218,6 +240,8 @@ export class OAuth {
         return { email: await this.readGithubEmail(reply.access_token), subject: null };
       case "linear":
         return { email: await this.readLinearEmail(reply.access_token), subject: null };
+      case "zoom":
+        return { email: await this.readZoomEmail(reply.access_token), subject: null };
       default: {
         const _exhaustive: never = this.kind;
         return _exhaustive;
@@ -230,6 +254,11 @@ export class OAuth {
     const response = await fetchWithTimeout(`${GITHUB_API_BASE}/user/emails`, { headers });
     const primary = GithubEmails.parse(await response.json()).find((entry) => entry.primary && entry.verified);
     return Email.parse(primary?.email);
+  }
+
+  private async readZoomEmail(accessToken: string): Promise<string> {
+    const response = await fetchWithTimeout(`${ZOOM_API_BASE}/users/me`, { headers: { authorization: `Bearer ${accessToken}` } });
+    return ZoomUser.parse(await response.json()).email;
   }
 
   private async readLinearEmail(accessToken: string): Promise<string> {

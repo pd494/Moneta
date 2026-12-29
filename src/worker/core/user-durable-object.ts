@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { eq, lt, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { LinkTickets, type SignInRefusal } from "../auth/account-link-tickets";
+import { Booking, type Booked, type BookingOffer, type BookingRefusal, type BookingRequest } from "../booking/booking";
 import { Vault } from "../auth/token-vault";
 import { GoogleChannels } from "../push/google-channels";
 import { GraphSubscriptions } from "../push/graph-subscriptions";
@@ -21,8 +22,8 @@ import { randomSecret, sameText, sha256 } from "./crypto";
 import { Jobs } from "./job-scheduler";
 import { LiveDesign } from "./live-design";
 import { logError } from "./log";
-import { formatTicket, sessionToken, SessionId, type AccountId, type DesignChanges, type OAuthKind, type ChannelId, type Grant, type GraphNotification, type Refusal, type SocketMessage, type UserKey } from "./protocol";
-import { SCHEMA, sessions, SINGLE_USER_ID, user } from "./schema";
+import { formatTicket, sessionToken, SessionId, ACCOUNT_KINDS, type AccountId, type DesignChanges, type OAuthKind, type ChannelId, type Grant, type GraphNotification, type Refusal, type SocketMessage, type UserKey } from "./protocol";
+import { ACCOUNTS, SCHEMA, sessions, SINGLE_USER_ID, user } from "./schema";
 import { Session } from "./session";
 import type { Env } from "./worker";
 
@@ -49,6 +50,7 @@ export class UserDO extends DurableObject<Env> {
   readonly settings = new Settings(this);
   readonly design = new LiveDesign(this);
   readonly calendar = new GoogleCalendar(this);
+  readonly booking = new Booking(this);
   readonly categories = new Categories(this);
   readonly issues = new Issues(this);
   readonly todos = new Todos(this);
@@ -73,6 +75,7 @@ export class UserDO extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    this.allowNewAccountKinds();
   }
 
   override async alarm(): Promise<void> {
@@ -153,6 +156,14 @@ export class UserDO extends DurableObject<Env> {
     return { values: this.design.values(), openApps: this.ctx.getWebSockets().length };
   }
 
+  async bookingOffer(secret: string): Promise<BookingOffer | BookingRefusal> {
+    return this.registered() ? this.booking.offer(secret) : "closed";
+  }
+
+  async book(secret: string, request: BookingRequest, visitor: string): Promise<Booked | BookingRefusal> {
+    return this.registered() ? this.booking.book(secret, request, visitor) : "closed";
+  }
+
   receiveGoogleHook(channelId: ChannelId, state: "sync" | "changed"): boolean {
     return this.registered() && this.channels.receive(channelId, state);
   }
@@ -230,6 +241,27 @@ export class UserDO extends DurableObject<Env> {
 
   private registered(): boolean {
     return this.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user'").toArray().length > 0;
+  }
+
+  private allowNewAccountKinds(): void {
+    const { sql } = this.storage;
+    const [saved] = sql.exec<{ sql: string }>("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'accounts'").toArray();
+    if (saved === undefined || ACCOUNT_KINDS.every((kind) => saved.sql.includes(`'${kind}'`))) return;
+    const columns = "id, kind, email, status, refresh_ciphertext, refresh_iv, created_at";
+    const count = (table: string) => sql.exec<{ total: number }>(`SELECT count(*) AS total FROM ${table}`).one().total;
+    try {
+      this.storage.transactionSync(() => {
+        sql.exec("ALTER TABLE accounts RENAME TO former_accounts");
+        sql.exec(ACCOUNTS);
+        sql.exec(`INSERT INTO accounts (${columns}) SELECT ${columns} FROM former_accounts`);
+        const [before, after] = [count("former_accounts"), count("accounts")];
+        if (before !== after) throw new Error(`Copied ${after} of ${before} accounts`);
+        sql.exec("DROP TABLE former_accounts");
+        console.log(JSON.stringify({ level: "info", event: "accounts_rebuilt", before, after }));
+      });
+    } catch (error) {
+      logError("accounts_rebuild_failed", {}, error);
+    }
   }
 
   private async register(userKey: UserKey, identity: string): Promise<void> {

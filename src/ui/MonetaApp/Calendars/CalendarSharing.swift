@@ -2,13 +2,14 @@ import Moneta
 import SwiftUI
 
 extension Role {
-    static let shared: [Role] = [.freeBusyReader, .reader, .writer, .owner]
+    static let shared: [Role] = [.freeBusyReader, .reader, .writerWithoutPrivateAccess, .writer, .owner]
 
     var title: String {
         switch self {
         case .none: "No access"
         case .freeBusyReader: "See busy times"
         case .reader: "See details"
+        case .writerWithoutPrivateAccess: "Change all but private"
         case .writer: "Make changes"
         case .owner: "Manage sharing"
         }

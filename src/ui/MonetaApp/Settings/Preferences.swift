@@ -8,6 +8,8 @@ import SwiftUI
         var zone: String?
         var secondZone: String?
         var customDays = 3
+        var workingHours = WorkingHours()
+        var booking: BookingPage?
         var weekends = true
         var weekNumbers = false
         var fadesPast = true
@@ -18,6 +20,7 @@ import SwiftUI
         var eventMinutes = 60
         var endsEarly = false
         var addsMeet = false
+        var meetingLink: String?
         var guestsCanChange = false
         var guestsCanInvite = true
         var guestsCanSeeOthers = true

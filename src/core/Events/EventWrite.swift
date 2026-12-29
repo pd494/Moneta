@@ -16,12 +16,9 @@ public struct EventWrite: Codable, Sendable {
 
     public var mailingGuests: EventWrite {
         switch call {
-        case .create(var edit, let calendar):
+        case .create(var edit, _), .edit(_, _, _, var edit):
             edit.notify = .all
-            return EventWrite(.create(edit, calendar: calendar), change: change)
-        case .edit(let id, let calendar, let scope, var edit):
-            edit.notify = .all
-            return EventWrite(.edit(id, calendar: calendar, scope: scope, edit), change: change)
+            return editing(edit)
         case .delete(let id, let calendar, let scope, _):
             return EventWrite(.delete(id, calendar: calendar, scope: scope, notify: .all), change: change)
         case .respond:
@@ -29,11 +26,60 @@ public struct EventWrite: Codable, Sendable {
         }
     }
 
+    var edit: EventEdit? {
+        switch call {
+        case .create(let edit, _), .edit(_, _, _, let edit): edit
+        case .delete, .respond: nil
+        }
+    }
+
+    func adding(_ meeting: Zoom.Meeting, at place: String) -> EventWrite {
+        guard var edit else { return self }
+        edit.location = MeetingLink.add(meeting.joinURL, to: MeetingLink.remove(from: place))
+        edit.properties = (edit.properties ?? [:]).merging([Zoom.property: meeting.id]) { $1 }
+        return editing(edit)
+    }
+
+    private func editing(_ edit: EventEdit) -> EventWrite {
+        switch call {
+        case .create(_, let calendar): EventWrite(.create(edit, calendar: calendar), change: change)
+        case .edit(let id, let calendar, let scope, _): EventWrite(.edit(id, calendar: calendar, scope: scope, edit), change: change)
+        case .delete, .respond: self
+        }
+    }
+
     public var account: String? { (change.removed + change.added).first?.account }
 }
 
 extension Events {
-    public func send(_ write: EventWrite) async throws {
+    @discardableResult public func send(_ write: EventWrite) async throws -> Bool {
+        let zoom = Zoom(backend: service.backend)
+        guard let edit = write.edit, edit.zoom == true, let event = write.change.added.first(where: { $0.recurrence != nil }) ?? write.change.added.first else {
+            try await perform(write)
+            await zoom.follow(write)
+            return true
+        }
+        let meeting: Zoom.Meeting
+        do {
+            meeting = try await zoom.create(for: event)
+        } catch {
+            try Task.checkCancellation()
+            try await perform(write)
+            return false
+        }
+        do {
+            try await perform(write.adding(meeting, at: edit.location ?? event.location ?? ""))
+        } catch let error as HTTPError where error.status < 500 {
+            Zoom.forget(event)
+            await zoom.delete(meeting.id)
+            throw error
+        }
+        Zoom.forget(event)
+        await zoom.follow(write)
+        return true
+    }
+
+    private func perform(_ write: EventWrite) async throws {
         switch write.call {
         case .create(let edit, let calendar):
             _ = try await create(in: calendar, edit)

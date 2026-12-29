@@ -66,7 +66,7 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
 
     func seed(_ id: String, syncToken: String?) async throws {
         let entry = try await cache.keep([work], account: "a1")[0]
-        try await cache.keep(palette: ["11": decode(Palette.Swatch.self, ##"{"background":"#dc2127","foreground":"#1d1d1d"}"##)])
+        try await cache.keep(colors: ["11": "#dc2127"])
         _ = try await cache.save([decode([String: JSON].self, day(id))], in: entry, syncToken: syncToken, replacing: true)
     }
 
@@ -256,6 +256,48 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
     @Test func anUnfinishedSplitOfAnOccurrenceDeletedElsewhereRemovesTheNewSeries() async throws {
         await #expect(throws: HTTPError.self) { try await splitCalls(cloneExists: true, occurrenceGone: true, seriesEnded: false) }
         #expect(FakeServers.sent == ["DELETE tail"])
+    }
+
+    private func sendWithZoom(zoom: Int = 201, first: Int = 200, times: Int = 1) async throws -> [Bool?] {
+        let id = UUID().uuidString
+        let made = #"{"id":"\#(id)","summary":"Tea","start":\#(timed("2027-01-04 10:00")),"end":\#(timed("2027-01-04 10:30"))}"#
+        FakeServers.reply = { request in
+            let path = request.url!.path()
+            switch (request.url!.host(), path) {
+            case (_, "/v1/me"): return (200, #"{"accounts":[{"id":"a1","kind":"google","email":"a@b.c","status":"active"},{"id":"z1","kind":"zoom","email":"a@b.c","status":"active"}]}"#)
+            case (_, "/calendar/v3/users/me/settings/defaultEventLength"): return (200, #"{"id":"defaultEventLength","value":"60"}"#)
+            case (_, "/v1/accounts/z1/token"): return (200, #"{"accessToken":"t","expiresAt":32503680000000}"#)
+            case ("api.zoom.us", _):
+                FakeServers.sent.append(request.httpMethod! + " " + path)
+                return request.httpMethod == "POST" ? (zoom, #"{"id":9,"join_url":"https://zoom.us/j/9"}"#) : (204, "")
+            case (_, "/calendar/v3/calendars/work/events"):
+                FakeServers.sent.append("event")
+                return (FakeServers.sent.count { $0 == "event" } == 1 ? first : 200, made)
+            default: return FakeServers.backendReply(request)
+            }
+        }
+        var edit = EventEdit()
+        (edit.id, edit.title, edit.zoom) = (id, "Tea", true)
+        (edit.start, edit.end) = (at("2027-01-04 10:00", newYork), at("2027-01-04 10:30", newYork))
+        let write = EventWrite(.create(edit, calendar: "work"), change: LoadedCalendars.Change(removed: [], added: [try decode(Event.self, made)]))
+        var answers: [Bool?] = []
+        for _ in 0..<times { answers.append(try? await moneta.events.send(write)) }
+        return answers
+    }
+
+    @Test func anEventIsSavedEvenWhenZoomFails() async throws {
+        #expect(try await sendWithZoom(zoom: 400) == [false])
+        #expect(FakeServers.sent == ["POST /v2/users/me/meetings", "event"])
+    }
+
+    @Test func aRefusedEventTakesItsZoomMeetingWithIt() async throws {
+        #expect(try await sendWithZoom(first: 400) == [nil])
+        #expect(FakeServers.sent == ["POST /v2/users/me/meetings", "event", "DELETE /v2/meetings/9"])
+    }
+
+    @Test func anEventSentAgainKeepsItsZoomMeeting() async throws {
+        #expect(try await sendWithZoom(first: 503, times: 2) == [nil, true])
+        #expect(FakeServers.sent.count { $0.hasPrefix("POST") } == 1 && !FakeServers.sent.contains { $0.hasPrefix("DELETE") })
     }
 
     @Test func aSeriesThatAlreadyMovedIsNotMovedAgain() async throws {
@@ -794,7 +836,7 @@ private final class FakeServers: URLProtocol {
 
     static func body(of request: URLRequest) -> String { String(decoding: sentData(of: request), as: UTF8.self) }
 
-    override class func canInit(with request: URLRequest) -> Bool { [backend, "www.googleapis.com", "api.github.com", "graph.microsoft.com", "people.googleapis.com", "openidconnect.googleapis.com", "lh3.googleusercontent.com"].contains(request.url?.host()) }
+    override class func canInit(with request: URLRequest) -> Bool { [backend, "www.googleapis.com", "api.zoom.us", "api.github.com", "graph.microsoft.com", "people.googleapis.com", "openidconnect.googleapis.com", "lh3.googleusercontent.com"].contains(request.url?.host()) }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 

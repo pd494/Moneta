@@ -98,6 +98,13 @@ export const devices = sqliteTable("devices", {
 
 const sqlList = (values: readonly string[]) => values.map((value) => `'${value}'`).join(", ");
 
+export const ACCOUNTS = `CREATE TABLE IF NOT EXISTS accounts (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN (${sqlList(ACCOUNT_KINDS)})),
+  email TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN (${sqlList(ACCOUNT_STATUSES)})),
+  refresh_ciphertext BLOB NOT NULL, refresh_iv BLOB NOT NULL, created_at INTEGER NOT NULL)`;
+
 export const SCHEMA: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS user (id INTEGER PRIMARY KEY CHECK (id = ${SINGLE_USER_ID}), user_key TEXT NOT NULL, identity TEXT NOT NULL, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS sessions (
@@ -106,12 +113,7 @@ export const SCHEMA: readonly string[] = [
      kind TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL, seq INTEGER NOT NULL, deleted_at INTEGER, PRIMARY KEY (kind, id))`,
   "CREATE INDEX IF NOT EXISTS records_by_seq ON records (seq)",
   "CREATE TABLE IF NOT EXISTS applied_patches (patch_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, applied_at INTEGER NOT NULL DEFAULT 0)",
-  `CREATE TABLE IF NOT EXISTS accounts (
-     id TEXT PRIMARY KEY,
-     kind TEXT NOT NULL CHECK (kind IN (${sqlList(ACCOUNT_KINDS)})),
-     email TEXT NOT NULL,
-     status TEXT NOT NULL CHECK (status IN (${sqlList(ACCOUNT_STATUSES)})),
-     refresh_ciphertext BLOB NOT NULL, refresh_iv BLOB NOT NULL, created_at INTEGER NOT NULL)`,
+  ACCOUNTS,
   `CREATE TABLE IF NOT EXISTS pending_accounts (
      id TEXT PRIMARY KEY, kind TEXT NOT NULL, email TEXT NOT NULL, refresh_ciphertext BLOB NOT NULL, refresh_iv BLOB NOT NULL, created_at INTEGER NOT NULL, code_hash BLOB NOT NULL)`,
   "CREATE TABLE IF NOT EXISTS link_tickets (secret_hash BLOB PRIMARY KEY, purpose TEXT NOT NULL, expires_at INTEGER NOT NULL, challenge TEXT)",

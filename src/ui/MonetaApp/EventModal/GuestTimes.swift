@@ -69,7 +69,7 @@ import SwiftUI
     func openings(_ search: Search, start: Date, end: Date) -> [GuestAvailability.Day]? {
         guard let found = found(for: search) else { return nil }
         let range = DateInterval(start: search.range.start, end: found.range.end)
-        return found.openings(for: end.timeIntervalSince(start), near: start, after: max(range.start, .now), mine: mine(in: range, search), in: .current)
+        return found.openings(for: end.timeIntervalSince(start), near: start, after: max(range.start, .now), mine: mine(in: range, search), hours: preferences.saved.workingHours, in: .current)
     }
 
     private func found(for search: Search) -> GuestAvailability? {

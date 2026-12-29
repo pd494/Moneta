@@ -275,6 +275,7 @@ func segmentScopesAndMoves(pattern: String, bound: String) async throws {
         #expect(calendars.scopes(for: event, edit: date, zone: newYork) == [.this, i == 0 ? .all : .following])
         #expect(calendars.scopes(for: event, edit: time, zone: newYork) == standard)
         #expect(calendars.scopes(for: event, edit: nil, zone: newYork) == standard)
+        #expect(calendars.scopes(for: event, edit: edit { $0.visibility = .private }, zone: newYork) == standard.filter { $0 != .this })
     }
     let head = try occurrence(calendars, on: "2027-" + days[0])
     let shift = edit { $0.start = ny("2027-" + moved[0] + " 09:00") }

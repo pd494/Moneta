@@ -108,7 +108,7 @@ public struct Events: Sendable {
     private func loadPalette(into cache: EventCache) async -> Bool {
         do {
             guard try await cache.palette().isEmpty else { return false }
-            try await cache.keep(palette: calendars.colors().event)
+            try await cache.keep(colors: calendars.colors().event.mapValues(\.background))
             return true
         } catch {
             log.error("Loading event colors failed: \(error.localizedDescription)")
@@ -162,7 +162,8 @@ public struct Events: Sendable {
     package func duplicate(_ id: String, in calendar: String, to destination: String? = nil, notify: Notify = .none) async throws -> Event {
         let source = try await service.request("GET", "calendars/\(segment(calendar))/events/\(segment(id))", as: [String: JSON].self)
         if source["status"]?.string == "cancelled" { throw HTTPError(410, "the event was deleted", reason: "deleted") }
-        return try await call("POST", destination ?? calendar, body: .object(Self.duplicated(source)), write: true, notify: notify)
+        let body = Self.duplicated(source)
+        return try await call("POST", destination ?? calendar, body: .object(body), write: true, notify: notify)
     }
 
     package func quickAdd(_ text: String, in calendar: String, _ edit: EventEdit) async throws -> Event {
@@ -346,7 +347,7 @@ public struct Events: Sendable {
             autoMeet = try await calendars.autoAddsMeet()
         }
         var fields = try edit.details(current: current, autoMeet: autoMeet)
-        if let properties = edit.properties {
+        if let properties = edit.savedProperties {
             let kept = current == nil ? properties.filter { !$0.value.isEmpty } : properties
             fields["extendedProperties"] = ["shared": .object(kept.mapValues { $0.isEmpty ? .null : .string($0) })]
         }
@@ -386,6 +387,7 @@ public struct Events: Sendable {
         if let kind = source["eventType"]?.string, ["focusTime", "outOfOffice", "workingLocation"].contains(kind) { body["eventType"] = .string(kind) }
         if let guests = guestMembership(source["attendees"]) { body["attendees"] = guests }
         if source["hangoutLink"] != nil { body["conferenceData"] = newMeet }
+        if source["extendedProperties"]?["shared"]?[Zoom.property]?.string != nil, let place = source["location"]?.string { body["location"] = .string(MeetingLink.remove(from: place)) }
         return body
     }
 

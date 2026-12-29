@@ -56,6 +56,7 @@ export class Session extends RpcTarget {
         return this.user.subscriptions.watch(accountId, calendars);
       case "github":
       case "linear":
+      case "zoom":
       case "apple":
         return "notCalendar";
       default: {

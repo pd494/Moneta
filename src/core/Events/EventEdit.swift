@@ -29,20 +29,21 @@ public struct EventEdit: Codable, Sendable {
     package var anchor: Date?
     package var excluding: [Date] = []
     public var guests: [String] = []
-    package var optionalGuests: [String] = []
+    public var optionalGuests: [String] = []
     public var removeGuests: [String] = []
     public var guestsCanModify: Bool?
     public var guestsCanInviteOthers: Bool?
     public var guestsCanSeeOtherGuests: Bool?
     public var meet: Bool?
+    public var zoom: Bool?
     package var attachments: [String] = []
     package var removeAttachments: [String] = []
     public var reminders: Event.Reminders?
     public var colorId: String?
     public var visibility: Event.Visibility?
     public var availability: Event.Availability?
-    package var kind: Event.Kind?
-    package var autoDecline: Event.AutoDecline?
+    public var kind: Event.Kind?
+    public var autoDecline: Event.AutoDecline?
     package var declineMessage: String?
     package var chatStatus: Event.ChatStatus?
     package var workingLocation: Event.WorkingPlace?
@@ -68,9 +69,9 @@ public struct EventEdit: Codable, Sendable {
         keepEnd = self.start != nil && self.end == nil
     }
 
-    public mutating func invite(_ addresses: [String]) {
-        guests = addresses
-        if !addresses.isEmpty { notify = .all }
+    public mutating func invite(_ addresses: [String], optional: [String] = []) {
+        (guests, optionalGuests) = (addresses, optional)
+        if !addresses.isEmpty || !optional.isEmpty { notify = .all }
     }
 
     public var repeats: Bool { recurrence != nil || ends != nil || every != nil || days != nil || until != nil || count != nil }
@@ -95,6 +96,10 @@ public struct EventEdit: Codable, Sendable {
         }
         if edit.allDay == true, edit.availability == nil { edit.availability = .free }
         return edit
+    }
+
+    var savedProperties: [String: String]? {
+        zoom == false ? (properties ?? [:]).merging([Zoom.property: ""]) { $1 } : properties
     }
 
     func details(current: Event?, autoMeet: Bool = false) throws -> [String: JSON] {
@@ -135,7 +140,7 @@ public struct EventEdit: Codable, Sendable {
         }
 
         let hadGuests = current?.attendees?.isEmpty == false
-        if meet == true && current?.hangoutLink == nil || autoMeet && !hadGuests && meet == nil && current?.videoLink == nil {
+        if meet == true && current?.hangoutLink == nil || autoMeet && !hadGuests && meet == nil && zoom != true && current?.videoLink == nil && MeetingLink.find(in: location ?? current?.location ?? "") == nil {
             fields["conferenceData"] = Events.newMeet
         } else if meet == false {
             fields["conferenceData"] = .null

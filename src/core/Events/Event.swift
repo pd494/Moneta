@@ -63,11 +63,11 @@ public struct Event: Codable, Sendable, Identifiable {
         case free = "transparent"
     }
 
-    package enum Kind: String, Codable {
+    public enum Kind: String, Codable, Sendable {
         case `default`, birthday, focusTime, fromGmail, outOfOffice, workingLocation
     }
 
-    package enum AutoDecline: String, Codable {
+    public enum AutoDecline: String, Codable, Sendable {
         case declineNone, declineAllConflictingInvitations, declineOnlyNewConflictingInvitations
     }
 
@@ -94,9 +94,9 @@ public struct Event: Codable, Sendable, Identifiable {
         func has(_ address: String) -> Bool { email.caseInsensitiveCompare(address) == .orderedSame }
     }
 
-    package struct Attachment: Codable {
-        package let fileUrl: String
-        package var title: String?
+    public struct Attachment: Codable, Sendable {
+        public let fileUrl: String
+        public var title: String?
         package var mimeType: String?
         package var iconLink: String?
         package var fileId: String?
@@ -139,17 +139,17 @@ public struct Event: Codable, Sendable, Identifiable {
     public let htmlLink: String?
     public let organizer: Attendee?
     public internal(set) var attendees: [Attendee]?
-    package let guestsCanModify: Bool?
-    package let guestsCanInviteOthers: Bool?
-    package let guestsCanSeeOtherGuests: Bool?
+    public let guestsCanModify: Bool?
+    public let guestsCanInviteOthers: Bool?
+    public let guestsCanSeeOtherGuests: Bool?
     package let hangoutLink: String?
     package let conferenceData: Conference?
-    package let attachments: [Attachment]?
+    public let attachments: [Attachment]?
     public let reminders: Reminders?
     public let colorId: String?
     public let visibility: Visibility?
     public let transparency: Availability?
-    package let eventType: Kind?
+    public let eventType: Kind?
     package let focusTimeProperties: JSON?
     package let outOfOfficeProperties: JSON?
     package let workingLocationProperties: JSON?
@@ -181,6 +181,10 @@ public struct Event: Codable, Sendable, Identifiable {
         hangoutLink ?? conferenceData?.entryPoints?.first { $0.entryPointType == "video" }?.uri
     }
 
+    public var zoomMeeting: String? { extendedProperties?["shared"]?[Zoom.property] }
+
+    public var files: [Attachment] { (attachments ?? []).filter { URL(string: $0.fileUrl)?.scheme == "https" } }
+
     public var placeName: String? {
         let name = location?.split(whereSeparator: { $0 == "," || $0.isNewline }).first?.trimmingCharacters(in: .whitespaces) ?? ""
         return name.isEmpty || name.contains("://") ? nil : name
@@ -188,18 +192,8 @@ public struct Event: Codable, Sendable, Identifiable {
 
     public var callLink: URL? {
         if let videoLink { return URL(string: videoLink).flatMap { $0.scheme == "https" ? $0 : nil } }
-        return [location ?? "", notes].lazy.compactMap(Self.callLink).first
+        return MeetingLink.find(in: location ?? "") ?? MeetingLink.known(in: notes)
     }
-
-    private static func callLink(in text: String) -> URL? {
-        text.matches(of: /https:\/\/[^\s<>"')\]]+/).lazy.compactMap { URL(string: String($0.output).trimmingCharacters(in: .punctuationCharacters.subtracting(["/"]))) }.first { url in
-            guard let host = url.host()?.lowercased(), url.path().count > 1 else { return false }
-            return callHosts.contains { host == $0 || host.hasSuffix("." + $0) }
-        }
-    }
-
-    private static let callHosts = ["zoom.us", "zoomgov.com", "meet.google.com", "teams.microsoft.com", "teams.live.com", "webex.com", "facetime.apple.com",
-                                    "whereby.com", "gotomeeting.com", "chime.aws", "meet.jit.si", "around.co"]
 
     public var canChange: Bool {
         attendees?.isEmpty != false || organizer?.me == true || guestsCanModify == true
