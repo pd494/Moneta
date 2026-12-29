@@ -701,8 +701,9 @@ struct TimeGrid: View {
     private func landed(_ version: Int) {
         guard let dropped = drag, dropped.selected || dropped.landing.map({ version >= $0 }) == true else { return }
         let day = Calendar.current.startOfDay(for: dropped.start)
-        guard let row = dropped.row, !dropped.bar,
-              let slot = GridPage.slots(on: day, width: inner, scaled: scaled).first(where: { $0.event.id == row.id && $0.event.start == dropped.start })
+        let key = (dropped.landing == nil ? dropped.row : eventStore.landed(at: dropped.start))?.key
+        guard let key, !dropped.bar,
+              let slot = GridPage.slots(on: day, width: inner, scaled: scaled).first(where: { $0.event.key == key && $0.event.start == dropped.start })
         else { return clear() }
         drag = GridDrag(row: slot.event, rule: EventDrag(start: slot.event.start, end: slot.event.end, handle: .move, at: slot.event.start),
                         origin: dropped.point, left: slot.left, width: slot.width)
