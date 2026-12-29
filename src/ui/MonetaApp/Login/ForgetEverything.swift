@@ -12,7 +12,6 @@ import Foundation
     todoStore.clear()
     contactBook.clear()
     accountStore.clear()
-    issueStore.clear()
     widgetFeed.clear()
     popups.dismiss()
     for key in [SearchScreen.recentKey, ZonePicker.recentKey] { UserDefaults.standard.removeObject(forKey: key) }

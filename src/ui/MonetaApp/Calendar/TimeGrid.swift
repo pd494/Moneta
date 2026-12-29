@@ -9,9 +9,8 @@ func isFirstOfMonth(_ day: Date) -> Bool {
     Calendar.current.component(.day, from: day) == 1
 }
 
-func window(around page: Int) -> ClosedRange<Int> {
-    let block = Int((Double(page) / 100).rounded(.down)) * 100
-    return block - 100...block + 200
+@MainActor func window(around middle: Int, step: Int) -> ClosedRange<Int> {
+    PageWindow.pages(around: middle, today: page(containing: .now, step: step))
 }
 
 @MainActor private var anchor: Date {
@@ -98,6 +97,7 @@ struct TimeGrid: View {
     private var gutter: CGFloat { Self.gutter(step) }
     private var column: CGFloat { (viewport.width - gutter - Self.trail(step)) / CGFloat(shown.count) }
     private var inner: CGFloat { column - Self.inset(step) }
+    private var pages: ClosedRange<Int> { window(around: page(containing: selected, step: step), step: step) }
     private var shown: [Date] { columns(of: page(containing: selected, step: step), step: step) }
 
     private func settle(finger: CGFloat) {
@@ -218,13 +218,14 @@ struct TimeGrid: View {
                         .offset(x: Self.edge, y: CGFloat(index) * scaled - Self.label / 2)
                 }
                 ScrollView(.horizontal) {
-                    GridPages(pages: window(around: page(containing: selected, step: step)), step: step, scaled: scaled)
+                    GridPages(pages: pages, step: step, scaled: scaled)
                 }
                 .scrollTargetBehavior(.paging)
                 .scrollPosition(id: current)
                 .scrollIndicators(.hidden)
                 .scrollDisabled(drag != nil && drag?.selected == false)
                 .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x }) { scrolled($1) }
+                .id(pages)
                 .padding(.leading, gutter - Self.overhang)
                 .padding(.trailing, Self.trail(step))
                 liftedBlock
@@ -324,14 +325,12 @@ struct TimeGrid: View {
             let bottom = max(GridPage.hours(sketch.end, in: shown[day]), top)
             let left = gutter + CGFloat(day) * column
             let width = max(0, inner - 2)
-            NewEventBlock(title: sketch.title, tone: sketch.tone,
-                          detail: CalendarEvent(id: "", title: "", start: sketch.start, end: sketch.end, tone: sketch.tone).duration,
-                          size: CGSize(width: width, height: max((bottom - top) * scaled - 2 * GridPage.gap, EventPill.steadyHeight(width))),
-                          saved: sketch.landing != nil)
-                .contentShape(.rect)
+            DraggedBlock(title: sketch.title, tone: sketch.tone,
+                         detail: CalendarEvent(id: "", title: "", start: sketch.start, end: sketch.end, tone: sketch.tone).duration,
+                         width: width, height: max((bottom - top) * scaled - 2 * GridPage.gap, EventPill.steadyHeight(width)),
+                         top: top * scaled + GridPage.gap, saved: sketch.landing != nil)
+                .offset(x: left + Self.inset(step))
                 .gesture(eventStore.opened?.new == true ? resize(on: shown[day]) : nil)
-                .offset(x: left + Self.inset(step), y: top * scaled + GridPage.gap)
-                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { eventStore.sketchFrame = $0 }
                 .animation(.follow, value: sketch.start)
                 .animation(.follow, value: sketch.end)
                 .transition(.identity)

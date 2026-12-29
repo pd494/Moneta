@@ -11,6 +11,7 @@ struct EventEditor: View {
     enum Field: Hashable { case title, zone, guests, place, notes, reply, step(String) }
 
     static let panelSettle = Duration.milliseconds(350)
+    private static let cardFirst = Duration.milliseconds(80)
     private static let keyboardPatience = Duration.seconds(1)
     private static let side: CGFloat = 8
     private static let titleSize: CGFloat = 22
@@ -181,7 +182,9 @@ struct EventEditor: View {
         .onChange(of: waiting) { _, waiting in if !waiting { reopen() } }
         .task(id: waiting) {
             guard opened.new, !waiting else { return }
-            focus = .title
+            try? await Task.sleep(for: Self.cardFirst)
+            guard !Task.isCancelled, !finished else { return }
+            if focus == nil { focus = .title }
             try? await Task.sleep(for: Self.keyboardPatience)
             guard !Task.isCancelled, !keyboardCame, !finished else { return }
             withAnimation(.keyboard) { keyboard = 0 }
@@ -382,7 +385,6 @@ struct EventEditor: View {
     }
 
     @ViewBuilder private var rows: some View {
-        if let issue = todo?.issue { IssueLink(issue: issue) }
         if let steps = Binding($todoForm)?.steps {
             StepRows(steps: steps, next: $nextStep, open: $stepsOpen, editable: editable, accent: accent, focus: $focus, edit: edit)
         }
@@ -543,7 +545,6 @@ struct EventEditor: View {
         }
         var edit = finishedForm.edit(from: initial, rules: rules, times: times.wrappedValue, initialTimes: opened.times, new: opened.new)
         closing = times.wrappedValue
-        if let todo, edit.description != nil { edit.keepLink(of: todo, over: opened.event) }
         if let original = todoStore.todo(opened.copied?.todo) { edit.block(todoStore.duplicate(original, titled: edit.title)) }
         guard opened.new else {
             return eventStore.change(opened.event, edit) { version in

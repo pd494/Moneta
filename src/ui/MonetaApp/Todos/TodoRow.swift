@@ -16,6 +16,7 @@ struct TodoRow: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { open(todo) }
             .accessibilityAction(named: done ? "Mark as not done" : "Mark as done") { todoStore.checkOff(todo) }
+            .accessibilityAction(named: "Delete") { todoStore.delete(todo) }
             .accessibilityActions {
                 ForEach(todoStore.lists.filter { $0.list != todo.listId && todoStore.accepts(todo, in: $0.id) }) { list in
                     Button("Move to \(list.name)") { todoStore.move(todo, to: list.id) }
@@ -108,7 +109,7 @@ private struct TodoMarks: View {
     }
 }
 
-struct TodoTime: View {
+private struct TodoTime: View {
     let todo: Todo
 
     var body: some View {
@@ -196,7 +197,7 @@ struct FinishedTodo: View {
             TodoRow(todo: todo, open: open)
             button("arrow.uturn.backward", "Restore") { todoStore.toggle(todo) }
             button("trash", "Delete") {
-                popups.ask(PopupQuestion(title: "Delete this to-do?", choices: [PopupChoice(title: "Delete", destructive: true) { todoStore.delete(todo) }]))
+                todoStore.delete(todo)
             }
         }
         .padding(.trailing, TodoList.side - 12)

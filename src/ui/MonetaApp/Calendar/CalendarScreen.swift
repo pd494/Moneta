@@ -60,7 +60,7 @@ struct CalendarScreen: View {
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
             .onChange(of: phase) { if phase == .active { healthStore.refresh() } }
-            .task(id: phase) { if phase == .active { await issueStore.showSaved(); await accountStore.load(); await AppleCredential.signOutIfRevoked(); await issueStore.load() } }
+            .task(id: phase) { if phase == .active { await accountStore.load(); await AppleCredential.signOutIfRevoked() } }
             .animation(.fade, value: accountStore.needsCalendar)
             .onChange(of: phase) { if phase == .background { eventStore.finishInBackground() } }
     }
@@ -181,26 +181,27 @@ struct CalendarScreen: View {
     }
 
     private func today(in space: PaneSpace) -> some View {
-        ZStack {
+        let size: CGFloat = 32, touch: CGFloat = 44
+        let aboveSearch = space.size.width / 2 - space.insets.leading - TabBar.side - touch / 2
+        return ZStack {
             if away {
                 Button { show(.now) } label: {
-                    Text("Today")
-                        .font(.allo(14, weight: 600))
+                    Image(systemName: (mode.pages ? selected : shown) > .now ? "arrow.left" : "arrow.right")
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Color.violetInk)
-                        .padding(.horizontal, 14)
-                        .frame(height: 36)
-                        .contentShape(.capsule)
+                        .frame(width: size, height: size)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .background(Color.canvas, in: .circle)
+                        .frame(width: touch, height: touch)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                .background(Color.canvas, in: .capsule)
-                .padding(.vertical, 4)
-                .contentShape(.rect)
+                .accessibilityLabel("Today")
                 .transition(.opacity)
             }
         }
         .animation(.fade, value: away)
-        .padding(.leading, TimeGrid.edge)
+        .padding(.leading, space.beside && panes.isSplit ? TimeGrid.edge : aboveSearch)
         .padding(.bottom, panes.isSplit ? (space.beside || panes.tab == .todos ? space.insets.bottom + 8 : 24) : space.bar + TabBar.height / 2 + 8)
     }
 
@@ -209,7 +210,7 @@ struct CalendarScreen: View {
             if let undoable = eventStore.undoable {
                 Toast(text: undoable.text, shown: .seconds(5), trigger: undoable, undo: eventStore.undo) { eventStore.undoable = nil }
             } else if let undoable = todoStore.undoable {
-                Toast(text: "To-do done", shown: .seconds(4), trigger: undoable, undo: todoStore.undo) { todoStore.undoable = nil }
+                Toast(text: undoable.text, shown: .seconds(4), trigger: undoable, undo: todoStore.undo) { todoStore.undoable = nil }
             } else if let message = eventStore.failure {
                 Toast(text: message, shown: .seconds(3), trigger: message) { eventStore.failure = nil }
             }

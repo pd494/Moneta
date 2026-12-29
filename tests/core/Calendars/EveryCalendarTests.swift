@@ -43,27 +43,6 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         #expect(try await moneta.contacts.photo(of: account, size: 192) == expected.map { Data($0.utf8) })
     }
 
-    @Test func gitHubShowsWhatYouOpenedAsWellAsWhatYouAreAssigned() async throws {
-        FakeServers.reply = { request in
-            switch request.url!.path() {
-            case "/v1/me": return (200, #"{"accounts":[{"id":"g1","kind":"github","email":"me","status":"active"}]}"#)
-            case "/v1/accounts/g1/token": return (200, #"{"accessToken":"t","expiresAt":32503680000000}"#)
-            case "/search/issues":
-                let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!
-                let terms = items.first { $0.name == "q" }!.value!
-                guard items.contains(URLQueryItem(name: "advanced_search", value: "true")), terms.contains("author:@me"), terms.contains("is:open") else {
-                    return (422, #"{"message":"Validation Failed"}"#)
-                }
-                let (number, kind) = terms.contains("is:pr") ? (80, "pull") : (12, "issues")
-                let link = "https://github.com/example/app/\(kind)/\(number)"
-                let pull = kind == "pull" ? #","pull_request":{"merged_at":null}"# : ""
-                return (200, #"{"items":[{"number":\#(number),"title":"Mine","state":"open","html_url":"\#(link)","repository_url":"https://api.github.com/repos/example/app"\#(pull)}]}"#)
-            default: return FakeServers.backendReply(request)
-            }
-        }
-        #expect(try await moneta.issues.assigned(in: .github).map(\.id) == ["example/app#80", "example/app#12"])
-    }
-
     func seed(_ id: String, syncToken: String?) async throws {
         let entry = try await cache.keep([work], account: "a1")[0]
         try await cache.keep(colors: ["11": "#dc2127"])
@@ -836,7 +815,7 @@ private final class FakeServers: URLProtocol {
 
     static func body(of request: URLRequest) -> String { String(decoding: sentData(of: request), as: UTF8.self) }
 
-    override class func canInit(with request: URLRequest) -> Bool { [backend, "www.googleapis.com", "api.zoom.us", "api.github.com", "graph.microsoft.com", "people.googleapis.com", "openidconnect.googleapis.com", "lh3.googleusercontent.com"].contains(request.url?.host()) }
+    override class func canInit(with request: URLRequest) -> Bool { request.value(forHTTPHeaderField: "Authorization") != "Bearer records" && [backend, "www.googleapis.com", "api.zoom.us", "graph.microsoft.com", "people.googleapis.com", "openidconnect.googleapis.com", "lh3.googleusercontent.com"].contains(request.url?.host()) }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 

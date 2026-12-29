@@ -6,7 +6,6 @@ private let log = Logger(subsystem: "app.moneta", category: "todos")
 
 struct TodoWrite: Codable {
     enum Effect: Codable {
-        case setIssue(IssueSource, open: Bool)
         case markBlocks(Todo, done: Bool, only: [String]? = nil)
         case updateBlocks(Todo, from: Todo)
         case unblock([Todo])
@@ -62,6 +61,15 @@ struct TodoCache {
                 );
                 CREATE TABLE todoCursor (seq INTEGER NOT NULL);
                 """)
+    }
+
+    static func dropIssues(_ db: Database) throws {
+        try db.execute(sql: "DROP TABLE IF EXISTS issue")
+        for row in try Row.fetchAll(db, sql: "SELECT id, data FROM todoWrite") {
+            guard case .object(var write) = try JSONDecoder().decode(JSON.self, from: row["data"]), case .array(let effects)? = write["effects"] else { continue }
+            write["effects"] = .array(effects.filter { $0["setIssue"] == nil })
+            try db.execute(sql: "UPDATE todoWrite SET data = ? WHERE id = ?", arguments: [try JSONEncoder().encode(write), row["id"]])
+        }
     }
 
     func seq() async throws -> Int? {

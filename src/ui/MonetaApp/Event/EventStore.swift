@@ -406,7 +406,6 @@ import os
         if let block = block(of: todo) {
             let old = (block.start.instant(in: drawn.zone), block.end.instant(in: drawn.zone), block.start.isDay)
             edit.setTimes(start: start, end: end, allDay: false, from: old, zone: drawn.zone)
-            edit.keepLink(of: todo, over: block)
             if let calendar = calendar(of: block), !isShown(calendar) { toggle(calendar) }
             return land(save(block, .edit(edit), scope: .this))
         }

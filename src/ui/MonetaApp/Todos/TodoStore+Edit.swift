@@ -126,13 +126,22 @@ extension TodoStore {
     }
 
     func delete(_ todo: Todo) {
+        guard todos.contains(where: { $0.id == todo.id }) else { return }
         let before = todos, family = family(of: todo)
         withAnimation(.settle) { todos.removeAll { family.contains($0.id) } }
         blockChanges.delete(family)
+        hold(Deletion(todo: todo, family: family, before: before))
+    }
+
+    func undoDeletion(_ deletion: Deletion) {
+        withAnimation(.change) { restore(deletion.family, from: deletion.before) }
+    }
+
+    func send(_ deletion: Deletion) {
         save(failure: "Couldn't delete the to-do.") {
-            try await moneta.todos.delete(todo.id)
+            try await moneta.todos.delete(deletion.todo.id)
         } undo: { [self] in
-            restore(family, from: before)
+            undoDeletion(deletion)
         }
     }
 

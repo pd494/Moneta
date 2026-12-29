@@ -300,7 +300,6 @@ extension Todo {
         if let estimateMinutes { columns.append("estimate=\(estimateMinutes)m") }
         if let priority { columns.append("priority=\(priority.rawValue)") }
         if let `repeat` { columns.append("repeat=\(`repeat`.rule)") }
-        if let source { columns.append("issue=\(source.ref)") }
         if let notes, !notes.isEmpty { columns.append("notes=\(notes)") }
         return columns.joined(separator: "\t")
     }

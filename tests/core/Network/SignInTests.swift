@@ -50,8 +50,13 @@ import Testing
 }
 
 @Test func anUnknownAccountStatusStillReads() throws {
-    let account = try JSONDecoder().decode(Account.self, from: Data(#"{"id":"a1","kind":"github","email":"a@example.com","status":"paused"}"#.utf8))
+    let account = try JSONDecoder().decode(Account.self, from: Data(#"{"id":"a1","kind":"zoom","email":"a@example.com","status":"paused"}"#.utf8))
     #expect(account.status == .active)
+}
+
+@Test func accountsOfAnUnknownKindAreLeftOut() throws {
+    let json = #"[{"id":"g","kind":"github","email":"me","status":"active"},{"id":"z","kind":"zoom","email":"a@example.com","status":"active"}]"#
+    #expect(try JSONDecoder().decode(KnownAccounts.self, from: Data(json.utf8)).accounts.map(\.id) == ["z"])
 }
 
 @Test func theWatcherSeesTheSignedInStateAndANewWatcherReplacesIt() async throws {

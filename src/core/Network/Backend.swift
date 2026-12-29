@@ -5,7 +5,7 @@ import os
 private let log = Logger(subsystem: "app.moneta", category: "session")
 
 public enum AccountKind: String, Codable, Sendable {
-    case google, microsoft, github, linear, zoom, apple
+    case google, microsoft, zoom, apple
 
     public static let withCalendars = [google, microsoft]
     public var hasCalendars: Bool { Self.withCalendars.contains(self) }
@@ -26,11 +26,30 @@ public struct Account: Codable, Equatable, Identifiable, Sendable {
     public let status: Status
 }
 
+public struct KnownAccounts: Decodable {
+    private struct Entry: Decodable {
+        let account: Account?
+
+        private enum Key: String, CodingKey { case kind }
+
+        init(from decoder: any Decoder) throws {
+            let kind = try decoder.container(keyedBy: Key.self).decode(String.self, forKey: .kind)
+            account = AccountKind(rawValue: kind) == nil ? nil : try Account(from: decoder)
+        }
+    }
+
+    public let accounts: [Account]
+
+    public init(from decoder: any Decoder) throws {
+        accounts = try decoder.singleValueContainer().decode([Entry].self).compactMap(\.account)
+    }
+}
+
 private struct Me: Decodable {
     private static let applePrefix = "apple:"
 
     let identity: String?
-    let accounts: [Account]
+    let accounts: KnownAccounts
 
     var appleUser: String? {
         guard let identity, identity.hasPrefix(Self.applePrefix) else { return nil }
@@ -131,7 +150,7 @@ public actor Backend {
         asked += 1
         let turn = asked
         let me = try await request("GET", "v1/me", as: Me.self)
-        let accounts = me.accounts
+        let accounts = me.accounts.accounts
         guard session == sent else { return accounts }
         guard turn > answered else { return linked ?? accounts }
         answered = turn

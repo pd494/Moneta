@@ -43,9 +43,11 @@ struct TodoList: View {
         }
         .animation(.fade, value: panes.adding)
         .modifier(CarryHaptics())
-        .onChange(of: todoStore.category.id) { position = ScrollPosition(edge: .top) }
+        .onChange(of: todoStore.category.id) {
+            position = ScrollPosition(edge: .top)
+            todoStore.slidOpen = nil
+        }
         .task(id: pace) { await scrollAlong() }
-        .task(id: provider) { if let provider { await issueStore.load(provider) } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             keyboard = note.keyboardTop ?? .infinity
         }
@@ -59,13 +61,14 @@ struct TodoList: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { todoStore.layout.viewport = $0 }
             .scrollDisabled(todoStore.carried != nil || todoStore.sliding != nil)
             .scrollDismissesKeyboard(.interactively)
+            .onScrollPhaseChange { _, phase in if phase == .interacting { todoStore.slidOpen = nil } }
             .id(todoStore.category.id)
             .overlay {
-                if entries.isEmpty, waiting == nil, !reminding || phoneReminders.items.isEmpty {
+                if entries.isEmpty, !reminding || phoneReminders.items.isEmpty {
                     empty
                 }
             }
-            .modifier(PaneSwipe(panes: panes, from: .todos, mode: $mode) { todoStore.sliding == nil })
+            .modifier(PaneSwipe(panes: panes, from: .todos, mode: $mode) { todoStore.sliding == nil && todoStore.slidOpen == nil })
     }
 
     private func rows(_ entries: [TodoStore.Entry]) -> some View {
@@ -73,7 +76,10 @@ struct TodoList: View {
             ForEach(entries) { entry in
                 Group {
                     if let todo = entry.todo {
-                        if entry.finished { FinishedTodo(todo: todo, open: open) } else { TodoRow(todo: todo, open: open) }
+                        Group {
+                            if entry.finished { FinishedTodo(todo: todo, open: open) } else { TodoRow(todo: todo, open: open) }
+                        }
+                        .modifier(SlideToDelete(id: entry.id, verb: "Delete") { todoStore.delete(todo) })
                     } else if let category = entry.category {
                         TodoHeader(category: category, count: entry.finished ? todoStore.past.count : todoStore.open(in: category), first: entry.id == entries.first?.id)
                     }
@@ -81,7 +87,6 @@ struct TodoList: View {
                 .zIndex(todoStore.sliding?.id == entry.section ? 1 : 0)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.measured(entry.id, $0) }
             }
-            if let provider { IssuePicker(provider: provider) }
             if reminding { ReminderRows() }
         }
         .scrollTargetLayout()
@@ -96,14 +101,6 @@ struct TodoList: View {
     }
 
     private var reminding: Bool { todoStore.category.id == Category.reminders.id }
-
-    private var provider: AccountKind? { todoStore.category.provider.flatMap(AccountKind.init) }
-
-    private var waiting: IssueStore.Status? {
-        guard let status = provider.flatMap(issueStore.status) else { return nil }
-        if case .loaded(let issues) = status, issues.isEmpty { return nil }
-        return status
-    }
 
     @ViewBuilder private var empty: some View {
         switch todoStore.status {
@@ -128,7 +125,6 @@ struct TodoList: View {
         let category = todoStore.category
         if category.id == Category.completed.id { return "Nothing completed yet." }
         if reminding { return phoneReminders.denied ? "Moneta can't see your reminders. Allow it in Settings." : "No open reminders." }
-        if category.provider != nil { return "Nothing open for you in \(category.name)." }
         return category.list == nil ? "No to-dos yet." : "Hold a to-do and drop it on \(category.name), or add one above."
     }
 
@@ -144,7 +140,6 @@ struct TodoList: View {
         .overlay(alignment: .trailing) {
             HStack(spacing: 0) {
                 if todoStore.category.id == Category.all.id { grouping }
-                if let provider, waiting != nil { issueGrouping(provider) }
             }
         }
         .padding(.horizontal, Self.side)
@@ -171,17 +166,6 @@ struct TodoList: View {
             .contentShape(.rect)
     }
 
-    private func issueGrouping(_ provider: AccountKind) -> some View {
-        let picked = issueStore.grouping(for: provider)
-        return PopupMenu(groups: {
-            [IssueGrouping.choices(for: provider).map { choice in
-                PopupChoice(title: choice.title(for: provider), on: choice == picked) { withAnimation(.change) { issueStore.grouping = choice } }
-            }]
-        }) { groupingMark }
-            .accessibilityLabel("Group \(provider.name)")
-            .accessibilityValue(picked.title(for: provider))
-    }
-
     private func group(_ title: String, byDate: Bool) -> PopupChoice {
         PopupChoice(title: title, on: todoStore.byDate == byDate) { withAnimation(.change) { todoStore.byDate = byDate } }
     }
@@ -206,7 +190,8 @@ struct TodoList: View {
     private func carry(_ state: UIGestureRecognizer.State, to point: CGPoint) {
         switch state {
         case .began:
-            guard let todo = todoStore.todo(at: point) ?? issueStore.todo(at: point), !todoStore.isDone(todo) else { return lift(at: point) }
+            todoStore.slidOpen = nil
+            guard let todo = todoStore.todo(at: point), !todoStore.isDone(todo) else { return lift(at: point) }
             panes.adding = false
             eventStore.sketch = nil
             if todoStore.dropped != nil { (eventStore.lifted, todoStore.dropped) = (nil, nil) }
@@ -297,7 +282,6 @@ struct TodoList: View {
         todoStore.carried = nil
         let todo = carried.todo
         let placed = carried.start != nil || carried.category != nil || carried.spot != nil
-        if placed, !todoStore.todos.contains(where: { $0.id == todo.id }) { todoStore.add(todo) }
         if let start = carried.start {
             let event = CalendarEvent(id: todo.id, title: todo.title, start: start, end: start + eventStore.length(of: todo), tone: eventStore.homeTone, todoID: todo.id)
             eventStore.block(todo, at: start)
@@ -312,7 +296,7 @@ struct TodoList: View {
             (place, frame) = (.category, todoStore.tabs[category] ?? .zero)
             todoStore.move(todo, to: category)
         } else {
-            let row = todoStore.isListed(todo) ? nil : todoStore.layout.frame(of: todo.id).map { CGRect(origin: $0.origin, size: CGSize(width: CarriedTodo.size.width, height: $0.height)) }
+            let row = todoStore.layout.frame(of: todo.id).map { CGRect(origin: $0.origin, size: CGSize(width: CarriedTodo.size.width, height: $0.height)) }
             (place, frame) = (.home, row ?? CGRect(origin: carried.origin, size: .zero))
             if let spot = carried.spot { todoStore.place(todo, at: spot) }
         }

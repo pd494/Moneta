@@ -33,7 +33,6 @@ struct SettingChoices: View {
     let show: (Page) -> Void
     let done: () -> Void
     @Environment(\.webAuthenticationSession) private var browser
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         Group {
@@ -59,7 +58,7 @@ struct SettingChoices: View {
         let calendars = eventStore.calendars(of: account)
         SettingGroup {
             HStack(spacing: 14) {
-                if account.kind.hasCalendars { AccountFace(account: account, size: 40) } else { ConnectionMark(kind: account.kind, size: 26) }
+                if account.kind.hasCalendars { AccountFace(account: account, size: 40) } else { ConnectionMark(size: 26) }
                 AccountWords(account: account)
             }
             .settingRow()
@@ -70,20 +69,12 @@ struct SettingChoices: View {
                 }
             }
         }
-        if account.kind == .github {
-            SettingCard(footer: "GitHub can hide an organization's private repositories until it approves Moneta. Open Moneta there to ask for access.") {
-                SettingLink(title: "Missing an organization?", value: "Open GitHub") { openURL(URL(string: "https://github.com/settings/applications")!) }
-            }
-        }
         if !calendars.isEmpty { CalendarStack(title: "Calendars", calendars: calendars) }
         if accountStore.removable(account) {
             VStack(alignment: .leading, spacing: 8) {
                 HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: {
                     popups.ask(PopupQuestion(title: "Remove this account?", choices: [PopupChoice(title: "Remove", destructive: true) { remove(account) }]))
                 })
-                if IssueStore.providers.contains(account.kind) {
-                    Caption("If you remove \(account.kind.name), your to-dos stay, but ticking one off won't close its issue.")
-                }
             }
         }
     }
