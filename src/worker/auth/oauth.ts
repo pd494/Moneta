@@ -9,13 +9,9 @@ import { fetchWithTimeout } from "../core/outbound";
 const STATE_LIFETIME_MS = 10 * 60 * 1000;
 const TOKEN_TIMEOUT_MS = 45_000;
 const ACCESS_DENIED = "access_denied";
-export const GITHUB_API_BASE = "https://api.github.com";
-export const GITHUB_HEADERS = { accept: "application/vnd.github+json", "user-agent": "moneta" };
-export const LINEAR_API_URL = "https://api.linear.app/graphql";
 export const ZOOM_API_BASE = "https://api.zoom.us/v2";
 const ZOOM_REVOKE_URL = "https://zoom.us/oauth/revoke";
 const GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
-const LINEAR_REVOKE_URL = "https://api.linear.app/oauth/revoke";
 
 const GOOGLE_SCOPE =
   "openid email https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly https://www.googleapis.com/auth/directory.readonly";
@@ -33,18 +29,6 @@ const PROVIDERS = {
     client: "MICROSOFT",
     params: { scope: "openid email profile offline_access Calendars.ReadWrite User.Read" },
   },
-  github: {
-    authorizeUrl: "https://github.com/login/oauth/authorize",
-    tokenUrl: "https://github.com/login/oauth/access_token",
-    client: "GITHUB",
-    params: { scope: "repo read:user user:email" },
-  },
-  linear: {
-    authorizeUrl: "https://linear.app/oauth/authorize",
-    tokenUrl: "https://api.linear.app/oauth/token",
-    client: "LINEAR",
-    params: { scope: "read,write" },
-  },
   zoom: {
     authorizeUrl: "https://zoom.us/oauth/authorize",
     tokenUrl: "https://zoom.us/oauth/token",
@@ -57,9 +41,7 @@ const TokenReply = z.union([
   z.object({ error: z.string() }),
   z.object({ access_token: z.string().min(1), refresh_token: z.string().optional(), id_token: z.string().optional(), expires_in: z.number().optional() }),
 ]);
-const GithubEmails = z.array(z.object({ email: z.unknown(), primary: z.boolean(), verified: z.boolean() }));
 const ZoomUser = z.object({ email: Email });
-const LinearViewer = z.object({ data: z.object({ viewer: z.object({ email: Email }) }) });
 
 export function idTokenOf<Claims extends z.ZodType>(claims: Claims) {
   const payload = z.string().transform((token) => token.split(".")[1]).pipe(z.string());
@@ -101,7 +83,7 @@ export class OAuth {
   }
 
   get revokesAccess(): boolean {
-    return this.kind === "github" || this.kind === "zoom";
+    return this.kind === "zoom";
   }
 
   async requestToken(grant: Record<string, string>): Promise<TokenReply> {
@@ -196,12 +178,6 @@ export class OAuth {
     switch (this.kind) {
       case "google":
         return fetchWithTimeout(GOOGLE_REVOKE_URL, { method: "POST", body: new URLSearchParams({ token }) });
-      case "linear":
-        return fetchWithTimeout(LINEAR_REVOKE_URL, { method: "POST", body: new URLSearchParams({ token, token_type_hint: "refresh_token" }) });
-      case "github": {
-        const headers = { ...GITHUB_HEADERS, authorization: this.basic() };
-        return fetchWithTimeout(`${GITHUB_API_BASE}/applications/${this.env.GITHUB_CLIENT_ID}/grant`, { method: "DELETE", headers, body: JSON.stringify({ access_token: token }) });
-      }
       case "zoom":
         return fetchWithTimeout(ZOOM_REVOKE_URL, { method: "POST", headers: { authorization: this.basic() }, body: new URLSearchParams({ token }) });
       case "microsoft":
@@ -236,10 +212,6 @@ export class OAuth {
         const { email, tid, oid } = MicrosoftIdToken.parse(reply.id_token);
         return { email, subject: `${tid}:${oid}` };
       }
-      case "github":
-        return { email: await this.readGithubEmail(reply.access_token), subject: null };
-      case "linear":
-        return { email: await this.readLinearEmail(reply.access_token), subject: null };
       case "zoom":
         return { email: await this.readZoomEmail(reply.access_token), subject: null };
       default: {
@@ -249,24 +221,8 @@ export class OAuth {
     }
   }
 
-  private async readGithubEmail(accessToken: string): Promise<string> {
-    const headers = { ...GITHUB_HEADERS, authorization: `Bearer ${accessToken}` };
-    const response = await fetchWithTimeout(`${GITHUB_API_BASE}/user/emails`, { headers });
-    const primary = GithubEmails.parse(await response.json()).find((entry) => entry.primary && entry.verified);
-    return Email.parse(primary?.email);
-  }
-
   private async readZoomEmail(accessToken: string): Promise<string> {
     const response = await fetchWithTimeout(`${ZOOM_API_BASE}/users/me`, { headers: { authorization: `Bearer ${accessToken}` } });
     return ZoomUser.parse(await response.json()).email;
-  }
-
-  private async readLinearEmail(accessToken: string): Promise<string> {
-    const response = await fetchWithTimeout(LINEAR_API_URL, {
-      method: "POST",
-      headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
-      body: JSON.stringify({ query: "query { viewer { email } }" }),
-    });
-    return LinearViewer.parse(await response.json()).data.viewer.email;
   }
 }

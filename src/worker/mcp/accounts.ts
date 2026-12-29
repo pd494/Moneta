@@ -19,7 +19,7 @@ export class Accounts {
       name: "remove_account",
       title: "Remove account",
       description:
-        "Unlinks an account. Its calendars or issues leave the app, and nothing is deleted at the provider. Removing a Google account also disconnects every AI app, this one too. Only the user can link it again, so ask them first.",
+        "Unlinks an account. Its calendars leave the app, and nothing is deleted at the provider. Removing a Google account also disconnects every AI app, this one too. Only the user can link it again, so ask them first.",
       input: z.object({ id: AccountId.describe("An id from list_accounts.") }),
       annotations: { destructiveHint: true },
       run: ({ id }) => this.remove(id),
