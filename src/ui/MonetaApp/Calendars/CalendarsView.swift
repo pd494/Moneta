@@ -26,7 +26,7 @@ struct CalendarsView: View {
                 .buttonStyle(PressStyle())
             }
             SettingGroup {
-                SettingSwitch(title: "Apple Reminders", note: "Next to your to-do categories", on: Binding { phoneReminders.on } set: { phoneReminders.show($0) })
+                SettingSwitch(title: "Apple Reminders", on: Binding { phoneReminders.on } set: { phoneReminders.show($0) })
                 SettingSwitch(title: "Apple calendars", note: "View only", on: Binding { phoneCalendars.on } set: { phoneCalendars.show($0) })
                 if phoneCalendars.on && phoneCalendars.denied || phoneReminders.on && phoneReminders.denied {
                     SettingLink(title: "Moneta can't see them", value: "Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
