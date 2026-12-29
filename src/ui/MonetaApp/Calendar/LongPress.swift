@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LongPress: UIGestureRecognizerRepresentable {
     static let press = 0.26
+    static let slow = 0.4
 
     var enabled = true
     var duration = press
