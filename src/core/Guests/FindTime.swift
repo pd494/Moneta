@@ -76,19 +76,7 @@ extension Date {
 }
 
 public struct FindTime: Sendable {
-    private static let mostCalendars = 50
-
     let service: any CalendarService
-
-    public func on(_ account: String?) -> FindTime { FindTime(service: service.on(account)) }
-
-    public func availability(of guests: [String], in range: DateInterval) async throws -> GuestAvailability {
-        var replies: [FreeBusy] = []
-        for first in stride(from: 0, to: guests.count, by: Self.mostCalendars) {
-            replies.append(try await freeBusy(of: Array(guests.dropFirst(first).prefix(Self.mostCalendars)), from: range.start, to: range.end))
-        }
-        return GuestAvailability(of: guests, in: range, replies: replies)
-    }
 
     package func freeBusy(of calendars: [String], from start: Date, to end: Date) async throws -> FreeBusy {
         let items = calendars.map { JSON.object(["id": .string($0)]) }

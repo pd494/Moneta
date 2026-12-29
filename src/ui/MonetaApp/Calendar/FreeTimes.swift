@@ -5,7 +5,7 @@ struct FreeTimes: View {
     private static let lengths = [30, 60, 120]
 
     @State private var shortest = 30
-    @State private var days: [GuestAvailability.Day] = []
+    @State private var days: [FreeDay] = []
     @State private var skipped: Set<DateInterval> = []
 
     var body: some View {
@@ -101,7 +101,7 @@ struct FreeTimes: View {
         let range = DateInterval(start: .now, end: Self.end(after: .now))
         let owned = Set(eventStore.loaded.calendars.filter(\.owned).map(\.id)).union(phoneCalendars.listed.mine)
         let events = eventStore.loaded.events.filter { $0.calendar.map(owned.contains) == true }
-        let busy = Occurrences(events, zone: .current).busy(in: range, except: "", skipping: [])
+        let busy = Occurrences(events, zone: .current).busy(in: range)
         days = Array(preferences.saved.workingHours.free(in: range, busy: busy, atLeast: shortest, zone: .current).prefix(5))
     }
 
