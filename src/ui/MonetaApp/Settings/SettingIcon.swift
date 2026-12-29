@@ -14,7 +14,7 @@ struct SettingIconView: View {
 
     var body: some View {
         ZStack { drawing }
-            .foregroundStyle(Color.cardInk, Color.violetInk.opacity(0.85))
+            .foregroundStyle(Color.cardInk, Color.violetInk)
             .frame(width: Self.grid, height: Self.grid)
             .scaleEffect(SettingIcon.size / Self.grid)
             .frame(width: SettingIcon.size, height: SettingIcon.size)
@@ -39,7 +39,7 @@ struct SettingIconView: View {
             Self.block(6.4, 7.4, 17.2, 16.2, corner: 5).fill(.secondary)
             Self.block(9.8, 5.2, 2.6, 5, corner: 1.3)
             Self.block(17.6, 5.2, 2.6, 5, corner: 1.3)
-            Text(Date.now, format: .dateTime.day()).font(.allo(11.5, weight: 800)).foregroundStyle(Color.raised).position(x: 15, y: 16.6)
+            Text(Date.now, format: .dateTime.day()).font(.allo(10.5, weight: 800)).foregroundStyle(Color.raised).position(x: 15, y: 16.6)
         case .events:
             Self.block(7, 8, 16, 8, corner: 3)
             Self.block(7, 18.2, 10, 4.2, corner: 2.1).fill(.secondary)
@@ -48,7 +48,8 @@ struct SettingIconView: View {
             Self.block(12, 21, 6, 2.6, corner: 1.3).fill(.secondary)
         case .island:
             Self.block(6, 9.4, 18, 11.2, corner: 5.6)
-            Path(ellipseIn: CGRect(x: 16, y: 12.4, width: 5.2, height: 5.2)).fill(.secondary)
+            Path(ellipseIn: CGRect(x: 9, y: 12.8, width: 4.4, height: 4.4)).fill(Color.raised)
+            Self.block(15.4, 13.7, 5.6, 2.6, corner: 1.3).fill(Color.raised)
         case .time:
             Path(ellipseIn: CGRect(x: 6.6, y: 6.6, width: 16.8, height: 16.8)).fill(.secondary)
             stroke { $0.addLines([CGPoint(x: 15, y: 10.4), CGPoint(x: 15, y: 15), CGPoint(x: 18.2, y: 17)]) }

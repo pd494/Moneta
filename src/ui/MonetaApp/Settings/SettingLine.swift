@@ -122,8 +122,8 @@ struct SettingWords: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.text(16, weight: 600)).foregroundStyle(Color.cardInk)
-            if let note { Text(note).font(.text(13, weight: 400)).foregroundStyle(Color.muted) }
+            Text(title.breakingEmails).font(.text(16, weight: 600)).foregroundStyle(Color.cardInk).accessibilityLabel(title)
+            if let note { Text(note.breakingEmails).font(.text(13, weight: 400)).foregroundStyle(Color.muted).accessibilityLabel(note) }
         }
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
@@ -177,7 +177,7 @@ struct SettingPick: View {
         Button(action: pick) {
             HStack(spacing: 14) {
                 if let dot { Circle().fill(dot).frame(width: 12, height: 12).frame(width: SettingIcon.size) }
-                SettingWords(title: title).frame(maxWidth: .infinity, alignment: .leading)
+                SettingWords(title: title).lineLimit(textSize.isLarge ? 3 : 2).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "checkmark").font(.symbol(14, weight: .bold)).foregroundStyle(Color.violetInk).opacity(on ? 1 : 0)
             }
             .settingRow()
@@ -230,6 +230,10 @@ struct SettingAction: View {
     var body: some View {
         Button(action: run) { SettingLine(title: title, icon: icon) {}.contentShape(.rect) }.buttonStyle(RowPress()).disabled(busy).hotReload()
     }
+}
+
+extension String {
+    var breakingEmails: String { contains("@") ? replacing(/[@.]/) { "\($0.output)\u{200B}" } : self }
 }
 
 extension View {

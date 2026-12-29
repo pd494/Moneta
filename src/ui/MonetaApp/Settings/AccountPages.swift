@@ -71,11 +71,11 @@ struct ConnectionsPage: View {
 
     @ViewBuilder private func provider(_ kind: AccountKind) -> some View {
         if let account = accountStore.account(kind) {
-            AccountRow(account: account, open: { show(.account(account)) }) { SourceMark(source: kind.source, size: Self.mark).frame(width: SettingIcon.size) }
+            AccountRow(account: account, open: { show(.account(account)) }) { SourceMark(source: kind.source, size: Self.mark * textSize.scale).frame(width: SettingIcon.size) }
         } else {
             Button { Task { await accountStore.link(kind, with: browser) } } label: {
                 HStack(spacing: 14) {
-                    SourceMark(source: kind.source, size: Self.mark).frame(width: SettingIcon.size)
+                    SourceMark(source: kind.source, size: Self.mark * textSize.scale).frame(width: SettingIcon.size)
                     SettingWords(title: kind.name, note: "Your issues as to-dos").frame(maxWidth: .infinity, alignment: .leading)
                     Text(accountStore.linking == kind ? "Connecting…" : "Connect").pill(.violetInk)
                 }
