@@ -572,7 +572,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         stopScrolling()
         guard let made = making else { return }
         making = nil
-        if eventStore.opened == nil { eventStore.unprepare() }
+        eventStore.unprepare()
         made.pills.forEach { $0.removeFromSuperview() }
     }
 
