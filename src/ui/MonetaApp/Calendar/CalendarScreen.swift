@@ -128,7 +128,7 @@ struct CalendarScreen: View {
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             .frame(maxWidth: .infinity)
             .background(Color.canvas)
-            .clipShape(PaneShape(split: panes.split, sheet: sheet, beside: space.beside))
+            .modifier(PaneClip(split: panes.split, sheet: sheet, beside: space.beside))
             .zIndex(sheet ? 1 : 0)
             .modifier(Away(hidden: panes.isAway(tab)))
     }

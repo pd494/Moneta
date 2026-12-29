@@ -175,23 +175,23 @@ struct PaneLayout: Layout {
     }
 }
 
-struct PaneShape: Shape {
+struct PaneClip: ViewModifier, Animatable {
     private static let corner: CGFloat = 28
 
     var split: CGFloat
     let sheet: Bool
     let beside: Bool
 
-    var animatableData: CGFloat {
+    nonisolated var animatableData: CGFloat {
         get { split }
         set { split = newValue }
     }
 
-    func path(in rect: CGRect) -> Path {
+    func body(content: Content) -> some View {
         let corner = Self.corner * Panes.opened(split)
-        return UnevenRoundedRectangle(topLeadingRadius: sheet ? corner : 0,
-                                      bottomLeadingRadius: sheet == beside ? corner : 0,
-                                      bottomTrailingRadius: sheet ? 0 : corner,
-                                      topTrailingRadius: sheet == beside ? 0 : corner, style: .continuous).path(in: rect)
+        content.clipShape(UnevenRoundedRectangle(topLeadingRadius: sheet ? corner : 0,
+                                                 bottomLeadingRadius: sheet == beside ? corner : 0,
+                                                 bottomTrailingRadius: sheet ? 0 : corner,
+                                                 topTrailingRadius: sheet == beside ? 0 : corner, style: .continuous))
     }
 }

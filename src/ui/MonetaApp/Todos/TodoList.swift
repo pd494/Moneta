@@ -149,7 +149,7 @@ struct TodoList: View {
         }
         .padding(.horizontal, Self.side)
         .padding(.vertical, 1)
-        .modifier(Unfold(split: panes.split, height: Self.header + 2))
+        .modifier(Unfold(split: panes.split, sheet: panes.tab != .todos, height: Self.header + 2))
         .allowsHitTesting(panes.opened < 0.5)
         .accessibilityHidden(panes.opened >= 0.5)
         .padding(.top, panes.inset(.todos, in: space))
@@ -331,6 +331,7 @@ private struct CarryHaptics: ViewModifier {
 
 private struct Unfold: ViewModifier, Animatable {
     var split: CGFloat
+    let sheet: Bool
     let height: CGFloat
 
     nonisolated var animatableData: CGFloat {
@@ -343,6 +344,6 @@ private struct Unfold: ViewModifier, Animatable {
         content
             .frame(height: height * shown, alignment: .bottom)
             .clipped()
-            .opacity(shown)
+            .opacity(sheet && split > 0 ? 0 : shown)
     }
 }
