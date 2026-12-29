@@ -25,7 +25,8 @@ const key = readFileSync(join(home, "key.pem"), "utf8");
 const root = resolve(import.meta.dir, "../../..");
 const out = join(home, "build");
 const app = join(out, "Moneta Dev.app");
-const bundle = "app.moneta.ios";
+/** Belongs to the team, which a build for a real phone needs. */
+const bundle = "dev.pd494.moneta.dev";
 
 interface State {
   build: string;
@@ -93,7 +94,7 @@ async function fullBuild(why: string): Promise<void> {
   const build = crypto.randomUUID().replaceAll("-", "");
   await $`xcodebuild -quiet -scheme PhoneReload -configuration Debug -destination generic/platform=iOS -derivedDataPath ${out}/PhoneReload CODE_SIGNING_ALLOWED=NO build`.cwd(join(root, "src/ui/HotReload"));
   await $`rm -rf ${out}/App/Logs/Build ${out}/objects`;
-  await $`xcodebuild -quiet -project ${root}/src/ui/Moneta.xcodeproj -scheme MonetaApp -configuration Debug -destination generic/platform=iOS -derivedDataPath ${out}/App -allowProvisioningUpdates ${"OTHER_LDFLAGS=$(inherited) -Xlinker -interposable"} EMIT_FRONTEND_COMMAND_LINES=YES COMPILATION_CACHE_ENABLE_CACHING=NO build`;
+  await $`xcodebuild -quiet -project ${root}/src/ui/Moneta.xcodeproj -scheme MonetaApp -configuration Debug -destination generic/platform=iOS -derivedDataPath ${out}/App -allowProvisioningUpdates ${"OTHER_LDFLAGS=$(inherited) -Xlinker -interposable"} EMIT_FRONTEND_COMMAND_LINES=YES DEBUG_BUNDLE_ID=${bundle} COMPILATION_CACHE_ENABLE_CACHING=NO build`;
 
   const commands = { ...state?.commands };
   for await (const file of new Glob("*.xcactivitylog").scan({ cwd: join(out, "App/Logs/Build"), absolute: true })) {
