@@ -12,7 +12,7 @@ struct NewEventBlock: View {
     private var name: String { title.isEmpty ? "New event" : title }
 
     var body: some View {
-        EventPill(title: name, tone: tone, detail: detail, chip: chip, size: size)
+        EventPill(title: name, tone: tone, detail: detail, chip: chip, steady: true, size: size)
             .overlay(alignment: .bottom) {
                 if !saved, !chip, size.height > 40 {
                     Capsule().fill(tone.faint).frame(width: 18, height: 4).padding(.bottom, 4)
