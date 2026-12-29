@@ -123,6 +123,7 @@ struct NightRow: View {
     private static let full: CGFloat = 200
     private static let line: CGFloat = 4
     private static let mark: CGFloat = 12
+    private static let touch: CGFloat = 28
 
     let dates: [Date]
     let leading, trailing, width: CGFloat
@@ -141,7 +142,6 @@ struct NightRow: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, 8)
             .overlay(alignment: .bottom) { Hairline(color: .gridLine) }
             .hotReload()
         }
@@ -161,7 +161,7 @@ struct NightRow: View {
             }
         }
         .padding(.horizontal, roomy ? 2 : 4)
-        .frame(minHeight: Self.mark)
+        .frame(height: Self.touch)
         .contentShape(.rect)
         .onTapGesture { eventStore.open(entry.row) }
         .speaks(entry.row)
