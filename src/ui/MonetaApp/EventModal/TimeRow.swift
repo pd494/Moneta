@@ -9,7 +9,6 @@ struct TimeRow: View {
     let open: EventEditor.Panel?
     let editable: Bool
     let accent: Color
-    let repeats: String?
     let toggle: (EventEditor.Panel) -> Void
 
     var body: some View {
@@ -26,7 +25,7 @@ struct TimeRow: View {
                         Spacer(minLength: 6)
                         if editable, !stacked { allDayToggle }
                     }
-                    Text([detail, repeats].compactMap { $0 }.joined(separator: " \u{00B7} "))
+                    Text(detail)
                         .font(.text(13, weight: 600))
                         .foregroundStyle(Color.soft)
                         .fixedSize(horizontal: false, vertical: true)
