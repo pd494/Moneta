@@ -139,7 +139,7 @@ struct TodoEditor: View {
 
     @ViewBuilder private var choices: some View {
         if open == .length {
-            LengthSetter(minutes: $form.minutes, title: form.title, tone: tone)
+            LengthSetter(minutes: $form.minutes, tone: tone)
         } else {
             RepeatPicker(repeats: $form.repeats, customizing: $customRepeat, start: form.due?.start ?? .now, accent: accent) { toggle(.repeats) }
         }

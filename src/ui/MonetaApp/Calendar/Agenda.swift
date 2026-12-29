@@ -169,7 +169,7 @@ private struct AgendaRow: View {
     let event: CalendarEvent
 
     var body: some View {
-        let todo = event.checkable, done = event.done
+        let done = event.done
         HStack(spacing: 10) {
             VStack(alignment: .trailing, spacing: 1) {
                 if event.inAllDayRow {
@@ -186,7 +186,7 @@ private struct AgendaRow: View {
                 .fill(event.answer == .needsAction ? .clear : event.tone.faint)
                 .strokeBorder(event.tone.faint, lineWidth: 1)
                 .frame(width: 4)
-            if let todo { Checkbox(done: done, ink: event.tone.faint, mark: event.tone.onFaint) { todoStore.toggle(todo) } }
+            if event.todo != nil { Checkbox(done: done, ink: event.tone.faint, mark: event.tone.onFaint) { todoStore.check(event) } }
             VStack(alignment: .leading, spacing: 2) {
                 Text(event.label).font(.text(15, weight: 600)).foregroundStyle(Color.cardInk).strikethrough(event.declined || done).lineLimit(2)
                 AgendaDetail(event: event, time: event.inAllDayRow && !event.allDay ? event.when : nil).foregroundStyle(Color.muted)

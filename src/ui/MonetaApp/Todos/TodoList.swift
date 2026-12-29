@@ -11,7 +11,6 @@ struct TodoList: View {
     private static let title: CGFloat = 24
     private static let splitTitle: CGFloat = 17
     private static let edge: CGFloat = 40
-    private static let pause: CGFloat = 14
     private static let nudge: CGFloat = 12
     private static let scrollStep: CGFloat = 7
 
@@ -72,7 +71,6 @@ struct TodoList: View {
                         TodoHeader(category: category, count: todoStore.open(in: category), first: entry.id == entries.first?.id)
                     }
                 }
-                .padding(.top, entry.spaced ? Self.pause : 0)
                 .zIndex(todoStore.sliding?.id == entry.section ? 1 : 0)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.measured(entry.id, $0) }
             }
@@ -290,7 +288,7 @@ struct TodoList: View {
         let placed = carried.start != nil || carried.category != nil || carried.spot != nil
         if placed, !todoStore.todos.contains(where: { $0.id == todo.id }) { todoStore.add(todo) }
         if let start = carried.start {
-            let event = CalendarEvent(id: todo.id, title: todo.title, start: start, end: start + eventStore.length(of: todo), tone: eventStore.homeTone)
+            let event = CalendarEvent(id: todo.id, title: todo.title, start: start, end: start + eventStore.length(of: todo), tone: eventStore.homeTone, todoID: todo.id)
             eventStore.block(todo, at: start)
             if let landing = eventStore.sketch?.landing {
                 todoStore.dropped = TodoStore.Dropped(id: carried.id, todo: todo, finger: finger, place: .slot(event), frame: carried.slot,
