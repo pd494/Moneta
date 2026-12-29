@@ -280,7 +280,7 @@ struct EventEditor: View {
                 }
             }
             .typed(in: .text(Self.titleSize, weight: 600), tint: accent)
-            .alignmentGuide(.firstTextBaseline) { _ in UIFont.text(Self.titleSize, weight: 600).ascender }
+            .baseline(of: Self.titleSize, weight: 600)
             .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { titleWidth = $0 }
             .opacity(deleting ? 0 : 1)
