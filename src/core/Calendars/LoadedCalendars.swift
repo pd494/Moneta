@@ -124,7 +124,7 @@ public struct LoadedCalendars: Sendable {
         let first = slot == series.start.instant(in: local)
         let changesDay = edit?.changesDay(of: event, in: zone) ?? false
         var choices: [Scope] = []
-        if edit?.calendar == nil && edit?.repeats != true { choices.append(.this) }
+        if edit?.calendar == nil, edit?.repeats != true, edit?.visibility == nil { choices.append(.this) }
         if !first { choices.append(.following) }
         if first || !changesDay { choices.append(.all) }
         return choices
@@ -174,7 +174,7 @@ public struct LoadedCalendars: Sendable {
         var own = try fields(of: exception)
         for key in RepeatingEvents.overridable where own[key] == before[key] { own[key] = after[key] }
         var event = try Event(own)
-        if event.colorId == new.colorId { event.color = new.color }
+        if event.colorId == new.colorId, event.eventLabelId == new.eventLabelId { event.color = new.color }
         if let slot {
             let aligned = new.starting(at: slot, in: new.start.zone ?? zone, rules: [])
             (event.start, event.end) = (aligned.start, aligned.end)
@@ -327,6 +327,7 @@ public struct LoadedCalendars: Sendable {
         }
         if let calendar = edit.calendar { event.calendar = calendar }
         if edit.colorId != nil || edit.calendar != nil {
+            if edit.calendar != nil { event.eventLabelId = nil }
             event.color = event.colorId == nil ? calendars.first { $0.id == event.calendar && $0.account == event.account }?.backgroundColor : nil
         }
         return event

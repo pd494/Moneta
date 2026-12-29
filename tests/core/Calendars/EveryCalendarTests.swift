@@ -613,6 +613,19 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         }
     }
 
+    @Test func anEventWithACustomLabelTakesTheColorOfItsLabel() async throws {
+        FakeServers.reply = { request in
+            switch request.url!.path() {
+            case "/calendar/v3/users/me/calendarList": (200, ##"{"items":[{"id":"work","summary":"Work","backgroundColor":"#111111"}]}"##)
+            case "/calendar/v3/colors": (200, ##"{"calendar":{},"event":{"11":{"background":"#dc2127","foreground":"#1d1d1d"}}}"##)
+            case "/calendar/v3/calendars/work": (200, ##"{"id":"work","labelProperties":{"eventLabels":[{"id":"l1","backgroundColor":"#039be5","name":"Deep work"}]}}"##)
+            case "/calendar/v3/calendars/work/events": (200, #"{"items":[{"id":"a","colorId":"11","eventLabelId":"l1","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}},\#(day("b", color: "11"))]}"#)
+            default: FakeServers.backendReply(request)
+            }
+        }
+        #expect(try await load().events.sorted { $0.id < $1.id }.map(\.color) == ["#039be5", "#dc2127"])
+    }
+
     var eventCalls: [String] { FakeServers.calls.filter { $0.contains("work/events") } }
 
     @Test func theSecondLoadAsksOnlyForChangesAndAppliesThem() async throws {

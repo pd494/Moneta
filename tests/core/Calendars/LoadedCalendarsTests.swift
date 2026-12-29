@@ -182,3 +182,18 @@ private let guest = #","attendees":[{"email":"me@example.com","self":true,"respo
     #expect(!loaded.awaits(spot))
     #expect(!loaded.awaits(EventSpot(event: "standup", calendar: "gone", account: "one", start: .now)))
 }
+
+@Test func someoneWithoutPrivateAccessChangesOnlyTheOtherEvents() throws {
+    let shared = try decode(CalendarListEntry.self, #"{"id":"boss","summary":"Boss","accessRole":"writerWithoutPrivateAccess"}"#)
+    #expect(shared.writable && !shared.owned)
+    #expect(shared.canEdit(try current()))
+    #expect(!shared.canEdit(try current(#","visibility":"private""#)))
+    #expect(try decode(CalendarListEntry.self, #"{"id":"mine","summary":"Mine","accessRole":"writer"}"#).canEdit(current(#","visibility":"private""#)))
+}
+
+@Test func aNewColorReplacesACustomLabel() throws {
+    var red = EventEdit()
+    red.colorId = "11"
+    #expect(try text(JSON(red.details(current: current(#","eventLabelId":"l1""#)))) == #"{"colorId":"11","eventLabelId":null}"#)
+    #expect(try text(JSON(red.details(current: current()))) == #"{"colorId":"11"}"#)
+}

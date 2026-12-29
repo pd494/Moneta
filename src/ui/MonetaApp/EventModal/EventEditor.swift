@@ -104,7 +104,8 @@ struct EventEditor: View {
     }
 
     private var entry: CalendarListEntry? { eventStore.loaded.calendars.first { $0.id == form.calendar } }
-    private var toneHex: String? { EventForm.hex(form.color) ?? entry?.backgroundColor }
+    private var toneHex: String? { EventForm.hex(form.color) ?? labelColor ?? entry?.backgroundColor }
+    private var labelColor: String? { opened.event.eventLabelId != nil && form.color == initial.color && form.calendar == initial.calendar ? opened.event.color : nil }
     private var tone: Tone { Tone(hex: toneHex) }
     private var accent: Color { tone.faint }
 

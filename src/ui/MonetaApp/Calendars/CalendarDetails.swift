@@ -123,11 +123,7 @@ struct CalendarDetails: View {
     }
 
     private var access: String {
-        switch calendar.accessRole {
-        case .writer: "Make changes"
-        case .reader: "See details"
-        default: "See busy times"
-        }
+        (calendar.accessRole ?? .freeBusyReader).title
     }
 
     private func rename() {

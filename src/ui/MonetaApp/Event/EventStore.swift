@@ -230,7 +230,7 @@ import os
     var writable: [CalendarListEntry] { loaded.calendars.filter(\.writable) }
 
     func editable(_ event: Event) -> Bool {
-        calendar(of: event)?.writable == true && event.canChange
+        calendar(of: event)?.canEdit(event) == true
     }
 
     func editable(_ row: CalendarEvent) -> Bool {
