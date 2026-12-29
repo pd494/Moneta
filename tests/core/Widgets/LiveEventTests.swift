@@ -40,13 +40,13 @@ private func picked(_ events: [LiveEvent], _ limit: Int = 5, _ change: (inout Li
     #expect(choices.appears(event("review", 45, 90)) == now + 15 * 60)
 }
 
-@Test func theOneThatEndsFirstIsInFront() {
+@Test func theOneThatStartsLastIsInFront() {
     let choices = LiveChoices()
     let (block, standup, review) = (event("block", -120, 300), event("standup", -5, 10), event("review", 12, 40))
-    #expect(choices.front(of: [block, standup, review], at: now) == standup)
-    #expect(choices.front(of: [block, review], at: now) == review)
+    #expect(choices.front(of: [block, standup], at: now) == standup)
+    #expect(choices.front(of: [block, standup, review], at: now) == review)
     #expect(choices.front(of: [event("dinner", 180, 240), event("late", 200, 210)], at: now)?.spot.event == "dinner")
-    #expect(standup.priority > review.priority && review.priority > block.priority)
+    #expect(review.priority > standup.priority && standup.priority > block.priority)
 }
 
 @Test func aShortMoveKeepsTheSameLiveEvent() {

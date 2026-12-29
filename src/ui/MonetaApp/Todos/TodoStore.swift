@@ -354,6 +354,31 @@ extension Todo {
         toggle(rolled.from)
     }
 
+    func finish(_ id: String) async -> Bool {
+        if EventStore.fixture != nil { await load() }
+        if status == .loaded, let todo = todos.first(where: { $0.id == id }) {
+            if !isDone(todo) { toggle(todo) }
+            await last?.value
+            return true
+        }
+        saving += 1
+        changes += 1
+        outdated = true
+        let started = session
+        let saved: Bool
+        do {
+            try await moneta.todos.complete(id, in: .current)
+            saved = true
+        } catch {
+            Self.log.error("Completing a to-do failed: \(error.localizedDescription)")
+            saved = false
+        }
+        guard session == started else { return saved }
+        saving -= 1
+        if saving == 0 { Task { await load() } }
+        return saved
+    }
+
     private func leave(_ id: String, after toggle: Int?) {
         leaving.insert(id)
         Task {

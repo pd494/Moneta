@@ -13,6 +13,8 @@ struct MonetaApp: App {
         preferences.useZone()
         CTFontManagerRegisterFontsForURL(Bundle.main.url(forResource: "AlloVariable", withExtension: "ttf")! as CFURL, .process, nil)
         eventAlerts.listen()
+        FinishTodo.finish = { await liveEvents.finish($0, of: $1) }
+        HideLive.hide = { await liveEvents.hide() }
     }
 
     var body: some Scene {

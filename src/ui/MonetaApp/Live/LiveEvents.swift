@@ -12,9 +12,11 @@ import os
 
     private static let log = Logger(subsystem: "app.moneta.ios", category: "live")
     private static let askedKey = "liveEventsAsked"
-    private static let askedByKey = "liveEventsAskedBy"
+    private static let closedKey = "liveEventsClosed"
     private static let drawingTime: TimeInterval = 5
     private static let sampleTime = Duration.seconds(25)
+    private static let doneTime = Duration.milliseconds(900)
+    private static let sendingTime = Duration.seconds(8)
     private static let quiet = "Quiet.wav"
     private static let most = 4
     private static let reach: TimeInterval = 3 * 86400
@@ -23,20 +25,16 @@ import os
     @ObservationIgnored private var asked = UserDefaults.standard.dictionary(forKey: askedKey) as? [String: Date] ?? [:] {
         didSet { if asked != oldValue { UserDefaults.standard.set(asked, forKey: Self.askedKey) } }
     }
+    @ObservationIgnored private var closed = UserDefaults.standard.dictionary(forKey: closedKey) as? [String: Date] ?? [:] {
+        didSet { if closed != oldValue { UserDefaults.standard.set(closed, forKey: Self.closedKey) } }
+    }
     private(set) var status = Status.none
     private(set) var sampling = false
+    @ObservationIgnored private var finishing: Set<String> = []
     @ObservationIgnored private var sampled: Status?
     @ObservationIgnored private var left: Date?
     @ObservationIgnored private var away: DateInterval?
     @ObservationIgnored private var planning: Task<Void, Never>?
-
-    init() {
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
-        guard UserDefaults.standard.string(forKey: Self.askedByKey) != build else { return }
-        UserDefaults.standard.set(build, forKey: Self.askedByKey)
-        UserDefaults.standard.removeObject(forKey: Self.askedKey)
-        asked = [:]
-    }
 
     func moved(to phase: ScenePhase) {
         switch phase {
@@ -79,6 +77,7 @@ import os
             await last?.value
             for activity in Self.current { await Self.end(activity.id) }
             asked = [:]
+            closed = [:]
         }
     }
 
@@ -86,6 +85,7 @@ import os
         sampled = nil
         if case .closed(let event) = status {
             asked[event.id] = nil
+            closed[event.id] = nil
         } else {
             sample()
         }
@@ -122,6 +122,44 @@ import os
         Self.current.first { $0.content.state.event.id == id }?.content.state.event
     }
 
+    func hide() async {
+        let shown = Activity<EventActivity>.activities.filter { $0.activityState != .pending }
+        for event in shown.map(\.content.state.event) { closed[event.id] = event.end }
+        for activity in shown { await Self.end(activity.id) }
+        plan()
+    }
+
+    func finish(_ todo: String, of id: String) async {
+        guard finishing.insert(id).inserted else { return }
+        let shown = Self.current.first { $0.content.state.event.id == id }.map { ($0.id, $0.content.state) }
+        if let (activity, state) = shown { await Self.show(state, done: true, on: activity) }
+        async let pause: Void? = try? Task.sleep(for: Self.doneTime)
+        let saved = await todoStore.finish(todo)
+        _ = await pause
+        if let (activity, state) = shown {
+            if saved {
+                asked[id] = state.event.end
+                await Self.end(activity)
+            } else {
+                await Self.show(state, done: nil, on: activity)
+            }
+        }
+        finishing.remove(id)
+        if saved { widgetFeed.finish(todo) }
+        plan()
+        await todoStore.finishSending(within: Self.sendingTime)
+    }
+
+    private static func show(_ state: EventActivity.ContentState, done: Bool?, on activity: String) async {
+        var state = state
+        state.done = done
+        await update(activity, to: state)
+    }
+
+    var nextChange: Date? {
+        Self.current.map(\.content.state.event).flatMap { [$0.start, $0.end] }.filter { $0 > .now }.min()
+    }
+
     func join(_ id: String) {
         guard let call = event(id)?.call else { return }
         UIApplication.shared.open(call)
@@ -140,6 +178,7 @@ import os
         let picked = choices.pick(Self.most, of: Self.demo ?? upcoming(from: now), at: now)
         for event in picked where asked[event.id] != nil { asked[event.id] = event.end }
         asked = asked.filter { $0.value > now }
+        closed = closed.filter { $0.value > now }
         let canStart = UIApplication.shared.applicationState == .active
         for activity in Self.current {
             await follow(activity, picked, choices, canStart: canStart)
@@ -149,7 +188,7 @@ import os
         let live = Set(Self.current.map(\.content.state.event.id))
         let front = choices.front(of: picked, at: now)
         var failure: Status?
-        for event in picked where !live.contains(event.id) && (asked[event.id] == nil || choices.appears(event) > now || !LiveDrawing.happened(event)) {
+        for event in picked where !live.contains(event.id) && isWaiting(event, choices, at: now) {
             do {
                 try start(event, choices)
                 asked[event.id] = event.end
@@ -159,6 +198,11 @@ import os
             }
         }
         status = sampled ?? failure ?? status(of: front, choices, at: now)
+    }
+
+    private func isWaiting(_ event: LiveEvent, _ choices: LiveChoices, at now: Date) -> Bool {
+        if finishing.contains(event.id) || closed[event.id] != nil || event.isTodo && todoStore.status == .loading { return false }
+        return asked[event.id] == nil || choices.appears(event) > now || !LiveDrawing.happened(event)
     }
 
     private func status(of event: LiveEvent?, _ choices: LiveChoices, at now: Date) -> Status {
@@ -179,6 +223,7 @@ import os
 
     private func follow(_ activity: Activity<EventActivity>, _ picked: [LiveEvent], _ choices: LiveChoices, canStart: Bool) async {
         let shown = activity.content.state.event
+        guard !finishing.contains(shown.id) else { return }
         let pending = activity.activityState == .pending
         guard let event = picked.first(where: { $0.id == shown.id }) ?? (pending ? nil : shown.moved(in: picked.filter { asked[$0.id] == nil }, at: .now)) else {
             if shown.end > .now, choices.allows(shown), eventStore.loaded.awaits(shown.spot) { return }
@@ -188,11 +233,12 @@ import os
         }
         let next = state(event, choices)
         let appears = choices.appears(event)
+        let changed = activity.content.state != next || abs((activity.content.staleDate ?? .distantPast).timeIntervalSince(event.end)) > 1
         if pending || (canStart && appears > .now) {
-            guard canStart, !pending || activity.content.state != next || activity.attributes.appears != appears else { return }
+            guard canStart, !pending || changed || activity.attributes.appears != appears else { return }
             await Self.end(activity.id)
             asked[shown.id] = nil
-        } else if activity.content.state != next {
+        } else if changed {
             await Self.update(activity.id, to: next)
             if event.id != shown.id { (asked[shown.id], asked[event.id]) = (nil, event.end) }
         }
@@ -216,7 +262,7 @@ import os
     }
 
     private nonisolated static func content(_ state: EventActivity.ContentState) -> ActivityContent<EventActivity.ContentState> {
-        ActivityContent(state: state, staleDate: state.started ? state.event.end : state.event.start, relevanceScore: state.event.isSample ? .greatestFiniteMagnitude : state.event.priority)
+        ActivityContent(state: state, staleDate: state.event.end, relevanceScore: state.event.isSample ? .greatestFiniteMagnitude : state.event.priority)
     }
 
     @concurrent private static func end(_ id: String) async {
@@ -228,11 +274,12 @@ import os
     }
 
     private func upcoming(from now: Date) -> [LiveEvent] {
-        eventStore.rows(in: DateInterval(start: now, duration: Self.reach)).filter { !$0.declined && !$0.allDay }.compactMap { row in
-            guard let event = eventStore.event(row) else { return nil }
+        let done = Set(todoStore.todos.filter(todoStore.isDone).map(\.id))
+        return eventStore.rows(in: DateInterval(start: now, duration: Self.reach)).filter { !$0.declined && !$0.allDay }.compactMap { row in
+            guard let event = eventStore.event(row), event.todo.map(done.contains) != true else { return nil }
             return LiveEvent(
                 spot: EventSpot(event: row.id, calendar: row.calendar, account: event.account, start: row.start),
-                title: row.label, end: row.end, color: event.color ?? EventForm.hex(event.colorId), place: event.placeName, call: event.callLink, isTodo: event.todo != nil)
+                title: row.label, end: row.end, color: event.color ?? EventForm.hex(event.colorId), place: event.placeName, call: event.callLink, todo: event.todo)
         }
     }
 }
@@ -259,18 +306,18 @@ extension LiveEvents {
     case "scheduled": [sample("Design review", in: 15.4, for: 45, call: true)]
     case "starting": [sample("Design review", in: 1, for: 45, call: true)]
     case "plain": [sample("Lunch with Maya", in: 5, for: 60, color: "#E8AA25", place: "Tartine")]
-    case "todo": [sample("Book flights", in: -5, for: 30, color: "#42B780", todo: true)]
+    case "todo": [sample("Book flights", in: -5, for: 30, color: "#42B780", todo: "review")]
     case "ending": [sample("Design review", in: -20, for: 20.6, call: true)]
     case "wordy": [sample("Quarterly business review with Northwind Industries Holdings leadership team (Q4 FY26)", in: -70, for: 600, color: "#E8AA25",
                           place: "Benachrichtigungseinstellungen Conference Center", call: true)]
     default: nil
     }
 
-    private static func sample(_ title: String, in minutes: Double, for length: Double, color: String = "#6F63D9", place: String? = nil, call: Bool = false, todo: Bool = false) -> LiveEvent {
+    private static func sample(_ title: String, in minutes: Double, for length: Double, color: String = "#6F63D9", place: String? = nil, call: Bool = false, todo: String? = nil) -> LiveEvent {
         let start = launched + minutes * 60
         return LiveEvent(
             spot: EventSpot(event: "demo", calendar: "fixture", account: nil, start: start), title: title, end: start + length * 60,
-            color: color, place: place, call: call ? URL(string: "https://meet.google.com/abc-defg-hij") : nil, isTodo: todo)
+            color: color, place: place, call: call ? URL(string: "https://meet.google.com/abc-defg-hij") : nil, todo: todo)
     }
 }
 #else

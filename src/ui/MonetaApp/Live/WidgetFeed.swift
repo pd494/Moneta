@@ -23,6 +23,13 @@ import os
 
     func save() { save(latest()) }
 
+    func finish(_ todo: String) {
+        guard !following, var next = saved else { return }
+        next.todos.removeAll { $0.id == todo }
+        next.lastDone = Calendar.current.startOfDay(for: .now)
+        write(next)
+    }
+
     func clear() {
         following = false
         guard saved != nil else { return }
@@ -33,6 +40,10 @@ import os
 
     private func save(_ next: WidgetSnapshot?) {
         guard following, let next, next != saved else { return }
+        write(next)
+    }
+
+    private func write(_ next: WidgetSnapshot) {
         do {
             try next.save()
             saved = next
