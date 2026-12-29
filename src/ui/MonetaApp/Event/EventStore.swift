@@ -401,8 +401,8 @@ import os
         return Calendar.current.dateComponents(in: drawn.zone, from: block.start.instant(in: drawn.zone))
     }
 
-    func block(_ todo: Todo, at start: Date) {
-        let length = length(of: todo), allDay = length == 86_400
+    func block(_ todo: Todo, at start: Date, length: TimeInterval? = nil) {
+        let length = length ?? self.length(of: todo), allDay = length == 86_400
         let start = allDay ? Calendar.current.startOfDay(for: start) : start
         let end = allDay ? Calendar.current.date(byAdding: .day, value: 1, to: start)! : start + length
         var edit = EventEdit()
@@ -581,6 +581,7 @@ import os
             draw()
             return nil
         }
+        todoStore.undoable = nil
         writes.releaseHeld()
         let id = writes.add(EventWrite(call, change: change), heldFor: text.map { _ in Self.undoTime })
         undoable = text.map { Undoable(id: id, text: $0) }
@@ -597,6 +598,7 @@ import os
     }
 
     func load() async {
+        Task { await phoneReminders.load() }
         let task = Task {
             if let fixture = Self.fixture {
                 synced = fixture

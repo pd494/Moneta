@@ -118,9 +118,16 @@ struct SearchScreen: View {
             }
             .padding(.trailing, 6)
             ForEach(recents, id: \.self) { search in
-                OptionRow(title: search) {
-                    Image(systemName: "clock").font(.symbol(15, weight: .bold)).foregroundStyle(Color.soft)
-                } action: { text = search }
+                Button { text = search } label: {
+                    Text(search)
+                        .font(.row)
+                        .foregroundStyle(Color.cardInk)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        .padding(.horizontal, 6)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(RowPress())
             }
         }
     }

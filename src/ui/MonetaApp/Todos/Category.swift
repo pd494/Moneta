@@ -11,6 +11,7 @@ struct Category: Identifiable {
     static let plain = Look(tone: "#6F63D9")
     static let all = Category(id: "all", name: "All", icon: .all, tone: Tone(hex: plain.tone))
     static let completed = Category(id: "completed", name: "Completed", icon: .completed, tone: Tone(hex: "#42B780"))
+    static let reminders = Category(id: "reminders", name: "Reminders", icon: .color, tone: Tone(hex: "#42B780"), provider: "reminders")
     static let tones = EventForm.offered(with: nil)
     static let inbox = Category.list(id: Todo.inbox, name: "Inbox", look: plain)
 
@@ -185,7 +186,11 @@ struct CategoryTabs: View {
     }
 
     private func open(in category: Category) -> Int {
-        category.id == Category.all.id ? 0 : todoStore.open(in: category)
+        switch category.id {
+        case Category.all.id: 0
+        case Category.reminders.id: phoneReminders.open
+        default: todoStore.open(in: category)
+        }
     }
 
     private func face(_ category: Category, selected: Bool, count: Int) -> some View {
@@ -403,7 +408,7 @@ private struct EditCategory: View {
     private var removal: some View {
         Button(action: remove) {
             HStack(spacing: 6) {
-                Image(systemName: "trash").font(.symbol(13, weight: .bold))
+                Image(systemName: "trash").font(.symbol(12, weight: .bold))
                 Text("Remove category").font(.text(14, weight: 600))
             }
             .foregroundStyle(Color.nowLine)

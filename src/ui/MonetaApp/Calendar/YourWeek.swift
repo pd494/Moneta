@@ -82,7 +82,7 @@ private struct WeekSummary: View {
         let insights = WeekInsights(drawn.occurrences, days: days, calendar: .current, calendars: mine)
         ScrollView {
             if insights.calendars.isEmpty {
-                Text("A quiet week. Nothing planned.")
+                Text("Nothing planned")
                     .font(.text(17, weight: 600))
                     .foregroundStyle(Color.muted)
                     .frame(maxWidth: .infinity, minHeight: 200)

@@ -27,9 +27,7 @@ struct HealthCard: View {
             case .workout(let workout): WorkoutFigures(workout: workout, distance: entry.distance)
             case .sleep(let sleep): SleepDetails(sleep: sleep, tone: entry.tone)
             }
-            Line(symbol: "heart") {
-                Text("\(entry.source) \u{00B7} only on this iPhone").font(.row).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
-            }
+            Line(symbol: "heart") { RowText(entry.source, on: false) }
         } actions: {
         } page: { _ in
         }

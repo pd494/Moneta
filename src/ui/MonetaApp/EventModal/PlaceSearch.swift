@@ -36,14 +36,12 @@ struct PlaceSearch<Trailing: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 if !typed.isEmpty && typed != place {
                     OptionRow(title: "Use \u{201C}\(typed)\u{201D}", ink: accent) {
-                        Image(systemName: "return").font(.symbol(14, weight: .bold)).foregroundStyle(accent)
+                        Image(systemName: "return").font(.symbol(12, weight: .bold)).foregroundStyle(accent)
                     } action: { pick(typed) }
                 }
                 ForEach(places, id: \.self) { location in
                     let place = EventForm.Place(location)
-                    OptionRow(title: place.name, detail: place.detail) {
-                        Image(systemName: "mappin").font(.symbol(15, weight: .bold)).foregroundStyle(Color.soft)
-                    } action: { pick(location) }
+                    OptionRow(title: place.name, detail: place.detail) { Color.clear.frame(height: 1) } action: { pick(location) }
                         .transition(.opacity)
                 }
             }

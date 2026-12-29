@@ -340,7 +340,7 @@ struct GuestMatches: View {
     var body: some View {
         if let typed {
             OptionRow(title: "Add \(typed)") {
-                Image(systemName: "plus.circle.fill").font(.symbol(20, weight: .regular)).foregroundStyle(Color.soft)
+                Image(systemName: "plus").font(.symbol(16, weight: .bold)).foregroundStyle(Color.soft)
             } action: { pick(EventForm.Guest(email: typed, name: typed)) }
         }
         ForEach(known, id: \.email) { guest in
