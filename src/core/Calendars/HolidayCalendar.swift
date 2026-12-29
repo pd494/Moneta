@@ -2,6 +2,8 @@ public struct HolidayCalendar: Sendable, Identifiable {
     public let id: String
     public let name: String
 
+    private static let suffix = "#holiday@group.v.calendar.google.com"
+
     public static let all = [
         ("Australia", "australian"), ("Austria", "austrian"), ("Brazil", "brazilian"), ("Canada", "canadian"), ("China", "china"),
         ("Christian holidays", "christian"), ("Denmark", "danish"), ("Finland", "finnish"), ("France", "french"), ("Germany", "german"),
@@ -11,5 +13,7 @@ public struct HolidayCalendar: Sendable, Identifiable {
         ("Portugal", "portuguese"), ("Singapore", "singapore"), ("South Africa", "sa"), ("South Korea", "south_korea"), ("Spain", "spain"),
         ("Sweden", "swedish"), ("Taiwan", "taiwan"), ("Turkey", "turkish"), ("United Kingdom", "uk"), ("United States", "usa"),
         ("Vietnam", "vietnamese"),
-    ].map { HolidayCalendar(id: "en.\($1)#holiday@group.v.calendar.google.com", name: $0) }
+    ].map { HolidayCalendar(id: "en.\($1)\(suffix)", name: $0) }
+
+    static func isGoogle(_ id: String) -> Bool { id.hasSuffix(suffix) }
 }
