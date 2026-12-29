@@ -189,9 +189,9 @@ struct PaneClip: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         let corner = Self.corner * Panes.opened(split)
-        content.clipShape(UnevenRoundedRectangle(topLeadingRadius: sheet ? corner : 0,
-                                                 bottomLeadingRadius: sheet == beside ? corner : 0,
-                                                 bottomTrailingRadius: sheet ? 0 : corner,
-                                                 topTrailingRadius: sheet == beside ? 0 : corner, style: .continuous))
+        content.compositingGroup().clipShape(UnevenRoundedRectangle(topLeadingRadius: sheet ? corner : 0,
+                                                                    bottomLeadingRadius: sheet == beside ? corner : 0,
+                                                                    bottomTrailingRadius: sheet ? 0 : corner,
+                                                                    topTrailingRadius: sheet == beside ? 0 : corner, style: .continuous))
     }
 }
