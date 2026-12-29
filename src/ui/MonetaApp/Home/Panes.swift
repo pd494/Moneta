@@ -112,6 +112,7 @@ import SwiftUI
 
 struct PaneLayout: Layout {
     nonisolated static let gap: CGFloat = 16
+    nonisolated static let tuck: CGFloat = 28
     private static let shortest: CGFloat = 160
 
     var page: CGFloat
@@ -158,14 +159,14 @@ struct PaneLayout: Layout {
         let hidden = (size.height + half - bar - raised) * (1 - opened)
         let seam = bar + hidden
         let above = max(seam - half, Self.shortest), below = max(size.height - seam - half, Self.shortest)
-        return (CGRect(x: 0, y: seam - half - above, width: size.width, height: above),
+        return (CGRect(x: 0, y: seam - half - above, width: size.width, height: above + Self.tuck),
                 CGRect(x: 0, y: seam + half, width: size.width, height: below))
     }
 
     private func columns(in size: CGSize) -> (CGRect, CGRect) {
         let seam = size.width * (1 - split)
         let left = max(seam - half, PaneSpace.narrowest + space.insets.leading), right = max(size.width - seam - half, PaneSpace.narrowest + space.insets.trailing)
-        return (CGRect(x: seam - half - left, y: 0, width: left, height: size.height),
+        return (CGRect(x: seam - half - left, y: 0, width: left + Self.tuck, height: size.height),
                 CGRect(x: seam + half, y: 0, width: right, height: size.height))
     }
 }
