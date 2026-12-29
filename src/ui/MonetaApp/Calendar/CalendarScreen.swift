@@ -85,6 +85,7 @@ struct CalendarScreen: View {
             .onChange(of: eventStore.weekStart) { if !mode.pages, let day = browsed { selected = day } }
             .onChange(of: preferences.saved) { if !mode.pages, let day = browsed { selected = day } }
             .onChange(of: todoStore.finishedCount) { if !preferences.saved.finishedTodos { eventStore.redrawAll() } }
+            .onChange(of: todoStore.checked) { eventStore.redrawAll() }
     }
 
     private var layout: some View {

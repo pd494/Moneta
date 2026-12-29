@@ -331,7 +331,7 @@ extension Todo {
             if done {
                 return try await moneta.todos.complete(todo.id, in: .current)
             } else {
-                return try await moneta.todos.reopen(todo)
+                return try await moneta.todos.reopen(todo, blocks: blocks)
             }
         } saved: { [self] saved in
             guard done == (saved.completedAt != nil), let index = todos.firstIndex(where: { $0.id == saved.id }) else { return }
@@ -377,6 +377,11 @@ extension Todo {
         finished[todo.id] = true
         todos[index].due = rolled.from.due
         toggle(rolled.from)
+    }
+
+    func settle(_ events: [Event]) {
+        guard !checked.isEmpty else { return }
+        for event in events where checked[event.id] == event.done { checked[event.id] = nil }
     }
 
     private func leave(_ id: String, after toggle: Int?) {

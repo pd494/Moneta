@@ -7,7 +7,7 @@ private let log = Logger(subsystem: "app.moneta", category: "todos")
 struct TodoWrite: Codable {
     enum Effect: Codable {
         case setIssue(IssueSource, open: Bool)
-        case markBlocks(Todo, done: Bool)
+        case markBlocks(Todo, done: Bool, only: [String]? = nil)
         case updateBlocks(Todo, from: Todo)
         case unblock([Todo])
     }

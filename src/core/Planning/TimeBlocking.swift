@@ -66,10 +66,10 @@ package struct TimeBlocking: Sendable {
         }
     }
 
-    func markBlocks(_ todo: Todo, done: Bool) async throws {
+    func markBlocks(_ todo: Todo, done: Bool, only ids: [String]? = nil) async throws {
         var edit = EventEdit()
         edit.properties = ["monetaDone": done ? "true" : ""]
-        for block in try await blocks(of: [todo]) where block.done != done {
+        for block in try await blocks(of: [todo]) where block.done != done && ids?.contains(block.id) != false {
             _ = try await events.on(block.account).patch(block, in: block.calendar!, edit)
         }
     }
