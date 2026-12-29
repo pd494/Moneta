@@ -62,10 +62,7 @@ struct CalendarScreen: View {
             .overlay { CarriedTodo() }
             .offers(SleepOnGrid.design, when: onGrid && healthStore.shown.contains(.sleep))
             .offers(TimeGrid.design, when: onGrid)
-            .offers(Seam.design, when: panes.isSplit)
             .offers(Popups.menus, when: !panes.isSplit && panes.tab == .calendar)
-            .offers(ProfileButton.place, when: !panes.isSplit && panes.tab == .calendar && TabBar.Corner.current != .profile)
-            .offers(TabBar.Corner.design, when: !panes.isSplit)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
             .onChange(of: phase) { if phase == .active { healthStore.refresh() } }
@@ -102,10 +99,10 @@ struct CalendarScreen: View {
             let size = CGSize(width: proxy.size.width + insets.leading + insets.trailing, height: proxy.size.height + insets.top + insets.bottom)
             let space = PaneSpace(size: size, insets: insets, roomy: roomy, halfFolded: proxy.isHalfFolded)
             let corner = Self.corner * panes.opened
-            PaneLayout(page: panes.page, split: panes.split, divider: .current, space: space) {
+            PaneLayout(page: panes.page, split: panes.split, space: space) {
                 pane(calendar.padding(.top, panes.inset(.calendar, in: space)), .calendar, corner: corner, in: space)
                 pane(TodoList(panes: panes, space: space, mode: $mode), .todos, corner: corner, in: space)
-                TabBar(panes: panes, space: space, newEvent: newEvent, search: { searching = true }, settings: { settings = true })
+                TabBar(panes: panes, space: space, newEvent: newEvent, settings: { settings = true })
                     .zIndex(2)
                 if space.beside { SideSeam(panes: panes, space: space, newEvent: newEvent).zIndex(3) }
             }
@@ -135,7 +132,6 @@ struct CalendarScreen: View {
             .frame(maxWidth: .infinity)
             .background(Color.canvas)
             .clipShape(rounded(tab, corner, in: space))
-            .background { edge(tab, corner, in: space) }
             .zIndex(panes.tab == tab ? 0 : 1)
             .modifier(Away(hidden: panes.isAway(tab)))
     }
@@ -195,7 +191,7 @@ struct CalendarScreen: View {
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         withAnimation(.timingCurve(0.38, 0.7, 0.125, 1, duration: duration)) {
             if keyboard > 0, !space.beside, panes.adding || panes.naming {
-                panes.lift(to: space.split(showing: keyboard + TodoList.typingHeight, divider: .current))
+                panes.lift(to: space.split(showing: keyboard + TodoList.typingHeight))
             } else {
                 panes.lower()
             }
@@ -261,18 +257,10 @@ struct CalendarScreen: View {
 
     private func rounded(_ tab: Panes.Tab, _ corner: CGFloat, in space: PaneSpace) -> UnevenRoundedRectangle {
         let first = tab == panes.tab
-        let near = first && Seam.current == .sheet ? 0 : corner
-        let (start, end) = first ? (0, near) : (near, 0)
+        let (start, end) = first ? (0, corner) : (corner, 0)
         return space.beside
             ? UnevenRoundedRectangle(topLeadingRadius: start, bottomLeadingRadius: start, bottomTrailingRadius: end, topTrailingRadius: end, style: .continuous)
             : UnevenRoundedRectangle(topLeadingRadius: start, bottomLeadingRadius: end, bottomTrailingRadius: end, topTrailingRadius: start, style: .continuous)
-    }
-
-    @ViewBuilder private func edge(_ tab: Panes.Tab, _ corner: CGFloat, in space: PaneSpace) -> some View {
-        if Seam.current == .sheet, tab != panes.tab, panes.opened > 0 {
-            rounded(tab, corner, in: space).fill(Color.canvas)
-                .shadow(color: .black.opacity(0.14 * panes.opened), radius: 14, x: space.beside ? -2 : 0, y: space.beside ? 0 : -2)
-        }
     }
 
     private var header: some View {
@@ -285,9 +273,8 @@ struct CalendarScreen: View {
 
     private var bar: some View {
         let title = mode.pages ? selected : shown
-        let moved = panes.isSplit ? .empty : TabBar.Corner.current
         return HStack(spacing: 8) {
-            if moved != .profile, ProfileButton.place.pick == 1 { ProfileButton { settings = true } }
+            if panes.isSplit { ProfileButton { settings = true } }
             Button { jumping = true } label: {
                 ViewThatFits(in: .horizontal) {
                     monthTitle(title, .wide)
@@ -310,19 +297,16 @@ struct CalendarScreen: View {
                 LinearKeyframe(1, duration: 0.2, timingCurve: .easeOut)
             }
             Spacer(minLength: 0)
-            if moved != .search {
-                Button { searching = true } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Color.cardInk)
-                        .frame(width: 30, height: 30)
-                        .background(Color.cardInk.opacity(moved == .profile ? 0 : 0.06), in: .circle)
-                        .padding(.vertical, 7)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityLabel("Search")
+            Button { searching = true } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Color.cardInk)
+                    .frame(width: 30, height: 30)
+                    .padding(.vertical, 7)
+                    .contentShape(.rect)
             }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel("Search")
             Button("Today") { show(.now) }
             .font(.allo(14, weight: 600))
             .foregroundStyle(Color.violetInk)
@@ -346,7 +330,6 @@ struct CalendarScreen: View {
                 .padding(.vertical, 7)
                 .contentShape(.capsule)
             }
-            if moved != .profile, ProfileButton.place.pick == 0 { ProfileButton { settings = true } }
         }
     }
 

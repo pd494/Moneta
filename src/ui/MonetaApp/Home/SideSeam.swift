@@ -24,7 +24,6 @@ struct SideSeam: View {
             .frame(width: 5, height: 36)
             .frame(width: Self.touch, height: Self.grip)
             .contentShape(.rect)
-            .offset(x: Seam.current.handleShift * panes.opened)
     }
 }
 
@@ -35,7 +34,7 @@ struct SplitHandle: View {
 
     var body: some View {
         Capsule()
-            .fill(Color.cardInk.opacity(0.25).mix(with: .white, by: Seam.current == .sheet ? 0 : max(0, 5 * panes.opened - 4)))
+            .fill(Color.cardInk.opacity(0.25).mix(with: .white, by: max(0, 5 * panes.opened - 4)))
             .accessibilityElement()
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(panes.isSplit ? "Close the split" : "Show both")

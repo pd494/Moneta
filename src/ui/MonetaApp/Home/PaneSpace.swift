@@ -25,8 +25,8 @@ struct PaneSpace: Equatable {
 
     var cardWidth: CGFloat { beside ? size.width / 2 - insets.trailing : roomy ? Self.tallCard : .infinity }
 
-    func split(showing shown: CGFloat, divider: Seam) -> CGFloat {
-        min((shown + divider.gap / 2 - bar) / travel, limits.upperBound)
+    func split(showing shown: CGFloat) -> CGFloat {
+        min((shown + PaneLayout.gap / 2 - bar) / travel, limits.upperBound)
     }
 }
 

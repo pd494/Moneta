@@ -1,13 +1,6 @@
 import SwiftUI
 
 struct TabBar: View {
-    enum Corner: Int {
-        case empty, search, profile
-
-        @MainActor static let design = Design("Bar", count: 3)
-        @MainActor static var current: Corner { Corner(rawValue: design.pick) ?? .empty }
-    }
-
     nonisolated static let height: CGFloat = 62
     nonisolated static let clearance: CGFloat = 110
     nonisolated static let grabber: CGFloat = 16
@@ -18,7 +11,6 @@ struct TabBar: View {
     let panes: Panes
     let space: PaneSpace
     let newEvent: () -> Void
-    let search: () -> Void
     let settings: () -> Void
     @State private var choosing = false
     @State private var day = Calendar.current.component(.day, from: .now)
@@ -31,7 +23,7 @@ struct TabBar: View {
     var body: some View {
         ZStack {
             if panes.opened > 0, !space.beside { seam.opacity(splitting).allowsHitTesting(panes.isSplit) }
-            if !space.beside { handle.offset(y: -(Self.height / 2 + 8.5) * (1 - panes.opened) + Seam.current.handleShift * panes.opened) }
+            if !space.beside { handle.offset(y: -(Self.height / 2 + 8.5) * (1 - panes.opened)) }
             Group {
                 GlassTabs(panes: panes, day: day, enabled: !panes.pulling && !choosing)
                     .id(liveDesign.version)
@@ -44,7 +36,7 @@ struct TabBar: View {
                             choice.frame(width: Self.tabs, height: Self.height)
                                 .glassEffect(.regular.interactive(), in: .capsule)
                         }
-                        corner.offset(x: -Self.side)
+                        profile.offset(x: -Self.side)
                         add.offset(x: Self.side)
                     }
                 }
@@ -68,33 +60,13 @@ struct TabBar: View {
         .hotReload()
     }
 
-    private var reach: CGFloat { Seam.current == .sheet ? 44 : 22 + Seam.current.gap / 2 }
+    private var reach: CGFloat { 22 + PaneLayout.gap / 2 }
 
     private var seam: some View {
         Color.clear
             .frame(height: reach)
             .contentShape(.rect)
             .frame(height: 44, alignment: .top)
-            .overlay(alignment: .trailing) { if Seam.current == .next { next } }
-    }
-
-    private var next: some View {
-        TimelineView(.everyMinute) { now in
-            let event = eventStore.events(on: now.date).first { !$0.inAllDayRow && !$0.declined && $0.end > now.date }
-            HStack(spacing: 5) {
-                if let event {
-                    Text(event.start > now.date ? EventForm.clock(event.start) : "Now").foregroundStyle(.white.opacity(0.7)).fixedSize()
-                    Text(event.label).foregroundStyle(.white)
-                } else {
-                    Text("Nothing left today").foregroundStyle(.white.opacity(0.7))
-                }
-            }
-            .font(.allo(12, weight: 600))
-            .lineLimit(1)
-            .accessibilityElement(children: .combine)
-        }
-        .frame(width: 130, alignment: .trailing)
-        .padding(.trailing, TodoList.side)
     }
 
     private var handle: some View {
@@ -132,29 +104,12 @@ struct TabBar: View {
         .accessibilityLabel("New \(title.lowercased())")
     }
 
-    @ViewBuilder private var corner: some View {
-        switch Corner.current {
-        case .empty: EmptyView()
-        case .search:
-            Button { leave(search) } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Color.cardInk)
-                    .frame(width: Self.height, height: Self.height)
-                    .contentShape(.circle)
-            }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .circle)
-            .accessibilityLabel("Search")
-        case .profile:
-            ProfileButton(size: 46, reach: Self.height, open: { leave(settings) })
-                .glassEffect(.regular.interactive(), in: .circle)
+    private var profile: some View {
+        ProfileButton(size: 46, reach: Self.height) {
+            choosing = false
+            settings()
         }
-    }
-
-    private func leave(_ open: () -> Void) {
-        choosing = false
-        open()
+        .glassEffect(.regular.interactive(), in: .circle)
     }
 
     private var add: some View {

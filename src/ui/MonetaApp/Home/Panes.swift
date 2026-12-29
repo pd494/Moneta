@@ -104,23 +104,12 @@ import SwiftUI
     }
 }
 
-enum Seam: Int {
-    case band, next, sheet
-
-    @MainActor static let design = Design("Divider", count: 3)
-    @MainActor static var current: Seam { Seam(rawValue: design.pick) ?? .band }
-
-    var gap: CGFloat { self == .sheet ? 0 : 16 }
-    var tuck: CGFloat { self == .sheet ? 28 : 0 }
-    var handleShift: CGFloat { self == .sheet ? 10 : 0 }
-}
-
 struct PaneLayout: Layout {
+    nonisolated static let gap: CGFloat = 16
     private static let shortest: CGFloat = 160
 
     var page: CGFloat
     var split: CGFloat
-    let divider: Seam
     let space: PaneSpace
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
@@ -129,7 +118,7 @@ struct PaneLayout: Layout {
     }
 
     private var opened: CGFloat { min(split * 10, 1) }
-    private var half: CGFloat { divider.gap / 2 * opened }
+    private var half: CGFloat { Self.gap / 2 * opened }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
@@ -163,14 +152,14 @@ struct PaneLayout: Layout {
         let hidden = (size.height + half - bar - raised) * (1 - opened)
         let seam = bar + hidden
         let above = max(seam - half, Self.shortest), below = max(size.height - seam - half, Self.shortest)
-        return (CGRect(x: 0, y: seam - half - above, width: size.width, height: above + divider.tuck),
+        return (CGRect(x: 0, y: seam - half - above, width: size.width, height: above),
                 CGRect(x: 0, y: seam + half, width: size.width, height: below))
     }
 
     private func columns(in size: CGSize) -> (CGRect, CGRect) {
         let seam = size.width * (1 - split)
         let left = max(seam - half, PaneSpace.narrowest + space.insets.leading), right = max(size.width - seam - half, PaneSpace.narrowest + space.insets.trailing)
-        return (CGRect(x: seam - half - left, y: 0, width: left + divider.tuck, height: size.height),
+        return (CGRect(x: seam - half - left, y: 0, width: left, height: size.height),
                 CGRect(x: seam + half, y: 0, width: right, height: size.height))
     }
 }

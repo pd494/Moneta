@@ -2,8 +2,6 @@ import Moneta
 import SwiftUI
 
 struct ProfileButton: View {
-    static let place = Design("Picture", count: 2)
-
     var size: CGFloat = 30
     var reach: CGFloat?
     let open: () -> Void
