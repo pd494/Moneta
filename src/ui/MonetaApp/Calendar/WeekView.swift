@@ -41,7 +41,7 @@ struct ZoneLabel: View {
     }
 }
 
-@Observable private final class ScrollOffset {
+@Observable final class ScrollOffset {
     var x: CGFloat = 0
 }
 
