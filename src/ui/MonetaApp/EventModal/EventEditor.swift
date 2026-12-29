@@ -574,7 +574,7 @@ struct EventEditor: View {
         guard let todo = todoStore.todo(self.todo?.id), let initialTodo, let saved, saved != initialTodo else { return }
         let steps = todoStore.steps(of: todo).map { TodoForm.Step(id: $0.id, title: $0.title) }, kept = Set(saved.steps.map(\.id))
         var changes = saved.todo(from: todo, initial: initialTodo)
-        if renamedOnce(saved.title) { (changes.title, changes.notes) = (todo.title, todo.notes) }
+        if changedOnce(saved, of: todo) { (changes.title, changes.notes) = (todo.title, todo.notes) }
         todoStore.change(todo, to: changes, steps: saved.steps)
         guard undoable else { return }
         eventStore.undoing = {
@@ -582,9 +582,9 @@ struct EventEditor: View {
         }
     }
 
-    private func renamedOnce(_ title: String) -> Bool {
-        guard let series = opened.event.recurringEventId else { return false }
-        return eventStore.loaded.events.first { $0.id == series }?.summary != title.trimmingCharacters(in: .whitespaces)
+    private func changedOnce(_ saved: TodoForm, of todo: Todo) -> Bool {
+        guard let id = opened.event.recurringEventId, let series = eventStore.loaded.events.first(where: { $0.id == id }) else { return false }
+        return series.summary != saved.title.trimmingCharacters(in: .whitespaces) || saved.notes != initialTodo?.notes && series.notes(of: todo) != saved.notes
     }
 
     private func delete() {

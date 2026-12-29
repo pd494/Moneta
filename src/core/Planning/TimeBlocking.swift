@@ -24,6 +24,9 @@ extension EventEdit {
 extension Event {
     public var done: Bool { extendedProperties?["shared"]?["monetaDone"] != nil }
     public var todo: String? { extendedProperties?["shared"]?["monetaTodo"] }
+    var minutes: Int? {
+        start.isDay ? nil : Int(end.instant(in: .gmt).timeIntervalSince(start.instant(in: .gmt)) / 60)
+    }
     public var inSeries: Bool { recurrence?.isEmpty == false || recurringEventId != nil }
 
     public var cancelled: Event {
@@ -95,7 +98,7 @@ package struct TimeBlocking: Sendable {
             var edit = EventEdit()
             edit.title = todo.title
             edit.keepLink(of: todo, over: block)
-            if todo.estimateMinutes != old.estimateMinutes, !block.start.isDay { edit.length = todo.blockMinutes }
+            if todo.estimateMinutes != old.estimateMinutes, block.minutes == old.blockMinutes { edit.length = todo.blockMinutes }
             _ = try await events.on(block.account).patch(block, in: block.calendar!, edit)
         }
     }

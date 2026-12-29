@@ -362,9 +362,12 @@ import os
 
     func turn(of todo: Todo) -> Event? {
         guard let due = todo.due, let next = try? todo.repeat?.next(after: due, in: .current) else { return nil }
-        let day = Calendar.current.startOfDay(for: due.start), occurrences = drawn.occurrences
+        let series = Set(loaded.events.filter { $0.todo == todo.id && $0.recurrence?.isEmpty == false }.map(\.id))
+        guard !series.isEmpty else { return nil }
+        let items = loaded.events.filter { series.contains($0.id) || $0.recurringEventId.map(series.contains) == true }
+        let day = Calendar.current.startOfDay(for: due.start), occurrences = Occurrences(items, zone: drawn.zone)
         let window = DateInterval(start: day, end: max(Calendar.current.startOfDay(for: next.start), day + 86_400))
-        return occurrences.occurrences(in: window).lazy.map { occurrences.event($0) }.first { $0.todo == todo.id && $0.inSeries && self.editable($0) }
+        return occurrences.occurrences(in: window).first { $0.start >= day }.map(occurrences.event).flatMap { editable($0) ? $0 : nil }
     }
 
     func mark(_ event: Event, done: Bool) {
