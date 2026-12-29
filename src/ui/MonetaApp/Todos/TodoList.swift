@@ -34,6 +34,7 @@ struct TodoList: View {
                     .allowsHitTesting(panes.opened > 0.5)
                     .accessibilityHidden(panes.opened <= 0.5)
             }
+            .modifier(SplitPull(panes: panes, space: space, axis: .vertical, under: .todos))
             BlankTodo(panes: panes)
                 .frame(height: panes.adding ? nil : 0, alignment: .top)
                 .clipped()
