@@ -10,9 +10,8 @@ struct EventEditor: View {
 
     enum Field: Hashable { case title, zone, guests, place, notes, reply, step(String) }
 
-    private enum Pull { case lift, slide }
-
     static let panelSettle = Duration.milliseconds(350)
+    private static let keyboardPatience = Duration.milliseconds(600)
     private static let side: CGFloat = 8
     private static let titleSize: CGFloat = 22
     private static let shortest: CGFloat = 420
@@ -32,10 +31,10 @@ struct EventEditor: View {
     @State private var titleHint = "New event"
     @State private var shown = false
     @State private var finished = false
-    @State private var drag = CGSize.zero
-    @State private var pull: Pull?
+    @State private var pull = CardPull()
     @State private var space = CGSize.zero
-    @State private var keyboard: CGFloat = 0
+    @State private var keyboard: CGFloat
+    @State private var keyboardCame = false
     @State private var headerHeight: CGFloat = 0
     @State private var rowsHeight: CGFloat = 0
     @State private var closedRowsHeight: CGFloat = 0
@@ -56,6 +55,7 @@ struct EventEditor: View {
         _initial = State(initialValue: form)
         _form = State(initialValue: opened.copied.map { form.copying($0, start: opened.times.start) } ?? form)
         _editing = State(initialValue: opened.new)
+        _keyboard = State(initialValue: opened.new ? Keyboard.expected : 0)
     }
 
     private static func form(for opened: EventStore.Opened, rules: [String]) -> EventForm {
@@ -63,6 +63,7 @@ struct EventEditor: View {
         var form = EventForm(opened.event, rules: rules, start: opened.times.start, defaults: defaults)
         if opened.new {
             form.visibility = .private
+            if eventStore.calendar(of: opened.event)?.accessRole == .writerWithoutPrivateAccess { form.visibility = .default }
             form.busy = !opened.times.allDay
             let usual = preferences.saved
             form.rights = EventForm.GuestRights(change: usual.guestsCanChange, invite: usual.guestsCanInvite, seeOthers: usual.guestsCanSeeOthers)
@@ -70,6 +71,8 @@ struct EventEditor: View {
         return form
     }
 
+    // A new event's card is built while its block is still being dragged, so letting go only has to bring it up.
+    private var waiting: Bool { eventStore.ready?.id == opened.id }
     private var owned: Bool { opened.new || eventStore.editable(opened.event) }
     private var editable: Bool { owned && editing }
     private var reopened: Bool { finished && !opened.new && eventStore.sketch != nil }
@@ -93,7 +96,7 @@ struct EventEditor: View {
     }
 
     private var times: Binding<EventStore.Sketch> {
-        Binding { eventStore.sketch ?? closing ?? opened.times } set: { new in
+        Binding { waiting ? opened.times : eventStore.sketch ?? closing ?? opened.times } set: { new in
             if eventStore.sketch != nil { eventStore.sketch = new }
         }
     }
@@ -125,19 +128,25 @@ struct EventEditor: View {
                 .padding(.horizontal, Self.side)
                 .modifier(CardPlace())
                 .padding(.bottom, lift)
-                .offset(x: drag.width, y: max(0, drag.height) + entrance)
-                .opacity(shown || !reduceMotion ? 1 : 0)
+                .modifier(PulledCard(pull: pull, shown: shown, away: away))
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .bottom)
-        .allowsHitTesting(!finished)
+        .allowsHitTesting(!finished && !waiting)
+        .accessibilityHidden(waiting)
         .onGeometryChange(for: CGSize.self, of: \.size) { space = $0 }
         .ignoresSafeArea(.all, edges: .bottom)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification), perform: followKeyboard)
         .onAppear {
-            withAnimation(reduceMotion ? .fade : .follow) { shown = true }
+            if !waiting { withAnimation(reduceMotion ? .fade : .follow) { shown = true } }
         }
-        .task {
-            if opened.new { focus = .title }
+        .onChange(of: waiting) { _, waiting in if !waiting { reopen() } }
+        .task(id: waiting) {
+            guard opened.new, !waiting else { return }
+            focus = .title
+            try? await Task.sleep(for: Self.keyboardPatience)
+            guard !Task.isCancelled, !keyboardCame, !finished else { return }
+            Keyboard.remember(0)
+            withAnimation(.keyboard) { keyboard = 0 }
         }
         .onChange(of: reopened) { _, again in if again { reopen() } }
         .onChange(of: eventAlerts.tapped) { _, tapped in if tapped != nil { leave() } }
@@ -155,7 +164,7 @@ struct EventEditor: View {
         .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }
     }
 
-    private var entrance: CGFloat { shown || reduceMotion || drag.width < 0 ? 0 : max(height, Self.shortest) + lift + 20 }
+    private var away: CGFloat { max(height, Self.shortest) + lift + 20 }
     private var lift: CGFloat { keyboard > 0 ? keyboard + Self.side : 6 }
     private var room: CGFloat { space.height > 0 ? space.height - lift - Self.side : .infinity }
     private var guestRoom: CGFloat { max(132, room - headerHeight - closedRowsHeight - actionsHeight) }
@@ -184,10 +193,9 @@ struct EventEditor: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
-        .background(Color.card, in: shape)
         .clipShape(shape)
         .rim(shape)
-        .shadow(color: .black.opacity(0.18), radius: 22, y: 14)
+        .background { shape.fill(Color.card.shadow(.drop(color: .black.opacity(0.18), radius: 22, y: 14))) }
         .frame(height: height)
     }
 
@@ -257,7 +265,7 @@ struct EventEditor: View {
         .padding(.bottom, 10)
         .background { Color.clear.contentShape(.rect).onTapGesture { dropKeyboard() } }
         .contentShape(.rect)
-        .gesture(dismissDrag)
+        .modifier(PullsCard(pull: pull, slides: true) { close(save: false) })
         .accessibilityElement(children: .contain)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { header in
             withAnimation(headerHeight > 0 ? .change : nil) { headerHeight = header }
@@ -347,30 +355,15 @@ struct EventEditor: View {
 
     private var organizing: Bool { opened.new || opened.event.organizer == nil || opened.event.organizer?.me == true }
 
-    private var dismissDrag: some Gesture {
-        DragGesture(minimumDistance: 10, coordinateSpace: .global)
-            .onChanged { value in
-                let move = value.translation
-                let pulling = pull ?? (abs(move.width) > abs(move.height) ? .slide : .lift)
-                pull = pulling
-                switch pulling {
-                case .lift: drag.height = move.height
-                case .slide: drag.width = move.width > 0 ? move.width * 0.2 : move.width
-                }
-            }
-            .onEnded { value in
-                let ended = pull, move = value.translation, thrown = value.predictedEndTranslation
-                pull = nil
-                if ended == .lift, move.height > 90 || thrown.height > 240 { return close(save: false) }
-                if ended == .slide, move.width < -100 || thrown.width < -260 { return close(save: false) }
-                withAnimation(.settle) { drag = .zero }
-            }
-    }
-
     private func followKeyboard(_ note: Notification) {
-        guard !finished || reduceMotion, let height = note.keyboardHeight else { return }
+        guard !waiting, !finished || reduceMotion, let height = note.keyboardHeight else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-        withAnimation(duration > 0 ? .settle : nil) { keyboard = height > 0 ? max(keyboard, height) : 0 }
+        let tallest = keyboardCame ? max(keyboard, height) : height
+        if height > 0 {
+            keyboardCame = true
+            Keyboard.remember(height)
+        }
+        withAnimation(duration > 0 ? .keyboard : nil) { keyboard = height > 0 ? tallest : 0 }
     }
 
     private func useSentence() -> Bool {
@@ -415,6 +408,7 @@ struct EventEditor: View {
     }
 
     private func leave() {
+        guard !waiting else { return }
         guard opened.new else {
             guestQuery = ""
             return close(save: true)
@@ -441,7 +435,8 @@ struct EventEditor: View {
     private func close(save: Bool) {
         guard !finished else { return }
         guard save && editable && changed else {
-            eventStore.sketch = nil
+            closing = times.wrappedValue
+            withAnimation(.fade) { eventStore.sketch = nil }
             return dismiss()
         }
         if opened.new && form.title.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -472,12 +467,13 @@ struct EventEditor: View {
     }
 
     private func dismiss(then next: @escaping () -> Void = { eventStore.opened = nil }) {
-        let motion: Animation = keyboard > 0 ? .settle : .follow
+        let across = pull.offset.width < 0 ? space.width + 40 + pull.offset.width : away
+        let motion: Animation = pull.speed > 0 ? .release(pull.speed, over: across) : .follow
         finished = true
         dropKeyboard()
         withAnimation(reduceMotion ? .fade : motion) {
             shown = false
-            if drag.width < 0 { drag.width = -space.width - 40 }
+            if pull.offset.width < 0 { pull.offset.width = -space.width - 40 }
         } completion: {
             if finished, eventStore.opened?.id == opened.id { next() }
         }
@@ -486,13 +482,13 @@ struct EventEditor: View {
     private func reopen() {
         let fresh = Self.form(for: opened, rules: rules)
         (initial, form) = (fresh, fresh)
-        (editing, customRepeat, finished) = (false, false, false)
+        (editing, customRepeat, finished) = (opened.new, false, false)
         (guestQuery, placeQuery) = ("", "")
         open = nil
         withAnimation(reduceMotion ? .fade : .follow) {
             shown = true
-            drag = .zero
-            keyboard = 0
+            pull.reset()
+            if !opened.new { keyboard = 0 }
         }
     }
 }
