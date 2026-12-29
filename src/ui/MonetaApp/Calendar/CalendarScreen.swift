@@ -101,7 +101,7 @@ struct CalendarScreen: View {
                     .zIndex(2)
                 if space.beside { SideSeam(panes: panes, space: space, newEvent: newEvent).zIndex(3) }
             }
-            .background(panes.opened > 0 ? Color.violet : Color.canvas)
+            .background(Color.violet)
             .ignoresSafeArea()
             .onChange(of: space, initial: true) { old, space in arrange(space, from: old) }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { followKeyboard($0, in: space) }
