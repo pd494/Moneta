@@ -10,6 +10,11 @@ import os
         case none, next(LiveEvent, Date), ready(LiveEvent), showing(LiveEvent), closed(LiveEvent), undrawn, failed(String)
     }
 
+    private struct Ending: Equatable {
+        let token: Data
+        let end: Date
+    }
+
     private static let log = Logger(subsystem: "app.moneta.ios", category: "live")
     private static let askedKey = "liveEventsAsked"
     private static let closedKey = "liveEventsClosed"
@@ -31,6 +36,8 @@ import os
     private(set) var status = Status.none
     private(set) var sampling = false
     @ObservationIgnored private var finishing: Set<String> = []
+    @ObservationIgnored private var listening: Set<String> = []
+    @ObservationIgnored private var sent: [String: Ending] = [:]
     @ObservationIgnored private var sampled: Status?
     @ObservationIgnored private var left: Date?
     @ObservationIgnored private var away: DateInterval?
@@ -170,9 +177,10 @@ import os
     }
 
     private func update() async {
-        guard await eventStore.finishDrawing(), !Task.isCancelled else { return }
+        guard await eventStore.finishDrawing(), todoStore.status != .loading, !Task.isCancelled else { return }
         allowed = ActivityAuthorizationInfo().areActivitiesEnabled
         guard allowed else { return asked = [:] }
+        defer { listen() }
         let choices = preferences.saved.live
         let now = Date.now
         let picked = choices.pick(Self.most, of: Self.demo ?? upcoming(from: now), at: now)
@@ -201,7 +209,7 @@ import os
     }
 
     private func isWaiting(_ event: LiveEvent, _ choices: LiveChoices, at now: Date) -> Bool {
-        if finishing.contains(event.id) || closed[event.id] != nil || event.isTodo && todoStore.status == .loading { return false }
+        if finishing.contains(event.id) || closed[event.id] != nil { return false }
         return asked[event.id] == nil || choices.appears(event) > now || !LiveDrawing.happened(event)
     }
 
@@ -245,15 +253,52 @@ import os
     }
 
     private func begin(_ event: LiveEvent, _ choices: LiveChoices) throws -> String {
-        try Activity.request(attributes: EventActivity(appears: choices.appears(event)), content: Self.content(state(event, choices)), pushType: nil).id
+        let (attributes, content) = (EventActivity(appears: choices.appears(event)), Self.content(state(event, choices)))
+        return try Self.withPushes { try Activity.request(attributes: attributes, content: content, pushType: $0).id }
     }
 
     private func start(_ event: LiveEvent, _ choices: LiveChoices) throws {
         let appears = choices.appears(event)
         guard appears > .now else { return _ = try begin(event, choices) }
         let alert = AlertConfiguration(title: "\(event.title)", body: "\(event.hours)", sound: .named(Self.quiet))
-        _ = try Activity.request(
-            attributes: EventActivity(appears: appears), content: Self.content(state(event, choices)), pushType: nil, style: .standard, alertConfiguration: alert, start: appears)
+        let content = Self.content(state(event, choices))
+        _ = try Self.withPushes {
+            try Activity.request(attributes: EventActivity(appears: appears), content: content, pushType: $0, style: .standard, alertConfiguration: alert, start: appears).id
+        }
+    }
+
+    private static func withPushes(_ request: (PushType?) throws -> String) throws -> String {
+        if EventStore.fixture == nil, let id = try? request(.token) { return id }
+        return try request(nil)
+    }
+
+    func listen() {
+        guard EventStore.fixture == nil else { return }
+        for activity in Self.current {
+            let id = activity.id
+            if let token = activity.pushToken { endOnTime(id, token) }
+            guard listening.insert(id).inserted else { continue }
+            Task {
+                for await token in activity.pushTokenUpdates { endOnTime(id, token) }
+                listening.remove(id)
+                sent[id] = nil
+            }
+        }
+    }
+
+    private func endOnTime(_ id: String, _ token: Data) {
+        guard let end = Self.current.first(where: { $0.id == id })?.content.state.event.end, let bundleID = Bundle.main.bundleIdentifier else { return }
+        let ending = Ending(token: token, end: end)
+        guard sent[id] != ending else { return }
+        sent[id] = ending
+        Task {
+            do {
+                try await moneta.backend.endLiveActivity(id, at: end, token: token, sandbox: Pushes.sandbox, bundleID: bundleID)
+            } catch {
+                Self.log.error("Asking for a push at the end failed: \(error.localizedDescription)")
+                if sent[id] == ending { sent[id] = nil }
+            }
+        }
     }
 
     private func state(_ event: LiveEvent, _ choices: LiveChoices) -> EventActivity.ContentState {
@@ -275,11 +320,12 @@ import os
 
     private func upcoming(from now: Date) -> [LiveEvent] {
         let done = Set(todoStore.todos.filter(todoStore.isDone).map(\.id))
+        let checkable = Set(todoStore.todos.filter { $0.repeat == nil }.map(\.id))
         return eventStore.rows(in: DateInterval(start: now, duration: Self.reach)).filter { !$0.declined && !$0.allDay }.compactMap { row in
             guard let event = eventStore.event(row), event.todo.map(done.contains) != true else { return nil }
             return LiveEvent(
                 spot: EventSpot(event: row.id, calendar: row.calendar, account: event.account, start: row.start),
-                title: row.label, end: row.end, color: event.color ?? EventForm.hex(event.colorId), place: event.placeName, call: event.callLink, todo: event.todo)
+                title: row.label, end: row.end, color: event.color ?? EventForm.hex(event.colorId), place: event.placeName, call: event.callLink, todo: event.todo.flatMap { checkable.contains($0) ? $0 : nil })
         }
     }
 }

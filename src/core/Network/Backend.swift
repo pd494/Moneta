@@ -112,9 +112,18 @@ public actor Backend {
     public var signedOut: Bool { session == nil && unreadableSession == nil }
 
     public func registerDevice(_ token: Data, sandbox: Bool, bundleID: String) async throws {
-        let token = token.map { String(format: "%02x", $0) }.joined()
-        let body: JSON = ["token": .string(token), "environment": .string(sandbox ? "sandbox" : "production"), "bundleId": .string(bundleID)]
-        _ = try await request("POST", "v1/devices", body: body, as: JSON?.self)
+        _ = try await request("POST", "v1/devices", body: .object(Self.receiver(token, sandbox, bundleID)), as: JSON?.self)
+    }
+
+    public func endLiveActivity(_ id: String, at end: Date, token: Data, sandbox: Bool, bundleID: String) async throws {
+        var body = Self.receiver(token, sandbox, bundleID)
+        body["id"] = .string(id)
+        body["endsAt"] = .number((end.timeIntervalSince1970 * 1000).rounded())
+        _ = try await request("POST", "v1/live", body: .object(body), as: JSON?.self)
+    }
+
+    private static func receiver(_ token: Data, _ sandbox: Bool, _ bundleID: String) -> [String: JSON] {
+        ["token": .string(token.map { String(format: "%02x", $0) }.joined()), "environment": .string(sandbox ? "sandbox" : "production"), "bundleId": .string(bundleID)]
     }
 
     public func accounts() async throws -> [Account] {

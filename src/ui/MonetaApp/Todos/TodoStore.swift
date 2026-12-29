@@ -340,7 +340,7 @@ extension Todo {
         if status == .loaded, let todo = todos.first(where: { $0.id == id }) {
             if !isDone(todo) { toggle(todo) }
             await last?.value
-            return true
+            return todos.first { $0.id == id }.map(isDone) ?? true
         }
         saving += 1
         changes += 1

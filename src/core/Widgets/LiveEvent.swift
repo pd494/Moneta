@@ -15,7 +15,6 @@ public struct LiveEvent: Codable, Hashable, Sendable, Identifiable {
 
     public var id: String { [spot.account ?? "", spot.calendar, spot.event, "\(Int(spot.start.timeIntervalSince1970))"].joined(separator: "|") }
     public var start: Date { spot.start }
-    public var isTodo: Bool { todo != nil }
     public var priority: Double { start.timeIntervalSinceReferenceDate }
 
     public init(spot: EventSpot, title: String, end: Date, color: String? = nil, place: String? = nil, call: URL? = nil, todo: String? = nil) {
