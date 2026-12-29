@@ -8,6 +8,7 @@ struct BlankTodo: View {
     @State private var closed = 0
     @State private var read: TodoSentence?
     @State private var plain: [String] = []
+    @State private var scheduled = false
     @FocusState private var typing: Bool
 
     private var prompt: String { todoStore.category.list == nil ? "New to-do" : "New to-do in \(todoStore.category.name)" }
@@ -36,7 +37,22 @@ struct BlankTodo: View {
             }
             .padding(.horizontal, TodoList.side)
             .frame(minHeight: TodoList.row)
+            if !title.isEmpty, read?.todo.due?.timed != true, eventStore.home != nil {
+                Button { scheduled.toggle() } label: {
+                    Text("Auto schedule").pill(scheduled ? .violetInk : .chipInk, fill: scheduled ? nil : .chipFill)
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityAddTraits(scheduled ? .isSelected : [])
+                .sensoryFeedback(.selection, trigger: scheduled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, TodoList.side + TodoList.box + 12)
+                .padding(.bottom, 6)
+                .transition(.opacity)
+            }
         }
+        .animation(.fade, value: title.isEmpty)
         .overlay(alignment: .bottom) { Hairline(inset: TodoList.side + TodoList.box + 12).padding(.trailing, TodoList.side) }
         .animation(.fade, value: read?.guessedDate)
         .task(id: [title] + plain) {
@@ -72,10 +88,10 @@ struct BlankTodo: View {
     }
 
     private func add() {
-        let typed = title.trimmingCharacters(in: .whitespacesAndNewlines), kept = plain
-        (title, plain) = ("", [])
+        let typed = title.trimmingCharacters(in: .whitespacesAndNewlines), kept = plain, auto = scheduled
+        (title, plain, scheduled) = ("", [], false)
         guard !typed.isEmpty else { return }
-        todoStore.add(typed, plain: kept)
+        todoStore.add(typed, plain: kept, scheduled: auto)
         added += 1
     }
 }

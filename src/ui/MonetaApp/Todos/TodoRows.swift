@@ -9,6 +9,7 @@ struct DueRow: View {
     let editable: Bool
     let accent: Color
     var prefix = ""
+    var schedule: (() -> Void)?
     let toggle: () -> Void
 
     var body: some View {
@@ -56,6 +57,19 @@ struct DueRow: View {
                 .padding(.leading, 42)
                 .padding(.trailing, 8)
                 .padding(.bottom, 10)
+            if let schedule {
+                Button(action: schedule) {
+                    Text("Auto schedule")
+                        .font(.row)
+                        .foregroundStyle(Color.cardInk)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(RowPress())
+                .padding(.leading, 42)
+                .padding(.trailing, 8)
+                .padding(.bottom, 10)
+            }
         }
         .sensoryFeedback(.selection, trigger: due)
     }
