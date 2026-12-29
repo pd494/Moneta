@@ -182,6 +182,7 @@ struct EventForm: Equatable {
     }
 
     static let presets: [RepeatPreset] = [.daily, .weekdays, .weekly, .monthly, .monthlyWeekday, .monthlyLastWeekday, .yearly]
+    static let blocks: [Event.Kind] = [.focusTime, .outOfOffice]
     static let quickReminders = [0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080]
     static let mostReminders = 5
     static let colors: [(id: String, name: String, hex: UInt32)] = [
@@ -204,6 +205,7 @@ struct EventForm: Equatable {
     var reminders: [Int]
     var savedReminders: [Reminder]
     var busy: Bool
+    var kind: Event.Kind
     var visibility: Event.Visibility
     var color: String?
 
@@ -222,6 +224,7 @@ struct EventForm: Equatable {
         savedReminders = event.reminders?.useDefault == false ? event.reminders?.overrides ?? [] : event.start.isDay ? [] : defaults
         reminders = Self.minutes(savedReminders)
         busy = event.transparency != .free
+        kind = event.eventType ?? .default
         visibility = event.visibility ?? .default
         color = event.colorId
     }
@@ -230,6 +233,14 @@ struct EventForm: Equatable {
         busy = !allDay
         let usual = Self.minutes(savedReminders)
         if reminders == (allDay ? usual : []) { reminders = allDay ? [] : usual }
+    }
+
+    var blockName: String? {
+        switch kind {
+        case .focusTime: "Focus time"
+        case .outOfOffice: "Out of office"
+        default: nil
+        }
     }
 
     func zone(of times: EventStore.Sketch) -> TimeZone { times.allDay ? .current : zone }
@@ -278,6 +289,10 @@ struct EventForm: Equatable {
             })
         }
         if new || busy != initial.busy { edit.availability = busy ? .busy : .free }
+        if new, Self.blocks.contains(kind), !times.allDay, guests.isEmpty {
+            (edit.kind, edit.availability) = (kind, .busy)
+            edit.autoDecline = .declineNone
+        }
         if new || visibility != initial.visibility { edit.visibility = visibility }
         if color != initial.color { edit.colorId = color ?? "" }
         return edit

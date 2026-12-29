@@ -147,6 +147,7 @@ struct EventEditor: View {
         .onChange(of: form.guests.isEmpty) { _, alone in
             if opened.new, !alone, preferences.saved.addsMeet, !eventStore.isOutlook(form.calendar) { form.meet = true }
         }
+        .onChange(of: blocks) { _, blocks in if opened.new, !blocks { form.kind = .default } }
         .onChange(of: firstDay) { old, new in form.follow(from: old, to: new, initial: initial) }
         .onChange(of: times.wrappedValue.allDay) { _, allDay in if opened.new { form.follow(allDay: allDay) } }
         .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }
@@ -229,7 +230,7 @@ struct EventEditor: View {
                     }
                 }
                 if owned || !invited {
-                    EventActions(form: $form, owned: owned, menu: editing ? nil : menu(Color.muted, fill: Color.chipFill), usual: initial.visibility, tone: tone, toggle: toggle, edit: edit)
+                    EventActions(form: $form, owned: owned, blocks: blocks, menu: editing ? nil : menu(Color.muted, fill: Color.chipFill), usual: initial.visibility, tone: tone, toggle: toggle, edit: edit)
                         .padding(.horizontal, 12)
                 }
             }
@@ -340,6 +341,10 @@ struct EventEditor: View {
         } else if owned {
             AddRow(symbol: "person.2", prompt: "Add people") { edit { toggle(.guests) } }
         }
+    }
+
+    private var blocks: Bool {
+        opened.new && form.guests.isEmpty && !times.wrappedValue.allDay && entry?.blocksTime == true && !eventStore.isOutlook(form.calendar)
     }
 
     private var organizing: Bool { opened.new || opened.event.organizer == nil || opened.event.organizer?.me == true }

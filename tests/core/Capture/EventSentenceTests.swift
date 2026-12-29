@@ -172,3 +172,14 @@ private func words(_ found: EventSentence?) -> [String] { found.map { read in re
     let some = try await TodoSentence("Water plants every day for 10m", plain: ["every day for 10m"], lists: lists, in: newYork, now: monday)
     #expect(some.phrases.isEmpty && some.todo.title == some.text && some.todo.repeat == nil && some.todo.estimateMinutes == nil)
 }
+
+@Test func aBirthdayIsAWholeDayEveryYear() async {
+    let may = finder("May 4", "2027-05-04", allDay: true)
+    let jo = await read("Jo's birthday May 4", may, names: ["Sam Lee"])
+    #expect(jo?.title == "Jo's birthday")
+    #expect(jo?.times == times("2027-05-04", "2027-05-05", allDay: true))
+    #expect(jo?.rule == "RRULE:FREQ=YEARLY")
+    #expect(jo?.people == [])
+    #expect(await read("Jo's birthday party May 4", may)?.rule == nil)
+    #expect(await read("Jo's birthday May 4 at 2pm", finder("May 4 at 2pm", "2027-05-04 14:00"))?.rule == nil)
+}

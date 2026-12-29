@@ -41,8 +41,8 @@ public struct EventEdit: Codable, Sendable {
     public var colorId: String?
     public var visibility: Event.Visibility?
     public var availability: Event.Availability?
-    package var kind: Event.Kind?
-    package var autoDecline: Event.AutoDecline?
+    public var kind: Event.Kind?
+    public var autoDecline: Event.AutoDecline?
     package var declineMessage: String?
     package var chatStatus: Event.ChatStatus?
     package var workingLocation: Event.WorkingPlace?

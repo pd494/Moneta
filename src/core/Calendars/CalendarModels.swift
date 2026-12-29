@@ -38,6 +38,8 @@ public struct CalendarNotification: Codable, Equatable, Sendable {
 }
 
 public struct CalendarListEntry: Codable, Equatable, Sendable, Identifiable {
+    private static let personalDomains: Set = ["gmail.com", "googlemail.com", "icloud.com", "me.com", "yahoo.com", "outlook.com", "hotmail.com"]
+
     package struct NotificationSettings: Codable, Equatable, Sendable {
         package let notifications: [CalendarNotification]
     }
@@ -80,6 +82,11 @@ public struct CalendarListEntry: Codable, Equatable, Sendable, Identifiable {
     public var name: String { summaryOverride ?? summary }
 
     public var emails: Set<CalendarNotification.Kind> { Set(notificationSettings?.notifications.map(\.type) ?? []) }
+
+    public var blocksTime: Bool {
+        guard primary == true, accessRole == .owner, let domain = id.split(separator: "@").last?.lowercased(), id.contains("@") else { return false }
+        return !Self.personalDomains.contains(domain)
+    }
 
     public var writable: Bool { accessRole.map { $0 >= .writerWithoutPrivateAccess } ?? false }
 

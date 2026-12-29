@@ -63,11 +63,11 @@ public struct Event: Codable, Sendable, Identifiable {
         case free = "transparent"
     }
 
-    package enum Kind: String, Codable {
+    public enum Kind: String, Codable, Sendable {
         case `default`, birthday, focusTime, fromGmail, outOfOffice, workingLocation
     }
 
-    package enum AutoDecline: String, Codable {
+    public enum AutoDecline: String, Codable, Sendable {
         case declineNone, declineAllConflictingInvitations, declineOnlyNewConflictingInvitations
     }
 
@@ -150,7 +150,7 @@ public struct Event: Codable, Sendable, Identifiable {
     public internal(set) var eventLabelId: String?
     public let visibility: Visibility?
     public let transparency: Availability?
-    package let eventType: Kind?
+    public let eventType: Kind?
     package let focusTimeProperties: JSON?
     package let outOfOfficeProperties: JSON?
     package let workingLocationProperties: JSON?
