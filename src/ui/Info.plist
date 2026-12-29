@@ -8,6 +8,17 @@
 	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>app.moneta.ios</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>moneta</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Moneta shows the calendars on this iPhone next to your own. It never changes them.</string>
 	<key>NSContactsUsageDescription</key>
