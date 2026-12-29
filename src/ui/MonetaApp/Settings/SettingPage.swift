@@ -19,7 +19,7 @@ struct SettingPage<Content: View>: View {
             .frame(maxWidth: .readable, alignment: .leading)
             .padding(.horizontal, Self.edge)
             .frame(maxWidth: .infinity)
-            .padding(.top, 4)
+            .padding(.top, 12)
             .padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)

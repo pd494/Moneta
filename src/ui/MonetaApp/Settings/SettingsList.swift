@@ -19,7 +19,7 @@ struct SettingsList: View {
                 if !accountStore.needsCalendar { SettingEntry(symbol: "calendar", title: "Calendars") { show(.calendars) } }
                 SettingEntry(symbol: "plus.square.fill", title: "Events") { show(.section(.events)) }
                 SettingEntry(symbol: "bell.fill", title: "Alerts") { show(.section(.alerts)) }
-                SettingEntry(symbol: "platter.filled.top.iphone", title: "Dynamic Island") { show(.section(.live)) }
+                SettingEntry(symbol: "capsule.fill", title: "Dynamic Island") { show(.section(.live)) }
                 SettingEntry(symbol: "clock.fill", title: "Time and week") { show(.section(.time)) }
                 SettingEntry(symbol: "circle.lefthalf.filled", title: "Appearance") { show(.section(.appearance)) }
             }
@@ -68,7 +68,6 @@ private struct ProfileBlock: View {
         }
         .buttonStyle(PressStyle())
         .padding(.horizontal, 8)
-        .padding(.top, 8)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(name == account.email ? name : "\(name), \(account.email)")
