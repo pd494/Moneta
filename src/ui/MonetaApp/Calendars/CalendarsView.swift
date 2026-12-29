@@ -27,9 +27,8 @@ struct CalendarsView: View {
         let homes = listed.map(\.account).reduce(into: [String?]()) { if !$0.contains($1) { $0.append($1) } }
         SettingPage(title: "Calendars") {
             ForEach(homes, id: \.self) { home in
-                let account = accountStore.accounts.first { $0.id == home }
                 CalendarStack(
-                    title: account?.email ?? "Your calendars", account: account, calendars: Self.ordered(listed.filter { $0.account == home }),
+                    title: accountStore.accounts.first { $0.id == home }?.email ?? "Your calendars", calendars: Self.ordered(listed.filter { $0.account == home }),
                     arriving: home == homes.first ? arriving : [])
             }
             if calendarStore.canAdd {
@@ -64,25 +63,19 @@ struct SectionTitle: View {
 
 struct CalendarStack: View {
     let title: String
-    var account: Account?
     let calendars: [CalendarListEntry]
     var arriving: [CalendarListEntry] = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SettingHeading(title, account: account)
-            VStack(spacing: 8) {
-                ForEach(calendars) { CalendarLine(calendar: $0) }
-                ForEach(arriving) { CalendarName(calendar: $0, on: true).settingRow().settingCard(corner: CalendarLine.corner, lifted: false).opacity(0.5) }
-            }
+        SettingGroup(title, inset: 30 + CalendarCheck.size) {
+            ForEach(calendars) { CalendarLine(calendar: $0) }
+            ForEach(arriving) { CalendarName(calendar: $0, on: true).settingRow().opacity(0.5) }
         }
         .hotReload()
     }
 }
 
 private struct CalendarLine: View {
-    static let corner: CGFloat = 18
-
     let calendar: CalendarListEntry
 
     var body: some View {
@@ -105,7 +98,6 @@ private struct CalendarLine: View {
             .accessibilityLabel("Details of \(name)")
         }
         .fixedSize(horizontal: false, vertical: true)
-        .settingCard(corner: Self.corner, lifted: on)
         .animation(.fade, value: on)
         .hotReload()
     }
@@ -125,19 +117,19 @@ private struct CalendarName: View {
 }
 
 private struct CalendarCheck: View {
-    private static let size: CGFloat = 28
+    static let size: CGFloat = 24
 
     let tone: Tone
     let on: Bool
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         shape
-            .fill(tone.faint.gradient.opacity(on ? 1 : 0))
+            .fill(tone.faint.opacity(on ? 1 : 0))
             .overlay { shape.strokeBorder(tone.faint, lineWidth: 2) }
             .overlay {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 13, weight: .heavy))
+                    .font(.system(size: 12, weight: .heavy))
                     .foregroundStyle(tone.onFaint)
                     .opacity(on ? 1 : 0)
                     .scaleEffect(on ? 1 : 0.6)
