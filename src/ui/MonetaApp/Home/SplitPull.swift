@@ -7,6 +7,7 @@ struct SplitPull: ViewModifier {
     let panes: Panes
     let space: PaneSpace
     let axis: Axis
+    var under: Panes.Tab?
     @State private var start: CGFloat?
     @State private var notch = 0
     @State private var closing = false
@@ -14,9 +15,15 @@ struct SplitPull: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .gesture(Pan(axis: axis, begins: { (axis == .horizontal) == space.beside }, changed: pull))
+            .gesture(Pan(axis: axis, begins: begins, changed: pull))
             .sensoryFeedback(.selection, trigger: notch)
             .sensoryFeedback(.impact(weight: .medium), trigger: closing) { _, _ in start != nil }
+    }
+
+    private func begins() -> Bool {
+        guard (axis == .horizontal) == space.beside else { return false }
+        guard let under else { return true }
+        return panes.isSplit && panes.tab != under && !panes.sorting && todoStore.carried == nil
     }
 
     private func pull(_ state: UIGestureRecognizer.State, moved: CGFloat, speed: CGFloat) {

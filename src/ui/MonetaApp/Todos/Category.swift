@@ -136,6 +136,7 @@ struct CategoryTabs: View {
             .onChange(of: todoStore.category.id) { _, id in withAnimation(quick) { proxy.scrollTo(id) } }
         }
         .task(id: pull) { await scroll() }
+        .onChange(of: held == nil) { panes.sorting = held != nil }
         .sensoryFeedback(.selection, trigger: todoStore.carried?.category) { _, category in category != nil }
         .sensoryFeedback(.impact(weight: .medium), trigger: held?.id) { _, id in id != nil }
         .sensoryFeedback(.selection, trigger: held?.slot) { old, new in old != nil && new != nil }

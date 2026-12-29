@@ -2,7 +2,7 @@ import SwiftUI
 
 struct SideSeam: View {
     static let touch: CGFloat = 44
-    private static let strip: CGFloat = 28
+    private static let strip: CGFloat = 36
     private static let grip: CGFloat = 120
 
     let panes: Panes
