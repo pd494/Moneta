@@ -133,9 +133,9 @@ struct TodoList: View {
     }
 
     private func hint(_ category: Category) -> String {
-        if category.id == Category.completed.id { return "Nothing completed yet." }
-        if category.id == Category.reminders.id { return phoneReminders.denied ? "Moneta can't see your reminders. Allow it in Settings." : "No open reminders." }
-        return category.list == nil ? "No to-dos yet." : "Hold a to-do and drop it on \(category.name), or add one above."
+        if category.id == Category.completed.id { return "Nothing completed" }
+        if category.id == Category.reminders.id { return phoneReminders.denied ? "Allow Reminders in Settings" : "No reminders" }
+        return "No to-dos"
     }
 
     private var header: some View {

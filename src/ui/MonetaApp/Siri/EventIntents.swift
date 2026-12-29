@@ -4,7 +4,7 @@ import UIKit
 
 struct AddEvent: AppIntent {
     static let title: LocalizedStringResource = "Add an Event"
-    static let description = IntentDescription("Adds an event from a sentence, such as \u{201C}lunch tomorrow at noon\u{201D}. It never invites anyone.")
+    static let description = IntentDescription("Adds an event from a sentence, such as \u{201C}lunch tomorrow at noon\u{201D}.")
 
     @Parameter(title: "Event", requestValueDialog: "What's the event, and when?") var text: String
     @Parameter(title: "When") var when: String?

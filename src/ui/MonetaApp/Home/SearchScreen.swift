@@ -35,7 +35,7 @@ struct SearchScreen: View {
                     if SearchQuery(text).isEmpty {
                         recentSearches
                     } else if let results {
-                        if results.isEmpty { nothing(results.query) } else { found(results) }
+                        if results.isEmpty { nothing } else { found(results) }
                     }
                 }
                 .padding(.horizontal, Self.side - 6)
@@ -132,8 +132,8 @@ struct SearchScreen: View {
         }
     }
 
-    private func nothing(_ query: SearchQuery) -> some View {
-        Text("Nothing found for \u{201C}\(query.text)\u{201D}.")
+    private var nothing: some View {
+        Text("No results")
             .font(.row)
             .foregroundStyle(Color.muted)
             .frame(maxWidth: .infinity)

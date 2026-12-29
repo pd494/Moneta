@@ -45,7 +45,6 @@ struct ConnectCalendar: View {
         accountStore.wantsCalendar = false
         popups.ask(PopupQuestion(
             title: "Where should your events go?",
-            message: "Moneta keeps events in your own calendar. To-dos work without one.",
             choices: AccountKind.withCalendars.map { kind in PopupChoice(title: "Connect \(kind.name)") { connect(kind) } },
             cancel: "Not now"))
     }

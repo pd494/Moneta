@@ -279,7 +279,7 @@ struct CalendarScreen: View {
             ? calendar.nextDate(after: .now, matching: DateComponents(minute: calendar.component(.minute, from: .now) < 30 ? 30 : 0), matchingPolicy: .nextTime)!
             : calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day)!
         guard eventStore.draft(at: start) else {
-            if !accountStore.wantsCalendar { eventStore.failure = "There's no calendar to add events to." }
+            if !accountStore.wantsCalendar { eventStore.failure = "Connect a calendar first." }
             return
         }
         selected = calendar.startOfDay(for: start)

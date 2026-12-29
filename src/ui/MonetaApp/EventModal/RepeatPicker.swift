@@ -61,14 +61,6 @@ struct RepeatPicker: View {
 
     private var custom: some View {
         VStack(spacing: 0) {
-            if repeats == .custom {
-                Text("This repeat was set in another app. Changing it here replaces it.")
-                    .font(.text(13, weight: 400))
-                    .foregroundStyle(Color.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 6)
-                    .padding(.bottom, 8)
-            }
             interval
             if every.wrappedValue.unit == .week { weekdays.transition(.opacity) }
             if every.wrappedValue.unit == .month, ends != nil { monthDay.transition(.opacity) }
