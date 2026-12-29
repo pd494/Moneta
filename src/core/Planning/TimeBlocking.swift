@@ -12,7 +12,7 @@ extension EventEdit {
 }
 
 extension Event {
-    package var done: Bool { extendedProperties?["shared"]?["monetaDone"] != nil }
+    public var done: Bool { extendedProperties?["shared"]?["monetaDone"] != nil }
     public var todo: String? { extendedProperties?["shared"]?["monetaTodo"] }
 }
 
