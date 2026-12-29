@@ -57,3 +57,20 @@ struct HoldToDelete: View {
         withAnimation(reduceMotion ? nil : .change) { wide = false }
     }
 }
+
+struct TitleTrash: View {
+    let name: String
+    let titleWidth: CGFloat
+    @Binding var wide: Bool
+    let delete: () -> Void
+
+    var body: some View {
+        Color.clear.frame(width: 36, height: 34).overlay(alignment: .trailing) {
+            HoldToDelete(wide: $wide, name: name, delete: delete) {
+                popups.ask(PopupQuestion(title: "Delete this \(name)?", choices: [PopupChoice(title: "Delete", destructive: true, run: delete)]))
+            }
+            .frame(width: wide ? titleWidth + 50 : 36)
+        }
+        .hotReload()
+    }
+}

@@ -31,7 +31,7 @@ struct RepeatPicker: View {
                     picked()
                 }
             }
-            Choice(title: "Custom\u{2026}", last: true, on: repeats.every != nil, accent: accent) {
+            Choice(title: "Custom\u{2026}", on: repeats.every != nil, accent: accent) {
                 if repeats.every == nil { repeats = .every(EventForm.Every(days: [Calendar.current(in: zone).component(.weekday, from: start) - 1])) }
                 withAnimation(.change) { customizing = true }
             }
@@ -103,7 +103,7 @@ struct RepeatPicker: View {
         return VStack(spacing: 0) {
             ForEach(choices, id: \.self) { choice in
                 Choice(title: choice.map { "On the \($0.name)" } ?? "On day \(Calendar.current(in: zone).component(.day, from: start))",
-                       last: choice == choices.last, on: choice == picked, accent: accent) { every.wrappedValue.weekdayOfMonth = choice }
+                       on: choice == picked, accent: accent) { every.wrappedValue.weekdayOfMonth = choice }
             }
         }
         .padding(.horizontal, -6)
