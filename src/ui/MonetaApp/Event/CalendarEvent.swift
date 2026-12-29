@@ -15,8 +15,15 @@ struct CalendarEvent: Hashable, Identifiable {
     var occurrence: Occurrences.Occurrence?
     var detail: String?
     var fromHealth = false
+    var todoID: String?
 
     var declined: Bool { answer == .declined }
+
+    @MainActor var todo: Todo? { todoID.flatMap { id in todoStore.todos.first { $0.id == id } } }
+
+    @MainActor var checkable: Todo? { todo.flatMap { $0.repeat == nil ? $0 : nil } }
+
+    @MainActor var done: Bool { todo.map(todoStore.isDone) == true }
 
     var label: String { title.isEmpty ? "(No title)" : title }
 
@@ -52,10 +59,14 @@ struct CalendarEvent: Hashable, Identifiable {
 
 extension View {
     func speaks(_ event: CalendarEvent) -> some View {
-        accessibilityElement(children: .ignore)
+        let todo = event.checkable, done = event.done
+        return accessibilityElement(children: .ignore)
             .accessibilityLabel(event.label)
-            .accessibilityValue(event.spoken)
+            .accessibilityValue(event.spoken + (done ? ", done" : ""))
             .accessibilityAddTraits(.isButton)
+            .accessibilityActions {
+                if let todo { Button(done ? "Mark as not done" : "Mark as done") { todoStore.toggle(todo) } }
+            }
     }
 }
 
@@ -63,7 +74,7 @@ extension CalendarEvent {
     init(_ event: Event, in zone: TimeZone) {
         let color = event.color ?? EventForm.hex(event.colorId)
         self.init(id: event.id, title: event.summary ?? "", start: event.start.instant(in: zone), end: event.end.instant(in: zone), allDay: event.start.isDay,
-                  tone: Tone(hex: color), answer: event.myAnswer ?? .accepted, calendar: event.calendar ?? "")
+                  tone: Tone(hex: color), answer: event.myAnswer ?? .accepted, calendar: event.calendar ?? "", todoID: event.todo)
     }
 }
 

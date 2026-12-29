@@ -76,7 +76,7 @@ private var oneOffs: [[String: Any]] {
 
 private var planned: [String: Any] {
     let start = Calendar.current.startOfDay(for: .now).timeIntervalSinceReferenceDate + 18 * 3600
-    return ["id": "planned", "summary": "Milk, eggs, bread", "color": purple, "extendedProperties": ["shared": ["monetaTodo": "milk"]],
+    return ["id": "planned", "summary": "Wrap the gifts", "color": purple, "extendedProperties": ["shared": ["monetaTodo": "gifts"]],
             "start": ["dateTime": start, "timeZone": TimeZone.current.identifier], "end": ["dateTime": start + 1800, "timeZone": TimeZone.current.identifier]]
 }
 

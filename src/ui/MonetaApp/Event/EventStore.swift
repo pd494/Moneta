@@ -221,6 +221,7 @@ import os
     }
 
     func open(_ event: Event, as row: CalendarEvent) {
+        if let todo = row.todo, block(of: todo)?.id == event.id { return todoStore.opened = todo }
         let times = Sketch(start: row.start, end: row.end, allDay: row.allDay, tone: row.tone, title: row.title)
         sketch = times
         opened = Opened(event: event, times: times)
@@ -361,16 +362,19 @@ import os
         return Calendar.current.dateComponents(in: drawn.zone, from: block.start.instant(in: drawn.zone))
     }
 
-    func planned(_ todo: Todo) -> Due? {
-        block(of: todo).map { Due($0.start.instant(in: .current), timed: !$0.start.isDay) }
+    func planned(_ todo: Todo) -> (due: Due, minutes: Int?)? {
+        block(of: todo).map { block in
+            let timed = !block.start.isDay
+            return (Due(block.start.instant(in: .current), timed: timed), timed ? Int(length(of: todo) / 60) : nil)
+        }
     }
 
     func unblock(_ todo: Todo) {
         if let block = block(of: todo) { delete(block) { _ in } }
     }
 
-    func block(_ todo: Todo, at start: Date) {
-        let end = start + length(of: todo)
+    func block(_ todo: Todo, at start: Date, length: TimeInterval? = nil) {
+        let end = start + (length ?? self.length(of: todo))
         var edit = EventEdit()
         if let block = block(of: todo) {
             let old = (block.start.instant(in: drawn.zone), block.end.instant(in: drawn.zone), block.start.isDay)
