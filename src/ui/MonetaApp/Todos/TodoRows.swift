@@ -9,6 +9,7 @@ struct DueRow: View {
     let editable: Bool
     let accent: Color
     var prefix = ""
+    var schedule: (() -> Void)?
     let toggle: () -> Void
 
     var body: some View {
@@ -33,10 +34,15 @@ struct DueRow: View {
     private var picker: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                quick("Today", 0)
-                quick("Tomorrow", 1)
-                if daysToNextWeek > 1 { quick("Next week", daysToNextWeek) }
-                Spacer(minLength: 0)
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        quick("Today", 0)
+                        quick("Tomorrow", 1)
+                        if daysToNextWeek > 1 { quick("Next week", daysToNextWeek) }
+                    }
+                }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 if due != nil {
                     Button { due = nil } label: { Image(systemName: "xmark").pill(Color.muted, fill: Color.chipFill) }
                         .buttonStyle(PressStyle())
@@ -58,6 +64,20 @@ struct DueRow: View {
                 .padding(.leading, 42)
                 .padding(.trailing, 8)
                 .padding(.bottom, 10)
+            if let schedule {
+                Button(action: schedule) {
+                    Text("Auto schedule")
+                        .font(.row)
+                        .foregroundStyle(Color.cardInk)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(RowPress())
+                .padding(.leading, 42)
+                .padding(.trailing, 8)
+                .padding(.bottom, 10)
+                .onAppear(perform: TodoJudge.prepare)
+            }
         }
         .sensoryFeedback(.selection, trigger: due)
     }
