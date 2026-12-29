@@ -115,7 +115,7 @@ extension TodoStore {
         let due = todos.first { $0.id == todo.id }?.due
         guard due != todo.due else { return }
         undoable = nil
-        offerUndo(of: todo, due.map { "Moved to \(Due.name($0.start))" } ?? "Date removed", from: before)
+        offerUndo(of: todo.id, due.map { "Moved to \(Due.name($0.start))" } ?? "Date removed", from: before)
     }
 
     func keep(_ arranged: [Todo], moving id: String) {

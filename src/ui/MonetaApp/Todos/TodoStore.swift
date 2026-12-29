@@ -110,8 +110,7 @@ extension Todo {
     private(set) var leaving: Set<String> = []
     var slidOpen: String?
     private var undos = 0
-    private var held: Deletion?
-    private var heldReminder: (undo: () -> Void, send: () -> Void)?
+    private var held: (undo: () -> Void, send: () -> Void)?
     private var shifted: (todo: String, from: [Todo])?
     var undoable: Undoable? {
         didSet { if undoable == nil { sendHeld() } }
@@ -480,7 +479,7 @@ extension Todo {
     func checkOff(_ todo: Todo) {
         toggle(todo)
         undoable = nil
-        if isDone(todo) { offerUndo(of: todo, "To-do done") }
+        if isDone(todo) { offerUndo(of: todo.id, "To-do done") }
     }
 
     func hold(_ deletion: Deletion) {
@@ -489,29 +488,30 @@ extension Todo {
         if deletion.todo.repeat != nil { for id in deletion.family { finished[id] = nil } }
         saving += 1
         changes += 1
-        held = deletion
-        offerUndo(of: deletion.todo, "To-do deleted")
-        expire()
-    }
-
-    func hold(_ text: String, undo: @escaping () -> Void, send: @escaping () -> Void) {
-        undoable = nil
-        heldReminder = (undo, send)
-        offerUndo(of: "", text)
-        expire()
-    }
-
-    private func expire() {
-        let undo = undoable
-        Task {
-            try? await Task.sleep(for: Self.holding)
-            if undoable == undo { undoable = nil }
+        let started = session
+        hold("To-do deleted", of: deletion.todo.id) { [self] in
+            undoDeletion(deletion)
+            saving -= 1
+            if saving == 0 { Task { await load() } }
+        } send: { [self] in
+            guard session == started else { return }
+            saving -= 1
+            send(deletion)
         }
     }
 
-    func offerUndo(of todo: Todo, _ text: String, from before: [Todo]? = nil) { offerUndo(of: todo.id, text, from: before) }
+    func hold(_ text: String, of todo: String = "", undo: @escaping () -> Void, send: @escaping () -> Void) {
+        undoable = nil
+        held = (undo, send)
+        offerUndo(of: todo, text)
+        let offered = undoable
+        Task {
+            try? await Task.sleep(for: Self.holding)
+            if undoable == offered { undoable = nil }
+        }
+    }
 
-    private func offerUndo(of todo: String, _ text: String, from before: [Todo]? = nil) {
+    func offerUndo(of todo: String, _ text: String, from before: [Todo]? = nil) {
         shifted = before.map { (todo, $0) }
         eventStore.undoable = nil
         undos += 1
@@ -519,29 +519,17 @@ extension Todo {
     }
 
     private func sendHeld() {
-        let reminder = heldReminder
-        heldReminder = nil
-        reminder?.send()
-        guard let deletion = held else { return }
+        let waiting = held
         held = nil
-        saving -= 1
-        send(deletion)
+        waiting?.send()
     }
 
     func undo() {
         guard let id = undoable?.todo else { return }
-        if let reminder = heldReminder {
-            heldReminder = nil
-            undoable = nil
-            return reminder.undo()
-        }
-        if let deletion = held {
+        if let waiting = held {
             held = nil
             undoable = nil
-            undoDeletion(deletion)
-            saving -= 1
-            if saving == 0 { Task { await load() } }
-            return
+            return waiting.undo()
         }
         undoable = nil
         if let shifted, shifted.todo == id { return putBack(id, from: shifted.from) }
@@ -717,7 +705,6 @@ extension Todo {
         carried = nil
         sliding = nil
         leaving = []
-        held = nil
         undoable = nil
         slidOpen = nil
         dropped = nil

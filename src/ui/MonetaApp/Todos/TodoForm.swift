@@ -82,6 +82,10 @@ extension Due {
 
     var text: String { Self.name(start) + (timed ? ", " + EventForm.clock(start) : "") }
 
+    static func short(_ date: Date, timed: Bool) -> String {
+        timed && Calendar.current.isDateInToday(date) ? EventForm.clock(date) : name(date)
+    }
+
     static func name(_ date: Date) -> String {
         let calendar = Calendar.current
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: .now), to: calendar.startOfDay(for: date)).day ?? 0

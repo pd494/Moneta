@@ -49,7 +49,7 @@ import SwiftUI
 
     func repeats(_ id: String) -> Bool { items.first { $0.id == id }?.repeats == true }
 
-    func has(rowAt point: CGPoint) -> Bool { items.contains { frames[$0.id]?.contains(point) == true } }
+    func row(at point: CGPoint) -> Item? { items.first { frames[$0.id]?.contains(point) == true } }
 
     func show(_ on: Bool) {
         turn(on)
@@ -100,7 +100,7 @@ import SwiftUI
     func drag(_ state: UIGestureRecognizer.State, to point: CGPoint) {
         switch state {
         case .began:
-            guard let item = items.first(where: { frames[$0.id]?.contains(point) == true }), let frame = frames[item.id] else { return }
+            guard let item = row(at: point), let frame = frames[item.id] else { return }
             withAnimation(.change) { held = Held(id: item.id, grab: point.y - frame.midY, middle: frame.midY, finger: point.y) }
         case .changed:
             guard let id = held?.id, let from = items.firstIndex(where: { $0.id == id }) else { return }
@@ -165,10 +165,9 @@ import SwiftUI
 
     func delete(_ id: String) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
-        let item = items[index]
         checking.removeValue(forKey: id)?.cancel()
         deleted.insert(id)
-        withAnimation(.change) { _ = items.remove(at: index) }
+        let item = withAnimation(.change) { items.remove(at: index) }
         todoStore.hold("Reminder deleted") { [self] in
             deleted.remove(id)
             guard on else { return }
@@ -241,7 +240,6 @@ private extension EKReminder {
 
 extension EKRecurrenceRule {
     private static let units: [String: EKRecurrenceFrequency] = ["DAILY": .daily, "WEEKLY": .weekly, "MONTHLY": .monthly, "YEARLY": .yearly]
-    private static let weekdays = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]
     private static let known: Set = ["FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "BYMONTH", "COUNT"]
 
     convenience init?(_ repeats: Repeat) {
@@ -249,7 +247,7 @@ extension EKRecurrenceRule {
         guard let unit = fields["FREQ"].flatMap({ Self.units[$0] }), Self.known.isSuperset(of: fields.keys) else { return nil }
         let numbers = { (key: String) in fields[key]?.split(separator: ",").compactMap { Int($0) }.map { NSNumber(value: $0) } }
         let days = fields["BYDAY"]?.split(separator: ",").compactMap { day in
-            Self.weekdays.firstIndex(of: String(day.suffix(2))).flatMap { EKWeekday(rawValue: $0 + 1) }.map { EKRecurrenceDayOfWeek($0, weekNumber: Int(day.dropLast(2)) ?? 0) }
+            weekdayCodes.firstIndex(of: String(day.suffix(2))).flatMap { EKWeekday(rawValue: $0 + 1) }.map { EKRecurrenceDayOfWeek($0, weekNumber: Int(day.dropLast(2)) ?? 0) }
         }
         self.init(recurrenceWith: unit, interval: fields["INTERVAL"].flatMap { Int($0) } ?? 1, daysOfTheWeek: days, daysOfTheMonth: numbers("BYMONTHDAY"),
                   monthsOfTheYear: numbers("BYMONTH"), weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil,
@@ -276,7 +274,7 @@ struct ReminderRows: View {
                 }
             } trailing: {
                 if let due = item.due {
-                    Text(due.timed && Calendar.current.isDateInToday(due.start) ? EventForm.clock(due.start) : Due.name(due.start))
+                    Text(Due.short(due.start, timed: due.timed))
                         .font(.text(13, weight: 500))
                         .foregroundStyle(Color.muted)
                         .lineLimit(1)
@@ -305,8 +303,11 @@ struct ReminderRows: View {
 }
 
 struct RepeatMark: View {
+    var size: CGFloat = 13
+    var label = "Repeats"
+
     var body: some View {
-        Image(systemName: "arrow.trianglehead.2.clockwise").font(.symbol(13, weight: .semibold)).foregroundStyle(Color.soft)
-            .accessibilityLabel("Repeats")
+        Image(systemName: "arrow.trianglehead.2.clockwise").font(.symbol(size, weight: .semibold)).foregroundStyle(Color.soft)
+            .accessibilityLabel(label)
     }
 }
