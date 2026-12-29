@@ -305,11 +305,11 @@ struct TodoActions: View {
     }
 
     private func chip(_ symbol: String, _ name: String, text: String?, tone: Tone?, value: String, action: @escaping () -> Void) -> some View {
-        TodoChip(symbol: symbol, name: name, text: text, tone: tone, value: value, action: action)
+        TodoOption(symbol: symbol, name: name, text: text, tone: tone, value: value, action: action)
     }
 }
 
-struct TodoChip: View {
+struct TodoOption: View {
     let symbol: String
     let name: String
     var text: String?
