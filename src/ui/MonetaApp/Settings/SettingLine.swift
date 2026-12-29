@@ -13,10 +13,11 @@ struct SettingCard<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
+            Hairline().padding(.horizontal, -SettingPage<EmptyView>.edge).padding(.bottom, title == nil ? 0 : 10)
             if let title { SettingHeading(title: title) }
-            content.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).settingCard()
-            if let footer { Caption(footer) }
+            content.frame(maxWidth: .infinity, alignment: .leading)
+            if let footer { Caption(footer).padding(.bottom, 6) }
         }
         .hotReload()
     }
@@ -31,7 +32,7 @@ struct SettingHeading: View {
             .foregroundStyle(Color.muted)
             .lineLimit(1)
             .truncationMode(.middle)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 8)
             .accessibilityAddTraits(.isHeader)
             .hotReload()
     }
@@ -68,7 +69,7 @@ struct SettingChoiceCard<Choices: View>: View {
     }
 
     var body: some View {
-        SettingCard(title, footer: footer) { VStack(alignment: .leading, spacing: 0) { choices }.padding(.horizontal, 10) }.hotReload()
+        SettingCard(title, footer: footer) { VStack(alignment: .leading, spacing: 0) { choices }.padding(.horizontal, 2) }.hotReload()
     }
 }
 
@@ -243,7 +244,6 @@ extension String {
 extension View {
     func settingSwitch() -> some View { tint(.violet).padding(.trailing, 2) }
 
-    func settingRow() -> some View { padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 50) }
+    func settingRow() -> some View { padding(8).frame(minHeight: 50) }
 
-    func settingCard() -> some View { cardSurface(RoundedRectangle(cornerRadius: 26, style: .continuous)) }
 }

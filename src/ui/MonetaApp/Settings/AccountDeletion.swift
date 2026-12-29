@@ -19,9 +19,8 @@ struct AccountDeletion: View {
                 HoldToDelete(wide: .constant(true), name: "account", delete: delete, ask: ask)
             }
         }
-        .padding(16)
+        .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .settingCard()
         .animation(.fade, value: deleting)
         .hotReload()
     }

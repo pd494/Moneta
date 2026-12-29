@@ -99,7 +99,7 @@ private struct CalendarLine: View {
                     Image(systemName: "ellipsis")
                         .font(.symbol(15, weight: .bold))
                         .foregroundStyle(Color.soft)
-                        .padding(.trailing, 16)
+                        .padding(.trailing, 8)
                         .frame(minWidth: 52, maxHeight: .infinity, alignment: .trailing)
                         .contentShape(.rect)
                 }
@@ -183,7 +183,7 @@ struct Caption: View {
             .foregroundStyle(Color.muted)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 8)
             .hotReload()
     }
 }
