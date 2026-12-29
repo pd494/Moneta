@@ -81,7 +81,7 @@ struct SettingsScreen: View {
 
     private func endSession() async {
         do {
-            if everywhere { try await moneta.backend.signOutEverywhere() } else { try moneta.backend.signOut() }
+            if everywhere { try await moneta.backend.signOutEverywhere() } else { try await moneta.backend.signOut() }
         } catch {
             eventStore.failure = "Couldn't sign out. Try again."
         }
