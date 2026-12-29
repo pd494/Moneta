@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { eq, lt, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { LinkTickets, type SignInRefusal } from "../auth/account-link-tickets";
+import { Booking, type Booked, type BookingOffer, type BookingRefusal, type BookingRequest } from "../booking/booking";
 import { Vault } from "../auth/token-vault";
 import { GoogleChannels } from "../push/google-channels";
 import { GraphSubscriptions } from "../push/graph-subscriptions";
@@ -49,6 +50,7 @@ export class UserDO extends DurableObject<Env> {
   readonly settings = new Settings(this);
   readonly design = new LiveDesign(this);
   readonly calendar = new GoogleCalendar(this);
+  readonly booking = new Booking(this);
   readonly categories = new Categories(this);
   readonly issues = new Issues(this);
   readonly todos = new Todos(this);
@@ -151,6 +153,14 @@ export class UserDO extends DurableObject<Env> {
     if (!this.registered()) return null;
     this.design.change(changes);
     return { values: this.design.values(), openApps: this.ctx.getWebSockets().length };
+  }
+
+  async bookingOffer(secret: string): Promise<BookingOffer | BookingRefusal> {
+    return this.registered() ? this.booking.offer(secret) : "closed";
+  }
+
+  async book(secret: string, request: BookingRequest): Promise<Booked | BookingRefusal> {
+    return this.registered() ? this.booking.book(secret, request) : "closed";
   }
 
   receiveGoogleHook(channelId: ChannelId, state: "sync" | "changed"): boolean {

@@ -50,6 +50,9 @@ struct SettingRows: View {
             SettingMenu(title: "Starts", options: Array(stride(from: 0, to: hours.end, by: 30)), picked: saved.workingHours.start, name: Self.clock)
             SettingMenu(title: "Ends", options: Array(stride(from: hours.start + 30, to: 1440, by: 30)), picked: saved.workingHours.end, name: Self.clock)
             WorkingDays(days: saved.workingHours.days)
+            if accountStore.account(.google) != nil {
+                SettingLink(title: "Booking page", value: saved.wrappedValue.booking?.on == true ? "On" : "Off") { show(.booking) }
+            }
         }
     }
 

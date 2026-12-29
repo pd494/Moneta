@@ -9,6 +9,7 @@ import SwiftUI
         var secondZone: String?
         var customDays = 3
         var workingHours = WorkingHours()
+        var booking: BookingPage?
         var weekends = true
         var weekNumbers = false
         var fadesPast = true

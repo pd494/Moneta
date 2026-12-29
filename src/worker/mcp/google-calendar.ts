@@ -57,7 +57,7 @@ const Exception = z.looseObject({ id: z.string(), status: z.string(), recurringE
 const LiveEvents = z.array(z.looseObject({ status: z.string() })).transform((items) => items.filter(({ status }) => status !== "cancelled")).pipe(z.array(GoogleEvent));
 const EventPage = z.object({ items: LiveEvents, nextPageToken: z.string().optional() });
 const Setting = z.object({ value: z.string() });
-const FreeBusy = z.object({
+export const FreeBusy = z.object({
   calendars: z.record(z.string(), z.object({ busy: z.array(z.object({ start: z.string(), end: z.string() })), errors: z.array(z.unknown()).optional() })),
 });
 

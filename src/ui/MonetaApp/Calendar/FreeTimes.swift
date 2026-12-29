@@ -7,8 +7,6 @@ struct FreeTimes: View {
     @State private var shortest = 30
     @State private var days: [GuestAvailability.Day] = []
     @State private var skipped: Set<DateInterval> = []
-    @State private var copies = 0
-    @State private var copied = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,7 +29,6 @@ struct FreeTimes: View {
         .background(Color.canvas)
         .onChange(of: shortest, initial: true) { find() }
         .sensoryFeedback(.selection, trigger: skipped)
-        .sensoryFeedback(.success, trigger: copies)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .hotReload()
@@ -74,31 +71,10 @@ struct FreeTimes: View {
     }
 
     private var bar: some View {
-        let text = self.text
-        return HStack(spacing: 12) {
-            Button { copy(text ?? "") } label: {
-                Text("Copy").pill(text == nil ? .muted : .chipInk).frame(minHeight: 50).contentShape(.rect)
-            }
-            Button { ShareSheet.show(text ?? "") } label: {
-                Text("Share")
-                    .font(.text(16, weight: 600))
-                    .foregroundStyle(text == nil ? Color.muted : .white)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(text == nil ? .clear : Color.violet, in: .capsule)
-                    .overlay { Capsule().strokeBorder(Color.rowOff, lineWidth: text == nil ? 1.5 : 0) }
-                    .contentShape(.capsule)
-            }
-        }
-        .buttonStyle(PressStyle())
-        .disabled(text == nil)
-        .padding(.horizontal, 24)
-        .padding(.vertical, 12)
-        .background(Color.canvas)
-        .overlay(alignment: .top) {
-            if copied {
-                Toast(text: "Copied", shown: .seconds(2), trigger: copies) { copied = false }.offset(y: -44)
-            }
-        }
+        ShareButtons(title: "Share", text: text)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
+            .background(Color.canvas)
     }
 
     private var range: String {
@@ -125,12 +101,6 @@ struct FreeTimes: View {
         let events = eventStore.loaded.events.filter { $0.calendar.map(owned.contains) == true }
         let busy = Occurrences(events, zone: .current).busy(in: range, except: "", skipping: [])
         days = Array(preferences.saved.workingHours.free(in: range, busy: busy, atLeast: shortest, zone: .current).prefix(5))
-    }
-
-    private func copy(_ text: String) {
-        UIPasteboard.general.string = text
-        copies += 1
-        withAnimation(.settle) { copied = true }
     }
 
     private static func end(after start: Date) -> Date {

@@ -250,7 +250,7 @@ public actor Backend {
         try ended.read()?.split(separator: "\n").map(String.init) ?? []
     }
 
-    private static func person(of token: String) -> String { String(token.prefix { $0 != "." }) }
+    static func person(of token: String) -> String { String(token.prefix { $0 != "." }) }
 
     public func deleteAccount() async throws {
         _ = try await request("DELETE", "v1/me", as: JSON?.self)
