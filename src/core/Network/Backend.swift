@@ -323,18 +323,9 @@ public actor Backend {
         if let account = linked.flatMap(pick), let cached = tokens[account.id], cached.value != rejected, cached.expires > .now.addingTimeInterval(60) {
             return cached.value
         }
-        let known = try await accounts()
-        guard let account = pick(from: known) else { throw Self.missing(kind.rawValue) }
-        let signsIn = kind.hasCalendars && known.count { $0.kind.hasCalendars } == 1 && !known.contains { $0.kind == .apple }
+        guard let account = pick(from: try await accounts()) else { throw Self.missing(kind.rawValue) }
         let sent = try bearer()
-        let minted: Minted
-        do {
-            minted = try await request("POST", "v1/accounts/\(account.id)/token", body: rejected.map { ["rejected": .string($0)] }, as: Minted.self)
-        } catch let error as HTTPError where error.status == 409 && signsIn {
-            _ = try? await send("DELETE", url.appending(path: "v1/session"), bearer: sent, as: JSON?.self)
-            try endSession(sent)
-            throw Self.signedOut
-        }
+        let minted = try await request("POST", "v1/accounts/\(account.id)/token", body: rejected.map { ["rejected": .string($0)] }, as: Minted.self)
         if session == sent, linked?.contains(where: { $0.id == account.id }) == true {
             tokens[account.id] = (minted.accessToken, Date(timeIntervalSince1970: minted.expiresAt / 1000))
         }
