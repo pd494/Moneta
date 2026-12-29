@@ -4,6 +4,7 @@ import Foundation
     preferences.clear()
     healthStore.clear()
     phoneCalendars.clear()
+    phoneReminders.clear()
     eventStore.clear()
     eventAlerts.clear()
     liveEvents.clear()
