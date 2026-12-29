@@ -197,7 +197,7 @@ struct CategoryTabs: View {
     private func open(in category: Category) -> Int {
         switch category.id {
         case Category.all.id: 0
-        case Category.reminders.id: phoneReminders.items.count { !phoneReminders.done.contains($0.id) }
+        case Category.reminders.id: phoneReminders.open
         default: todoStore.open(in: category)
         }
     }

@@ -20,7 +20,7 @@ struct PlanTodos: View {
                 .padding(.bottom, 8)
             ScrollView {
                 if plans.isEmpty {
-                    Text(waiting ? "No free time in your working hours this week." : "Every to-do has a time.")
+                    Text(waiting ? "Nothing fits in your working hours this week." : "Every to-do has a time.")
                         .font(.text(17, weight: 600))
                         .foregroundStyle(Color.muted)
                         .multilineTextAlignment(.center)
@@ -88,13 +88,14 @@ struct PlanTodos: View {
     private func fit() {
         guard added == 0 else { return }
         let now = Date.now, range = DateInterval(start: now, end: Calendar.current.date(byAdding: .day, value: 7, to: now)!)
-        let todos = todoStore.withoutTime
+        let todos = todoStore.withoutTime(before: range.end)
         waiting = !todos.isEmpty
         plans = TodoPlan.fit(todos, in: range, busy: eventStore.busy(in: range), hours: preferences.saved.workingHours, zone: .current)
     }
 
     private func add() {
-        let plans = chosen
+        let plans = chosen.filter { $0.time.start > .now }
+        guard !plans.isEmpty else { return fit() }
         added = plans.count
         for plan in plans { eventStore.block(plan.todo, at: plan.time.start, length: plan.time.duration) }
         dismiss()
@@ -102,12 +103,13 @@ struct PlanTodos: View {
 }
 
 private extension TodoStore {
-    var withoutTime: [Todo] {
+    func withoutTime(before end: Date) -> [Todo] {
         let today = Calendar.current.startOfDay(for: .now)
+        let planned = Set(eventStore.loaded.events.filter { $0.start.instant(in: .current) >= today }.compactMap(\.todo))
         return todos.filter { todo in
-            guard todo.parentId == nil, !isDone(todo), eventStore.drawn.blocks[todo.id].map({ $0 < today }) ?? true else { return false }
+            guard todo.parentId == nil, !isDone(todo), !planned.contains(todo.id) else { return false }
             if case .at? = todo.due { return false }
-            return true
+            return todo.due.map { $0.start < end } ?? true
         }
     }
 }
