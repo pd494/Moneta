@@ -22,6 +22,10 @@ extension Todos {
         get async throws { try await cache?.seq() != nil }
     }
 
+    public var waitingBlocks: BlockChanges {
+        get async throws { BlockChanges(waiting: try await cache?.unsent().flatMap(\.write.effects) ?? []) }
+    }
+
     public var hasUnsent: Bool {
         get async throws { try await cache?.unsent().isEmpty == false }
     }

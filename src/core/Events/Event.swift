@@ -127,7 +127,7 @@ public struct Event: Codable, Sendable, Identifiable {
 
     public internal(set) var id: String
     public internal(set) var status: String?
-    public let summary: String?
+    public internal(set) var summary: String?
     public let description: String?
     public let location: String?
     public internal(set) var start: Time

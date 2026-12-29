@@ -31,8 +31,8 @@ public struct LoadedCalendars: Sendable {
 
     public var events: [Event] { events(in: calendars) }
 
-    public func events(shownIn shown: Set<String>, with preferences: ShownEvents, finished: Set<String> = []) -> [Event] {
-        let events = events(shownIn: shown)
+    public func events(shownIn shown: Set<String>, with preferences: ShownEvents, finished: Set<String> = [], blocks: BlockChanges = BlockChanges()) -> [Event] {
+        let events = blocks.applied(to: events(shownIn: shown))
         return preferences == ShownEvents() && finished.isEmpty ? events : events.filter { preferences.includes($0) && $0.todo.map(finished.contains) != true }
     }
 
