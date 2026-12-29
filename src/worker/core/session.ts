@@ -54,8 +54,6 @@ export class Session extends RpcTarget {
         return this.user.channels.watch(accountId, calendars);
       case "microsoft":
         return this.user.subscriptions.watch(accountId, calendars);
-      case "github":
-      case "linear":
       case "zoom":
       case "apple":
         return "notCalendar";

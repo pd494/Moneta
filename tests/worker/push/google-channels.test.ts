@@ -128,12 +128,12 @@ describe("watching Google calendars", () => {
 
   it("refuses a malformed body, an unknown account, an account without calendars and an account that needs reauth", async () => {
     const session = await signIn();
-    const github = await linkAccount(session, "github");
+    const zoom = await linkAccount(session, "zoom");
     const google = await linkAccount(session, "google");
     fakeProviders({ [TOKEN_ENDPOINT.google]: () => Response.json({ error: "invalid_grant" }, { status: 400 }) });
     expect((await watch(session, google, "primary")).status).toBe(400);
     expect((await watch(session, UNKNOWN_ACCOUNT, [])).status).toBe(404);
-    expect((await watch(session, github, [])).status).toBe(400);
+    expect((await watch(session, zoom, [])).status).toBe(400);
     const reauth = await watch(session, google, []);
     expect(reauth.status).toBe(409);
     expect(await reauth.json()).toEqual({ reason: "needsReauth" });

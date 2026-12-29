@@ -178,9 +178,9 @@ describe("token storage", () => {
 
   it("binds each sealed grant to its account so a swapped ciphertext never reaches the provider", async () => {
     const session = await signIn();
-    const first = await linkAccount(session, "github");
-    const second = await linkAccount(session, "github");
-    const calls = fakeProviders({ [TOKEN_ENDPOINT.github]: () => Response.json({ access_token: "a", expires_in: ACCESS_LIFETIME_SECONDS }) });
+    const first = await linkAccount(session, "zoom");
+    const second = await linkAccount(session, "zoom");
+    const calls = fakeProviders({ [TOKEN_ENDPOINT.zoom]: () => Response.json({ access_token: "a", expires_in: ACCESS_LIFETIME_SECONDS }) });
     await execIn(
       session,
       `UPDATE accounts SET
@@ -200,18 +200,18 @@ describe("token storage", () => {
 describe("accounts", () => {
   it("lists accounts without any token, deletes them idempotently and then refuses to mint", async () => {
     const session = await signIn();
-    const github = await linkAccount(session, "github", { email: "h@example.com", refreshToken: "refresh-secret-h" });
+    const zoom = await linkAccount(session, "zoom", { email: "h@example.com", refreshToken: "refresh-secret-h" });
     const [signInAccount] = (await me(session)).accounts;
     const body = await (await authed(session, "/v1/me")).text();
-    expect(JSON.parse(body).accounts).toEqual([signInAccount, { id: github, kind: "github", email: "h@example.com", status: "active" }]);
+    expect(JSON.parse(body).accounts).toEqual([signInAccount, { id: zoom, kind: "zoom", email: "h@example.com", status: "active" }]);
     expect(body).not.toContain("refresh-");
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const deleted = await authed(session, `/v1/accounts/${github}`, "DELETE");
+      const deleted = await authed(session, `/v1/accounts/${zoom}`, "DELETE");
       expect(deleted.status).toBe(204);
       expect(await deleted.text()).toBe("");
     }
-    expect((await mint(session, github)).status).toBe(404);
+    expect((await mint(session, zoom)).status).toBe(404);
     expect((await me(session)).accounts).toEqual([signInAccount]);
   });
 });

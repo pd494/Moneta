@@ -2,7 +2,7 @@ import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
 import { z } from "zod";
 import type { records } from "./schema";
 
-export const OAUTH_KINDS = ["google", "microsoft", "github", "linear", "zoom"] as const;
+export const OAUTH_KINDS = ["google", "microsoft", "zoom"] as const;
 export const ACCOUNT_KINDS = [...OAUTH_KINDS, "apple"] as const;
 export const SIGN_IN_KINDS: readonly OAuthKind[] = ["google", "microsoft"];
 export const ACCOUNT_STATUSES = ["active", "needsReauth"] as const;

@@ -112,11 +112,11 @@ describe("accounts", () => {
   type Listed = { id: string; kind: string; signsIn: boolean }[];
 
   it("removes a linked account, but not the one the user signs in with", async () => {
-    const github = await linkAccount(session, "github");
+    const zoom = await linkAccount(session, "zoom");
     const [google] = await agent.result<Listed>("list_accounts");
     expect(google).toMatchObject({ kind: "google", signsIn: true });
     expect((await agent.call("remove_account", { id: google?.id })).isError).toBe(true);
-    expect(await agent.result("remove_account", { id: github })).toEqual({ removed: github });
+    expect(await agent.result("remove_account", { id: zoom })).toEqual({ removed: zoom });
     expect(await agent.result<Listed>("list_accounts")).toHaveLength(1);
   });
 

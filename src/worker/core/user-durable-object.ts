@@ -12,7 +12,6 @@ import { Categories } from "../mcp/categories";
 import { Contacts } from "../mcp/contacts";
 import { Google } from "../mcp/google";
 import { GoogleCalendar } from "../mcp/google-calendar";
-import { Issues } from "../mcp/issues";
 import { McpTools } from "../mcp/mcp-tools";
 import { Settings } from "../mcp/settings";
 import { Todos } from "../mcp/todos";
@@ -52,7 +51,6 @@ export class UserDO extends DurableObject<Env> {
   readonly calendar = new GoogleCalendar(this);
   readonly booking = new Booking(this);
   readonly categories = new Categories(this);
-  readonly issues = new Issues(this);
   readonly todos = new Todos(this);
   readonly agentTools = new McpTools(this);
   readonly jobs = new Jobs(this.storage, this.db, {
@@ -63,6 +61,7 @@ export class UserDO extends DurableObject<Env> {
       this.records.forgetAppliedPatches(now);
       this.records.sealReadable();
       this.vault.discardExpiredPending(now);
+      await this.vault.forgetRetiredKinds();
       this.endSessions(lt(sessions.lastUsedAt, now - SESSION_IDLE_MS));
       return now + DAY_MS;
     },
