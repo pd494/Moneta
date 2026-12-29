@@ -20,6 +20,13 @@ struct AllDayRow: View {
         (bars.map(\.lane).max() ?? -1) + 1
     }
 
+    static func height(_ bars: [Bar], lane: CGFloat, gap: CGFloat, collapsed: Bool, less: Bool) -> CGFloat {
+        let count = laneCount(bars)
+        let lanes = collapsed ? min(collapsedLanes, count) : count
+        let more = less || collapsed && count > collapsedLanes
+        return max(0, CGFloat(lanes) * (lane + gap) - gap + (more ? lane + gap : 0))
+    }
+
     static func pack<T: Comparable>(_ start: T, _ end: T, into ends: inout [T]) -> Int {
         let lane = ends.firstIndex { $0 <= start } ?? ends.count
         if lane == ends.count { ends.append(end) } else { ends[lane] = end }
@@ -63,7 +70,7 @@ struct AllDayRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .frame(height: max(0, top - gap + (less || hidden.contains { $0 > 0 } ? height + gap : 0)), alignment: .top)
+        .frame(height: Self.height(bars, lane: height, gap: gap, collapsed: collapsed, less: less), alignment: .top)
         .clipped()
         .hotReload()
     }
