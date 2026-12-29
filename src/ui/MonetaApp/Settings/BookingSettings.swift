@@ -10,7 +10,7 @@ struct BookingSettings: View {
         let page = preferences.saved.booking
         Group {
             SettingGroup {
-                SettingSwitch(title: "Booking page", note: "People pick a free time in your hours", on: Binding { preferences.saved.booking?.on == true } set: { on in
+                SettingSwitch(title: "Booking page", on: Binding { preferences.saved.booking?.on == true } set: { on in
                     withAnimation(.change) { turn(on) }
                 })
             }

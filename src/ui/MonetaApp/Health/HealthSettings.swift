@@ -5,7 +5,7 @@ struct HealthSettings: View {
 
     var body: some View {
         Group {
-            SettingCard(footer: "From Apple Health. Stays on this iPhone.") {
+            SettingCard {
                 VStack(alignment: .leading, spacing: 0) {
                     row(.workouts, "Workouts")
                     Hairline().padding(.horizontal, 8)

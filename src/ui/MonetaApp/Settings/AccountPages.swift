@@ -20,10 +20,11 @@ struct AccountsPage: View {
             VStack(spacing: 0) {
                 ForEach(AccountKind.withCalendars, id: \.self, content: add)
             }
-            SettingCard(footer: "Signs out every device and disconnects AI apps.") {
+            PhoneSources()
+            SettingCard {
                 SettingAction(title: "Sign out everywhere", run: leaveEverywhere)
             }
-            SettingCard(footer: accountStore.needsCalendar ? nil : "Your calendars and events stay in Google and Outlook.") {
+            SettingCard {
                 Button { show(.deletion) } label: {
                     Text("Delete account")
                         .font(.rowValue)
@@ -98,7 +99,7 @@ struct ConnectionsPage: View {
             Button { Task { await accountStore.link(kind, with: browser) } } label: {
                 HStack(spacing: 14) {
                     ConnectionMark(size: Self.mark * textSize.scale).frame(width: SettingIcon.size)
-                    SettingWords(title: kind.name, note: "A new link for each event").frame(maxWidth: .infinity, alignment: .leading)
+                    SettingWords(title: kind.name).frame(maxWidth: .infinity, alignment: .leading)
                     Text(accountStore.linking == kind ? "Connecting…" : "Connect").pill(.white, fill: .violet)
                 }
                 .settingRow()
@@ -165,6 +166,22 @@ private struct AgentAppList: View {
                 eventStore.failure = "Couldn't disconnect \(app.name)."
             }
         }
+    }
+}
+
+private struct PhoneSources: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        SettingGroup {
+            SettingSwitch(title: "Apple Reminders", on: Binding { phoneReminders.on } set: { phoneReminders.show($0) })
+            SettingSwitch(title: "Apple calendars", note: "View only", on: Binding { phoneCalendars.on } set: { phoneCalendars.show($0) })
+            if phoneCalendars.on && phoneCalendars.denied || phoneReminders.on && phoneReminders.denied {
+                SettingLink(title: "Moneta can't see them", value: "Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
+            }
+        }
+        .animation(.change, value: phoneCalendars.denied || phoneReminders.denied)
+        .hotReload()
     }
 }
 
