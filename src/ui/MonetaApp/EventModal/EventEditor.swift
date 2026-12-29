@@ -487,7 +487,7 @@ struct EventEditor: View {
             keepTyping()
         }
         if next == .place { placeQuery = MeetingLink.remove(from: form.location) }
-        if next == .repeats { customRepeat = form.repeats.every != nil }
+        if next == .repeats { customRepeat = form.repeats.isCustom(ends: form.ends) }
         choicesHeight = 0
         withAnimation(.change) { open = next }
     }
