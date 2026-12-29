@@ -13,10 +13,10 @@ struct SettingCard<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
             if let title { SettingHeading(title: title) }
-            content.frame(maxWidth: .infinity, alignment: .leading)
-            if let footer { Caption(footer).padding(.bottom, 6) }
+            content.frame(maxWidth: .infinity, alignment: .leading).settingSurface()
+            if let footer { Caption(footer).padding(.horizontal, 8) }
         }
         .hotReload()
     }
@@ -27,12 +27,11 @@ struct SettingHeading: View {
 
     var body: some View {
         Text(title)
-            .font(.text(17, weight: 700))
-            .tracking(-0.2)
-            .foregroundStyle(Color.cardInk)
+            .font(.text(13, weight: 600))
+            .foregroundStyle(Color.muted)
             .lineLimit(1)
             .truncationMode(.middle)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 16)
             .accessibilityAddTraits(.isHeader)
             .hotReload()
     }
@@ -56,7 +55,7 @@ struct SettingButton<Leading: View>: View {
         .frame(maxWidth: .infinity, minHeight: 50)
         .background(fill, in: .capsule)
         .contentShape(.capsule)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 4)
         .padding(.vertical, 4)
         .hotReload()
     }
@@ -96,16 +95,25 @@ struct SettingChoiceCard<Choices: View>: View {
 
 struct SettingGroup<Rows: View>: View {
     private let title: String?
+    private let inset: CGFloat
     private let rows: Rows
 
-    init(_ title: String? = nil, @ViewBuilder rows: () -> Rows) {
+    init(_ title: String? = nil, inset: CGFloat = 8, @ViewBuilder rows: () -> Rows) {
         self.title = title
+        self.inset = inset
         self.rows = rows()
     }
 
     var body: some View {
         SettingCard(title) {
-            VStack(alignment: .leading, spacing: 0) { rows }
+            VStack(alignment: .leading, spacing: 0) {
+                Group(subviews: rows) { rows in
+                    ForEach(rows) { row in
+                        if row.id != rows.first?.id { Hairline().padding(.leading, inset).padding(.trailing, 8) }
+                        row
+                    }
+                }
+            }
         }
         .hotReload()
     }
@@ -269,4 +277,12 @@ extension View {
     func settingSwitch() -> some View { tint(.violet).padding(.trailing, 2) }
 
     func settingRow() -> some View { padding(8).frame(minHeight: 50) }
+
+    func settingSurface() -> some View {
+        padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(Color.card)
+            .clipShape(.rect(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal, 4)
+    }
 }

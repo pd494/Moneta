@@ -25,7 +25,7 @@ struct SettingsScreen: View {
         .overlay(alignment: .leading) {
             if pages.isEmpty { Color.clear.frame(width: Self.edge).contentShape(.rect).gesture(pull).accessibilityHidden(true) }
         }
-        .background { Color.canvas.shadow(color: .black.opacity(0.12), radius: 16).ignoresSafeArea() }
+        .background { Color.grouped.shadow(color: .black.opacity(0.12), radius: 16).ignoresSafeArea() }
         .offset(x: drag)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, close)

@@ -8,14 +8,14 @@ struct SettingsList: View {
 
     var body: some View {
         Group {
-            VStack(spacing: 8) {
+            VStack(spacing: 20) {
                 if let account = accountStore.profile { ProfileBlock(account: account) { show(.account(account)) } }
-                SettingGroup {
+                SettingGroup(inset: SettingEntry.textStart) {
                     SettingEntry(symbol: "person.2.fill", title: "Accounts", expired: expired(accountStore.calendarAccounts)) { show(.accounts) }
                     SettingEntry(symbol: "puzzlepiece.extension.fill", title: "Connections", expired: expired(accountStore.accounts.filter { AccountKind.connections.contains($0.kind) })) { show(.connections) }
                 }
             }
-            SettingGroup {
+            SettingGroup(inset: SettingEntry.textStart) {
                 if !accountStore.needsCalendar { SettingEntry(symbol: "calendar", title: "Calendars") { show(.calendars) } }
                 SettingEntry(symbol: "plus.square.fill", title: "Events") { show(.section(.events)) }
                 SettingEntry(symbol: "bell.fill", title: "Alerts") { show(.section(.alerts)) }
@@ -73,7 +73,7 @@ private struct ProfileBlock: View {
             .background(tone.block, in: .rect(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(PressStyle())
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 4)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(name == account.email ? name : "\(name), \(account.email)")
@@ -83,6 +83,8 @@ private struct ProfileBlock: View {
 }
 
 private struct SettingEntry: View {
+    static var textStart: CGFloat { 8 + 28 * textSize.scale + 14 }
+
     let symbol: String
     let title: String
     var expired = false
