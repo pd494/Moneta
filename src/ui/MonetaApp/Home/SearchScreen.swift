@@ -230,7 +230,6 @@ private struct SearchRow<Leading: View>: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 8)
             .frame(minHeight: 52)
-            .overlay(alignment: .bottom) { Hairline(inset: 42).padding(.trailing, 6) }
             .contentShape(.rect)
         }
         .buttonStyle(RowPress())

@@ -47,7 +47,7 @@ struct PopupLayer: View {
                 return -max(edges.top, min(top, screen.height - edges.bottom - Self.side - card.height))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: trailing ? .topTrailing : .topLeading)
-            .transition(motion(.scale(scale: 0.9, anchor: UnitPoint(x: corner.x / screen.width, y: corner.y / screen.height))))
+            .transition(motion(.scale(scale: 0.95, anchor: UnitPoint(x: corner.x / screen.width, y: corner.y / screen.height))))
     }
 
     private func motion(_ move: AnyTransition) -> AnyTransition {

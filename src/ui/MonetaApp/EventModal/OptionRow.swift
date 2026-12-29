@@ -86,9 +86,11 @@ extension View {
 }
 
 struct RowPress: ButtonStyle {
+    var corner: CGFloat = 10
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(Color.chipFill.opacity(configuration.isPressed ? 1 : 0), in: .rect(cornerRadius: 10, style: .continuous))
+            .background(Color.chipFill.opacity(configuration.isPressed ? 1 : 0), in: .rect(cornerRadius: corner, style: .continuous))
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
             .animation(configuration.isPressed ? .press : .pop, value: configuration.isPressed)
     }
