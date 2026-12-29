@@ -256,7 +256,9 @@ struct StepRows: View {
                 .foregroundStyle(Color.soft)
                 .frame(width: 22)
                 .accessibilityHidden(true)
-            field($next.title, prompt: "Add a subtask", id: TodoEditor.newStep, submit: add)
+            TextField("", text: $next.title, prompt: Text("Add a subtask").foregroundStyle(Color.muted), axis: .vertical)
+                .modifier(StepField(id: TodoEditor.newStep, accent: accent, focus: focus))
+                .onChange(of: next.title) { _, typed in if typed.contains(where: \.isNewline) { add(typed) } }
         }
         .frame(minHeight: Self.row)
         .id(TodoEditor.newStep)
@@ -264,24 +266,38 @@ struct StepRows: View {
 
     private func field(_ text: Binding<String>, prompt: String, id: String, submit: @escaping () -> Void) -> some View {
         TextField("", text: text, prompt: Text(prompt).foregroundStyle(Color.muted), axis: .vertical)
-            .focused(focus, equals: .step(id))
-            .fixedSize(horizontal: false, vertical: true)
-            .typed(in: .row, tint: accent)
-            .alignmentGuide(.firstTextBaseline) { _ in UIFont.text(15, weight: 400).ascender }
-            .submitLabel(.next)
+            .modifier(StepField(id: id, accent: accent, focus: focus))
             .onReturn(in: text) { _ in submit() }
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func add() {
-        guard !next.title.allSatisfy(\.isWhitespace) else { return focus.wrappedValue = nil }
-        withAnimation(.change) { steps.append(next) }
-        next = TodoForm.Step(title: "")
+    // What is typed after the return key can arrive together with it, so the rest stays in the field.
+    private func add(_ typed: String) {
+        let lines = typed.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
+        let finished = lines.dropLast().filter { !$0.allSatisfy(\.isWhitespace) }
+        next = TodoForm.Step(title: lines[lines.count - 1])
+        if finished.isEmpty { Task { focus.wrappedValue = nil } }
+        withAnimation(.change) { steps += finished.map { TodoForm.Step(title: $0) } }
     }
 
     private func remove(_ id: String) {
         if focus.wrappedValue == .step(id) { focus.wrappedValue = .step(TodoEditor.newStep) }
         withAnimation(.change) { steps.removeAll { $0.id == id } }
+    }
+}
+
+private struct StepField: ViewModifier {
+    let id: String
+    let accent: Color
+    var focus: FocusState<EventEditor.Field?>.Binding
+
+    func body(content: Content) -> some View {
+        content
+            .focused(focus, equals: .step(id))
+            .fixedSize(horizontal: false, vertical: true)
+            .typed(in: .row, tint: accent)
+            .alignmentGuide(.firstTextBaseline) { _ in UIFont.text(15, weight: 400).ascender }
+            .submitLabel(.next)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

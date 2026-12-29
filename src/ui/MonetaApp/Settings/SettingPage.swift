@@ -8,13 +8,8 @@ struct SettingPage<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Group(subviews: content) { sections in
-                    ForEach(sections) { section in
-                        if section.id != sections.first?.id { Hairline().padding(.horizontal, -Self.edge) }
-                        section
-                    }
-                }
+            VStack(alignment: .leading, spacing: 20) {
+                content
             }
             .frame(maxWidth: .readable, alignment: .leading)
             .padding(.horizontal, Self.edge)
@@ -25,7 +20,7 @@ struct SettingPage<Content: View>: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .background(Color.canvas)
+        .background(Color.grouped)
         .background { SwipeBack() }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)

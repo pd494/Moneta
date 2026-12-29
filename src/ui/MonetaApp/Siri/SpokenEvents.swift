@@ -207,7 +207,7 @@ struct CreateSpokenEvent {
         let times = SiriData.times(startDate, endDate, allDay: isAllDay)
         edit.setTimes(start: times.start, end: times.end, allDay: isAllDay, from: nil, zone: zone)
         guard let event = SpokenEvent(try await SiriData.add(edit, in: entry)) else { throw SiriError.unsaved }
-        return .result(value: event, dialog: attendees.isEmpty ? "Added \u{201C}\(title)\u{201D}." : "Added \u{201C}\(title)\u{201D} without guests. You can invite people in Moneta.")
+        return .result(value: event, dialog: attendees.isEmpty ? "Added \u{201C}\(title)\u{201D}." : "Added \u{201C}\(title)\u{201D} without guests.")
     }
 }
 

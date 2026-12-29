@@ -50,7 +50,7 @@ struct PullsCard: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .gesture(
+            .simultaneousGesture(
                 DragGesture(minimumDistance: 10, coordinateSpace: .global)
                     .updating($held) { _, held, _ in held = true }
                     .onChanged { pull.move($0.translation, slides: slides) }

@@ -92,7 +92,7 @@ struct InviteAnswer: View {
 
     private var field: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            InlineField(text: $draft, prompt: "Everyone invited can see it", accent: accent, focus: focus, field: .reply)
+            InlineField(text: $draft, prompt: "Add a note", accent: accent, focus: focus, field: .reply)
                 .lineLimit(1...4)
                 .padding(.vertical, 10)
             Button { send(typed) { writing = false } } label: {

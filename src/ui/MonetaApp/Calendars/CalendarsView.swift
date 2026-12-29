@@ -3,7 +3,6 @@ import SwiftUI
 
 struct CalendarsView: View {
     @State private var address = ""
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let listed = eventStore.loaded.calendars, arriving = calendarStore.arriving
@@ -25,16 +24,8 @@ struct CalendarsView: View {
                 }
                 .buttonStyle(PressStyle())
             }
-            SettingGroup {
-                SettingSwitch(title: "Apple Reminders", on: Binding { phoneReminders.on } set: { phoneReminders.show($0) })
-                SettingSwitch(title: "Apple calendars", note: "View only", on: Binding { phoneCalendars.on } set: { phoneCalendars.show($0) })
-                if phoneCalendars.on && phoneCalendars.denied || phoneReminders.on && phoneReminders.denied {
-                    SettingLink(title: "Moneta can't see them", value: "Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
-                }
-            }
         }
         .animation(.change, value: listed.map(\.id) + arriving.map(\.id))
-        .animation(.change, value: phoneCalendars.denied || phoneReminders.denied)
         .hotReload()
     }
 }
@@ -63,7 +54,7 @@ struct CalendarStack: View {
     }
 
     var body: some View {
-        SettingGroup(title) {
+        SettingGroup(title, inset: SettingIcon.textStart) {
             ForEach(ordered) { CalendarLine(calendar: $0) }
             ForEach(arriving) { CalendarName(calendar: $0, on: true).settingRow().opacity(0.5) }
         }

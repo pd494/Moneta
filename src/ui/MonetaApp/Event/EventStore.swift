@@ -63,7 +63,6 @@ import os
         let event: Event
         let action: Action
         let scope: Scope
-        let news: GuestNews
         let done: (Int?) -> Void
     }
 
@@ -115,7 +114,7 @@ import os
     @ObservationIgnored private var refill = false
     @ObservationIgnored private lazy var writes = CalendarWrites(Self.fixture == nil ? database : LocalDatabase()) { [unowned self] write in
         guard Self.fixture == nil, try await !moneta.events.on(write.account).send(write) else { return }
-        failure = "Saved without a Zoom link. Check Zoom in Settings."
+        failure = "Couldn't add the Zoom link."
     } done: { [unowned self] write, error in
         if let error {
             refusals += 1
@@ -329,7 +328,7 @@ import os
         sketch = times
         sketch?.tone = Tone(hex: EventForm.hex(event.colorId) ?? own?.backgroundColor)
         guard draft(in: own) else {
-            (sketch, opened, failure) = (nil, nil, "There's no calendar to add events to.")
+            (sketch, opened, failure) = (nil, nil, "Connect a calendar first.")
             return
         }
         opened?.copied = event
@@ -538,8 +537,8 @@ import os
     }
 
     private func confirm(_ action: Action, on event: Event, scope: Scope, done: @escaping (Int?) -> Void) {
-        if let news = guestNews(of: action, on: event, scope: scope) {
-            askingGuests = GuestQuestion(event: event, action: action, scope: scope, news: news, done: done)
+        if guestNews(of: action, on: event, scope: scope) != nil {
+            askingGuests = GuestQuestion(event: event, action: action, scope: scope, done: done)
         } else {
             done(save(event, action, scope: scope))
         }
@@ -670,7 +669,6 @@ import os
     }
 
     func load() async {
-        Task { await phoneReminders.load() }
         let task = Task {
             if let fixture = Self.fixture {
                 synced = fixture

@@ -12,45 +12,45 @@ struct EventPill: View {
     var steady = false
     let size: CGSize
 
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
+        Group { if size.width < Self.widestNarrow { narrow } else { roomy } }
+            .opacity(answer == .declined || done == true ? 0.5 : 1)
+            .animation(.change, value: done)
+            .hotReload()
+    }
+
+    private var roomy: some View {
         let height = size.height
-        let narrow = size.width < 80
         let (points, top, lines) = Self.text(size, chip: chip)
-        let weight: CGFloat = narrow ? 700 : 600
-        let font = Font.allo(points, weight: weight)
-        let room = max(0, size.width - Self.narrowEdge - Self.narrowBar - Self.narrowTrail)
-        HStack(spacing: 0) {
-            tone.bar(height, slot: narrow ? Self.narrowBar : Grid.bar)
-            if done != nil, !narrow { Color.clear.frame(width: Grid.mark + Self.boxGap) }
+        let font = Font.allo(points, weight: 600)
+        return HStack(spacing: 0) {
+            tone.bar(height)
+            if done != nil { Color.clear.frame(width: Grid.mark + Self.boxGap) }
             Group {
                 if (chip || height < Self.short) && detail.isEmpty {
                     Text(title).font(font).lineLimit(1)
-                } else if narrow {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(Self.rows(title, in: room, font: .allo(points, weight: weight)).enumerated()), id: \.offset) { row in
-                            Text(row.element.overflows && room < Self.tight ? Self.cut(row.element.text, to: room, font: .allo(points, weight: weight)) : row.element.text).lineLimit(1)
-                        }
-                    }
-                    .font(font)
-                    .frame(width: room, height: max(0, height - Self.narrowTop(height)), alignment: .topLeading)
-                    .clipped()
                 } else if lines > 0 {
-                    wide(font: font, uiFont: .allo(points, weight: weight), lines: lines)
+                    wide(font: font, uiFont: .allo(points, weight: 600), lines: lines)
                 }
             }
             .foregroundStyle(tone.ink)
-            .padding(.top, chip ? 0 : narrow ? Self.narrowTop(height) : top)
+            .padding(.top, chip ? 0 : top)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: chip ? .leading : .topLeading)
         }
-        .padding(.leading, narrow ? Self.narrowEdge : Grid.edge)
-        .padding(.trailing, narrow ? Self.narrowTrail : Grid.trail)
+        .padding(.leading, Grid.edge)
+        .padding(.trailing, Grid.trail)
         .frame(width: size.width, height: height, alignment: .leading)
         .strikethrough(answer == .declined || done == true)
         .background { tone.surface(RoundedRectangle(cornerRadius: Self.radius(height), style: .continuous), answer) }
         .clipped()
-        .opacity(answer == .declined || done == true ? 0.5 : 1)
-        .animation(.change, value: done)
-        .hotReload()
+    }
+
+    private var narrow: some View {
+        let pill = Narrow(self, scheme)
+        return Canvas { context, size in pill.draw(in: context, size) }
+            .frame(width: size.width, height: size.height)
     }
 
     private func wide(font: Font, uiFont: UIFont, lines: Int) -> some View {
@@ -139,6 +139,62 @@ struct EventPill: View {
         let line = points * 1.25
         let top = max(0, min(height < short ? (height - barHeight(height)) / 2 - 2 : 2.5, (height - line) / 2))
         return (points, top, Int((height - top) / line))
+    }
+}
+
+extension EventPill {
+    static let widestNarrow: CGFloat = 80
+
+    // A full week shows dozens of these, so they are drawn instead of built from views.
+    @MainActor struct Narrow {
+        private let tone: Tone
+        private let answer: Event.Response
+        private let chip: Bool
+        private let struck: Bool
+        private let rows: [String]
+        private let stripes: UIImage?
+
+        init(_ pill: EventPill, _ scheme: ColorScheme) {
+            (tone, answer, chip) = (pill.tone, pill.answer, pill.chip)
+            struck = pill.answer == .declined || pill.done == true
+            stripes = pill.answer == .tentative ? pill.tone.stripes(scheme) : nil
+            let height = pill.size.height, room = Self.room(pill.size.width), font = Self.font
+            if (pill.chip || height < EventPill.short) && pill.detail.isEmpty {
+                rows = [pill.title]
+            } else {
+                rows = EventPill.rows(pill.title, in: room, font: font).prefix(Int(height / EventPill.narrowPoints) + 1).map { row in
+                    row.overflows && room < EventPill.tight ? EventPill.cut(row.text, to: room, font: font) : row.text
+                }
+            }
+        }
+
+        private static var font: UIFont { .allo(EventPill.narrowPoints, weight: 700) }
+        private static func room(_ width: CGFloat) -> CGFloat { max(0, width - EventPill.narrowEdge - EventPill.narrowBar - EventPill.narrowTrail) }
+
+        func draw(in context: GraphicsContext, _ size: CGSize) {
+            let frame = CGRect(origin: .zero, size: size), height = size.height, radius = EventPill.radius(height)
+            let shape = Path(roundedRect: frame, cornerRadius: radius, style: .continuous)
+            if let stripes {
+                context.fill(shape, with: .tiledImage(Image(uiImage: stripes)))
+            } else if answer == .needsAction {
+                let edge = Tone.outline / 2
+                context.fill(shape, with: .color(.canvas))
+                context.stroke(Path(roundedRect: frame.insetBy(dx: edge, dy: edge), cornerRadius: max(0, radius - edge), style: .continuous),
+                               with: .color(tone.faint), lineWidth: Tone.outline)
+            } else {
+                context.fill(shape, with: .color(tone.block))
+            }
+            let bar = CGRect(x: EventPill.narrowEdge, y: (height - barHeight(height)) / 2, width: Tone.barWidth, height: barHeight(height))
+            context.fill(Path(roundedRect: bar, cornerRadius: Tone.barWidth / 2), with: .color(tone.faint))
+            var y = EventPill.narrowTop(height)
+            for row in rows {
+                let text = context.resolve(Text(row).font(Font(Self.font as CTFont)).strikethrough(struck).foregroundStyle(tone.ink))
+                let line = text.measure(in: CGSize(width: CGFloat.infinity, height: .infinity)).height
+                if chip { y = (height - line) / 2 }
+                context.draw(text, in: CGRect(x: EventPill.narrowEdge + EventPill.narrowBar, y: y, width: Self.room(size.width), height: line))
+                y += line
+            }
+        }
     }
 }
 

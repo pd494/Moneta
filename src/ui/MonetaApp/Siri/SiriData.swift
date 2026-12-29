@@ -7,17 +7,17 @@ enum SiriError: Error, CustomLocalizedStringResourceConvertible {
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .signedOut: "Open Moneta and sign in first."
-        case .noCalendar: "There's no calendar to add events to. Open Moneta to connect one."
-        case .unsaved: "Moneta couldn't save that. Try again in the app."
-        case .unloaded: "Moneta couldn't load your calendar and to-dos. Open the app and try again."
-        case .guests: "This involves guests, so make the change in Moneta. You can choose there who gets an email."
+        case .noCalendar: "Connect a calendar in Moneta first."
+        case .unsaved: "Moneta couldn't save that."
+        case .unloaded: "Moneta couldn't load your calendar."
+        case .guests: "This event has guests. Change it in Moneta."
         case .noCall: "You have no calls left today."
         case .gone: "That to-do isn't in Moneta anymore."
         case .goneEvent: "That event isn't in Moneta anymore."
         case .readOnly: "That event is on a calendar you can't change."
-        case .wrongScope: "That change doesn't work for only this part of a repeating event. Change it in Moneta."
+        case .wrongScope: "Change this repeating event in Moneta."
         case .noPlaces: "Moneta can't remind you at a place yet."
-        case .noRepeat: "Moneta can't repeat it that way from Siri. Set the repeat in the app."
+        case .noRepeat: "Set this repeat in Moneta."
         }
     }
 }

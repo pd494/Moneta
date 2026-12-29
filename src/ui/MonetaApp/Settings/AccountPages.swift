@@ -4,20 +4,27 @@ import SwiftUI
 
 struct AccountsPage: View {
     let show: (SettingChoices.Page) -> Void
+    let leaveEverywhere: () -> Void
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
         Group {
-            SettingGroup {
-                if accountStore.account(.apple) != nil { apple }
-                ForEach(accountStore.calendarAccounts) { account in
-                    AccountRow(account: account, open: { show(.account(account)) }) { AccountFace(account: account, size: SettingIcon.size) }
+            if accountStore.account(.apple) != nil || !accountStore.calendarAccounts.isEmpty {
+                SettingGroup(inset: SettingIcon.textStart) {
+                    if accountStore.account(.apple) != nil { apple }
+                    ForEach(accountStore.calendarAccounts) { account in
+                        AccountRow(account: account, open: { show(.account(account)) }) { AccountFace(account: account, size: SettingIcon.size) }
+                    }
                 }
             }
             VStack(spacing: 0) {
                 ForEach(AccountKind.withCalendars, id: \.self, content: add)
             }
-            SettingCard(footer: accountStore.needsCalendar ? nil : "Your calendars and events stay in Google and Outlook.") {
+            PhoneSources()
+            SettingCard {
+                SettingAction(title: "Sign out everywhere", run: leaveEverywhere)
+            }
+            SettingCard {
                 Button { show(.deletion) } label: {
                     Text("Delete account")
                         .font(.rowValue)
@@ -68,7 +75,8 @@ struct ConnectionsPage: View {
             ForEach(AccountKind.connections, id: \.self, content: provider)
             if healthStore.available { health }
         }
-        .hotReload()
+        AgentAppList()
+            .hotReload()
     }
 
     private var health: some View {
@@ -91,7 +99,7 @@ struct ConnectionsPage: View {
             Button { Task { await accountStore.link(kind, with: browser) } } label: {
                 HStack(spacing: 14) {
                     ConnectionMark(size: Self.mark * textSize.scale).frame(width: SettingIcon.size)
-                    SettingWords(title: kind.name, note: "A new link for each event").frame(maxWidth: .infinity, alignment: .leading)
+                    SettingWords(title: kind.name).frame(maxWidth: .infinity, alignment: .leading)
                     Text(accountStore.linking == kind ? "Connecting…" : "Connect").pill(.white, fill: .violet)
                 }
                 .settingRow()
@@ -116,6 +124,64 @@ struct ConnectionMark: View {
             .foregroundStyle(Color(light: 0x0B5CFF, dark: 0x5C93FF))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
+    }
+}
+
+private struct AgentAppList: View {
+    @State private var apps: [AgentApp] = []
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !apps.isEmpty {
+                SettingGroup("AI apps") { ForEach(apps, content: row) }
+            }
+        }
+        .task {
+            guard EventStore.fixture == nil else { return }
+            apps = (try? await moneta.backend.agentApps()) ?? []
+        }
+        .hotReload()
+    }
+
+    private func row(_ app: AgentApp) -> some View {
+        Button {
+            popups.ask(PopupQuestion(title: "Disconnect \(app.name)?", choices: [PopupChoice(title: "Disconnect", destructive: true) { disconnect(app) }]))
+        } label: {
+            HStack(spacing: 14) {
+                SettingWords(title: app.name).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Disconnect").pill(.violetInk, fill: .violetWash)
+            }
+            .settingRow()
+            .contentShape(.rect)
+        }
+        .buttonStyle(RowPress())
+    }
+
+    private func disconnect(_ app: AgentApp) {
+        Task {
+            do {
+                try await moneta.backend.disconnect(agentApp: app.id)
+                apps.removeAll { $0.id == app.id }
+            } catch {
+                eventStore.failure = "Couldn't disconnect \(app.name)."
+            }
+        }
+    }
+}
+
+private struct PhoneSources: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        SettingGroup {
+            SettingSwitch(title: "Apple Reminders", on: Binding { phoneReminders.on } set: { phoneReminders.show($0) })
+            SettingSwitch(title: "Apple calendars", note: "View only", on: Binding { phoneCalendars.on } set: { phoneCalendars.show($0) })
+            if phoneCalendars.on && phoneCalendars.denied || phoneReminders.on && phoneReminders.denied {
+                SettingLink(title: "Moneta can't see them", value: "Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
+            }
+        }
+        .animation(.change, value: phoneCalendars.denied || phoneReminders.denied)
+        .hotReload()
     }
 }
 

@@ -41,7 +41,7 @@ struct CalendarSharing: View {
         SettingPage(title: "Shared with") {
             VStack(alignment: .leading, spacing: 26) {
                 if let people = calendarStore.people(on: calendar) {
-                    SettingChoiceCard(footer: "No email is sent, so tell them yourself.") {
+                    SettingChoiceCard {
                         field
                         if !query.isEmpty { matches(people) }
                     }

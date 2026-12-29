@@ -93,8 +93,8 @@ struct CalendarScreen: View {
             let size = CGSize(width: proxy.size.width + insets.leading + insets.trailing, height: proxy.size.height + insets.top + insets.bottom)
             let space = PaneSpace(size: size, insets: insets, roomy: roomy, halfFolded: proxy.isHalfFolded)
             PaneLayout(page: panes.page, split: panes.split, space: space) {
-                pane(calendar.padding(.top, panes.inset(.calendar, in: space)).overlay(alignment: .bottom) { if mode == .agenda { fade } }.overlay(alignment: .bottomLeading) { today(in: space) }, .calendar, in: space)
-                pane(TodoList(panes: panes, space: space, mode: $mode).overlay(alignment: .bottom) { fade }, .todos, in: space)
+                pane(calendar.padding(.top, panes.inset(.calendar, in: space)).overlay(alignment: .bottom) { if mode == .agenda || mode == .month { fade(in: space) } }.overlay(alignment: .bottomLeading) { today(in: space) }, .calendar, in: space)
+                pane(TodoList(panes: panes, space: space, mode: $mode).overlay(alignment: .bottom) { fade(in: space) }, .todos, in: space)
                 TabBar(panes: panes, space: space, newEvent: newEvent, search: { searching = true })
                     .zIndex(2)
                 if space.beside { SideSeam(panes: panes, space: space, newEvent: newEvent).zIndex(3) }
@@ -169,10 +169,10 @@ struct CalendarScreen: View {
         }
     }
 
-    private var fade: some View {
-        LinearGradient(stops: [.init(color: .canvas.opacity(0), location: 0), .init(color: .canvas.opacity(0.9), location: 0.4), .init(color: .canvas, location: 1)],
+    private func fade(in space: PaneSpace) -> some View {
+        LinearGradient(stops: [.init(color: .canvas.opacity(0), location: 0), .init(color: .canvas, location: 0.25)],
                        startPoint: .top, endPoint: .bottom)
-            .frame(height: TabBar.clearance + TabBar.grabber)
+            .frame(height: (space.bar + TabBar.rise + TabBar.grabber / 2) / 0.75)
             .opacity(1 - panes.opened)
             .allowsHitTesting(false)
     }
@@ -279,7 +279,7 @@ struct CalendarScreen: View {
             ? calendar.nextDate(after: .now, matching: DateComponents(minute: calendar.component(.minute, from: .now) < 30 ? 30 : 0), matchingPolicy: .nextTime)!
             : calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day)!
         guard eventStore.draft(at: start) else {
-            if !accountStore.wantsCalendar { eventStore.failure = "There's no calendar to add events to." }
+            if !accountStore.wantsCalendar { eventStore.failure = "Connect a calendar first." }
             return
         }
         selected = calendar.startOfDay(for: start)

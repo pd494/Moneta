@@ -49,19 +49,23 @@ struct GridPage: View {
             let slots = Self.slots(on: day, width: proxy.size.width, scaled: scaled)
             let all = slots.filter { $0.event.key != eventStore.lifted?.key }
             HealthStrips(day: day, width: proxy.size.width, scaled: scaled, covers: slots)
-            ForEach(all.filter { !$0.folded }, id: \.event.key) { slot in
-                let height = max((slot.bottom - slot.top) * scaled - 2 * Self.gap, Self.shortest)
-                EventBlock(event: slot.event, detail: slot.event.duration,
-                           size: CGSize(width: max(0, proxy.size.width * slot.width - 2), height: height))
-                    .fadesWhenOver(slot.event)
-                    .background {
-                        let ring: CGFloat = slot.stacked ? 1 : 0
-                        RoundedRectangle(cornerRadius: EventPill.radius(height) + ring, style: .continuous).fill(Color.canvas).padding(-ring)
-                    }
-                    .offset(x: proxy.size.width * slot.left, y: slot.top * scaled + Self.gap)
-                    .transition(.identity)
-                    .onTapGesture { eventStore.open(slot.event) }
-                    .speaks(slot.event)
+            if proxy.size.width < EventPill.widestNarrow {
+                NarrowDay(slots: all.filter { !$0.folded }, width: proxy.size.width, scaled: scaled)
+            } else {
+                ForEach(all.filter { !$0.folded }, id: \.event.key) { slot in
+                    let height = max((slot.bottom - slot.top) * scaled - 2 * Self.gap, Self.shortest)
+                    EventBlock(event: slot.event, detail: slot.event.duration,
+                               size: CGSize(width: max(0, proxy.size.width * slot.width - 2), height: height))
+                        .fadesWhenOver(slot.event)
+                        .background {
+                            let ring: CGFloat = slot.stacked ? 1 : 0
+                            RoundedRectangle(cornerRadius: EventPill.radius(height) + ring, style: .continuous).fill(Color.canvas).padding(-ring)
+                        }
+                        .offset(x: proxy.size.width * slot.left, y: slot.top * scaled + Self.gap)
+                        .transition(.identity)
+                        .onTapGesture { eventStore.open(slot.event) }
+                        .speaks(slot.event)
+                }
             }
             ForEach(folds(all), id: \.row) { fold in
                 foldLabel(fold, width: proxy.size.width)
@@ -94,7 +98,7 @@ struct GridPage: View {
             .contentShape(.rect)
             .offset(x: width * fold.left, y: fold.top * scaled + Self.gap)
             .accessibilityElement()
-            .accessibilityLabel("\(fold.count) more events")
+            .accessibilityLabel("\(fold.count) more event\(fold.count == 1 ? "" : "s")")
             .accessibilityAddTraits(.isButton)
     }
 

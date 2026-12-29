@@ -469,12 +469,12 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         #expect(await moneta.backend.session == "mt_user")
     }
 
-    @Test func theOnlyGoogleAccountThatNeedsANewSignInSignsOut() async throws {
+    @Test func theOnlyGoogleAccountCanExpireWithoutSigningOut() async throws {
         FakeServers.reply = { request in
             request.url!.path() == "/v1/accounts/a1/token" ? (409, "") : FakeServers.backendReply(request)
         }
         await #expect(throws: HTTPError.self) { try await load() }
-        #expect(await moneta.backend.session == nil)
+        #expect(await moneta.backend.session == "mt_user")
     }
 
     @Test func theOnlyGoogleAccountOfAnApplePersonCanExpireWithoutSigningOut() async throws {
