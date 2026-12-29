@@ -2,7 +2,7 @@ import SwiftUI
 
 struct Pan: UIGestureRecognizerRepresentable {
     let axis: Axis
-    var begins: (CGPoint) -> Bool = { _ in true }
+    var begins: () -> Bool = { true }
     var located: (CGPoint) -> Void = { _ in }
     let changed: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
 
@@ -28,9 +28,9 @@ struct Pan: UIGestureRecognizerRepresentable {
 
 final class PanDelegate: NSObject, UIGestureRecognizerDelegate {
     private let axis: Axis
-    var begins: (CGPoint) -> Bool
+    var begins: () -> Bool
 
-    init(axis: Axis, begins: @escaping (CGPoint) -> Bool) {
+    init(axis: Axis, begins: @escaping () -> Bool) {
         self.axis = axis
         self.begins = begins
     }
@@ -38,7 +38,7 @@ final class PanDelegate: NSObject, UIGestureRecognizerDelegate {
     func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
         let speed = pan.velocity(in: nil)
-        return begins(pan.location(in: nil)) && (axis == .horizontal ? Self.isSideways(speed) : abs(speed.y) > abs(speed.x))
+        return begins() && (axis == .horizontal ? Self.isSideways(speed) : abs(speed.y) > abs(speed.x))
     }
 
     static func isSideways(_ speed: CGPoint) -> Bool { abs(speed.x) > 1.5 * abs(speed.y) }

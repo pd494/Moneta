@@ -157,7 +157,7 @@ struct CalendarScreen: View {
                 case .agenda: Agenda(selected: selected, shown: $shown)
                 case .month:
                     MonthView(selected: selected, shown: $shown) { open($0) }
-                        .modifier(PaneSwipe(panes: panes, from: .calendar, mode: $mode) { _ in eventStore.opened == nil })
+                        .modifier(PaneSwipe(panes: panes, from: .calendar, mode: $mode) { eventStore.opened == nil })
                 }
             }
             .id(eventStore.drawn.zone)

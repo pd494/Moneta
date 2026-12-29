@@ -60,11 +60,9 @@ struct TabBar: View {
         .hotReload()
     }
 
-    private var reach: CGFloat { 22 + PaneLayout.gap / 2 }
-
     private var seam: some View {
         Color.clear
-            .frame(height: reach)
+            .frame(height: 22 + PaneLayout.gap / 2)
             .contentShape(.rect)
             .frame(height: 44, alignment: .top)
     }

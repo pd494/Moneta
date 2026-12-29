@@ -519,6 +519,8 @@ extension Todo {
         groupsByDate = true
         selected = Category.all.id
         finished = [:]
+        checked = [:]
+        rolled = [:]
         carried = nil
         sliding = nil
         leaving = []
