@@ -9,6 +9,7 @@ struct AccountDeletion: View {
                 .font(.row)
                 .foregroundStyle(Color.muted)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4)
             if deleting {
                 HStack(spacing: 10) {
                     ProgressView()
@@ -19,7 +20,7 @@ struct AccountDeletion: View {
                 HoldToDelete(wide: .constant(true), name: "account", delete: delete, ask: ask)
             }
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.fade, value: deleting)
         .hotReload()
