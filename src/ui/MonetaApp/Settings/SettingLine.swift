@@ -142,6 +142,7 @@ struct SettingArrow: View {
             .font(.symbol(menu ? 10 : 12, weight: .bold))
             .foregroundStyle(Color.soft)
             .frame(minWidth: 12, alignment: .trailing)
+            .padding(.trailing, menu ? -1.5 : -1)
             .accessibilityHidden(true)
             .hotReload()
     }
@@ -184,7 +185,7 @@ struct SettingPick: View {
             HStack(spacing: 14) {
                 if let dot { Circle().fill(dot).frame(width: 12, height: 12).frame(width: SettingIcon.size) }
                 SettingWords(title: title).lineLimit(textSize.isLarge ? 3 : 2).frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "checkmark").font(.symbol(14, weight: .bold)).foregroundStyle(Color.violetInk).opacity(on ? 1 : 0)
+                Image(systemName: "checkmark").font(.symbol(14, weight: .bold)).foregroundStyle(Color.violetInk).opacity(on ? 1 : 0).padding(.trailing, -1.5)
             }
             .settingRow()
             .contentShape(.rect)
