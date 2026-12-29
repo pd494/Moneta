@@ -328,7 +328,7 @@ import Testing
     }
 }
 
-private final class RecordServer: URLProtocol {
+final class RecordServer: URLProtocol {
     static let host = "records.moneta.example.com"
     nonisolated(unsafe) static var bodies: [String: [String: JSON]] = [:]
     nonisolated(unsafe) static var seqs: [String: Int] = [:]

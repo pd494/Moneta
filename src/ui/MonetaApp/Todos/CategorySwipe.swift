@@ -31,7 +31,7 @@ struct CategorySwipe<Page: View>: ViewModifier {
 
     private func begins() -> Bool {
         (panes.isSplit || panes.page == Panes.Tab.todos.rawValue)
-            && todoStore.carried == nil && todoStore.sliding == nil && todoStore.slidOpen == nil && phoneReminders.held == nil
+            && todoStore.carried == nil && todoStore.sliding == nil && todoStore.slidOpen == nil
     }
 
     private func starts(_ point: CGPoint, _ along: CGFloat) -> Bool {

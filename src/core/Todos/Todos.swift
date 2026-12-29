@@ -23,7 +23,7 @@ public struct Todos: Sendable {
     public func everything() async throws -> (lists: [TodoList], todos: [Todo]) {
         async let lists = self.lists()
         async let todos = records("todo", as: Todo.self)
-        let known = try await Set(lists.map(\.id))
+        let known = try await Set(lists.map(\.id) + [Todo.reminders])
         let homed = try await todos.map { todo in
             var todo = todo
             if !known.contains(todo.listId) { todo.listId = Todo.inbox }
@@ -154,8 +154,8 @@ public struct Todos: Sendable {
         let all = try await records("todo", as: Todo.self)
         let old = try find(id, in: all)
         var (todo, patches) = try await changed(old, in: all) { todo in
-            if let repeating = todo.repeat {
-                todo.due = try repeating.next(after: todo.due, in: zone)
+            if let next = try? todo.repeat?.next(after: todo.due, in: zone) {
+                todo.due = next
             } else {
                 todo.completedAt = .now
             }
@@ -229,7 +229,7 @@ public struct Todos: Sendable {
         return true
     }
 
-    private func changed(_ old: Todo, in all: [Todo], change: (inout Todo) async throws -> Void) async throws -> (Todo, [JSON]) {
+    func changed(_ old: Todo, in all: [Todo], change: (inout Todo) async throws -> Void) async throws -> (Todo, [JSON]) {
         let id = old.id
         var todo = old
         try await change(&todo)
@@ -252,7 +252,7 @@ public struct Todos: Sendable {
         return (todo, patches)
     }
 
-    private func effects(of todo: Todo, from old: Todo) -> [TodoWrite.Effect] {
+    func effects(of todo: Todo, from old: Todo) -> [TodoWrite.Effect] {
         var effects: [TodoWrite.Effect] = []
         let done = todo.completedAt != nil
         if done != (old.completedAt != nil) { effects.append(.markBlocks(todo, done: done)) }
@@ -260,7 +260,7 @@ public struct Todos: Sendable {
         return effects
     }
 
-    private func records<T: Decodable>(_ kind: String, as type: T.Type) async throws -> [T] {
+    func records<T: Decodable>(_ kind: String, as type: T.Type) async throws -> [T] {
         if let cache {
             return try await cache.bodies(kind).compactMap { id, body in
                 do {
@@ -280,13 +280,13 @@ public struct Todos: Sendable {
             since = page.seq
             more = page.more
         }
-        return try latest.values.sorted { $0.seq < $1.seq }.filter { $0.deletedAt == nil }.map { record in
+        return try latest.values.sorted { $0.seq < $1.seq }.filter { $0.deletedAt == nil && $0.body["listId"] != .string(Todo.reminders) }.map { record in
             guard case .object(let body) = record.body else { throw HTTPError(502, "the \(kind) \(record.id) is not an object") }
             return try Self.decoded(body, kind: kind, id: record.id)
         }
     }
 
-    private static func decoded<T: Decodable>(_ body: [String: JSON], kind: String, id: String) throws -> T {
+    static func decoded<T: Decodable>(_ body: [String: JSON], kind: String, id: String) throws -> T {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .millisecondsSince1970
         do {
@@ -296,18 +296,18 @@ public struct Todos: Sendable {
         }
     }
 
-    private func write(_ patches: [JSON], then effects: [TodoWrite.Effect] = []) async throws {
+    func write(_ patches: [JSON], then effects: [TodoWrite.Effect] = []) async throws {
         if patches.isEmpty && effects.isEmpty { return }
         if let cache { return try await cache.add(TodoWrite(patches: patches, effects: effects)) }
         try await send(patches)
         for effect in effects { try await perform(effect) }
     }
 
-    private func set(_ kind: String, _ id: String, _ fields: [String: JSON]) -> JSON {
+    func set(_ kind: String, _ id: String, _ fields: [String: JSON]) -> JSON {
         ["patchId": .string(UUID().uuidString), "kind": .string(kind), "id": .string(id), "set": .object(fields)]
     }
 
-    private func remove(_ kind: String, _ id: String) -> JSON {
+    func remove(_ kind: String, _ id: String) -> JSON {
         ["patchId": .string(UUID().uuidString), "kind": .string(kind), "id": .string(id), "delete": .bool(true)]
     }
 
@@ -331,11 +331,11 @@ public struct Todos: Sendable {
         }
     }
 
-    private func keyPatches(_ kind: String, _ keys: [String: String]) -> [JSON] {
+    func keyPatches(_ kind: String, _ keys: [String: String]) -> [JSON] {
         keys.map { set(kind, $0, ["orderKey": .string($1)]) }
     }
 
-    private func fields<T: Encodable>(_ value: T) throws -> [String: JSON] {
+    func fields<T: Encodable>(_ value: T) throws -> [String: JSON] {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .custom { date, encoder in
             var container = encoder.singleValueContainer()
@@ -350,7 +350,7 @@ public struct Todos: Sendable {
         (first.orderKey, first.id) < (second.orderKey, second.id)
     }
 
-    private func subtodos(of id: String, in todos: [Todo]) -> [Todo] {
+    func subtodos(of id: String, in todos: [Todo]) -> [Todo] {
         var found: [Todo] = []
         var parents: Set = [id]
         let ordered = todos.sorted(by: inListOrder)
@@ -370,7 +370,7 @@ public struct Todos: Sendable {
         String(format: "%019ld", value)
     }
 
-    private func appendedKeys(_ ids: [String], to siblings: [(id: String, orderKey: String)]) throws -> [String: String] {
+    func appendedKeys(_ ids: [String], to siblings: [(id: String, orderKey: String)]) throws -> [String: String] {
         let last = siblings.max { ($0.orderKey, $0.id) < ($1.orderKey, $1.id) }
         return try Self.orderKeys(placing: ids, after: last?.id, among: siblings)
     }

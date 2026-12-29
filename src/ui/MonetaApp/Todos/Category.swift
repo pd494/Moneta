@@ -12,7 +12,6 @@ struct Category: Identifiable {
     static let all = Category(id: "all", name: "All", icon: .all, tone: Tone(hex: plain.tone))
     static let completed = Category(id: "completed", name: "Completed", icon: .completed, tone: Tone(hex: "#42B780"))
     static let reminderLook = Look(tone: "#42B780")
-    static let reminders = Category.reminders(look: reminderLook)
     static let tones = EventForm.offered(with: nil)
     static let inbox = Category.list(id: Todo.inbox, name: "Inbox", look: plain)
 
@@ -21,14 +20,9 @@ struct Category: Identifiable {
     let icon: Icon
     let tone: Tone
     var list: String?
-    var provider: String?
 
     static func list(id: String, name: String, look: Look) -> Category {
         Category(id: id, name: name, icon: .color, tone: Tone(hex: look.tone), list: id)
-    }
-
-    static func reminders(look: Look) -> Category {
-        Category(id: "reminders", name: "Apple Reminders", icon: .color, tone: Tone(hex: look.tone), provider: "reminders")
     }
 
     var short: String { name.count > 20 ? name.prefix(18).trimmingCharacters(in: .whitespaces) + "…" : name }
@@ -184,11 +178,7 @@ struct CategoryTabs: View {
     }
 
     private func open(in category: Category) -> Int {
-        switch category.id {
-        case Category.all.id: 0
-        case Category.reminders.id: phoneReminders.open
-        default: todoStore.open(in: category)
-        }
+        category.id == Category.all.id ? 0 : todoStore.open(in: category)
     }
 
     private func face(_ category: Category, selected: Bool, count: Int) -> some View {
@@ -222,18 +212,16 @@ struct CategoryTabs: View {
 
     @ViewBuilder private func actions(_ category: Category) -> some View {
         let all = todoStore.categories
-        if editable(category) { Button("Edit") { editing = category.id } }
+        if category.list != nil { Button("Edit") { editing = category.id } }
         if let index = all.firstIndex(where: { $0.id == category.id }) {
             if index > 0 { Button("Move left") { move(category, to: index - 1) } }
             if index < all.count - 1 { Button("Move right") { move(category, to: index + 1) } }
         }
     }
 
-    private func editable(_ category: Category) -> Bool { category.list != nil || category.id == Category.reminders.id }
-
     private func press(_ category: Category) {
         if todoStore.category.id == category.id {
-            if editable(category) { editing = category.id }
+            if category.list != nil { editing = category.id }
         } else {
             withAnimation(quick) { todoStore.selected = category.id }
         }
@@ -388,9 +376,9 @@ private struct EditCategory: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if category.list != nil { nameField }
+            if category.id != Todo.reminders { nameField }
             LookPicker(look: todoStore.look(of: category)) { todoStore.style(category, as: $0) }
-            if category.list != nil, category.id != Todo.inbox { removal }
+            if ![Todo.inbox, Todo.reminders].contains(category.id) { removal }
         }
         .frame(width: LookPicker.width)
         .padding(12)

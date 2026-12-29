@@ -669,7 +669,6 @@ import os
     }
 
     func load() async {
-        Task { await phoneReminders.load() }
         let task = Task {
             if let fixture = Self.fixture {
                 synced = fixture
