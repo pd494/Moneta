@@ -274,12 +274,12 @@ import os
     }
 
     private func upcoming(from now: Date) -> [LiveEvent] {
-        let done = Set(todoStore.todos.filter(todoStore.isDone).map(\.id))
+        let done = Set(todoStore.todos.filter(todoStore.isDone).map(\.id)), repeating = Set(todoStore.todos.filter { $0.repeat != nil }.map(\.id))
         return eventStore.rows(in: DateInterval(start: now, duration: Self.reach)).filter { !$0.declined && !$0.allDay }.compactMap { row in
             guard let event = eventStore.event(row), event.todo.map(done.contains) != true else { return nil }
             return LiveEvent(
                 spot: EventSpot(event: row.id, calendar: row.calendar, account: event.account, start: row.start),
-                title: row.label, end: row.end, color: event.color ?? EventForm.hex(event.colorId), place: event.placeName, call: event.callLink, todo: event.todo)
+                title: row.label, end: row.end, color: event.color ?? EventForm.hex(event.colorId), place: event.placeName, call: event.callLink, todo: event.todo.flatMap { repeating.contains($0) ? nil : $0 })
         }
     }
 }
