@@ -13,7 +13,7 @@ struct SettingIconView: View {
 
     var body: some View {
         ZStack { drawing }
-            .foregroundStyle(Color.cardInk, Color.cardInk.opacity(0.32))
+            .foregroundStyle(Color.cardInk, Color.violetInk.opacity(0.6))
             .frame(width: Self.grid, height: Self.grid)
             .scaleEffect(SettingIcon.size / Self.grid)
             .frame(width: SettingIcon.size, height: SettingIcon.size)

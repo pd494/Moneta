@@ -15,7 +15,7 @@ struct ProfileCard: View {
             .lineLimit(1)
             .truncationMode(.middle)
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 16)
         .accessibilityElement(children: .combine)
         .hotReload()
     }

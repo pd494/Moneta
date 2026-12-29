@@ -89,9 +89,9 @@ struct SettingChoices: View {
     private var home: some View {
         ForEach(accountStore.calendarAccounts.filter { account in eventStore.writable.contains { $0.account == account.id } }) { account in
             let calendars = eventStore.writable.filter { $0.account == account.id }
-            SettingChoiceCard(account.email) {
+            SettingGroup(account.email, inset: 40) {
                 ForEach(calendars, id: \.id) { calendar in
-                    Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, on: calendar.id == eventStore.home?.id, accent: .violetInk) {
+                    SettingPick(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, on: calendar.id == eventStore.home?.id) {
                         eventStore.setHome(calendar)
                         done()
                     }

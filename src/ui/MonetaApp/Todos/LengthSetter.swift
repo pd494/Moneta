@@ -42,10 +42,11 @@ struct LengthSetter: View {
                 }
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
-            Button { withAnimation(.change) { minutes = nil } } label: { Image(systemName: "xmark").pill(Color.muted, fill: Color.chipFill) }
-                .opacity(minutes == nil ? 0 : 1)
-                .disabled(minutes == nil)
-                .accessibilityLabel("Remove the length")
+            if minutes != nil {
+                Button { withAnimation(.change) { minutes = nil } } label: { Image(systemName: "xmark").pill(Color.muted, fill: Color.chipFill) }
+                    .accessibilityLabel("Remove the length")
+                    .transition(.opacity)
+            }
         }
         .buttonStyle(PressStyle())
     }
