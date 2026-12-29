@@ -89,9 +89,9 @@ struct RepeatPicker: View {
         }
         return HStack(spacing: 10) {
             Text("Every").font(.row).foregroundStyle(Color.cardInk)
-            PopupMenu(groups: { [units] }) { MenuPill(text: shown.count == 1 ? shown.unit.name : "\(shown.count) \(shown.unit.name)s", accent: accent) }
+            PopupMenu(groups: { [units] }) { MenuPill(text: shown.count == 1 ? shown.noun : "\(shown.count) \(shown.noun)", accent: accent) }
                 .accessibilityLabel("Repeats every")
-                .accessibilityValue("\(shown.count) \(shown.unit.name)")
+                .accessibilityValue("\(shown.count) \(shown.noun)")
             Spacer(minLength: 8)
             Stepper("Interval", value: every.count, in: 1...max(shown.count, 99)).labelsHidden()
         }

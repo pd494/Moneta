@@ -20,10 +20,6 @@ struct EventForm: Equatable {
             }
         }
 
-        var every: Every? {
-            if case .every(let every) = self { every } else { nil }
-        }
-
         func isCustom(ends: RepeatEnd = .never) -> Bool {
             switch self {
             case .never: false
@@ -160,13 +156,11 @@ struct EventForm: Equatable {
             return rule
         }
 
-        func name(_ unit: Unit) -> String {
-            count == 1 ? unit.name : unit.name + "s"
-        }
+        var noun: String { count == 1 ? unit.name : unit.name + "s" }
 
         var short: String {
             let picked = days.sorted().map { Calendar.current.shortWeekdaySymbols[$0] }
-            if count > 1 { return "Every \(count) \(name(unit))" }
+            if count > 1 { return "Every \(count) \(noun)" }
             if unit == .week, picked.count > 1 { return picked.count > 3 ? "\(picked.count) days a week" : picked.joined(separator: ", ") }
             return switch unit { case .day: "Daily"; case .week: "Weekly"; case .month: "Monthly"; case .year: "Yearly" }
         }
@@ -174,7 +168,7 @@ struct EventForm: Equatable {
         var hidesDays: Bool { unit == .month ? weekdayOfMonth != nil : unit == .week && days.count > (count > 1 ? 0 : 3) }
 
         var text: String {
-            let every = count == 1 ? "Every \(name(unit))" : "Every \(count) \(name(unit))"
+            let every = count == 1 ? "Every \(noun)" : "Every \(count) \(noun)"
             if unit == .month, let weekdayOfMonth { return (count == 1 ? "Monthly" : every) + " on the " + weekdayOfMonth.name }
             guard unit == .week, !days.isEmpty else { return every }
             return every + " on " + days.sorted().map { Calendar.current.shortWeekdaySymbols[$0] }.joined(separator: ", ")
@@ -396,7 +390,7 @@ struct EventForm: Equatable {
         let every = Every(rule: lines[0])
         let rule = every?.rule ?? lines[0]
         if let preset = presets.first(where: { $0.suits(start, in: zone) && $0.rule(starting: start, in: zone) == rule }) { return .preset(preset) }
-        return every.map(Repeat.every) ?? .custom
+        return every.map { Every(.every($0), start: start, in: zone).simplest(start: start, in: zone) } ?? .custom
     }
 
     static func color(_ id: String?) -> (id: String, name: String, hex: UInt32)? { colors.first { $0.id == id } }
