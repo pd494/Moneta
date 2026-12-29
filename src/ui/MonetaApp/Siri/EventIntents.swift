@@ -17,15 +17,20 @@ struct AddEvent: AppIntent {
         let typed = [text, when].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: " ")
         guard !typed.isEmpty else { throw $text.needsValueError("What's the event, and when?") }
         try await SiriData.read()
-        guard eventStore.home != nil else { throw SiriError.noCalendar }
+        guard let calendar = eventStore.home else { throw SiriError.noCalendar }
         let hour = Calendar.current.dateInterval(of: .hour, for: .now)!.end
         let card = EventSentence.Times(start: hour, end: hour + preferences.eventLength, allDay: false)
         guard let sentence = await EventSentenceReader(eventStore.loaded, contacts: []).read(typed, card: card, in: .current), let times = sentence.times else {
             throw $when.needsValueError("When is it?")
         }
         guard !sentence.title.isEmpty else { throw $text.needsValueError("What should the event be called?") }
-        guard let id = eventStore.add(sentence, at: times) else { throw SiriError.unsaved }
-        await eventStore.finishSending(within: SiriData.sending)
+        var edit = EventEdit()
+        edit.title = sentence.title
+        edit.location = sentence.place
+        edit.recurrence = sentence.rule.map { [$0] }
+        edit.setTimes(start: times.start, end: times.end, allDay: times.allDay, from: nil, zone: eventStore.drawn.zone)
+        guard let id = eventStore.add(edit, in: calendar) else { throw SiriError.unsaved }
+        try await SiriData.sendEvents()
         guard eventStore.loaded.events.contains(where: { $0.id == id || $0.recurringEventId == id }) else { throw SiriError.unsaved }
         let time = times.allDay ? "" : " at " + EventForm.clock(times.start)
         return .result(dialog: "Added \u{201C}\(sentence.title)\u{201D} on \(EventForm.day(times.start))\(time).")

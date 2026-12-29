@@ -348,16 +348,11 @@ import os
         create(edit, in: calendar)
     }
 
-    func add(_ sentence: EventSentence, at times: EventSentence.Times) -> String? {
-        guard let calendar = home else { return nil }
+    func add(_ edit: EventEdit, in calendar: CalendarListEntry) -> String? {
         let id = Self.newID
-        var edit = EventEdit()
+        var edit = edit
         edit.id = id
-        edit.title = sentence.title
-        edit.location = sentence.place
-        edit.recurrence = sentence.rule.map { [$0] }
         edit.visibility = calendar.accessRole == .writerWithoutPrivateAccess ? .default : .private
-        edit.setTimes(start: times.start, end: times.end, allDay: times.allDay, from: nil, zone: drawn.zone)
         edit.startZone = drawn.zone
         let added = commit(.create(edit, calendar: calendar.id)) { [edit] in try $0.creating(edit, in: calendar.id, zone: $1) }
         return added.map { _ in id }
@@ -441,6 +436,18 @@ import os
 
     func delete(_ event: Event, done: @escaping (Int?) -> Void) {
         perform(.delete, on: event, scopes: loaded.scopes(for: event, edit: nil, zone: drawn.zone), done: done)
+    }
+
+    func change(_ event: Event, _ edit: EventEdit?, across scope: Scope) throws(SiriError) {
+        guard editable(event) else { throw .readOnly }
+        var edit = edit
+        edit?.displayZone = drawn.zone
+        let scopes = loaded.scopes(for: event, edit: edit, zone: drawn.zone)
+        let wanted = event.recurringEventId == nil ? .this : scope == .following && !scopes.contains(.following) ? .all : scope
+        guard scopes.contains(wanted) else { throw .wrongScope }
+        let action = edit.map(Action.edit) ?? .delete
+        guard guestNews(of: action, on: event, scope: wanted) == nil else { throw .guests }
+        guard save(event, action, scope: wanted) != nil else { throw .unsaved }
     }
 
     func canAnswer(_ event: Event) -> Bool {

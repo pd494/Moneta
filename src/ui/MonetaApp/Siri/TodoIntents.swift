@@ -65,10 +65,7 @@ struct CheckOffTodo: AppIntent {
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         try await SiriData.read()
         guard let open = todoStore.todos.first(where: { $0.id == todo.id }) else { throw SiriError.gone }
-        let finished = await todoStore.finish(open.id)
-        let moved = todoStore.todos.first { $0.id == open.id }.map { $0.due != open.due } ?? true
-        guard finished || moved else { throw SiriError.unsaved }
-        widgetFeed.finish(open.id)
+        try await SiriData.checkOff(open.id)
         await todoStore.finishSending(within: SiriData.sending)
         return .result(dialog: "Checked off \u{201C}\(open.title)\u{201D}.")
     }
