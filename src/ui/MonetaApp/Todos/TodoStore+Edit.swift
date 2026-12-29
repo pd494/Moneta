@@ -60,14 +60,14 @@ extension TodoStore {
         return block
     }
 
-    func add(_ title: String, plain: [String], scheduled: Bool) {
+    func add(_ title: String, plain: [String], autoSchedule: Bool) {
         let written = Todo(title: title, listId: home(category))
         reading = Task { [reading] in
             let todo = await read(title, plain: plain)?.todo ?? written
             await reading?.value
             guard !Task.isCancelled else { return }
             add(todo)
-            if scheduled, todo.due?.timed != true { Task { await eventStore.schedule(todo) } }
+            if autoSchedule, todo.due?.timed != true { Task { await eventStore.schedule(todo) } }
         }
     }
 

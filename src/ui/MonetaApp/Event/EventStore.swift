@@ -405,7 +405,7 @@ import os
     func schedule(_ todo: Todo) async {
         let guess = await TodoJudge.guess(for: todo)
         guard var todo = todoStore.todos.first(where: { $0.id == todo.id }), schedulable(todo) else { return }
-        if todo.estimateMinutes == nil, let block = block(of: todo), !block.start.isDay { todo.estimateMinutes = Int(length(of: todo) / 60) }
+        if todo.estimateMinutes == nil, time(of: todo) != nil { todo.estimateMinutes = Int(length(of: todo) / 60) }
         let range = DateInterval(start: .now, duration: Self.scheduledAhead)
         guard let time = todo.slot(in: range, busy: busy(in: range), hours: preferences.saved.workingHours, guess: guess, zone: .current) else {
             return failure = "No free time for this to-do."
@@ -420,7 +420,7 @@ import os
     }
 
     func schedulable(_ todo: Todo) -> Bool {
-        home != nil && !todoStore.isDone(todo) && block(of: todo).map { $0.end.instant(in: drawn.zone) <= .now } != false
+        home != nil && !todoStore.isDone(todo) && block(of: todo).map { $0.end.instant(in: drawn.zone) <= .now } ?? true
     }
 
     func block(_ todo: Todo, at start: Date, length: TimeInterval? = nil, undo: String? = nil) {

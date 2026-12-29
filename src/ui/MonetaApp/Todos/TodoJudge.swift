@@ -28,17 +28,17 @@ import Moneta
 
     static func guess(for todo: Todo) async -> TodoGuess? {
         guard available else { return nil }
-        let prompt = prompt(for: todo), (guesses, guess) = AsyncStream.makeStream(of: TodoGuess?.self)
-        let asking = Task { guess.yield(try? await ask(prompt)) }
+        let prompt = prompt(for: todo), (answers, answer) = AsyncStream.makeStream(of: TodoGuess?.self)
+        let asking = Task { answer.yield(try? await ask(prompt)) }
         let waiting = Task {
             try? await Task.sleep(for: patience)
-            guess.yield(nil)
+            answer.yield(nil)
         }
         defer {
             asking.cancel()
             waiting.cancel()
         }
-        return await guesses.first { _ in true } ?? nil
+        return await answers.first { _ in true } ?? nil
     }
 
     private static func ask(_ prompt: String) async throws -> TodoGuess {
@@ -50,7 +50,9 @@ import Moneta
 
     private static func prompt(for todo: Todo) -> String {
         let steps = todoStore.steps(of: todo).prefix(mostSteps).map { "- \($0.title.prefix(mostLetters))" }
-        let facts = ["Task: \(todo.title.prefix(mostLetters))", "Category: \(todoStore.category(of: todo).short)"] + (todo.priority.map { ["Priority: \($0.rawValue)"] } ?? [])
-        return (facts + (steps.isEmpty ? [] : ["Subtasks:"] + steps)).joined(separator: "\n")
+        var facts = ["Task: \(todo.title.prefix(mostLetters))", "Category: \(todoStore.category(of: todo).short)"]
+        if let priority = todo.priority { facts.append("Priority: \(priority.rawValue)") }
+        if !steps.isEmpty { facts += ["Subtasks:"] + steps }
+        return facts.joined(separator: "\n")
     }
 }

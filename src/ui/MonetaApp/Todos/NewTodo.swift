@@ -8,7 +8,7 @@ struct BlankTodo: View {
     @State private var closed = 0
     @State private var read: TodoSentence?
     @State private var plain: [String] = []
-    @State private var scheduled = false
+    @State private var autoSchedule = false
     @FocusState private var typing: Bool
 
     private var prompt: String { todoStore.category.list == nil ? "New to-do" : "New to-do in \(todoStore.category.name)" }
@@ -39,16 +39,16 @@ struct BlankTodo: View {
             .frame(minHeight: TodoList.row)
             if !title.isEmpty, read?.todo.due?.timed != true, eventStore.home != nil {
                 Button {
-                    scheduled.toggle()
-                    if scheduled { TodoJudge.prepare() }
+                    autoSchedule.toggle()
+                    if autoSchedule { TodoJudge.prepare() }
                 } label: {
-                    Text("Auto schedule").pill(scheduled ? .violetInk : .chipInk, fill: scheduled ? nil : .chipFill)
+                    Text("Auto schedule").pill(autoSchedule ? .violetInk : .chipInk, fill: autoSchedule ? nil : .chipFill)
                         .frame(minHeight: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(PressStyle())
-                .accessibilityAddTraits(scheduled ? .isSelected : [])
-                .sensoryFeedback(.selection, trigger: scheduled)
+                .accessibilityAddTraits(autoSchedule ? .isSelected : [])
+                .sensoryFeedback(.selection, trigger: autoSchedule)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, TodoList.side + TodoList.box + 12)
                 .padding(.bottom, 6)
@@ -91,10 +91,10 @@ struct BlankTodo: View {
     }
 
     private func add() {
-        let typed = title.trimmingCharacters(in: .whitespacesAndNewlines), kept = plain, auto = scheduled
-        (title, plain, scheduled) = ("", [], false)
+        let typed = title.trimmingCharacters(in: .whitespacesAndNewlines), kept = plain, auto = autoSchedule
+        (title, plain, autoSchedule) = ("", [], false)
         guard !typed.isEmpty else { return }
-        todoStore.add(typed, plain: kept, scheduled: auto)
+        todoStore.add(typed, plain: kept, autoSchedule: auto)
         added += 1
     }
 }
