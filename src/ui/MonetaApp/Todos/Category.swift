@@ -11,7 +11,7 @@ struct Category: Identifiable {
     static let plain = Look(tone: "#6F63D9")
     static let all = Category(id: "all", name: "All", icon: .emoji("🗂️"), tone: Tone(hex: plain.tone))
     static let completed = Category(id: "completed", name: "Completed", icon: .emoji("✅"), tone: Tone(hex: "#42B780"))
-    static let tones = EventForm.colors.map { (hex: String(format: "#%06X", $0.hex), name: $0.name) }
+    static let tones = EventForm.offered(with: nil)
     static let emoji = ["💼", "🏠", "🛒", "❤️", "🎓", "✈️", "💰", "💡", "🏋️", "📚", "🎨"]
     static let inbox = Category.list(id: Todo.inbox, name: "Inbox", look: plain)
     private static let guesses = [
@@ -445,7 +445,7 @@ private struct LookPicker: View {
     var body: some View {
         VStack(spacing: 4) {
             LazyVGrid(columns: grid, spacing: 0) {
-                ForEach(Category.tones, id: \.hex) { swatch($0.hex, name: $0.name) }
+                ForEach(EventForm.offered(with: look.tone), id: \.hex) { swatch($0.hex, name: $0.name) }
             }
             LazyVGrid(columns: grid, spacing: 0) {
                 ForEach(Category.emoji, id: \.self) { icon($0) }

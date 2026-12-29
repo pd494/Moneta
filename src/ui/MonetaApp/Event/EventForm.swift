@@ -176,6 +176,13 @@ struct EventForm: Equatable {
         ("2", "Sage", 0x5FB3A1), ("10", "Basil", 0x42B780), ("5", "Banana", 0xE8AA25), ("6", "Tangerine", 0xE07A2F),
         ("11", "Tomato", 0xD9493C), ("4", "Flamingo", 0xD9468A), ("8", "Graphite", 0x7C818E),
     ]
+    static let choices = ["9", "10", "5", "4", "8"].compactMap { id in colors.first { $0.id == id } }
+
+    static func choices(with hex: String?) -> [(hex: String, name: String)] {
+        let offered = choices.map { (hex: String(format: "#%06X", $0.hex), name: $0.name) }
+        guard let hex, !offered.contains(where: { $0.hex.caseInsensitiveCompare(hex) == .orderedSame }) else { return offered }
+        return offered + [(hex, "Current color")]
+    }
 
     var title: String
     var repeats: Repeat

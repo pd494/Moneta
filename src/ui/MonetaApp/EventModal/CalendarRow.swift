@@ -81,13 +81,13 @@ struct CalendarRow: View {
     }
 
     private var colors: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                ForEach([nil] + EventForm.colors.map(\.id), id: \.self, content: colorButton)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+        var ids: [String?] = [nil] + EventForm.choices.map(\.id)
+        if !ids.contains(form.color) { ids.append(form.color) }
+        return HStack(spacing: 0) {
+            ForEach(ids, id: \.self) { colorButton($0).frame(maxWidth: .infinity) }
         }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
         .background(Color.chipFill, in: .capsule)
         .padding(.leading, 36)
         .padding(.trailing, 6)
