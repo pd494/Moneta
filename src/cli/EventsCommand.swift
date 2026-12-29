@@ -133,11 +133,10 @@ struct Events: AsyncParsableCommand {
         @Argument var title: String
         @Option var calendar: String
         @Option(help: "Start time, for example \"2026-03-08 9am\" or \"tomorrow 1pm\". With --all-day, a day.") var start: String
-        @Option(help: "default, birthday, focusTime, outOfOffice or workingLocation.") var type: Event.Kind?
+        @Option(help: "default, focusTime, outOfOffice or workingLocation.") var type: Event.Kind?
 
         func run() async throws {
             let zone = try await chosenOrGoogleZone(fields.timeZone)
-            if type == .birthday, repeats.given { throw ValidationError("A birthday repeats every year. Leave out the repeat options.") }
             var edit = try await fields.edit(start: start, title: title, in: zone)
             try await repeats.apply(to: &edit, start: edit.start!, in: zone)
             edit.kind = type
