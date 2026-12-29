@@ -154,8 +154,8 @@ public struct Todos: Sendable {
         let all = try await records("todo", as: Todo.self)
         let old = try find(id, in: all)
         var (todo, patches) = try await changed(old, in: all) { todo in
-            if let repeating = todo.repeat {
-                todo.due = try repeating.next(after: todo.due, in: zone)
+            if let next = try? todo.repeat?.next(after: todo.due, in: zone) {
+                todo.due = next
             } else {
                 todo.completedAt = .now
             }
@@ -280,7 +280,7 @@ public struct Todos: Sendable {
             since = page.seq
             more = page.more
         }
-        return try latest.values.sorted { $0.seq < $1.seq }.filter { $0.deletedAt == nil }.map { record in
+        return try latest.values.sorted { $0.seq < $1.seq }.filter { $0.deletedAt == nil && $0.body["listId"] != .string(Todo.reminders) }.map { record in
             guard case .object(let body) = record.body else { throw HTTPError(502, "the \(kind) \(record.id) is not an object") }
             return try Self.decoded(body, kind: kind, id: record.id)
         }

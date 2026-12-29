@@ -133,7 +133,6 @@ struct TodoList: View {
 
     private func hint(_ category: Category) -> String {
         if category.id == Category.completed.id { return "Nothing completed yet." }
-        if category.id == Todo.reminders, phoneReminders.denied { return "Moneta can't see your reminders. Allow it in Settings." }
         return category.list == nil ? "No to-dos yet." : "Hold a to-do and drop it on \(category.name), or add one above."
     }
 

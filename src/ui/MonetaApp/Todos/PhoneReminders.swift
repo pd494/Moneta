@@ -52,13 +52,15 @@ import os
     private func send(_ change: PhoneReminderChange) async throws {
         var saved = change.new
         do {
-            let reminder = change.old.flatMap { access.calendarItem(withIdentifier: $0.item) as? EKReminder }
+            let reminder = change.old.flatMap { find($0.item) }
+            if change.old != nil, reminder == nil { return }
             if let new = change.new {
                 let reminder = reminder ?? EKReminder(eventStore: access)
                 if reminder.calendar == nil { reminder.calendar = access.defaultCalendarForNewReminders() }
                 reminder.take(new, over: change.old)
                 try access.save(reminder, commit: true)
-                (saved?.item, saved?.list) = (reminder.calendarItemIdentifier, reminder.calendar.calendarIdentifier)
+                saved?.item = reminder.calendarItemIdentifier
+                saved?.list = reminder.calendar.calendarIdentifier
             } else if let reminder {
                 try access.remove(reminder, commit: true)
             }
@@ -69,6 +71,12 @@ import os
             guard change.old != nil else { return }
         }
         try await moneta.todos.link(change.todo, to: saved)
+    }
+
+    private func find(_ item: String) -> EKReminder? {
+        if let found = access.calendarItem(withIdentifier: item) as? EKReminder { return found }
+        access.reset()
+        return access.calendarItem(withIdentifier: item) as? EKReminder
     }
 
     private func watch() {
@@ -98,7 +106,7 @@ import os
 private extension PhoneReminder {
     init(_ reminder: EKReminder) {
         let parts = reminder.dueDateComponents
-        let due = parts.flatMap { Calendar.current.date(from: $0) }.map { Due($0, timed: parts?.hour != nil) }
+        let due = parts.flatMap { gregorian.date(from: $0) }.map { Due($0, timed: parts?.hour != nil) }
         let priority: Priority? = switch reminder.priority {
         case 1...4: .high
         case 5: .medium
@@ -117,7 +125,7 @@ private extension EKReminder {
         if new.due != old?.due {
             if let was = old?.due?.start { alarms?.filter { $0.absoluteDate == was }.forEach(removeAlarm) }
             let parts: Set<Calendar.Component> = [.year, .month, .day]
-            dueDateComponents = new.due.map { Calendar.current.dateComponents($0.timed ? parts.union([.hour, .minute]) : parts, from: $0.start) }
+            dueDateComponents = new.due.map { gregorian.dateComponents($0.timed ? parts.union([.hour, .minute]) : parts, from: $0.start) }
             if let due = new.due, due.timed { addAlarm(EKAlarm(absoluteDate: due.start)) }
         }
         if new.repeat != old?.repeat {
@@ -127,6 +135,12 @@ private extension EKReminder {
         if new.priority != old?.priority { priority = [.high: 1, .medium: 5, .low: 9][new.priority] ?? 0 }
         if (new.completedAt != nil) != (old?.completedAt != nil) { completionDate = new.completedAt }
     }
+}
+
+private var gregorian: Calendar {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .current
+    return calendar
 }
 
 private let units: [(name: String, frequency: EKRecurrenceFrequency)] = [("DAILY", .daily), ("WEEKLY", .weekly), ("MONTHLY", .monthly), ("YEARLY", .yearly)]
@@ -140,6 +154,7 @@ private extension Repeat {
         }
         if let days = rule.daysOfTheMonth, !days.isEmpty { parts.append("BYMONTHDAY=" + days.map(\.stringValue).joined(separator: ",")) }
         if let months = rule.monthsOfTheYear, !months.isEmpty { parts.append("BYMONTH=" + months.map(\.stringValue).joined(separator: ",")) }
+        if let place = rule.setPositions?.first { parts.append("BYSETPOS=\(place)") }
         if let count = rule.recurrenceEnd?.occurrenceCount, count > 0 { parts.append("COUNT=\(count)") }
         if let end = rule.recurrenceEnd?.endDate { parts.append("UNTIL=" + end.formatted(until)) }
         self.init(rule: parts.joined(separator: ";"))
@@ -158,9 +173,9 @@ private extension EKRecurrenceRule {
         let days = fields["BYDAY"]?.split(separator: ",").compactMap { day in
             weekdayCodes.firstIndex(of: String(day.suffix(2))).flatMap { EKWeekday(rawValue: $0 + 1) }.map { EKRecurrenceDayOfWeek($0, weekNumber: Int(day.dropLast(2)) ?? 0) }
         }
-        let count = fields["COUNT"].flatMap { Int($0) }.map { EKRecurrenceEnd(occurrenceCount: $0) }
+        let count = fields["COUNT"].flatMap { Int($0) }.map { max($0, 1) }.map { EKRecurrenceEnd(occurrenceCount: $0) }
         let last = fields["UNTIL"].flatMap { try? until.parseStrategy.parse($0.count == 8 ? $0 + "T235959Z" : $0) }.map { EKRecurrenceEnd(end: $0) }
-        self.init(recurrenceWith: unit.frequency, interval: fields["INTERVAL"].flatMap { Int($0) } ?? 1, daysOfTheWeek: days, daysOfTheMonth: numbers("BYMONTHDAY"),
-                  monthsOfTheYear: numbers("BYMONTH"), weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: count ?? last)
+        self.init(recurrenceWith: unit.frequency, interval: max(fields["INTERVAL"].flatMap { Int($0) } ?? 1, 1), daysOfTheWeek: days, daysOfTheMonth: numbers("BYMONTHDAY"),
+                  monthsOfTheYear: numbers("BYMONTH"), weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: numbers("BYSETPOS"), end: count ?? last)
     }
 }

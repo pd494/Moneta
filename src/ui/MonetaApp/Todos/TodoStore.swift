@@ -254,7 +254,11 @@ extension Todo {
         let started = session
         do {
             if status == .loading, try await moneta.todos.saved { try await show() }
-            if try await phoneReminders.sync() { outdated = true }
+            do {
+                if try await phoneReminders.sync() { outdated = true }
+            } catch {
+                Self.log.error("Syncing reminders failed: \(error.localizedDescription)")
+            }
             guard session == started else { return }
             if outdated, status == .loaded { try await show() }
             let synced = try await moneta.todos.sync()
@@ -307,7 +311,7 @@ extension Todo {
     }
 
     private var reminders: [Category] {
-        phoneReminders.on ? [.reminders(look: looks[Todo.reminders] ?? Category.reminderLook)] : []
+        phoneReminders.shown ? [.reminders(look: looks[Todo.reminders] ?? Category.reminderLook)] : []
     }
 
     func reread() async {

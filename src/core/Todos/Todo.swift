@@ -144,7 +144,9 @@ public struct Repeat: Codable, Hashable, Sendable {
         let anchor = due?.date(in: zone) ?? now
         let origin = calendar.dateComponents([.weekday, .day, .month, .year], from: anchor)
         let weekdays = fields["BYDAY"]?.components(separatedBy: ",")
-        let monthDay = fields["BYMONTHDAY"].flatMap { Int($0) } ?? origin.day
+        let monthDays = fields["BYMONTHDAY"]?.split(separator: ",").compactMap { Int($0) } ?? [origin.day!]
+        let place = fields["BYSETPOS"].flatMap { Int($0) }
+        let last = fields["UNTIL"].map { String($0.prefix(8)) }
         let interval = max(1, fields["INTERVAL"].flatMap { Int($0) } ?? 1)
         let today = calendar.startOfDay(for: now)
         let overdue = anchor < today
@@ -164,7 +166,11 @@ public struct Repeat: Codable, Hashable, Sendable {
                 occurs = weekdays.map { $0.contains(weekdayCodes[parts.weekday! - 1]) } ?? (parts.weekday == origin.weekday)
                 period = (days + (origin.weekday! + 5) % 7) / 7
             case "MONTHLY":
-                occurs = weekdays.map { $0.contains { calendar.isDay(day, $0) } } ?? (parts.day == monthDay)
+                occurs = if let weekdays, let place {
+                    calendar.isDay(day, at: place, among: weekdays)
+                } else {
+                    weekdays.map { $0.contains { calendar.isDay(day, $0) } } ?? monthDays.contains(parts.day!)
+                }
                 period = (parts.year! - origin.year!) * 12 + parts.month! - origin.month!
             case "YEARLY":
                 occurs = parts.month == origin.month && parts.day == origin.day
@@ -175,6 +181,7 @@ public struct Repeat: Codable, Hashable, Sendable {
             guard occurs, inclusive || period % interval == 0 else { continue }
             let next = occurrence(on: day, like: due, calendar: calendar)
             if overdue && next.date(in: zone) <= now { continue }
+            if let last, String(format: "%04d%02d%02d", parts.year!, parts.month!, parts.day!) > last { break }
             return next
         }
         throw HTTPError(400, "the repeat rule \(rule) has no next day")
@@ -384,6 +391,14 @@ private let longestRepeatSearchDays = 2922
 let minutesPerDay = 1440
 
 extension Calendar {
+    fileprivate func isDay(_ date: Date, at place: Int, among weekdays: [String]) -> Bool {
+        let named = { (date: Date) in weekdays.contains(weekdayCodes[component(.weekday, from: date) - 1]) }
+        guard named(date), let month = dateInterval(of: .month, for: date), let count = range(of: .day, in: .month, for: date)?.count else { return false }
+        let days = (0..<count).map { adding(days: $0, to: month.start) }.filter(named)
+        let index = place > 0 ? place - 1 : days.count + place
+        return days.indices.contains(index) && isDate(days[index], inSameDayAs: date)
+    }
+
     fileprivate func isDay(_ date: Date, _ entry: String) -> Bool {
         guard entry.suffix(2) == weekdayCodes[component(.weekday, from: date) - 1], let place = Int(entry.dropLast(2)) else { return false }
         let day = component(.day, from: date), days = range(of: .day, in: .month, for: date)!.count

@@ -44,19 +44,28 @@ extension Todos {
         var waiting = Dictionary(found.map { ($0.item, $0) }) { first, _ in first }
         let all = try await records("todo", as: Todo.self)
         var patches: [JSON] = [], effects: [TodoWrite.Effect] = [], sending: [PhoneReminderChange] = []
+        for (id, link) in links where waiting[link.item] == nil {
+            guard let moved = waiting.values.first(where: { new in new.title == link.title && new.due == link.due && !links.values.contains { $0.item == new.item } }) else { continue }
+            links[id]?.item = moved.item
+            links[id]?.list = moved.list
+            patches.append(set(TodoCache.link, id, try fields(links[id]!)))
+        }
         for todo in all where todo.listId == Todo.reminders && todo.parentId == nil {
             guard let link = links.removeValue(forKey: todo.id) else {
                 sending.append(PhoneReminderChange(todo: todo.id, old: nil, new: PhoneReminder(todo)))
                 continue
             }
             guard let now = waiting.removeValue(forKey: link.item) else {
+                guard lists.contains(link.list) else { continue }
                 let family = [todo] + subtodos(of: todo.id, in: all)
-                patches += family.map { remove("todo", $0.id) } + [remove(TodoCache.link, todo.id)]
-                if lists.contains(link.list), link.completedAt == nil { effects.append(.unblock(family)) }
+                patches += family.map { remove(TodoCache.reminder, $0.id) } + [remove(TodoCache.link, todo.id)]
+                if link.completedAt == nil { effects.append(.unblock(family)) }
                 continue
             }
             let (new, changes) = try await changed(todo, in: all) { $0.take(now, over: link) }
-            patches += changes
+            for change in changes {
+                if case .object(let fields)? = change["set"] { patches.append(set(TodoCache.reminder, todo.id, fields)) }
+            }
             effects += self.effects(of: new, from: todo)
             let wanted = PhoneReminder(new, like: now)
             if !wanted.matches(now) {

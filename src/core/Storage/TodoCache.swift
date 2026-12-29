@@ -42,7 +42,7 @@ struct TodoCache {
 
     static let link = "reminderLink"
     private static let todo = "todo"
-    private static let reminder = "reminder"
+    static let reminder = "reminder"
 
     private let queue: DatabaseQueue
 
@@ -158,6 +158,10 @@ struct TodoCache {
             return nil
         }
         let here = Key(kind: reminder, id: key.id), kept = try body(of: here, db), reminders = JSON.string(Todo.reminders)
+        if key == here {
+            guard kept != nil, case .object(let fields) = patch else { return nil }
+            return try keep(.object(fields.merging(["kind": .string(todo)]) { $1 }), db)
+        }
         guard key.kind == todo, kept != nil || changes?["listId"] == reminders else { return patch }
         let shared = try unsent(db).flatMap(\.write.patches).filter { Key($0) == key }.reduce(try body(of: key, db)) { patched($0, by: $1) }
         let new = patched(kept ?? shared, by: patch)
@@ -168,7 +172,7 @@ struct TodoCache {
         try store(stays ? new : nil, as: here, db)
         if stays, kept != nil || shared == nil { return nil }
         guard let new else { return shared == nil ? nil : patch }
-        return ["patchId": patch["patchId"]!, "kind": .string(key.kind), "id": .string(key.id), "set": .object(stays ? ["listId": reminders] : new)]
+        return ["patchId": patch["patchId"]!, "kind": .string(key.kind), "id": .string(key.id), "set": .object(stays ? ["listId": reminders, "completedAt": .number((Date.now.timeIntervalSince1970 * 1000).rounded())] : ["completedAt": .null].merging(new) { $1 })]
     }
 
     private static func replace(_ id: Int, with write: TodoWrite, _ db: Database) throws {
