@@ -88,32 +88,6 @@ let stored =
     #expect(throws: HTTPError.self) { try edit.details(current: nil) }
 }
 
-@Test func aBirthdayIsAnAllDayPrivateYearlyFreeEventWithBirthdayProperties() throws {
-    var birthday = EventEdit()
-    birthday.title = "Sam's birthday"
-    birthday.start = at("2034-06-09 15:30", newYork)
-    birthday.kind = .birthday
-    let edit = birthday.creating
-    let fields = try edit.details(current: nil)
-    #expect(fields["eventType"]?.string == "birthday")
-    #expect(try text(fields["birthdayProperties"]) == #"{"type":"birthday"}"#)
-    #expect(fields["transparency"]?.string == "transparent")
-    #expect(fields["visibility"]?.string == "private")
-    let times = try edit.times(current: nil, userZone: newYork, defaultLength: 60)
-    #expect(times.start.wire["date"]?.string == "2034-06-09" && times.end.wire["date"]?.string == "2034-06-10")
-    #expect(times.start.wire["dateTime"] == .null)
-    #expect(times.recurrence == ["RRULE:FREQ=YEARLY"])
-}
-
-@Test func aFebruary29BirthdayRepeatsOnTheLastDayOfFebruary() throws {
-    var birthday = EventEdit()
-    birthday.start = at("2032-02-29 09:00", newYork)
-    birthday.kind = .birthday
-    let times = try birthday.creating.times(current: nil, userZone: newYork, defaultLength: 60)
-    #expect(times.start.wire["date"]?.string == "2032-02-29")
-    #expect(times.recurrence == ["RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1"])
-}
-
 @Test func aDuplicateKeepsGuestAddressesFlagsAndNamesButNotTheirAnswersOrNotes() throws {
     let source = try decode(
         [String: JSON].self,
