@@ -28,6 +28,11 @@ public struct LoadedCalendars: Sendable {
         public func overlaps(_ other: Change) -> Bool {
             !seriesIDs.isDisjoint(with: other.seriesIDs)
         }
+
+        func isReplaced(by later: Change) -> Bool {
+            let events = later.removed + later.added
+            return sources.isSubset(of: later.sources) && (removed + added).contains { event in events.contains { $0.id == event.id && $0.source == event.source } }
+        }
     }
 
     private static let defaultLength = 60

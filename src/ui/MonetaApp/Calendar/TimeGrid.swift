@@ -50,6 +50,7 @@ struct TimeGrid: View {
     private static let hour: CGFloat = 64
     private static let zooms: ClosedRange<CGFloat> = 0.5...1
     private static let opening = 7.5
+    private static let past = 5.0
     private static let label: CGFloat = 14
     private static let space = "grid"
     fileprivate static let sweepSlop: CGFloat = 4
@@ -90,8 +91,13 @@ struct TimeGrid: View {
     @State private var turns = 0
     @State private var pops = 0
     @State private var resizing: EventDrag?
+    @State private var turn = ScrollOffset()
 
     private var scaled: CGFloat { Self.hour * zoom }
+    private var opening: Double {
+        guard let today = shown.first(where: Calendar.current.isDateInToday) else { return Self.opening }
+        return max(GridPage.hours(.now, in: today) - Self.past, Self.opening)
+    }
     private var furthest: CGFloat { max(24 * scaled + TabBar.clearance - viewport.height, 0) }
     private var single: Bool { step == 1 }
     private var gutter: CGFloat { Self.gutter(step) }
@@ -146,7 +152,7 @@ struct TimeGrid: View {
     }
 
     private func allDayRow(_ bars: [AllDayRow.Bar], dates: [Date]) -> some View {
-        let folds = AllDayRow.laneCount(bars) > AllDayRow.collapsedLanes
+        let folds = AllDayRow.folds(bars)
         let toggle = { withAnimation(.change) { allDayOpen.toggle() } }
         let lane: CGFloat = single ? 28 : 26
         let start = gutter + Self.inset(step) - 2
@@ -169,9 +175,9 @@ struct TimeGrid: View {
                     .accessibilityLabel(allDayOpen ? "Hide all-day events" : "Show all-day events")
                 }
             }
-            AllDayRow(bars: bars, width: width, height: lane,
-                      collapsed: collapsed, less: folds && allDayOpen && single, toggle: toggle, narrow: !single)
-                .frame(minHeight: lane, alignment: .top)
+            AllDayPages(turn: turn, page: page(containing: selected, step: step), step: step,
+                        pageWidth: viewport.width - gutter + Self.overhang - Self.trail(step), dayWidth: width,
+                        lane: lane, open: allDayOpen, toggle: toggle)
                 .overlay(alignment: .topLeading) {
                     liftedBar(width: width, height: lane, dates: dates)
                     sketchBar(width: width, height: lane, dates: dates)
@@ -199,7 +205,8 @@ struct TimeGrid: View {
     }
 
     private var grid: some View {
-        ScrollView {
+        let firstPage = CGFloat(pages.lowerBound)
+        return ScrollView {
             ZStack(alignment: .topLeading) {
                 ForEach(1...24, id: \.self) { index in
                     Hairline(inset: gutter, color: .gridLine)
@@ -225,6 +232,7 @@ struct TimeGrid: View {
                 .scrollIndicators(.hidden)
                 .scrollDisabled(drag != nil && drag?.selected == false)
                 .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x }) { scrolled($1) }
+                .onScrollGeometryChange(for: CGFloat.self, of: { firstPage + $0.contentOffset.x / max($0.containerSize.width, 1) }) { turn.x = $1 }
                 .id(pages)
                 .padding(.leading, gutter - Self.overhang)
                 .padding(.trailing, Self.trail(step))
@@ -254,7 +262,7 @@ struct TimeGrid: View {
                 }
                 .onEnded { value in settle(finger: value.startLocation.y) }
         )
-        .onAppear { position.scrollTo(y: Self.opening * scaled) }
+        .onAppear { position.scrollTo(y: opening * scaled) }
         .onChange(of: eventStore.opened?.id) {
             guard let opened = eventStore.opened, opened.reveals else { return }
             reveal(opened.times.start)
@@ -696,8 +704,9 @@ struct TimeGrid: View {
     private func landed(_ version: Int) {
         guard let dropped = drag, dropped.selected || dropped.landing.map({ version >= $0 }) == true else { return }
         let day = Calendar.current.startOfDay(for: dropped.start)
-        guard let row = dropped.row, !dropped.bar,
-              let slot = GridPage.slots(on: day, width: inner, scaled: scaled).first(where: { $0.event.id == row.id && $0.event.start == dropped.start })
+        let key = (dropped.landing == nil ? dropped.row : eventStore.landed(at: dropped.start))?.key
+        guard let key, !dropped.bar,
+              let slot = GridPage.slots(on: day, width: inner, scaled: scaled).first(where: { $0.event.key == key && $0.event.start == dropped.start })
         else { return clear() }
         drag = GridDrag(row: slot.event, rule: EventDrag(start: slot.event.start, end: slot.event.end, handle: .move, at: slot.event.start),
                         origin: dropped.point, left: slot.left, width: slot.width)
