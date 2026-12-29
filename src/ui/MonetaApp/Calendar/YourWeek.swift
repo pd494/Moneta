@@ -222,7 +222,7 @@ private struct WeekCalendars: View {
             .clipShape(.rect(cornerRadius: 5, style: .continuous))
             .accessibilityHidden(true)
             ForEach(parts) { part in
-                HoursRow(name: part.name, hours: part.hours) { Circle().fill(part.color).frame(width: 10, height: 10) }
+                HoursRow(name: part.name, hours: part.hours) { Circle().fill(part.color).frame(width: 10, height: 10).frame(width: 28, alignment: .leading) }
             }
         }
         .hotReload()
@@ -241,7 +241,7 @@ private struct MeetingDays: View {
         let labeled = picked ?? hours.firstIndex(of: most)
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle("Meetings by day")
-            HStack(alignment: .bottom, spacing: 0) {
+            HStack(alignment: .bottom, spacing: 8) {
                 ForEach(days.indices, id: \.self) { index in
                     bar(index, most: most, labeled: index == labeled)
                 }
@@ -256,9 +256,9 @@ private struct MeetingDays: View {
         let day = days[index], today = Calendar.current.isDateInToday(day)
         return Button { picked = index } label: {
             VStack(spacing: 6) {
-                UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4)
+                UnevenRoundedRectangle(topLeadingRadius: 6, topTrailingRadius: 6, style: .continuous)
                     .fill(hours[index] > 0 ? Color.violetInk.opacity(labeled ? 1 : 0.45) : Color.gridLine)
-                    .frame(width: 18, height: hours[index] > 0 ? max(4, Self.tallest * CGFloat(hours[index] / most)) : 2)
+                    .frame(height: hours[index] > 0 ? max(4, Self.tallest * CGFloat(hours[index] / most)) : 2)
                     .overlay(alignment: .top) {
                         if labeled {
                             Text(hours[index] > 0 ? hourText(hours[index]) : "None")
