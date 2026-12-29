@@ -134,7 +134,7 @@ private struct WeekSummary: View {
         let other = calendars.dropFirst(named.count).reduce(0) { $0 + $1.hours }
         let parts = named.map { id, hours in
             let calendar = eventStore.loaded.calendars.first { $0.id == id }
-            return WeekCalendars.Part(id: id, name: calendar.map(EventStore.label) ?? "Calendar", color: Tone(hex: calendar?.backgroundColor).faint, hours: hours)
+            return WeekCalendars.Part(id: id, name: calendar.map { EventStore.label($0) } ?? "Calendar", color: Tone(hex: calendar?.backgroundColor).faint, hours: hours)
         }
         return other > 0 ? parts + [WeekCalendars.Part(id: "other", name: "Other", color: .rowOff, hours: other)] : parts
     }

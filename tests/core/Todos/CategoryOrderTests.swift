@@ -2,11 +2,11 @@ import Testing
 
 @testable import Moneta
 
-private let lists = ["inbox", "work", "laundry"]
-private let usual = ["all"] + lists + ["github", "completed"]
+private let ownLists = ["inbox", "work", "laundry"]
+private let usual = ["all"] + ownLists + ["github", "completed"]
 
 @Test func categoriesStartWithAllAndEndWithCompleted() {
-    #expect(CategoryOrder.arrange(usual, lists: lists, like: []) == usual)
+    #expect(CategoryOrder.arrange(usual, lists: ownLists, like: []) == usual)
 }
 
 @Test(arguments: ["all", "work", "github", "completed"], 0...5)
@@ -14,7 +14,7 @@ func anyCategoryCanMoveToAnyPlace(id: String, index: Int) {
     let moved = CategoryOrder.move(id, to: index, among: usual, in: usual)
     #expect(moved.firstIndex(of: id) == index)
     #expect(moved.filter { $0 != id } == usual.filter { $0 != id })
-    #expect(CategoryOrder.arrange(usual, lists: moved.filter(lists.contains), like: moved) == moved)
+    #expect(CategoryOrder.arrange(usual, lists: moved.filter(ownLists.contains), like: moved) == moved)
 }
 
 @Test func movingAmongTheSectionsLeavesAllWhereItIs() {
