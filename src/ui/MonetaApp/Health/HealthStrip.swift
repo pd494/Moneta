@@ -58,7 +58,7 @@ struct HealthStrips: View {
                 .contentShape(.rect)
             if let symbolTop, width >= Self.markedColumn {
                 HStack(spacing: 4) {
-                    HealthBadge(entry: entry, size: side - 4, onSky: true).frame(width: side, height: side)
+                    HealthBadge(entry: entry, size: side - 4).frame(width: side, height: side)
                     if width >= Self.labeledColumn, ends, !covered(from: symbolTop) { label(entry) }
                 }
                 .contentShape(.rect)
@@ -75,23 +75,25 @@ struct HealthStrips: View {
         return shape
             .fill(piece.entry.tone.fill)
             .overlay(alignment: .top) {
-                if case .sleep(let sleep) = piece.entry { night(of: sleep, in: piece) }
+                if case .sleep(let sleep) = piece.entry, sleep.hasStages { bands(of: sleep, in: piece) }
             }
             .clipShape(shape)
             .frame(width: side, height: piece.height)
             .background { if ringed { shape.stroke(Color.canvas, lineWidth: 2 * Self.ring) } }
     }
 
-    private func night(of sleep: Sleep, in piece: Piece) -> some View {
-        let stages = sleep.spans.map { span in
-            let top: CGFloat = GridPage.hours(span.start, in: day) * scaled
-            let bottom: CGFloat = GridPage.hours(span.end, in: day) * scaled
-            return Stars.Run(top: top - piece.top, bottom: bottom - piece.top, gap: span.stage.starGap)
+    private func bands(of sleep: Sleep, in piece: Piece) -> some View {
+        ZStack(alignment: .top) {
+            ForEach(Array(sleep.spans.enumerated()), id: \.offset) { _, span in
+                let top: CGFloat = GridPage.hours(span.start, in: day) * scaled
+                let bottom: CGFloat = GridPage.hours(span.end, in: day) * scaled
+                Rectangle()
+                    .fill(piece.entry.tone.faint.opacity(span.stage.band))
+                    .frame(height: max(0, bottom - top))
+                    .offset(y: top - piece.top)
+            }
         }
-        return ZStack {
-            Color.night
-            Stars(runs: sleep.hasStages ? stages : [Stars.Run(top: 0, bottom: piece.height, gap: 22)])
-        }
+        .frame(height: piece.height, alignment: .top)
     }
 
     private func label(_ entry: HealthEntry) -> some View {
@@ -119,67 +121,17 @@ struct HealthStrips: View {
 struct HealthBadge: View {
     let entry: HealthEntry
     let size: CGFloat
-    var onSky = false
 
     var body: some View {
-        let asleep = entry.kind == .sleep
         Image(systemName: entry.symbol)
             .resizable()
             .scaledToFit()
             .fontWeight(.semibold)
-            .foregroundStyle(asleep ? .white : entry.tone.onFaint)
+            .foregroundStyle(entry.tone.onFaint)
             .frame(width: size * 0.62, height: size * 0.62)
             .frame(width: size, height: size)
-            .background {
-                if !asleep { Circle().fill(entry.tone.faint) } else if !onSky { Circle().fill(Color.night) }
-            }
+            .background(entry.tone.faint, in: .circle)
             .hotReload()
-    }
-}
-
-private extension Color {
-    static let night = LinearGradient(colors: [Color(0x4B3A9E), Color(0x6A4FBE), Color(0x8C6FD8)], startPoint: .top, endPoint: .bottom)
-}
-
-private struct Stars: View {
-    struct Run {
-        let top, bottom: CGFloat
-        let gap: CGFloat?
-    }
-
-    private static let spots: [(x: CGFloat, radius: CGFloat)] = [(0.3, 1), (0.72, 0.6), (0.5, 0.8), (0.22, 0.7), (0.66, 1.1), (0.4, 0.6), (0.78, 0.8)]
-    private static let arm: CGFloat = 2.4
-    private static let empty: CGFloat = 6
-
-    let runs: [Run]
-
-    var body: some View {
-        Canvas { context, size in
-            let light = Color(0xE4EAFF)
-            var y = Self.empty
-            var count = 0
-            while y < size.height {
-                guard let gap = runs.first(where: { $0.top <= y && y < $0.bottom })?.gap else {
-                    y += Self.empty
-                    continue
-                }
-                let spot = Self.spots[count % Self.spots.count]
-                let x = spot.x * size.width
-                if count % 3 == 1 && size.width > 3 * Self.arm {
-                    var cross = Path()
-                    cross.move(to: CGPoint(x: x - Self.arm, y: y))
-                    cross.addLine(to: CGPoint(x: x + Self.arm, y: y))
-                    cross.move(to: CGPoint(x: x, y: y - Self.arm))
-                    cross.addLine(to: CGPoint(x: x, y: y + Self.arm))
-                    context.stroke(cross, with: .color(light), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
-                } else {
-                    let dot = CGRect(x: x - spot.radius, y: y - spot.radius, width: 2 * spot.radius, height: 2 * spot.radius)
-                    context.fill(Path(ellipseIn: dot), with: .color(light.opacity(0.85)))
-                }
-                y += gap
-                count += 1
-            }
-        }
     }
 }
 
@@ -193,15 +145,6 @@ extension SleepSample.Stage {
         case .core, .asleep: "Core"
         case .deep: "Deep"
         case .inBed: "In bed"
-        }
-    }
-
-    var starGap: CGFloat? {
-        switch self {
-        case .deep: 4.5
-        case .core, .asleep: 22
-        case .rem: 44
-        case .awake, .inBed: nil
         }
     }
 
