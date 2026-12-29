@@ -110,6 +110,7 @@ extension Todo {
     var slidOpen: String?
     private var undos = 0
     private var held: Deletion?
+    private var shifted: (todo: String, from: [Todo])?
     var undoable: Undoable? {
         didSet { if undoable == nil { sendHeld() } }
     }
@@ -469,7 +470,8 @@ extension Todo {
         }
     }
 
-    private func offerUndo(of todo: Todo, _ text: String) {
+    func offerUndo(of todo: Todo, _ text: String, from before: [Todo]? = nil) {
+        shifted = before.map { (todo.id, $0) }
         eventStore.undoable = nil
         undos += 1
         undoable = Undoable(todo: todo.id, count: undos, text: text)
@@ -493,12 +495,21 @@ extension Todo {
             return
         }
         undoable = nil
+        if let shifted, shifted.todo == id { return putBack(id, from: shifted.from) }
         guard let index = todos.firstIndex(where: { $0.id == id }) else { return }
         if let rolled = rolled[id] {
             uncheck(rolled.from, at: index)
         } else if isDone(todos[index]) {
             toggle(todos[index])
         }
+    }
+
+    private func putBack(_ id: String, from before: [Todo]) {
+        shifted = nil
+        guard let place = before.firstIndex(where: { $0.id == id }), todos.contains(where: { $0.id == id }) else { return }
+        var restored = todos.filter { $0.id != id }
+        restored.insert(before[place], at: min(place, restored.count))
+        withAnimation(.change) { keep(restored, moving: id) }
     }
 
     private func uncheck(_ todo: Todo, at index: Int) {
