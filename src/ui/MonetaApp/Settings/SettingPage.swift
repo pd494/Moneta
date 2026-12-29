@@ -1,28 +1,32 @@
 import SwiftUI
 
 struct SettingPage<Content: View>: View {
-    private static var edge: CGFloat { 16 }
+    private static var edge: CGFloat { 12 }
 
     let title: String
     @ViewBuilder let content: Content
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                content
+            VStack(alignment: .leading, spacing: 16) {
+                Group(subviews: content) { sections in
+                    ForEach(sections) { section in
+                        if section.id != sections.first?.id { Hairline().padding(.horizontal, -Self.edge) }
+                        section
+                    }
+                }
             }
             .frame(maxWidth: .readable, alignment: .leading)
             .padding(.horizontal, Self.edge)
             .frame(maxWidth: .infinity)
-            .padding(.top, 8)
-            .padding(.bottom, 32)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
-        .background(Color.ground)
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .background(Color.canvas)
         .background { SwipeBack() }
-        .toolbarBackground(Color.ground, for: .navigationBar)
-        .toolbarBackgroundVisibility(.visible, for: .navigationBar)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

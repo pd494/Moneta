@@ -1,24 +1,6 @@
 import Moneta
 import SwiftUI
 
-struct CalendarsSheet: View {
-    var body: some View {
-        NavigationStack { CalendarsView() }
-            .tint(Color.cardInk)
-            .overlay(alignment: .bottom) { failure }
-            .animation(.pop, value: eventStore.failure)
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            .hotReload()
-    }
-
-    @ViewBuilder private var failure: some View {
-        if let message = eventStore.failure {
-            Toast(text: message, shown: .seconds(3), trigger: message) { eventStore.failure = nil }.padding(.bottom, 12)
-        }
-    }
-}
-
 struct CalendarsView: View {
     @State private var address = ""
     @Environment(\.openURL) private var openURL
@@ -29,18 +11,18 @@ struct CalendarsView: View {
         SettingPage(title: "Calendars") {
             ForEach(homes, id: \.self) { home in
                 CalendarStack(
-                    title: accountStore.accounts.first { $0.id == home }?.email ?? (home == PhoneCalendars.account ? "On this iPhone" : "Your calendars"), calendars: Self.ordered(listed.filter { $0.account == home }),
+                    title: accountStore.accounts.first { $0.id == home }?.email ?? (home == PhoneCalendars.account ? "On this iPhone" : "Your calendars"), calendars: listed.filter { $0.account == home },
                     arriving: home == homes.first ? arriving : [])
             }
             if calendarStore.canAdd {
                 SettingGroup {
                     NavigationLink { NewCalendar() } label: { SettingAdd(title: "New calendar") }.buttonStyle(RowPress())
-                    NavigationLink { AddCalendar(address: $address) } label: { SettingAdd(symbol: "link", title: "Add a calendar") }.buttonStyle(RowPress())
+                    NavigationLink { AddCalendar(address: $address) } label: { SettingAdd(title: "Add by email or address") }.buttonStyle(RowPress())
                 }
             }
             SettingGroup {
                 SettingSwitch(title: "Apple Reminders", note: "Next to your to-do categories", on: Binding { phoneReminders.on } set: { phoneReminders.show($0) })
-                SettingSwitch(title: "Apple calendars", note: "From this iPhone, to look at only", on: Binding { phoneCalendars.on } set: { phoneCalendars.show($0) })
+                SettingSwitch(title: "Apple calendars", note: "View only", on: Binding { phoneCalendars.on } set: { phoneCalendars.show($0) })
                 if phoneCalendars.on && phoneCalendars.denied || phoneReminders.on && phoneReminders.denied {
                     SettingLink(title: "Moneta can't see them", value: "Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
                 }
@@ -49,10 +31,6 @@ struct CalendarsView: View {
         .animation(.change, value: listed.map(\.id) + arriving.map(\.id))
         .animation(.change, value: phoneCalendars.denied || phoneReminders.denied)
         .hotReload()
-    }
-
-    private static func ordered(_ calendars: [CalendarListEntry]) -> [CalendarListEntry] {
-        calendars.filter { $0.primary == true } + calendars.filter { $0.owned && $0.primary != true } + calendars.filter { !$0.owned && $0.primary != true }
     }
 }
 
@@ -75,9 +53,13 @@ struct CalendarStack: View {
     let calendars: [CalendarListEntry]
     var arriving: [CalendarListEntry] = []
 
+    private var ordered: [CalendarListEntry] {
+        calendars.filter { $0.primary == true } + calendars.filter { $0.owned && $0.primary != true } + calendars.filter { !$0.owned && $0.primary != true }
+    }
+
     var body: some View {
         SettingGroup(title) {
-            ForEach(calendars) { CalendarLine(calendar: $0) }
+            ForEach(ordered) { CalendarLine(calendar: $0) }
             ForEach(arriving) { CalendarName(calendar: $0, on: true).settingRow().opacity(0.5) }
         }
         .hotReload()
@@ -100,7 +82,7 @@ private struct CalendarLine: View {
                     Image(systemName: "ellipsis")
                         .font(.symbol(15, weight: .bold))
                         .foregroundStyle(Color.soft)
-                        .padding(.trailing, 16)
+                        .padding(.trailing, 8)
                         .frame(minWidth: 52, maxHeight: .infinity, alignment: .trailing)
                         .contentShape(.rect)
                 }
@@ -184,7 +166,7 @@ struct Caption: View {
             .foregroundStyle(Color.muted)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 8)
             .hotReload()
     }
 }

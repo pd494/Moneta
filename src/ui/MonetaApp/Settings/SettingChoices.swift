@@ -3,7 +3,7 @@ import SwiftUI
 
 struct SettingChoices: View {
     enum Page: Hashable {
-        case accounts, connections, health, account(Account), section(SettingSection), calendars, home, zone, secondZone, liveCalendars, booking, deletion
+        case accounts, connections, health, account(Account), section(SettingSection), calendars, home, duration, zone, secondZone, liveCalendars, booking, deletion
 
         var title: String {
             switch self {
@@ -13,7 +13,8 @@ struct SettingChoices: View {
             case .account(let account): account.kind.hasCalendars ? "Account" : account.kind.name
             case .section(let section): section.title
             case .calendars: "Calendars"
-            case .home: "New events"
+            case .home: "Default calendar"
+            case .duration: "Default duration"
             case .zone: "Time zone"
             case .secondZone: "Second time zone"
             case .liveCalendars: "Dynamic Island calendars"
@@ -44,6 +45,7 @@ struct SettingChoices: View {
             case .section(let section): SettingRows(section: section, show: show)
             case .calendars: EmptyView()
             case .home: home
+            case .duration: DefaultDuration()
             case .zone: SettingZone(second: false, done: done)
             case .secondZone: SettingZone(second: true, done: done)
             case .liveCalendars: LiveCalendars()
@@ -71,11 +73,9 @@ struct SettingChoices: View {
         }
         if !calendars.isEmpty { CalendarStack(title: "Calendars", calendars: calendars) }
         if accountStore.removable(account) {
-            VStack(alignment: .leading, spacing: 8) {
-                HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: {
-                    popups.ask(PopupQuestion(title: "Remove this account?", choices: [PopupChoice(title: "Remove", destructive: true) { remove(account) }]))
-                })
-            }
+            HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: {
+                popups.ask(PopupQuestion(title: "Remove this account?", choices: [PopupChoice(title: "Remove", destructive: true) { remove(account) }]))
+            })
         }
     }
 
@@ -96,5 +96,20 @@ struct SettingChoices: View {
     private func remove(_ account: Account) {
         done()
         Task { await accountStore.unlink(account) }
+    }
+}
+
+private struct DefaultDuration: View {
+    var body: some View {
+        @Bindable var preferences = preferences
+        Group {
+            LengthSetter(
+                minutes: Binding { preferences.saved.eventMinutes } set: { if let minutes = $0 { preferences.saved.eventMinutes = minutes } },
+                tone: Tone(hex: eventStore.home?.backgroundColor), removable: false, most: 240)
+                .padding(.leading, 36)
+                .padding(.vertical, 12)
+            SettingSwitch(title: "End early", note: "By 5 or 10 minutes", on: $preferences.saved.endsEarly)
+        }
+        .hotReload()
     }
 }

@@ -2,7 +2,6 @@ import Moneta
 import SwiftUI
 
 struct TimeRow: View {
-    private static let morning = 9
     private static let roomy: CGFloat = 1.25
 
     @Binding var times: EventStore.Sketch
@@ -12,7 +11,6 @@ struct TimeRow: View {
     let accent: Color
     let repeats: String?
     let toggle: (EventEditor.Panel) -> Void
-    @State private var timedRange: (start: Date, end: Date)?
 
     var body: some View {
         let panel = open == .start || open == .end ? open : nil
@@ -77,7 +75,7 @@ struct TimeRow: View {
     private var allDayToggle: some View {
         HStack(spacing: 6) {
             Text("All day").font(.text(12, weight: 400)).foregroundStyle(Color.muted).fixedSize().accessibilityHidden(true)
-            Toggle("All day", isOn: Binding { times.allDay } set: { setAllDay($0) })
+            Toggle("All day", isOn: Binding { times.allDay } set: { times.setAllDay($0, in: zones) })
                 .labelsHidden()
                 .tint(accent)
                 .scaleEffect(stacked ? 0.8 : 0.62)
@@ -166,22 +164,5 @@ struct TimeRow: View {
         let days = oneDay ? startDay : startDay + " \u{2013} " + endDay
         let zone = away && !editable ? [zoneName + " time"] : []
         return ([days, EventForm.length(times.start, times.end)] + zone).joined(separator: " \u{00B7} ")
-    }
-
-    private func setAllDay(_ on: Bool) {
-        let calendar = Calendar.current
-        var changed = times
-        changed.allDay = on
-        if on {
-            timedRange = (times.start, times.end)
-            changed.start = calendar.startOfDay(for: times.start.keepingWallTime(from: zones.start, to: .current))
-            changed.finish(at: (times.end - 1).keepingWallTime(from: zones.end, to: .current))
-        } else if let timedRange, calendar.isDate(timedRange.start.keepingWallTime(from: zones.start, to: .current), inSameDayAs: times.start) {
-            (changed.start, changed.end) = timedRange
-        } else {
-            changed.start = calendar.date(bySettingHour: Self.morning, minute: 0, second: 0, of: times.start)!.keepingWallTime(from: .current, to: zones.start)
-            changed.end = changed.start + preferences.eventLength
-        }
-        times = changed
     }
 }

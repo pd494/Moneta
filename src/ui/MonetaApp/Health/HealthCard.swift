@@ -74,6 +74,7 @@ private struct SleepDetails: View {
     private static let rows: [SleepSample.Stage] = [.awake, .rem, .core, .deep]
     private static let row: CGFloat = 18
     private static let bar: CGFloat = 14
+    private static let names: CGFloat = 34
 
     let sleep: Sleep
     let tone: Tone
@@ -109,45 +110,87 @@ private struct SleepDetails: View {
 
     private var chart: some View {
         let rows = Self.rows.filter { row in sleep.spans.contains { $0.stage.charted == row } }
-        return VStack(spacing: 6) {
-            GeometryReader { space in
-                let width = space.size.width
-                ZStack(alignment: .topLeading) {
-                    ForEach(Array(sleep.spans.enumerated()), id: \.offset) { _, span in
-                        if let row = rows.firstIndex(of: span.stage.charted) {
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .fill(span.stage.charted == .awake ? Color.soft.opacity(0.4) : tone.faint.opacity(span.stage.band))
-                                .frame(width: max(2, x(span.end, in: width) - x(span.start, in: width) - 1), height: Self.bar)
-                                .offset(x: x(span.start, in: width), y: CGFloat(row) * Self.row + (Self.row - Self.bar) / 2)
-                        }
-                    }
-                    if let touched {
-                        Rectangle()
-                            .fill(Color.soft)
-                            .frame(width: 1)
-                            .offset(x: x(touched, in: width))
-                            .transition(.asymmetric(insertion: .identity, removal: .opacity))
-                    }
+        let height = CGFloat(rows.count) * Self.row
+        return HStack(alignment: .top, spacing: 2) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(rows, id: \.self) { row in
+                    Text(row.name).frame(height: Self.row)
                 }
-                .frame(width: width, height: space.size.height, alignment: .topLeading)
-                .contentShape(.rect)
-                .gesture(LongPress(duration: 0.1) { state, point in follow(state, point.x / width) })
-                .gesture(Pan(axis: .horizontal, located: { reached = $0.x / width }) { state, _, _ in follow(state, reached) })
             }
-            .frame(height: CGFloat(rows.count) * Self.row)
-            HStack {
-                Text(EventForm.clock(sleep.start))
-                Spacer()
-                Text(EventForm.clock(sleep.end))
-            }
-            .font(.text(13, weight: 400, digits: true))
+            .font(.text(11, weight: 600))
             .foregroundStyle(Color.muted)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(width: Self.names, alignment: .leading)
+            VStack(spacing: 4) {
+                plot(rows)
+                    .frame(height: height)
+                hours
+            }
         }
-        .padding(.leading, 42)
+        .padding(.leading, 6)
         .padding(.trailing, 6)
         .padding(.vertical, 8)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Sleep stages: \(spoken)")
+    }
+
+    private func plot(_ rows: [SleepSample.Stage]) -> some View {
+        GeometryReader { space in
+            let width = space.size.width
+            ZStack(alignment: .topLeading) {
+                ForEach(marks, id: \.self) { mark in
+                    Rectangle()
+                        .fill(Color.gridLine)
+                        .frame(width: TimeGrid.line)
+                        .offset(x: x(mark, in: width))
+                }
+                ForEach(Array(sleep.spans.enumerated()), id: \.offset) { _, span in
+                    if let row = rows.firstIndex(of: span.stage.charted) {
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(span.stage.charted == .awake ? Color.soft.opacity(0.4) : tone.faint.opacity(span.stage.band))
+                            .frame(width: max(2, x(span.end, in: width) - x(span.start, in: width) - 1), height: Self.bar)
+                            .offset(x: x(span.start, in: width), y: CGFloat(row) * Self.row + (Self.row - Self.bar) / 2)
+                    }
+                }
+                if let touched {
+                    Rectangle()
+                        .fill(Color.soft)
+                        .frame(width: 1)
+                        .offset(x: x(touched, in: width))
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                }
+            }
+            .frame(width: width, height: space.size.height, alignment: .topLeading)
+            .contentShape(.rect)
+            .gesture(LongPress(duration: 0.1) { state, point in follow(state, point.x / width) })
+            .gesture(Pan(axis: .horizontal, located: { reached = $0.x / width }) { state, _, _ in follow(state, reached) })
+        }
+    }
+
+    private var marks: [Date] {
+        let calendar = Calendar.current
+        let step = max(1, Int((length / 3600 / 4).rounded(.up)))
+        var marks: [Date] = []
+        var mark = calendar.dateInterval(of: .hour, for: sleep.start)!.end
+        while mark < sleep.end {
+            if calendar.component(.hour, from: mark).isMultiple(of: step) { marks.append(mark) }
+            mark += 3600
+        }
+        return marks
+    }
+
+    private var hours: some View {
+        GeometryReader { space in
+            ForEach(marks, id: \.self) { mark in
+                Text(Locale.autoupdatingCurrent.clock(Calendar.current.component(.hour, from: mark), short: true))
+                    .fixedSize()
+                    .position(x: x(mark, in: space.size.width), y: space.size.height / 2)
+            }
+        }
+        .frame(height: 16)
+        .font(.text(11, weight: 400, digits: true))
+        .foregroundStyle(Color.muted)
     }
 
     private func follow(_ state: UIGestureRecognizer.State, _ place: CGFloat) {

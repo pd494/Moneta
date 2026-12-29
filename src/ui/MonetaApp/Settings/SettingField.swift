@@ -22,7 +22,7 @@ struct SettingField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.text(13, weight: 400)).foregroundStyle(Color.muted).accessibilityHidden(true)
+            Text(title).font(.rowValue).foregroundStyle(Color.cardInk).accessibilityHidden(true)
             TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Color.muted), axis: .vertical)
                 .typed(in: .row, tint: .violet)
                 .focused($typing)

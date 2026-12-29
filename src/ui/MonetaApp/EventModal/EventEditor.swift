@@ -424,9 +424,7 @@ struct EventEditor: View {
     private func todoChips(_ todo: Binding<TodoForm>) -> some View {
         let now = times.wrappedValue, priority = todo.wrappedValue.priority
         return HStack(spacing: 10) {
-            if !now.allDay {
-                TodoOption(symbol: "timer", name: "Length", tone: nil, value: EventForm.length(now.start, now.end)) { edit { toggle(.length) } }
-            }
+            TodoOption(symbol: "timer", name: "Duration", tone: nil, value: now.allDay ? "All day" : EventForm.length(now.start, now.end)) { edit { toggle(.length) } }
             TodoOption(symbol: priority == nil ? "flag" : "flag.fill", name: "Priority", tone: priority == nil ? nil : tone, value: priority?.name ?? "None") {
                 edit { todo.wrappedValue.priority = Priority.next(after: priority) }
             }

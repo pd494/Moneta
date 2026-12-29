@@ -22,7 +22,7 @@ struct AccountsPage: View {
                     Text("Delete account")
                         .font(.rowValue)
                         .foregroundStyle(Color.nowLine)
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .settingRow()
                         .contentShape(.rect)
                 }
@@ -40,7 +40,7 @@ struct AccountsPage: View {
                 .frame(width: SettingIcon.size, height: SettingIcon.size)
                 .background(Color.chipFill, in: .circle)
                 .accessibilityHidden(true)
-            SettingWords(title: "Using Sign in with Apple")
+            SettingWords(title: "Signed in with Apple")
             Spacer(minLength: 0)
         }
         .settingRow()
@@ -128,7 +128,7 @@ private struct AccountRow<Leading: View>: View {
                 leading
                 VStack(alignment: .leading, spacing: 2) {
                     AccountWords(account: account)
-                    if account.status == .needsReauth { Text("Needs a new sign-in").font(.text(13, weight: 600)).foregroundStyle(Color.nowLine) }
+                    if account.status == .needsReauth { Text("Sign in again").font(.text(13, weight: 600)).foregroundStyle(Color.nowLine) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 SettingArrow()
