@@ -51,7 +51,7 @@ enum HealthEntry: Hashable, Identifiable {
     var tone: Tone {
         switch self {
         case .workout: Tone(hex: "#2FB5A0")
-        case .sleep: Tone(hex: "#7A8BC9")
+        case .sleep: Tone(hex: "#8257E6")
         }
     }
 
