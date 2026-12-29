@@ -208,7 +208,7 @@ struct CategoryTabs: View {
             if target { Capsule().fill(category.tone.block) }
         }
         .scaleEffect(target && !reduceMotion ? 1.12 : 1)
-        .animation(.pop, value: target)
+        .animation(.press, value: target)
         .scaleEffect(lifted && !reduceMotion ? 1.06 : 1)
         .frame(height: 44)
         .contentShape(.rect)
@@ -258,7 +258,7 @@ struct CategoryTabs: View {
         let slots = moved.ids.indices
         let low = rest(at: slots.lowerBound, from: moved.from) - Self.give, high = rest(at: slots.upperBound - 1, from: moved.from) + Self.give
         moved.shift = min(max(moved.finger + strip.x - moved.start, low), high)
-        held = moved
+        withTransaction(\.tracksVelocity, true) { held = moved }
         let nearest = slots.min { abs(rest(at: $0, from: moved.from) - moved.shift) < abs(rest(at: $1, from: moved.from) - moved.shift) }
         guard let nearest, nearest != moved.slot else { return }
         moved.slot = nearest
@@ -269,7 +269,7 @@ struct CategoryTabs: View {
         guard var landed = held, landed.lifted else { return }
         landed.lifted = false
         landed.shift = rest(at: landed.slot, from: landed.from)
-        withAnimation(reduceMotion ? nil : .pop, completionCriteria: .removed) { held = landed } completion: {
+        withAnimation(quick, completionCriteria: .logicallyComplete) { held = landed } completion: {
             if held?.lifted == false { commit() }
         }
     }

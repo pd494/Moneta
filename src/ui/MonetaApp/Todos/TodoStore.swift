@@ -325,7 +325,7 @@ extension Todo {
     func add(_ todo: Todo) {
         undoable = nil
         if category.list == nil { selected = Category.all.id }
-        withAnimation(.settle) {
+        withAnimation(.change) {
             folded.remove(category(of: todo).id)
             todos.insert(todo, at: 0)
         }
@@ -515,7 +515,7 @@ extension Todo {
         Task {
             try? await Task.sleep(for: Self.rolling)
             guard toggles[todo.id] == toggle, finished[todo.id] == true, let index = todos.firstIndex(where: { $0.id == todo.id }) else { return }
-            withAnimation(.settle) {
+            withAnimation(.change) {
                 leaving.remove(todo.id)
                 todos[index].due = due
                 for id in [todo.id] + steps(of: todo).map(\.id) { finished[id] = false }
@@ -528,7 +528,7 @@ extension Todo {
         let list = home(category)
         var moved = todos[index]
         moved.move(to: list)
-        withAnimation(.settle) { todos[index] = moved }
+        withAnimation(.change) { todos[index] = moved }
         save(failure: "Couldn't move the to-do.") {
             try await moneta.todos.move(todo.id, to: list)
         } undo: { [self] in
@@ -679,7 +679,7 @@ extension Todo {
                 Self.log.error("Saving a to-do failed: \(error.localizedDescription)")
                 guard session == started else { return }
                 eventStore.failure = failure
-                withAnimation(.settle) { undo() }
+                withAnimation(.change) { undo() }
                 outdated = true
             }
             guard session == started else { return }

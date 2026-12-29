@@ -4,7 +4,7 @@ import SwiftUI
 struct CarriedTodo: View {
     static let size = CGSize(width: 260, height: 46)
     private static let above: CGFloat = 44
-    private static let settle = Duration.milliseconds(300)
+    private static let settle = Duration.milliseconds(180)
     private static let patience = Duration.seconds(1)
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -156,7 +156,7 @@ private struct TodoBlock: View, Animatable {
             .transaction { $0.animation = nil }
             .shadow(color: .black.opacity(moving.lands ? 0 : 0.18), radius: 12, y: 6)
             .scaleEffect(scale)
-            .animation(moving.lands ? .pop : .fade, value: scale)
+            .animation(.press, value: scale)
             .position(x: frame.midX, y: frame.midY)
             .clipShape(Path(mix(whole, moving.clip ?? whole)))
             .transaction { $0.animation = nil }
