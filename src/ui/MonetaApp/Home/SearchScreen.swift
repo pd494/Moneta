@@ -157,7 +157,7 @@ struct SearchScreen: View {
         ForEach(todos) { todo in
             let done = todoStore.isDone(todo)
             SearchRow(title: todo.title, detail: todoStore.category(of: todo).name, struck: done, query: query) {
-                Image(systemName: done ? "checkmark.square" : "square").font(.symbol(14, weight: .semibold)).foregroundStyle(Color.soft)
+                Checkbox(done: done) {}.allowsHitTesting(false)
             } action: {
                 remember()
                 showTodos()

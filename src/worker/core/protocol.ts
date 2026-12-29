@@ -18,6 +18,7 @@ const MAX_PATCHES = 200;
 const MAX_WATCHED_CALENDARS = 200;
 const MAX_APPLE_CODE_LENGTH = 1024;
 const MAX_CALENDAR_ID_LENGTH = 1024;
+const MAX_LIVE_ID_LENGTH = 128;
 const MINUTES_PER_DAY = 1440;
 
 export type OAuthKind = (typeof OAUTH_KINDS)[number];
@@ -67,6 +68,7 @@ export const ChannelId = z.string().regex(/^[A-Za-z0-9_+/=-]{1,64}$/).brand<"Cha
 export const SubscriptionId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).brand<"SubscriptionId">();
 export const Email = z.string().regex(/^[^\s@]{1,64}@[^\s@]{1,255}$/);
 export const Since = z.string().regex(/^\d{1,15}$/, "since must be a non-negative integer").transform(Number);
+export const LiveToken = z.string().toLowerCase().regex(/^[0-9a-f]{32,512}$/, "token must be 32 to 512 hex characters");
 export const DeviceToken = z.string().toLowerCase().regex(/^[0-9a-f]{32,200}$/, "token must be 32 to 200 hex characters").brand<"DeviceToken">();
 
 const Proof = z.string().regex(PROOF_PATTERN);
@@ -92,6 +94,7 @@ export const WatchRequest = z.object({
   calendars: z.array(z.string().min(1).max(MAX_CALENDAR_ID_LENGTH)).max(MAX_WATCHED_CALENDARS).transform((ids) => [...new Set(ids)]),
 });
 export const Device = z.object({ token: DeviceToken, environment: z.enum(DEVICE_ENVIRONMENTS), bundleId: z.string() });
+export const LiveActivity = z.object({ ...Device.shape, token: LiveToken, id: z.string().min(1).max(MAX_LIVE_ID_LENGTH), endsAt: z.int().positive() });
 
 export const GoogleHook = z
   .object({
@@ -185,4 +188,5 @@ export type ChannelId = z.infer<typeof ChannelId>;
 export type SubscriptionId = z.infer<typeof SubscriptionId>;
 export type DeviceToken = z.infer<typeof DeviceToken>;
 export type Device = z.infer<typeof Device>;
+export type LiveActivity = z.infer<typeof LiveActivity>;
 export type GraphNotification = z.infer<typeof GraphNotification>;

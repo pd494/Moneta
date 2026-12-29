@@ -65,6 +65,7 @@ export class UserDO extends DurableObject<Env> {
       return now + DAY_MS;
     },
     pushDevice: (payload) => this.push.deliver(payload),
+    endLive: (payload) => this.push.endLive(payload),
   });
 
   private deletion: Promise<void> | undefined;

@@ -54,13 +54,8 @@ struct CalendarScreen: View {
     }
 
     private var loaded: some View {
-        let onGrid = !panes.isSplit && panes.tab == .calendar && mode.pages
-        return layout
-            .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, panes.isSplit ? 11 : TabBar.height + TabBar.grabber) }
+        layout
             .overlay { CarriedTodo() }
-            .offers(SleepOnGrid.design, when: onGrid && healthStore.shown.contains(.sleep))
-            .offers(TimeGrid.design, when: onGrid)
-            .offers(Popups.menus, when: !panes.isSplit && panes.tab == .calendar)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
             .onChange(of: phase) { if phase == .active { healthStore.refresh() } }

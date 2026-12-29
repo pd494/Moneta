@@ -24,8 +24,9 @@ struct Face: View {
     private var email: String { guest.email }
 
     private var initials: some View {
-        Text(EventForm.Guest(email: email, name: contactBook.name(of: guest)).initials)
-            .font(.allo(size * 0.45, weight: 600))
+        let initials = EventForm.Guest(email: email, name: contactBook.name(of: guest)).initials
+        return Text(initials)
+            .font(.allo(size * (initials.count > 1 ? 0.36 : 0.45), weight: 600))
             .foregroundStyle(tone?.onFaint ?? Color.chipInk)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(tone?.faint ?? Color.chipFill)

@@ -103,12 +103,6 @@ final class LiveDesign: Observable, Sendable {
         return min(max(value, range.lowerBound), range.upperBound)
     }
 
-    func option(_ name: String) -> (pick: Int, at: Double)? {
-        let id = String(name.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
-        guard let entry = entry(id), case .number(let value) = entry.value else { return nil }
-        return (Int(min(max(value.rounded(), 1), 1000)) - 1, entry.at)
-    }
-
     private func entry(_ name: String) -> Entry? {
         registrar.access(self, keyPath: \.version)
         return state.withLock { $0.off ? nil : $0.entries[name] }

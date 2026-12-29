@@ -9,7 +9,7 @@ import UIKit
             let context = renderer.cgContext
             context.translateBy(x: size.width / 2, y: size.height / 2)
             UITraitCollection(userInterfaceStyle: dark ? .dark : .light).performAsCurrent {
-                let strong = UIColor(on ? Color.violet : .soft)
+                let strong = UIColor(on ? Color.violetInk : .soft)
                 let light = UIColor(on ? Color.paleViolet : .paleGray)
                 switch tab {
                 case .calendar: page(day, strong: strong, light: light, ink: on && !dark ? strong : UIColor(Color.cardInk))

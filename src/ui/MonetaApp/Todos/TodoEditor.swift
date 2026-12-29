@@ -19,6 +19,8 @@ struct TodoEditor: View {
     @State private var closing = false
     @State private var pageBelow = false
     @State private var pageHeight: CGFloat = 0
+    @State private var deleting = false
+    @State private var titleWidth: CGFloat = 0
     @FocusState private var focus: EventEditor.Field?
 
     init(todo: Todo) {
@@ -64,9 +66,7 @@ struct TodoEditor: View {
         } rows: {
             rows
         } actions: {
-            TodoActions(form: $form, tone: tone, toggle: toggle, edit: edit, delete: delete) {
-                popups.ask(PopupQuestion(title: "Delete this to-do?", choices: [PopupChoice(title: "Delete", destructive: true, run: delete)]))
-            }
+            TodoActions(form: $form, tone: tone, editing: editing, toggle: toggle, edit: edit, duplicate: duplicate)
         } page: { footer in
             SlidingPage(title: pageTitle, footer: footer, moreBelow: $pageBelow, height: $pageHeight, back: back) { choices }
         }
@@ -79,7 +79,7 @@ struct TodoEditor: View {
     @ViewBuilder private var rows: some View {
         if let issue = todo.issue { IssueLink(issue: issue) }
         StepRows(steps: $form.steps, next: $nextStep, open: $stepsOpen, editable: editing, accent: accent, focus: $focus, edit: edit)
-        DueRow(due: $form.due, block: planned ? nil : eventStore.drawn.blocks[todo.id], open: open == .due, editable: editing, accent: accent, toggle: { toggle(.due) })
+        DueRow(due: $form.due, minutes: planned ? form.minutes ?? todo.blockMinutes : nil, block: planned ? nil : eventStore.drawn.blocks[todo.id], open: open == .due, editable: editing, accent: accent, toggle: { toggle(.due) })
         if options.count > 1 {
             CategoryRow(list: $form.list, category: category, options: options, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })
         }
@@ -91,7 +91,7 @@ struct TodoEditor: View {
             Checkbox(done: done) { todoStore.toggle(current) }
                 .scaleEffect(22 / Grid.mark)
                 .frame(width: 22, height: 22)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + Self.titleSize * 0.35 * textSize.scale }
+                .besideTitle(Self.titleSize)
                 .accessibilityElement()
                 .accessibilityLabel(done ? "Mark as not done" : "Mark as done")
                 .accessibilityAddTraits(.isButton)
@@ -111,14 +111,19 @@ struct TodoEditor: View {
             }
             .typed(in: .text(Self.titleSize, weight: 600), tint: accent)
             .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-            if editing {
-                save
-            } else {
-                HStack(spacing: 8) {
-                    button("plus.square.on.square", "Duplicate", action: duplicate)
-                    button("pencil", "Edit to-do") { edit {} }
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { titleWidth = $0 }
+            .opacity(deleting && !editing ? 0 : 1)
+            Group {
+                if editing {
+                    save
+                } else {
+                    HStack(spacing: 8) {
+                        TitleTrash(name: "to-do", titleWidth: titleWidth, wide: $deleting, delete: delete)
+                        pencil
+                    }
                 }
             }
+            .besideTitle(Self.titleSize)
         }
     }
 
@@ -126,10 +131,10 @@ struct TodoEditor: View {
         ReadyButton(title: "Save", ready: changed, tone: tone) { close(save: true) }
     }
 
-    private func button(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).pill(accent) }
+    private var pencil: some View {
+        Button { edit {} } label: { Image(systemName: "pencil").pill(accent) }
             .buttonStyle(PressStyle())
-            .accessibilityLabel(name)
+            .accessibilityLabel("Edit to-do")
     }
 
     private var pageTitle: String {
@@ -139,20 +144,10 @@ struct TodoEditor: View {
 
     @ViewBuilder private var choices: some View {
         if open == .length {
-            VStack(spacing: 0) {
-                Choice(title: "Not set", on: form.minutes == nil, accent: accent) { pick(nil) }
-                ForEach(Set(TodoForm.lengths + [form.minutes].compactMap(\.self)).sorted(), id: \.self) { minutes in
-                    Choice(title: Todo.length(minutes), on: form.minutes == minutes, accent: accent) { pick(minutes) }
-                }
-            }
+            LengthSetter(minutes: $form.minutes, tone: tone)
         } else {
             RepeatPicker(repeats: $form.repeats, customizing: $customRepeat, start: form.due?.start ?? .now, accent: accent) { toggle(.repeats) }
         }
-    }
-
-    private func pick(_ minutes: Int?) {
-        form.minutes = minutes
-        toggle(.length)
     }
 
     private func edit(_ change: () -> Void) {
@@ -185,8 +180,13 @@ struct TodoEditor: View {
             }
             let changes = form.todo(from: todo, initial: initial)
             todoStore.change(todo, to: changes, steps: form.steps)
-            if planned, form.due != initial.due {
-                if let due = form.due, due.timed { eventStore.block(changes, at: due.start) } else { eventStore.unblock(todo) }
+            let moved = form.due != initial.due, resized = form.minutes != initial.minutes
+            if let due = form.due, due.timed {
+                if moved && eventStore.planned(todo) != nil || planned && resized {
+                    eventStore.block(changes, at: due.start, length: resized ? changes.blockLength : nil)
+                }
+            } else if planned, moved {
+                eventStore.unblock(todo)
             }
         }
         closing = true

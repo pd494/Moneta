@@ -260,8 +260,8 @@ struct EventEditor: View {
     }
 
     private var titleRow: some View {
-        HStack(spacing: 14) {
-            Circle().fill(accent).frame(width: 12, height: 12).frame(width: 22)
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Circle().fill(accent).frame(width: 12, height: 12).frame(width: 22).besideTitle(Self.titleSize)
             Group {
                 if editable {
                     TextField("", text: $form.title, prompt: Text(titleHint).font(.text(Self.titleSize, weight: 400)).foregroundStyle(Color.muted), axis: .vertical)
@@ -274,22 +274,26 @@ struct EventEditor: View {
                         .onReturn(in: $form.title) { _ in if !useSentence() { focus = nil } }
                 } else {
                     CopyText(text: form.title.isEmpty ? "(No title)" : form.title, font: .text(Self.titleSize, weight: 600), accent: tone.ink, struck: opened.event.declined)
+                        .alignmentGuide(.firstTextBaseline) { _ in UIFont.text(Self.titleSize, weight: 600).ascender }
                 }
             }
             .typed(in: .text(Self.titleSize, weight: 600), tint: accent)
             .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { titleWidth = $0 }
             .opacity(deleting && !editable ? 0 : 1)
-            if editable {
-                save
-            } else if owned {
-                HStack(spacing: 8) {
-                    trash
-                    pencil
+            Group {
+                if editable {
+                    save
+                } else if owned {
+                    HStack(spacing: 8) {
+                        TitleTrash(name: "event", titleWidth: titleWidth, wide: $deleting, delete: delete)
+                        pencil
+                    }
+                } else {
+                    menu(accent)
                 }
-            } else {
-                menu(accent)
             }
+            .besideTitle(Self.titleSize)
         }
     }
 
@@ -299,15 +303,6 @@ struct EventEditor: View {
 
     private func menu(_ ink: Color, fill: Color? = nil) -> EventMenu {
         EventMenu(event: opened.event, times: times.wrappedValue, ink: ink, fill: fill, duplicate: duplicate)
-    }
-
-    private var trash: some View {
-        Color.clear.frame(width: 36, height: 34).overlay(alignment: .trailing) {
-            HoldToDelete(wide: $deleting, delete: delete) {
-                popups.ask(PopupQuestion(title: "Delete this event?", choices: [PopupChoice(title: "Delete", destructive: true, run: delete)]))
-            }
-            .frame(width: deleting ? titleWidth + 50 : 36)
-        }
     }
 
     private var pencil: some View {

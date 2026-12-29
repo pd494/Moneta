@@ -152,6 +152,13 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     }
 }
 
+extension View {
+    func besideTitle(_ size: CGFloat) -> some View {
+        let drop = size * 0.35 * textSize.scale
+        return alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + drop }
+    }
+}
+
 extension UnevenRoundedRectangle {
     static func card(atBottom: Bool) -> Self {
         let bottom: CGFloat = atBottom ? 50 : 30

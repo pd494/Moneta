@@ -56,6 +56,7 @@ import Moneta
         todo("flights", "Book flights", ["listId": "home", "parentId": "trip", "completedAt": ago(3600)]),
         todo("taxes", "Collect tax papers", ["due": day(40), "priority": "low"]),
         todo("milk", "Milk, eggs, bread", ["listId": "errands"]),
+        todo("gifts", "Wrap the gifts", ["listId": "errands"]),
         todo("long", "Ask Aleksandra Wiśniewska-Kowalczyk about the bartholomew.fitzgerald@northwind-industries-holdings.example.com account and the renewal", [
             "listId": "long", "estimateMinutes": 240, "priority": "high", "repeat": ["kind": "schedule", "rule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"],
         ]),

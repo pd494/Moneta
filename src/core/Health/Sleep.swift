@@ -31,10 +31,11 @@ public struct Sleep: Hashable, Sendable {
     public var start: Date { spans[0].start }
     public let end: Date
     public let asleep: TimeInterval
+    public let inBed: TimeInterval?
     public var hasStages: Bool { spans.contains { [.rem, .core, .deep].contains($0.stage) } }
     public var onlyInBed: Bool { asleep == 0 }
 
-    private init?(_ samples: [SleepSample]) {
+    private init?(_ samples: [SleepSample], beds: [SleepSample] = []) {
         let asleep = samples.filter { ![.awake, .inBed].contains($0.stage) }
         let bounding = asleep.isEmpty ? samples.filter { $0.stage == .inBed } : asleep
         guard let first = bounding.map(\.start).min(), let last = bounding.map(\.end).max(), last.timeIntervalSince(first) >= Self.shortest else { return nil }
@@ -44,6 +45,8 @@ public struct Sleep: Hashable, Sendable {
         }
         end = last
         source = samples[0].source
+        let around = beds.filter { $0.start < last && $0.end > first }
+        inBed = around.isEmpty ? nil : around.map(\.end).reduce(last, max).timeIntervalSince(around.map(\.start).reduce(first, min))
         var counted = Date.distantPast
         self.asleep = asleep.reduce(0) { total, sample in
             defer { counted = max(counted, sample.end) }
@@ -62,7 +65,7 @@ public struct Sleep: Hashable, Sendable {
     public static func sessions(from samples: [SleepSample]) -> [Sleep] {
         let found = Dictionary(grouping: samples.filter { $0.end > $0.start }, by: \.app).values.flatMap { samples in
             let (inBed, measured) = (samples.filter { $0.stage == .inBed }, samples.filter { $0.stage != .inBed })
-            return (split(measured) + split(inBed)).compactMap(Sleep.init)
+            return split(measured).compactMap { Sleep($0, beds: inBed) } + split(inBed).compactMap { Sleep($0) }
         }
         var kept: [Sleep] = []
         for sleep in found.sorted(by: { $0.isBetter(than: $1) }) where !kept.contains(where: { $0.start < sleep.end && sleep.start < $0.end }) {

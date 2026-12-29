@@ -99,6 +99,8 @@ extension Todo {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(looks), forKey: Self.looksKey) }
     }
     private var finished: [String: Bool] = [:]
+    private(set) var checked: [String: Bool] = [:]
+    @ObservationIgnored private var rolled: [String: (from: Todo, blocks: [String])] = [:]
     private(set) var hasUnsent = false
     @ObservationIgnored private var unshared: [String] = []
     @ObservationIgnored private var unsharedSettings: [String: String] = [:]
@@ -318,7 +320,13 @@ extension Todo {
                 leaving.remove(todo.id)
             }
         }
-        if done, let next = try? todo.repeat?.next(after: todo.due, in: .current) { roll(todo, to: next) }
+        let before = rolled.removeValue(forKey: todo.id)
+        let blocks = todo.repeat == nil ? [] : done ? eventStore.openBlocks(of: todo).map(\.id) : before?.blocks ?? []
+        for block in blocks { checked[block] = done }
+        if done, let next = try? todo.repeat?.next(after: todo.due, in: .current) {
+            rolled[todo.id] = (todo, blocks)
+            roll(todo, to: next)
+        }
         save(failure: "Couldn't save the to-do.") {
             if done {
                 return try await moneta.todos.complete(todo.id, in: .current)
@@ -331,6 +339,8 @@ extension Todo {
         } undo: { [self] in
             guard toggles[todo.id] == toggle else { return }
             finished[todo.id] = nil
+            for block in blocks { checked[block] = !done }
+            rolled[todo.id] = done ? nil : before
             if todo.repeat != nil, let index = todos.firstIndex(where: { $0.id == todo.id }) { todos[index].due = todo.due }
         }
     }
@@ -340,7 +350,7 @@ extension Todo {
         if status == .loaded, let todo = todos.first(where: { $0.id == id }) {
             if !isDone(todo) { toggle(todo) }
             await last?.value
-            return true
+            return todos.first { $0.id == id }.map(isDone) ?? true
         }
         saving += 1
         changes += 1
@@ -358,6 +368,15 @@ extension Todo {
         saving -= 1
         if saving == 0 { Task { await load() } }
         return saved
+    }
+
+    func check(_ event: CalendarEvent) {
+        guard let todo = event.todo else { return }
+        guard todo.repeat != nil, event.done else { return toggle(todo) }
+        guard let rolled = rolled[todo.id], rolled.blocks.contains(event.id), let index = todos.firstIndex(where: { $0.id == todo.id }) else { return eventStore.open(event) }
+        finished[todo.id] = true
+        todos[index].due = rolled.from.due
+        toggle(rolled.from)
     }
 
     private func leave(_ id: String, after toggle: Int?) {

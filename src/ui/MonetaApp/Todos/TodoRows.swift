@@ -5,6 +5,7 @@ struct DueRow: View {
     private static let morning = 9
 
     @Binding var due: Due?
+    let minutes: Int?
     let block: Date?
     let open: Bool
     let editable: Bool
@@ -13,12 +14,13 @@ struct DueRow: View {
 
     var body: some View {
         let shown = due ?? block.map { .at($0) }
+        let end = due.flatMap { due in due.timed ? minutes.map { due.start + Double($0 * 60) } : nil }
         VStack(alignment: .leading, spacing: 0) {
             Button(action: toggle) {
                 Line(symbol: "calendar", tint: open ? accent : .soft) {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 8) {
-                            RowText(shown?.text ?? "Add a date", on: shown != nil)
+                            RowText((shown?.text ?? "Add a date") + (end.map { " \u{2013} " + EventForm.clock($0) } ?? ""), on: shown != nil)
                             if editable { Chevron(open: open, accent: accent) }
                         }
                         if let block, shown != .at(block) {
@@ -119,7 +121,7 @@ struct CategoryRow: View {
             if open {
                 VStack(spacing: 0) {
                     ForEach(options) { option in
-                        Choice(title: option.name, dot: option.tone.faint, last: option.id == options.last?.id, on: option.id == category.id, accent: accent) { pick(todoStore.home(option)) }
+                        Choice(title: option.name, dot: option.tone.faint, on: option.id == category.id, accent: accent) { pick(todoStore.home(option)) }
                     }
                 }
                 .padding(.top, -8)
@@ -273,11 +275,10 @@ struct StepRows: View {
 struct TodoActions: View {
     @Binding var form: TodoForm
     let tone: Tone
+    let editing: Bool
     let toggle: (TodoEditor.Panel) -> Void
     let edit: (() -> Void) -> Void
-    let delete: () -> Void
-    let askDelete: () -> Void
-    @State private var deleting = false
+    let duplicate: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -287,11 +288,13 @@ struct TodoActions: View {
                 chips()
                 chips(length: false)
             }
-            .opacity(deleting ? 0 : 1)
-            .allowsHitTesting(!deleting)
-            Spacer(minLength: 46)
+            Spacer(minLength: 0)
+            if !editing {
+                Button(action: duplicate) { Image(systemName: "plus.square.on.square").pill(Color.muted, fill: Color.chipFill) }
+                    .buttonStyle(PressStyle())
+                    .accessibilityLabel("Duplicate")
+            }
         }
-        .overlay(alignment: .trailing) { HoldToDelete(wide: $deleting, name: "to-do", delete: delete, ask: askDelete) }
         .animation(.change, value: form)
         .sensoryFeedback(.selection, trigger: form.priority)
         .padding(.horizontal, 6)

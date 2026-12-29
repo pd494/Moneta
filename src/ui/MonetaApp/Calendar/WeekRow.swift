@@ -158,7 +158,9 @@ final class WeekRow: UIView {
         stale = false
         self.week = week
         let data = withObservationTracking {
-            eventStore.monthWeek(week)
+            let data = eventStore.monthWeek(week)
+            let events = data.bars.map { $0.event } + data.timed.flatMap { $0 }
+            return (dates: data.dates, timed: data.timed, bars: data.bars, events: events, done: events.map(\.done))
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.stale = true
@@ -168,13 +170,13 @@ final class WeekRow: UIView {
         timed = data.timed
         bars = data.bars
         for (mark, date) in zip(marks, data.dates) { mark.show(date, numbered: date == data.dates.first) }
-        let events = bars.map { $0.event } + timed.flatMap { $0 }
+        let events = data.events
         while pills.count < events.count {
             let pill = MonthPill()
             insertSubview(pill, belowSubview: line)
             pills.append(pill)
         }
-        for (pill, event) in zip(pills, events) { pill.show(event) }
+        for (index, event) in events.enumerated() { pills[index].show(event, done: data.done[index]) }
         for pill in pills.dropFirst(events.count) { pill.reveal(false, compact: false, animated: false) }
     }
 }
@@ -255,6 +257,7 @@ final class MonthPill: PixelView {
     private let clock = UILabel()
     private let bar = UIView()
     private(set) var event: CalendarEvent?
+    private var done = false
     private var showing = false
     private(set) var compact = false
 
@@ -276,17 +279,18 @@ final class MonthPill: PixelView {
 
     required init?(coder: NSCoder) { nil }
 
-    func show(_ event: CalendarEvent) {
-        guard event != self.event else { return }
+    func show(_ event: CalendarEvent, done: Bool = false) {
+        guard event != self.event || done != self.done else { return }
         self.event = event
+        self.done = done
         fill()
         layer.borderWidth = event.answer == .needsAction ? Tone.outline : 0
         layer.borderColor = UIColor(event.tone.faint).cgColor
-        bar.backgroundColor = UIColor(event.tone.edge(event.answer))
-        clock.textColor = UIColor(event.tone.ink(event.answer)).withAlphaComponent(0.6)
+        bar.backgroundColor = UIColor(event.tone.faint)
+        clock.textColor = UIColor(event.tone.ink).withAlphaComponent(0.6)
         clock.text = event.start.clock(in: .current, short: true)
         accessibilityLabel = event.label
-        accessibilityValue = event.spoken
+        accessibilityValue = event.spoken + (done ? ", done" : "")
         dim()
         setNeedsLayout()
     }
@@ -306,7 +310,7 @@ final class MonthPill: PixelView {
 
     private var visible: CGFloat {
         guard let event else { return 1 }
-        return event.declined ? 0.5 : event.end <= .now ? CalendarEvent.over : 1
+        return event.declined || done ? 0.5 : event.end <= .now ? CalendarEvent.over : 1
     }
 
     func reveal(_ on: Bool, compact: Bool, animated: Bool) {
@@ -346,8 +350,8 @@ final class MonthPill: PixelView {
         bar.layer.cornerRadius = Tone.barWidth / 2
         let lead = Self.lead
         let room = max(0, width - lead - Self.side)
-        let color = UIColor(event.tone.ink(event.answer))
-        let tall = label.show(event.label, font: Self.title, color: color, struck: event.declined, width: room, lines: single ? 1 : Self.titleLines)
+        let color = UIColor(event.tone.ink)
+        let tall = label.show(event.label, font: Self.title, color: color, struck: event.declined || done, width: room, lines: single ? 1 : Self.titleLines)
         let y = single ? (exact.height - tall) / 2 : Self.top
         label.frame = CGRect(origin: snap(CGRect(x: lead, y: y, width: 0, height: 0)).origin, size: CGSize(width: room + 1, height: tall))
         clock.frame = snap(CGRect(x: lead, y: Self.top + tall, width: room, height: Self.time.lineHeight))

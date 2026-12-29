@@ -20,7 +20,33 @@ enum HealthEntry: Hashable, Identifiable {
         }
     }
 
-    var asSleep: Sleep? { if case .sleep(let sleep) = self { sleep } else { nil } }
+    private static let symbols: [String: String] = [
+        "Run": "figure.run", "Walk": "figure.walk", "Hike": "figure.hiking", "Ride": "figure.outdoor.cycle", "Swim": "figure.pool.swim",
+        "Strength": "figure.strengthtraining.traditional", "Core": "figure.core.training", "Intervals": "figure.highintensity.intervaltraining",
+        "Cross training": "figure.cross.training", "Cardio": "figure.mixed.cardio", "Elliptical": "figure.elliptical", "Row": "figure.indoor.rowing",
+        "Stairs": "figure.stairs", "Step": "figure.step.training", "Jump rope": "figure.jumprope", "Yoga": "figure.yoga", "Pilates": "figure.pilates",
+        "Barre": "figure.barre", "Stretching": "figure.flexibility", "Cooldown": "figure.cooldown", "Recovery": "figure.rolling",
+        "Mind and body": "figure.mind.and.body", "Tai chi": "figure.taichi", "Dance": "figure.dance", "Boxing": "figure.boxing",
+        "Kickboxing": "figure.kickboxing", "Martial arts": "figure.martial.arts", "Wrestling": "figure.wrestling", "Fencing": "figure.fencing",
+        "Climbing": "figure.climbing", "Gymnastics": "figure.gymnastics", "Track and field": "figure.track.and.field", "Tennis": "figure.tennis",
+        "Table tennis": "figure.table.tennis", "Badminton": "figure.badminton", "Squash": "figure.squash", "Racquetball": "figure.racquetball",
+        "Pickleball": "figure.pickleball", "Basketball": "figure.basketball", "Soccer": "figure.outdoor.soccer", "Football": "figure.american.football",
+        "Australian football": "figure.australian.football", "Rugby": "figure.rugby", "Baseball": "figure.baseball", "Softball": "figure.softball",
+        "Cricket": "figure.cricket", "Volleyball": "figure.volleyball", "Handball": "figure.handball", "Hockey": "figure.hockey",
+        "Lacrosse": "figure.lacrosse", "Golf": "figure.golf", "Bowling": "figure.bowling", "Disc sports": "figure.disc.sports",
+        "Archery": "figure.archery", "Skiing": "figure.skiing.downhill", "Cross-country skiing": "figure.skiing.crosscountry",
+        "Snowboarding": "figure.snowboarding", "Snow sports": "figure.skiing.downhill", "Skating": "figure.ice.skating", "Surfing": "figure.surfing",
+        "Paddling": "figure.outdoor.rowing", "Sailing": "figure.sailing", "Water fitness": "figure.water.fitness", "Water polo": "figure.waterpolo",
+        "Water sports": "figure.water.fitness", "Dive": "figure.open.water.swim", "Horse riding": "figure.equestrian.sports",
+        "Fishing": "figure.fishing", "Hunting": "figure.hunting", "Play": "figure.play", "Fitness game": "figure.play", "Wheelchair push": "figure.roll",
+    ]
+
+    var symbol: String {
+        switch self {
+        case .workout(let workout): workout.name.flatMap { Self.symbols[$0] } ?? "figure.mixed.cardio"
+        case .sleep: "bed.double.fill"
+        }
+    }
 
     var tone: Tone {
         switch self {
@@ -74,8 +100,10 @@ enum HealthEntry: Hashable, Identifiable {
     func ends(on day: Date) -> Bool { Calendar.current.isDate(end - 1, inSameDayAs: day) }
 
     var row: CalendarEvent {
-        CalendarEvent(id: id, title: title, start: start, end: end, tone: tone, detail: distance ?? Self.short(length), fromHealth: true)
+        CalendarEvent(id: id, title: title, start: start, end: end, tone: tone, detail: detail, fromHealth: true)
     }
+
+    var detail: String { distance ?? Self.short(length) }
 
     static func short(_ length: TimeInterval) -> String { CalendarEvent.duration(minutes: minutes(length)) }
 

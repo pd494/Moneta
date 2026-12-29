@@ -8,9 +8,8 @@ struct EventPill: View {
     var detail = ""
     var answer = Event.Response.accepted
     var chip = false
+    var done: Bool?
     let size: CGSize
-
-    private var ink: Color { tone.ink(answer) }
 
     var body: some View {
         let height = size.height
@@ -20,7 +19,8 @@ struct EventPill: View {
         let font = Font.allo(points, weight: weight)
         let room = max(0, size.width - Self.narrowEdge - Self.narrowBar - Self.narrowTrail)
         HStack(spacing: 0) {
-            tone.bar(height, slot: narrow ? Self.narrowBar : Grid.bar, answer: answer)
+            tone.bar(height, slot: narrow ? Self.narrowBar : Grid.bar)
+            if done != nil, !narrow { Color.clear.frame(width: Grid.mark + Self.boxGap) }
             Group {
                 if (chip || height < 24) && detail.isEmpty {
                     Text(title).font(font).lineLimit(1)
@@ -37,31 +37,33 @@ struct EventPill: View {
                     wide(font: font, uiFont: .allo(points, weight: weight), lines: lines)
                 }
             }
-            .foregroundStyle(ink)
+            .foregroundStyle(tone.ink)
             .padding(.top, chip ? 0 : narrow ? Self.narrowTop(height) : top)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: chip ? .leading : .topLeading)
         }
         .padding(.leading, narrow ? Self.narrowEdge : Grid.edge)
         .padding(.trailing, narrow ? Self.narrowTrail : Grid.trail)
         .frame(width: size.width, height: height, alignment: .leading)
-        .strikethrough(answer == .declined)
+        .strikethrough(answer == .declined || done == true)
         .background { tone.surface(RoundedRectangle(cornerRadius: Self.radius(height), style: .continuous), answer) }
         .clipped()
-        .opacity(answer == .declined ? 0.5 : 1)
+        .opacity(answer == .declined || done == true ? 0.5 : 1)
+        .animation(.change, value: done)
         .hotReload()
     }
 
     private func wide(font: Font, uiFont: UIFont, lines: Int) -> some View {
-        let line = size.width - Grid.edge - Grid.bar - Grid.trail
+        let line = size.width - Grid.edge - Grid.bar - Grid.trail - (done == nil ? 0 : Grid.mark + Self.boxGap)
         let beside = Self.rows(title, in: line - Self.length(detail), font: uiFont)
         let length = beside.count <= max(1, lines) && beside.allSatisfy { !$0.overflows } ? detail : ""
         let rows = length == detail ? beside : Self.rows(title, in: line, font: uiFont)
         return HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(title).font(font).lineLimit(rows.allSatisfy { !$0.overflows } ? lines : 1)
-            if !length.isEmpty { tone.length(length, ink: ink) }
+            if !length.isEmpty { tone.length(length) }
         }
     }
 
+    private static let boxGap: CGFloat = 6
     private static let narrowEdge: CGFloat = 2.5
     static let narrowBar: CGFloat = 3.75
     static let narrowTrail: CGFloat = 2
@@ -170,7 +172,7 @@ struct Tone: Hashable {
         if let made = Self.striped.made[scheme]?[self] { return made }
         let side = Self.stripe
         let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
-        let (back, line) = (UIColor(paint.stripe).resolvedColor(with: traits), UIColor(block).resolvedColor(with: traits))
+        let (back, line) = (UIColor(fill).resolvedColor(with: traits), UIColor(block).resolvedColor(with: traits))
         let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
             back.setFill()
             context.fill(CGRect(x: 0, y: 0, width: side, height: side))
@@ -195,26 +197,21 @@ struct Tone: Hashable {
         }
     }
 
-    func ink(_ answer: Event.Response) -> Color { answer == .needsAction ? ink : onBlock }
-
-    func edge(_ answer: Event.Response) -> Color { answer == .needsAction ? faint : paint.edge }
-
     var faint: Color { paint.faint }
     var fill: Color { paint.fill }
     var block: Color { paint.block }
     var ink: Color { paint.ink }
-    var onBlock: Color { paint.onBlock }
     var label: Color { paint.label }
     var onFaint: Color { paint.onFaint }
 
-    func bar(_ height: CGFloat, slot: CGFloat = Grid.bar, answer: Event.Response = .accepted) -> some View {
+    func bar(_ height: CGFloat, slot: CGFloat = Grid.bar) -> some View {
         Capsule()
-            .fill(edge(answer))
+            .fill(faint)
             .frame(width: Self.barWidth, height: barHeight(height))
             .frame(width: slot, alignment: .leading)
     }
 
-    @MainActor func length(_ duration: String, ink: Color) -> some View {
+    @MainActor func length(_ duration: String) -> some View {
         Group {
             Spacer(minLength: Self.spacing)
             Text(duration)
@@ -229,10 +226,7 @@ private final class Paint: Sendable {
     let faint: Color
     let fill: Color
     let block: Color
-    let stripe: Color
     let ink: Color
-    let onBlock: Color
-    let edge: Color
     let label: Color
     let onFaint: Color
 
@@ -243,13 +237,10 @@ private final class Paint: Sendable {
             Color(light: faint.mix(with: light, by: amount), dark: faint.mix(with: dark, by: darkAmount))
         }
         self.faint = faint
-        fill = mixed(.white, 0.8, dark: .darkCanvas, 0.7)
-        let pastel = faint.mix(with: .white, by: amount("eventPastel", 0.5)).mix(with: .darkCanvas, by: amount("eventShade", 0.14))
-        block = Color(light: faint.mix(with: .white, by: 0.64), dark: pastel)
-        stripe = Color(light: faint.mix(with: .white, by: 0.8), dark: pastel.mix(with: .darkCanvas, by: 0.2))
-        ink = mixed(.black, 0.55, dark: .white, 0.62)
-        edge = Color(light: faint, dark: faint.mix(with: .black, by: amount("eventEdge", 0.35)))
-        onBlock = mixed(.black, 0.55, dark: .black, amount("eventInk", 0.78))
+        let shade = amount("eventDepth", 0.58)
+        fill = mixed(.white, 0.8, dark: .darkCanvas, (1 + shade) / 2)
+        block = mixed(.white, 0.64, dark: .darkCanvas, shade)
+        ink = mixed(.black, 0.55, dark: .white, amount("eventText", 0.66))
         label = mixed(.black, 0.35, dark: .white, 0.4)
         let color = faint.resolve(in: EnvironmentValues())
         let luminance = 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
