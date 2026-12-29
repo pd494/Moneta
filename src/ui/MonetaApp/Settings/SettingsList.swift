@@ -25,7 +25,7 @@ struct SettingsList: View {
             }
             Button(action: leave) {
                 HStack(spacing: 12) {
-                    Text(signingOut ? "Signing out…" : "Sign out").font(.text(20, weight: 600)).tracking(-0.3).foregroundStyle(Color.busy).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(signingOut ? "Signing out…" : "Sign out").font(.text(20, weight: 600)).tracking(-0.3).foregroundStyle(Color.cardInk).frame(maxWidth: .infinity, alignment: .leading)
                     version
                 }
                 .settingRow()
