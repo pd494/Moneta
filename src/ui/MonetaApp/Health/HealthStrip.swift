@@ -184,7 +184,7 @@ private struct NightLine: View {
         Canvas { context, size in
             let whole = CGRect(origin: .zero, size: size)
             context.clip(to: Path(roundedRect: whole, cornerRadius: size.height / 2))
-            let color = HealthEntry.sleep(sleep).tone.onFaint
+            let color = Color(light: 0x7A52DB, dark: 0xB299F5)
             guard sleep.hasStages else { return context.fill(Path(whole), with: .color(color)) }
             let length = sleep.end.timeIntervalSince(sleep.start)
             for span in sleep.spans {
