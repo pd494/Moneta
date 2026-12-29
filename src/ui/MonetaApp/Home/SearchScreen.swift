@@ -63,7 +63,7 @@ struct SearchScreen: View {
     }
 
     @concurrent private static func index(_ loaded: LoadedCalendars, _ shown: Set<String>, _ todos: [Todo], _ zone: TimeZone) async -> SearchIndex {
-        SearchIndex(events: loaded.events.filter { shown.contains($0.calendar ?? "") }, todos: todos, zone: zone)
+        SearchIndex(events: loaded.events(shownIn: shown), todos: todos, zone: zone)
     }
 
     @concurrent private static func search(_ index: SearchIndex, _ query: SearchQuery) async -> SearchResults? {

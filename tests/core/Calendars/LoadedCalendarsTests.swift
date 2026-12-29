@@ -206,3 +206,25 @@ func onlyAWorkAccountBlocksFocusTime(id: String, blocks: Bool) throws {
     #expect(try decode(CalendarListEntry.self, #"{"id":"\#(id)","summary":"Me","accessRole":"owner","primary":true}"#).blocksTime == blocks)
     #expect(try !decode(CalendarListEntry.self, #"{"id":"\#(id)","summary":"Me","accessRole":"owner"}"#).blocksTime)
 }
+
+@Test func aHolidayOnSeveralCalendarsShowsOnce() throws {
+    func holiday(_ id: String, _ name: String, _ day: Int, _ extra: String = "") -> String {
+        #"{"id":"\#(id)","iCalUID":"\#(id)","summary":"\#(name)","start":{"date":"2026-12-\#(day)"},"end":{"date":"2026-12-\#(day + 1)"}\#(extra)}"#
+    }
+    let usa = "en.usa#holiday@group.v.calendar.google.com", uk = "en.uk#holiday@group.v.calendar.google.com"
+    var loaded = LoadedCalendars()
+    let calendars = [("mine", "owner"), ("phone", "reader"), (usa, "reader"), (uk, "reader")]
+    let entries = try calendars.map { try decode(CalendarListEntry.self, #"{"id":"\#($0.0)","summary":"\#($0.0)","accessRole":"\#($0.1)"}"#) }
+    loaded.add(.calendars(entries))
+    let items = [
+        [holiday("own", "Christmas Day", 25)], [holiday("apple", "Christmas Day", 25), holiday("party", "Christmas Day", 25, guest)],
+        [holiday("us", "Christmas Day", 25)], [holiday("gb", "Christmas Day", 25), holiday("late", "Christmas Day", 28), holiday("boxing", "Boxing Day", 26)],
+    ]
+    for (entry, items) in zip(entries, items) { loaded.add(.events(try items.map { try item($0, in: entry) }, calendar: entry.id)) }
+    #expect(loaded.events(shownIn: ["mine", "phone", usa, uk]).map(\.id) == ["own", "party", "us", "late", "boxing"])
+    #expect(loaded.events(shownIn: [uk]).map(\.id) == ["gb", "late", "boxing"])
+    #expect(loaded.events(shownIn: ["mine", "phone"]).map(\.id) == ["own", "apple", "party"])
+    let alerts = EventAlert.soonest(
+        10, of: loaded.events, in: entries, allDay: [usa: [0], uk: [0]], after: at("2026-12-24 12:00", newYork), zone: newYork)
+    #expect(alerts.map(\.title) == ["Christmas Day", "Boxing Day", "Christmas Day"])
+}

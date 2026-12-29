@@ -58,9 +58,11 @@ public struct EventAlert: Codable, Equatable, Sendable {
             }
             if found.count >= limit { break }
         }
+        var holidays: Set<String> = []
         return found
             .map { EventAlert(items[$0.occurrence.item], start: $0.occurrence.start, fires: $0.fires, zone: zone) }
             .sorted { ($0.fires, $0.start, $0.id) < ($1.fires, $1.start, $1.id) }
+            .filter { !$0.allDay || !HolidayCalendar.isGoogle($0.calendar) || holidays.insert("\($0.title)|\($0.start)|\($0.fires)").inserted }
             .prefix(limit).map(\.self)
     }
 

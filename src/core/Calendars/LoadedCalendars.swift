@@ -6,6 +6,17 @@ public struct LoadedCalendars: Sendable {
         let calendar: String?
     }
 
+    private struct Holiday: Hashable {
+        let name: String
+        let start: Date
+        let end: Date
+
+        init?(_ event: Event) {
+            guard event.start.isDay, event.recurrence?.isEmpty != false, event.attendees?.isEmpty != false, let name = event.summary?.lowercased() else { return nil }
+            (self.name, start, end) = (name, event.start.instant(in: .gmt), event.end.instant(in: .gmt))
+        }
+    }
+
     public struct Change: Codable, Sendable {
         public let removed: [Event]
         public let added: [Event]
@@ -38,9 +49,21 @@ public struct LoadedCalendars: Sendable {
 
     public func events(shownIn shown: Set<String>) -> [Event] {
         let sources = calendars.filter { shown.contains($0.id) }
-        let events = events(in: sources)
+        let events = holidaysOnce(events(in: sources))
         guard Set(sources.map(\.account)).count > 1 else { return events }
         return SharedEvents(events, accounts: accounts, writable: Set(calendars.filter(\.writable).map(\.id)), unavailable: unavailable).shownOnce
+    }
+
+    private func holidaysOnce(_ events: [Event]) -> [Event] {
+        func isGoogle(_ event: Event) -> Bool { event.calendar.map(HolidayCalendar.isGoogle) == true }
+        let holidays = Set(events.filter(isGoogle).compactMap(Holiday.init))
+        guard !holidays.isEmpty else { return events }
+        let readOnly = Set(calendars.filter { !$0.writable }.map(\.id))
+        var seen: Set<Holiday> = []
+        return events.filter { event in
+            guard readOnly.contains(event.calendar ?? ""), let holiday = Holiday(event), holidays.contains(holiday) else { return true }
+            return isGoogle(event) && seen.insert(holiday).inserted
+        }
     }
 
     private func events(in calendars: [CalendarListEntry]) -> [Event] {
