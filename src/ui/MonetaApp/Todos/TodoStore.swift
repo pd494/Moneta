@@ -130,7 +130,7 @@ extension Todo {
 
     var categories: [Category] {
         let linked = accountStore.accounts.map(\.kind).filter(IssueStore.providers.contains).map(\.rawValue)
-        let usual = [.all] + lists + Set(todos.compactMap(\.provider) + linked).sorted().map(Category.provider) + [.completed]
+        let usual = [.all] + lists + Set(todos.compactMap(\.provider) + linked).sorted().map(Category.provider) + (phoneReminders.on ? [.reminders] : []) + [.completed]
         let named = Dictionary(usual.map { ($0.id, $0) }) { first, _ in first }
         return CategoryOrder.arrange(usual.map(\.id), lists: lists.map(\.id), like: placed).compactMap { named[$0] }
     }

@@ -99,10 +99,7 @@ struct FreeTimes: View {
 
     private func find() {
         let range = DateInterval(start: .now, end: Self.end(after: .now))
-        let owned = Set(eventStore.loaded.calendars.filter(\.owned).map(\.id)).union(phoneCalendars.listed.mine)
-        let events = eventStore.loaded.events.filter { $0.calendar.map(owned.contains) == true }
-        let busy = Occurrences(events, zone: .current).busy(in: range)
-        days = Array(preferences.saved.workingHours.free(in: range, busy: busy, atLeast: shortest, zone: .current).prefix(5))
+        days = Array(preferences.saved.workingHours.free(in: range, busy: eventStore.busy(in: range), atLeast: shortest, zone: .current).prefix(5))
     }
 
     private static func end(after start: Date) -> Date {
@@ -117,9 +114,17 @@ struct FreeTimes: View {
         }
     }
 
-    private static func name(of time: DateInterval) -> String {
+    static func name(of time: DateInterval) -> String {
         let start = time.start.clock(in: .current, short: true), end = time.end.clock(in: .current, short: true)
         let sameHalf = end.hasSuffix("m") && start.hasSuffix(end.suffix(3))
         return "\(sameHalf ? String(start.dropLast(3)) : start) to \(end)"
+    }
+}
+
+extension EventStore {
+    func busy(in range: DateInterval) -> [DateInterval] {
+        let owned = Set(loaded.calendars.filter(\.owned).map(\.id)).union(phoneCalendars.listed.mine)
+        let events = loaded.events.filter { $0.calendar.map(owned.contains) == true }
+        return Occurrences(events, zone: .current).busy(in: range)
     }
 }
