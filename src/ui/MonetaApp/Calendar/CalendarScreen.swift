@@ -101,7 +101,7 @@ struct CalendarScreen: View {
             let space = PaneSpace(size: size, insets: insets, roomy: roomy, halfFolded: proxy.isHalfFolded)
             let corner = Self.corner * panes.opened
             PaneLayout(page: panes.page, split: panes.split, space: space) {
-                pane(calendar.padding(.top, panes.inset(.calendar, in: space)), .calendar, corner: corner, in: space)
+                pane(calendar.padding(.top, panes.inset(.calendar, in: space)).overlay(alignment: .bottomLeading) { today(in: space) }, .calendar, corner: corner, in: space)
                 pane(TodoList(panes: panes, space: space, mode: $mode), .todos, corner: corner, in: space)
                 TabBar(panes: panes, space: space, newEvent: newEvent, search: { searching = true })
                     .zIndex(2)
@@ -174,6 +174,29 @@ struct CalendarScreen: View {
                 LinearKeyframe(1, duration: 0.15, timingCurve: .easeOut)
             }
         }
+    }
+
+    private func today(in space: PaneSpace) -> some View {
+        ZStack {
+            if away {
+                Button { show(.now) } label: {
+                    Text("Today")
+                        .font(.allo(14, weight: 600))
+                        .foregroundStyle(Color.violetInk)
+                        .padding(.horizontal, 14)
+                        .frame(height: 36)
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .padding(.vertical, 4)
+                .contentShape(.rect)
+                .transition(.opacity)
+            }
+        }
+        .animation(.fade, value: away)
+        .padding(.leading, TimeGrid.edge)
+        .padding(.bottom, panes.isSplit ? (space.beside ? space.insets.bottom : 0) + 8 : space.bar + TabBar.height / 2 + 8)
     }
 
     private var toast: some View {
@@ -304,18 +327,6 @@ struct CalendarScreen: View {
                 .buttonStyle(PressStyle())
                 .accessibilityLabel("Search")
             }
-            if away {
-                Button("Today") { show(.now) }
-                    .font(.allo(14, weight: 600))
-                    .foregroundStyle(Color.violetInk)
-                    .padding(.horizontal, 12)
-                    .frame(height: 30)
-                    .background(Color.violetWash, in: .capsule)
-                    .padding(.vertical, 7)
-                    .contentShape(.capsule)
-                    .buttonStyle(PressStyle())
-                    .transition(.opacity)
-            }
             PopupMenu(groups: { views }) {
                 HStack(spacing: 4) {
                     Text(mode.name)
@@ -331,7 +342,6 @@ struct CalendarScreen: View {
                 .contentShape(.capsule)
             }
         }
-        .animation(.fade, value: away)
     }
 
     private var away: Bool {
