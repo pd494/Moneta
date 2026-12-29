@@ -243,7 +243,7 @@ struct TodoList: View {
 
     private func aim() {
         guard let carried = todoStore.carried, let finger = todoStore.finger else { return }
-        let spot = carried.category == nil ? todoStore.spot(at: finger, for: carried.todo) : nil
+        let spot = carried.category == nil ? todoStore.spot(at: finger, for: carried) : nil
         guard spot != carried.spot else { return }
         withAnimation(reduceMotion ? nil : .change) { todoStore.carried?.spot = spot }
     }

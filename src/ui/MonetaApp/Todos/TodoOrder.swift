@@ -18,6 +18,18 @@ extension TodoStore {
         let day: Date
     }
 
+    struct Aim {
+        let drag: UUID
+        let revision: Int
+        let category: String
+        let folded: Set<String>
+        let sections: [Section]
+        let headed: Bool
+        let home: Spot?
+        var spot: Spot?
+        var others: [Entry]
+    }
+
     struct Layout {
         nonisolated static let space = "todos"
 
@@ -59,9 +71,9 @@ extension TodoStore {
         entries.lazy.compactMap(\.todo).first { self.layout.frame(of: $0.id)?.contains(point) == true }
     }
 
-    func spot(at point: CGPoint, for todo: Todo) -> Spot? {
+    func spot(at point: CGPoint, for carried: Carried) -> Spot? {
         guard layout.viewport.contains(point) else { return nil }
-        let others = entries.filter { !$0.finished && $0.todo?.id != todo.id }
+        let todo = carried.todo, aim = aiming(for: carried), others = aim.others
         var above: Entry?, measured = false
         for entry in others {
             if let frame = layout.frame(of: entry.id) {
@@ -73,13 +85,29 @@ extension TodoStore {
             above = entry
         }
         guard let section = above?.section ?? others.first?.section, accepts(todo, in: section) else { return nil }
-        let current = sections
-        let hidden = headed(in: category, with: current) && folded.contains(section) ? current.first { $0.id == section }?.todos.filter { $0.id != todo.id } : nil
+        let hidden = aim.headed && folded.contains(section) ? aim.sections.first { $0.id == section }?.todos.filter { $0.id != todo.id } : nil
         let rows = hidden ?? others.filter { $0.section == section }.compactMap(\.todo)
         let row = above?.todo.flatMap { above in rows.firstIndex { $0.id == above.id } }.map { $0 + 1 } ?? 0
         let spot = spot(for: todo, in: section, among: rows, at: row)
-        return spot == home(of: todo, in: current) ? nil : spot
+        return spot == aim.home ? nil : spot
     }
+
+    private func aiming(for carried: Carried) -> Aim {
+        if var aim = aimed, aim.drag == carried.id, aim.revision == revision, aim.category == category.id, aim.folded == folded {
+            if aim.spot != carried.spot {
+                (aim.spot, aim.others) = (carried.spot, others(than: carried.todo))
+                aimed = aim
+            }
+            return aim
+        }
+        let current = sections
+        let aim = Aim(drag: carried.id, revision: revision, category: category.id, folded: folded, sections: current, headed: headed(in: category, with: current),
+                      home: home(of: carried.todo, in: current), spot: carried.spot, others: others(than: carried.todo))
+        aimed = aim
+        return aim
+    }
+
+    private func others(than todo: Todo) -> [Entry] { entries.filter { !$0.finished && $0.todo?.id != todo.id } }
 
     func place(_ todo: Todo, at spot: Spot) {
         let before = todos
