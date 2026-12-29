@@ -17,7 +17,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     @ViewBuilder let page: (_ footer: CGFloat) -> Page
 
     @State private var shown = false
-    @State private var drag: CGFloat = 0
+    @State private var pull = CardPull()
     @State private var space = CGSize.zero
     @State private var keyboard: CGFloat = 0
     @State private var headerHeight: CGFloat = 0
@@ -33,8 +33,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
                 .padding(.horizontal, Self.side)
                 .modifier(CardPlace())
                 .padding(.bottom, lift)
-                .offset(y: max(0, drag) + entrance)
-                .opacity(shown || !reduceMotion ? 1 : 0)
+                .modifier(PulledCard(pull: pull, shown: shown, away: away))
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .bottom)
         .allowsHitTesting(!closing)
@@ -47,7 +46,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     }
 
     private var motion: Animation { reduceMotion ? .fade : .follow }
-    private var entrance: CGFloat { shown || reduceMotion ? 0 : max(height, Self.shortest) + lift + 20 }
+    private var away: CGFloat { max(height, Self.shortest) + lift + 20 }
     private var lift: CGFloat { keyboard > 0 ? keyboard + Self.side : 6 }
     private var room: CGFloat { space.height > 0 ? space.height - lift - Self.side : .infinity }
     private var footer: CGFloat { keyboard > 0 ? 10 : 22 }
@@ -121,18 +120,9 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
         .padding(.bottom, 10)
         .background { Color.clear.contentShape(.rect).onTapGesture(perform: dropKeyboard) }
         .contentShape(.rect)
-        .gesture(pull)
+        .modifier(PullsCard(pull: pull) { leave(false) })
         .accessibilityElement(children: .contain)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
-    }
-
-    private var pull: some Gesture {
-        DragGesture(minimumDistance: 10, coordinateSpace: .global)
-            .onChanged { drag = $0.translation.height }
-            .onEnded { value in
-                if value.translation.height > 90 || value.predictedEndTranslation.height > 240 { return leave(false) }
-                withAnimation(.settle) { drag = 0 }
-            }
     }
 
     private func followKeyboard(_ note: Notification) {
@@ -146,7 +136,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     }
 
     private func dismiss() {
-        let leaving: Animation = keyboard > 0 && !reduceMotion ? .settle : motion
+        let leaving: Animation = reduceMotion ? .fade : pull.speed > 0 ? .release(pull.speed, over: away) : keyboard > 0 ? .settle : .follow
         dropKeyboard()
         withAnimation(leaving) { shown = false } completion: { left() }
     }
