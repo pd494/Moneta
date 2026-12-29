@@ -24,6 +24,7 @@ private func sample(_ stage: SleepSample.Stage, _ start: String, _ end: String, 
     #expect(night.asleep == 7 * 3600 + 10 * 60)
     #expect(night.time(in: .awake) == 600)
     #expect(night.hasStages)
+    #expect(night.inBed == TimeInterval(9 * 3600))
 }
 
 @Test func theSourceWithStagesWinsOverAnotherOfTheSameNight() throws {
@@ -33,6 +34,7 @@ private func sample(_ stage: SleepSample.Stage, _ start: String, _ end: String, 
         sample(.inBed, "2041-03-04 21:30", "2041-03-05 08:30", app: "clock"),
     ])
     #expect(nights.map(\.source) == ["watch"])
+    #expect(nights.map(\.inBed) == [11 * 3600])
 }
 
 @Test func aShortSleepWithStagesDoesNotReplaceAWholeNight() throws {
@@ -74,4 +76,14 @@ private func sample(_ stage: SleepSample.Stage, _ start: String, _ end: String, 
         sample(.core, "2041-03-05 10:00", "2041-03-05 10:05"),
     ])
     #expect(sleeps.map { $0.isNap(in: calendar) } == [true, false])
+}
+
+@Test func timeInBedLeavesOutGapsAndBelongsToOneSleep() throws {
+    let sleeps = try Sleep.sessions(from: [
+        sample(.inBed, "2041-03-04 22:00", "2041-03-04 23:00"),
+        sample(.inBed, "2041-03-04 23:30", "2041-03-05 11:00"),
+        sample(.core, "2041-03-04 23:45", "2041-03-05 07:00"),
+        sample(.core, "2041-03-05 09:30", "2041-03-05 10:30"),
+    ])
+    #expect(sleeps.map(\.inBed) == [11.5 * 3600, nil])
 }

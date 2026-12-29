@@ -13,8 +13,8 @@ struct SettingCard<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let title { SettingHeading(title) }
+        VStack(alignment: .leading, spacing: 8) {
+            if let title { SettingHeading(title: title) }
             content.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).settingCard()
             if let footer { Caption(footer) }
         }
@@ -23,21 +23,17 @@ struct SettingCard<Content: View>: View {
 }
 
 struct SettingHeading: View {
-    private let title: String
-    private let account: Account?
-
-    init(_ title: String, account: Account? = nil) {
-        self.title = title
-        self.account = account
-    }
+    let title: String
 
     var body: some View {
-        HStack(spacing: 8) {
-            if let account { AccountFace(account: account, size: 24) }
-            Text(title).font(.text(17, weight: 700)).foregroundStyle(Color.cardInk).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
-        }
-        .padding(.horizontal, 6)
-        .hotReload()
+        Text(title)
+            .font(.text(14, weight: 600))
+            .foregroundStyle(Color.muted)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .padding(.horizontal, 16)
+            .accessibilityAddTraits(.isHeader)
+            .hotReload()
     }
 }
 
@@ -50,10 +46,9 @@ struct SettingAdd: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .heavy))
+                .font(.symbol(15, weight: .semibold))
                 .foregroundStyle(Color.violetInk)
                 .frame(width: Self.mark, height: Self.mark)
-                .background(Color.paleViolet, in: .rect(cornerRadius: 9, style: .continuous))
                 .accessibilityHidden(true)
             SettingWords(title: title).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -174,6 +169,29 @@ struct SettingMenu<Option: Hashable>: View {
     }
 }
 
+struct SettingPick: View {
+    let title: String
+    var dot: Color?
+    let on: Bool
+    let pick: () -> Void
+
+    var body: some View {
+        Button(action: pick) {
+            HStack(spacing: 14) {
+                if let dot { Circle().fill(dot).frame(width: 10, height: 10) }
+                SettingWords(title: title).frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "checkmark").font(.symbol(14, weight: .bold)).foregroundStyle(Color.violetInk).opacity(on ? 1 : 0)
+            }
+            .settingRow()
+            .contentShape(.rect)
+        }
+        .buttonStyle(RowPress())
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .animation(.fade, value: on)
+        .hotReload()
+    }
+}
+
 struct SettingLinkLine: View {
     let title: String
     var icon: SettingIcon?
@@ -221,14 +239,14 @@ extension View {
 
     func settingRow() -> some View { padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 54) }
 
-    func settingCard(corner: CGFloat = 22, lifted: Bool = true) -> some View {
-        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+    func settingCard() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return clipShape(shape)
             .background {
-                shape.fill(lifted ? Color.raised : Color.cardInk.opacity(0.05))
-                    .shadow(color: .black.opacity(lifted ? 0.05 : 0), radius: 1, y: 1)
-                    .shadow(color: .black.opacity(lifted ? 0.06 : 0), radius: 10, y: 5)
+                shape.fill(Color.raised)
+                    .shadow(color: .black.opacity(0.05), radius: 1, y: 1)
+                    .shadow(color: .black.opacity(0.05), radius: 10, y: 4)
             }
-            .overlay { if lifted { Color.clear.rim(shape) } }
+            .rim(shape)
     }
 }

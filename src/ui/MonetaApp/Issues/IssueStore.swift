@@ -19,9 +19,7 @@ import os
 
     private var assigned: [AccountKind: [Issue]] = fixture
     private var failed: Set<AccountKind> = []
-    private var later: [String] = []
     @ObservationIgnored var frames: [String: CGRect] = [:]
-    @ObservationIgnored var strip = CGRect.zero
     @ObservationIgnored private var session = 0
     private let cache = IssueCache(database)
 
@@ -37,12 +35,11 @@ import os
         guard let account = accountStore.account(provider) else { return nil }
         if account.status == .needsReauth { return .signedOut }
         guard let assigned = assigned[provider] else { return failed.contains(provider) ? .failed : .loading }
-        let taken = todoStore.todos.filter { IssueLook.current == .cards || todoStore.isPast($0) }
-        let hidden = Set(taken.compactMap { $0.issue?.id })
-        let waiting = assigned.filter { !hidden.contains($0.id) }
-        let postponed = later.compactMap { id in waiting.first { $0.id == id } }
-        return .loaded(waiting.filter { !later.contains($0.id) } + postponed)
+        let done = Set(todoStore.todos.filter(todoStore.isPast).compactMap { $0.issue?.id })
+        return .loaded(assigned.filter { !done.contains($0.id) })
     }
+
+    func isBelowTodos(_ point: CGPoint) -> Bool { frames.values.contains { $0.minY - TodoList.row < point.y } }
 
     func todo(at point: CGPoint) -> Todo? {
         guard let id = frames.first(where: { $0.value.contains(point) })?.key else { return nil }
@@ -91,24 +88,15 @@ import os
         cache.forget(account.id)
     }
 
-    func postpone(_ issue: Issue) {
-        later.removeAll { $0 == issue.id }
-        later.append(issue.id)
-    }
-
     func clear() {
         session += 1
         cache.clear()
-        (assigned, failed, later, frames) = ([:], [], [], [:])
+        (assigned, failed, frames) = ([:], [], [:])
     }
 }
 
 extension Issue {
-    var detail: String { described(id) }
-
-    var shortDetail: String { described(provider == .github ? String(id.dropFirst(place.count)) : id) }
-
-    private func described(_ id: String) -> String { state == "open" ? id : "\(id) · \(state)" }
+    var detail: String { state == "open" ? id : "\(id) · \(state)" }
 }
 
 extension IssueGrouping {

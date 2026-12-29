@@ -44,6 +44,8 @@ struct AddCalendar: View {
             SettingChoiceCard(footer: "Its owner needs to share it with you first.") {
                 HStack(spacing: 8) {
                     AddressField(symbol: "link", prompt: "Email or calendar address", text: $address, typing: $typing, submit: add).lineLimit(1...3)
+                        .contentShape(.rect)
+                        .onTapGesture { typing = true }
                     ReadyButton(title: "Add", ready: typed.contains("@"), tone: Tone(hex: CalendarColor.usual.hex), action: add)
                 }
             }

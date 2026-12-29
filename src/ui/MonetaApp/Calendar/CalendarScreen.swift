@@ -22,8 +22,6 @@ enum CalendarMode: String, CaseIterable {
 }
 
 struct CalendarScreen: View {
-    private static let corner: CGFloat = 28
-
     @AppStorage("calendarMode") private var mode = CalendarMode.month
     @State private var selected = Calendar.current.startOfDay(for: .now)
     @State private var shown = Date.now
@@ -34,12 +32,14 @@ struct CalendarScreen: View {
     @State private var jumps = 0
     @State private var jumping = false
     @State private var panes = Panes()
+    @State private var space = PaneSpace()
+    @Environment(\.roomy) private var roomy
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         screen
-            .overlay { cards }
+            .overlay { cards.environment(\.paneSpace, space) }
             .animation(.fade, value: searching)
             .animation(.settle, value: settings)
             .modifier(Haptics(settings: settings))
@@ -55,12 +55,7 @@ struct CalendarScreen: View {
 
     private var loaded: some View {
         layout
-            .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, panes.isSplit ? 11 : TabBar.height + TabBar.grabber) }
             .overlay { CarriedTodo() }
-            .offers(SleepOnGrid.design, when: !panes.isSplit && panes.tab == .calendar && mode.pages && healthStore.shown.contains(.sleep))
-            .offers(Seam.design, when: panes.isSplit)
-            .offers(ProfileButton.place, when: !panes.isSplit && panes.tab == .calendar && TabBar.Corner.current != .profile)
-            .offers(TabBar.Corner.design, when: !panes.isSplit)
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
             .onChange(of: phase) { if phase == .active { healthStore.refresh() } }
@@ -85,40 +80,56 @@ struct CalendarScreen: View {
                 guard old != nil, eventStore.opened?.new == true, let start, !Calendar.current.isDate(start, inSameDayAs: selected) else { return }
                 show(start)
             }
+            .onChange(of: panes.returns) { show(.now) }
             .onChange(of: mode) { old, _ in if !old.pages, let day = browsed { selected = day } }
             .onChange(of: eventStore.weekStart) { if !mode.pages, let day = browsed { selected = day } }
             .onChange(of: preferences.saved) { if !mode.pages, let day = browsed { selected = day } }
             .onChange(of: todoStore.finishedCount) { if !preferences.saved.finishedTodos { eventStore.redrawAll() } }
+            .onChange(of: todoStore.checked) { eventStore.redrawAll() }
     }
 
     private var layout: some View {
-        GeometryReader { space in
-            let insets = space.safeAreaInsets
-            let height = space.size.height + insets.top + insets.bottom
-            let corner = Self.corner * panes.opened
-            let divider = Seam.current
-            PaneLayout(page: panes.page, split: panes.split, divider: divider, insets: insets) {
-                pane(calendar.padding(.top, panes.inset(.calendar, top: insets.top)), .calendar, corner: corner)
-                pane(TodoList(panes: panes, top: insets.top, mode: $mode), .todos, corner: corner)
-                TabBar(panes: panes, travel: PaneLayout.travel(height, insets: insets), newEvent: newEvent, search: { searching = true }, settings: { settings = true })
+        GeometryReader { proxy in
+            let insets = proxy.safeAreaInsets
+            let size = CGSize(width: proxy.size.width + insets.leading + insets.trailing, height: proxy.size.height + insets.top + insets.bottom)
+            let space = PaneSpace(size: size, insets: insets, roomy: roomy, halfFolded: proxy.isHalfFolded)
+            let corner = PaneLayout.tuck * panes.opened
+            PaneLayout(page: panes.page, split: panes.split, space: space) {
+                pane(calendar.padding(.top, panes.inset(.calendar, in: space)).overlay(alignment: .bottom) { if mode == .agenda { fade } }.overlay(alignment: .bottomLeading) { today(in: space) }, .calendar, corner: corner, in: space)
+                pane(TodoList(panes: panes, space: space, mode: $mode).overlay(alignment: .bottom) { fade }, .todos, corner: corner, in: space)
+                TabBar(panes: panes, space: space, newEvent: newEvent, search: { searching = true })
                     .zIndex(2)
+                if space.beside { SideSeam(panes: panes, space: space, newEvent: newEvent).zIndex(3) }
             }
-            .background(Color.violet)
+            .background(Color.canvas)
             .ignoresSafeArea()
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-                followKeyboard(note, height: height, insets: insets)
-            }
+            .onChange(of: space, initial: true) { old, space in arrange(space, from: old) }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { followKeyboard($0, in: space) }
         }
     }
 
-    private func pane(_ content: some View, _ tab: Panes.Tab, corner: CGFloat) -> some View {
-        content
+    private func arrange(_ new: PaneSpace, from old: PaneSpace) {
+        let first = space == PaneSpace()
+        space = new
+        if first || (old.size, old.roomy) != (new.size, new.roomy) {
+            if old.roomy || new.roomy { panes.fit(new) }
+        } else if new.halfFolded, !old.halfFolded {
+            withAnimation(reduceMotion ? .fade : .settle) { panes.fold(at: new.center) }
+        }
+    }
+
+    private func pane(_ content: some View, _ tab: Panes.Tab, corner: CGFloat, in space: PaneSpace) -> some View {
+        let sheet = tab != panes.tab
+        let apart = 1 - (space.beside ? panes.opened : 0)
+        return content
+            .padding(.leading, space.insets.leading * (sheet ? apart : 1))
+            .padding(.trailing, sheet ? space.insets.trailing : space.insets.trailing * apart + PaneLayout.tuck * (1 - apart))
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             .frame(maxWidth: .infinity)
             .background(Color.canvas)
-            .clipShape(rounded(tab, corner))
-            .background { edge(tab, corner) }
-            .zIndex(panes.tab == tab ? 0 : 1)
+            .clipShape(rounded(sheet ? corner : 0, in: space))
+            .background { if sheet { lip(corner, in: space) } }
+            .zIndex(sheet ? 1 : 0)
             .modifier(Away(hidden: panes.isAway(tab)))
     }
 
@@ -147,7 +158,7 @@ struct CalendarScreen: View {
                 case .agenda: Agenda(selected: selected, shown: $shown)
                 case .month:
                     MonthView(selected: selected, shown: $shown) { open($0) }
-                        .modifier(PaneSwipe(panes: panes, from: .calendar, mode: $mode) { _ in eventStore.opened == nil })
+                        .modifier(PaneSwipe(panes: panes, from: .calendar, mode: $mode) { eventStore.opened == nil })
                 }
             }
             .id(eventStore.drawn.zone)
@@ -161,6 +172,38 @@ struct CalendarScreen: View {
         }
     }
 
+    private var fade: some View {
+        LinearGradient(stops: [.init(color: .canvas.opacity(0), location: 0), .init(color: .canvas.opacity(0.9), location: 0.4), .init(color: .canvas, location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+            .frame(height: TabBar.clearance + TabBar.grabber)
+            .opacity(1 - panes.opened)
+            .allowsHitTesting(false)
+    }
+
+    private func today(in space: PaneSpace) -> some View {
+        ZStack {
+            if away {
+                Button { show(.now) } label: {
+                    Text("Today")
+                        .font(.allo(14, weight: 600))
+                        .foregroundStyle(Color.violetInk)
+                        .padding(.horizontal, 14)
+                        .frame(height: 36)
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .background(Color.canvas, in: .capsule)
+                .padding(.vertical, 4)
+                .contentShape(.rect)
+                .transition(.opacity)
+            }
+        }
+        .animation(.fade, value: away)
+        .padding(.leading, TimeGrid.edge)
+        .padding(.bottom, panes.isSplit ? (space.beside || panes.tab == .todos ? space.insets.bottom : PaneLayout.tuck) + 8 : space.bar + TabBar.height / 2 + 8)
+    }
+
     private var toast: some View {
         ZStack(alignment: .bottom) {
             if let undoable = eventStore.undoable {
@@ -172,13 +215,12 @@ struct CalendarScreen: View {
         .padding(.bottom, TabBar.height + 20)
     }
 
-    private func followKeyboard(_ note: Notification, height: CGFloat, insets: EdgeInsets) {
-        guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+    private func followKeyboard(_ note: Notification, in space: PaneSpace) {
+        guard let keyboard = note.keyboardHeight else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-        let keyboard = max(0, height - end.minY)
         withAnimation(.timingCurve(0.38, 0.7, 0.125, 1, duration: duration)) {
-            if keyboard > 0, panes.adding || panes.naming {
-                panes.lift(to: PaneLayout.split(showing: keyboard + TodoList.typingHeight, of: height, divider: .current, insets: insets))
+            if keyboard > 0, !space.beside, panes.adding || panes.naming {
+                panes.lift(to: space.split(showing: keyboard + TodoList.typingHeight))
             } else {
                 panes.lower()
             }
@@ -242,15 +284,16 @@ struct CalendarScreen: View {
         selected = calendar.startOfDay(for: start)
     }
 
-    private func rounded(_ tab: Panes.Tab, _ corner: CGFloat) -> UnevenRoundedRectangle {
-        let upper = tab == panes.tab
-        let foot = upper && Seam.current != .sheet ? corner : 0
-        return UnevenRoundedRectangle(topLeadingRadius: upper ? 0 : corner, bottomLeadingRadius: foot, bottomTrailingRadius: foot, topTrailingRadius: upper ? 0 : corner, style: .continuous)
+    private func rounded(_ corner: CGFloat, in space: PaneSpace) -> UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: corner, bottomLeadingRadius: space.beside ? corner : 0, topTrailingRadius: space.beside ? 0 : corner, style: .continuous)
     }
 
-    @ViewBuilder private func edge(_ tab: Panes.Tab, _ corner: CGFloat) -> some View {
-        if Seam.current == .sheet, tab != panes.tab, panes.opened > 0 {
-            rounded(tab, corner).fill(Color.canvas).shadow(color: .black.opacity(0.14 * panes.opened), radius: 14, y: -2)
+    @ViewBuilder private func lip(_ corner: CGFloat, in space: PaneSpace) -> some View {
+        if panes.opened > 0 {
+            rounded(corner, in: space)
+                .fill(Color.violet)
+                .shadow(color: .black.opacity(0.16 * panes.opened), radius: 12, x: space.beside ? -2 : 0, y: space.beside ? 0 : -2)
+                .padding(space.beside ? .leading : .top, -PaneLayout.gap * panes.opened)
         }
     }
 
@@ -264,16 +307,10 @@ struct CalendarScreen: View {
 
     private var bar: some View {
         let title = mode.pages ? selected : shown
-        let moved = panes.isSplit ? .empty : TabBar.Corner.current
         return HStack(spacing: 8) {
-            if moved != .profile, ProfileButton.place.pick == 1 { ProfileButton { settings = true } }
-            Button { jumping = true } label: {
-                ViewThatFits(in: .horizontal) {
-                    monthTitle(title, .wide)
-                    monthTitle(title, .abbreviated)
-                }
-                .contentShape(.rect)
-            }
+            ProfileButton { settings = true }
+                .frame(width: TimeGrid.rail - TimeGrid.edge - 8, alignment: .leading)
+            Button { jumping = true } label: { monthTitle(title).contentShape(.rect) }
             .buttonStyle(PressStyle())
             .accessibilityHint("Goes to a date")
             .popover(isPresented: $jumping) {
@@ -289,28 +326,17 @@ struct CalendarScreen: View {
                 LinearKeyframe(1, duration: 0.2, timingCurve: .easeOut)
             }
             Spacer(minLength: 0)
-            if moved != .search {
+            if panes.isSplit {
                 Button { searching = true } label: {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Color.cardInk)
-                        .frame(width: 30, height: 30)
-                        .background(Color.cardInk.opacity(moved == .profile ? 0 : 0.06), in: .circle)
-                        .padding(.vertical, 7)
+                        .frame(width: 30, height: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(PressStyle())
                 .accessibilityLabel("Search")
             }
-            Button("Today") { show(.now) }
-            .font(.allo(14, weight: 600))
-            .foregroundStyle(Color.violetInk)
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .background(Color.violetWash, in: .capsule)
-            .padding(.vertical, 7)
-            .contentShape(.capsule)
-            .buttonStyle(PressStyle())
             PopupMenu(groups: { views }) {
                 HStack(spacing: 4) {
                     Text(mode.name)
@@ -325,8 +351,12 @@ struct CalendarScreen: View {
                 .padding(.vertical, 7)
                 .contentShape(.capsule)
             }
-            if moved != .profile, ProfileButton.place.pick == 0 { ProfileButton { settings = true } }
         }
+    }
+
+    private var away: Bool {
+        guard mode.pages else { return !Calendar.current.isDate(shown, equalTo: .now, toGranularity: .month) }
+        return page(containing: selected, step: mode.step) != page(containing: .now, step: mode.step)
     }
 
     private var views: [[PopupChoice]] {
@@ -336,9 +366,9 @@ struct CalendarScreen: View {
         return [modes, eventStore.loaded.calendars.isEmpty ? [week] : [calendars, week]]
     }
 
-    private func monthTitle(_ date: Date, _ month: Date.FormatStyle.Symbol.Month) -> some View {
+    private func monthTitle(_ date: Date) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(date.formatted(.dateTime.month(month)))
+            Text(date.formatted(.dateTime.month(.abbreviated)))
                 .foregroundStyle(Color.cardInk)
             Text(date.formatted(.dateTime.year()))
                 .foregroundStyle(Color.muted)

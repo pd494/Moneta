@@ -1,24 +1,9 @@
 import SwiftUI
 
-enum SettingIcon: Hashable {
+enum SettingIcon {
     case accounts, connections, health, appearance, calendars, events, alerts, island, time, leave
 
-    static let size: CGFloat = 32
-
-    var color: Color {
-        switch self {
-        case .accounts: Color(0x6F63D9)
-        case .connections: Color(0xD9468A)
-        case .health: Color(0x3E9C8F)
-        case .appearance: Color(0xE8862A)
-        case .calendars: Color(0xE0453A)
-        case .events: Color(0x2F80E4)
-        case .alerts: Color(0xDFA312)
-        case .island: Color(0x1C9FB4)
-        case .time: Color(0x25A06B)
-        case .leave: Color.soft
-        }
-    }
+    static let size: CGFloat = 28
 }
 
 struct SettingIconView: View {
@@ -28,9 +13,8 @@ struct SettingIconView: View {
 
     var body: some View {
         ZStack { drawing }
-            .foregroundStyle(.white, .white.opacity(0.55))
+            .foregroundStyle(Color.cardInk, Color.violetInk.opacity(0.6))
             .frame(width: Self.grid, height: Self.grid)
-            .background { Self.block(0, 0, Self.grid, Self.grid, corner: 9.5).fill(icon.color.gradient).shadow(color: icon.color.opacity(0.35), radius: 3, y: 2) }
             .scaleEffect(SettingIcon.size / Self.grid)
             .frame(width: SettingIcon.size, height: SettingIcon.size)
             .accessibilityHidden(true)
@@ -52,7 +36,7 @@ struct SettingIconView: View {
             Path { $0.addArc(center: CGPoint(x: 15, y: 15), radius: 8, startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: false) }
         case .calendars:
             Self.block(6.4, 6.4, 17.2, 17.2, corner: 5)
-            Text(Date.now, format: .dateTime.day()).font(.allo(11.5, weight: 800)).foregroundStyle(icon.color).position(x: 15, y: 15.2)
+            Text(Date.now, format: .dateTime.day()).font(.allo(11.5, weight: 800)).foregroundStyle(Color.raised).position(x: 15, y: 15.2)
         case .events:
             Self.block(7, 8, 16, 8, corner: 3)
             Self.block(7, 18.2, 10, 4.2, corner: 2.1).fill(.secondary)
@@ -61,7 +45,7 @@ struct SettingIconView: View {
             Self.block(12, 21, 6, 2.6, corner: 1.3).fill(.secondary)
         case .island:
             Self.block(6, 10.5, 18, 9, corner: 4.5)
-            Path(ellipseIn: CGRect(x: 17.6, y: 13, width: 4, height: 4)).fill(icon.color)
+            Path(ellipseIn: CGRect(x: 17.6, y: 13, width: 4, height: 4)).fill(Color.raised)
         case .time:
             Path(ellipseIn: CGRect(x: 6.6, y: 6.6, width: 16.8, height: 16.8)).fill(.secondary)
             stroke { $0.addLines([CGPoint(x: 15, y: 10.4), CGPoint(x: 15, y: 15), CGPoint(x: 18.2, y: 17)]) }

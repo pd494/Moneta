@@ -10,15 +10,10 @@ final class LiveDesign: Observable, Sendable {
         case number(Double)
     }
 
-    private struct Entry {
-        let value: Value
-        let at: Double
-    }
-
     private struct State {
         var off: Bool
         var raw: [String: String]
-        var entries: [String: Entry]
+        var entries: [String: Value]
         var colors: [String: Color] = [:]
         var version = 0
     }
@@ -88,7 +83,7 @@ final class LiveDesign: Observable, Sendable {
         let (cached, entry, version) = state.withLock { ($0.colors[name], $0.off ? nil : $0.entries[name], $0.version) }
         if let cached { return cached }
         var halves: (light: Color?, dark: Color?) = (nil, nil)
-        if case .color(let light, let dark)? = entry?.value { halves = (light, dark) }
+        if case .color(let light, let dark)? = entry { halves = (light, dark) }
         let made = Color(light: halves.light ?? light(), dark: halves.dark ?? dark())
         return state.withLock {
             guard $0.version == version else { return made }
@@ -99,36 +94,26 @@ final class LiveDesign: Observable, Sendable {
     }
 
     func number(_ name: String, _ builtIn: Double, in range: ClosedRange<Double>) -> Double {
-        guard case .number(let value)? = entry(name)?.value else { return builtIn }
+        registrar.access(self, keyPath: \.version)
+        guard case .number(let value)? = state.withLock({ $0.off ? nil : $0.entries[name] }) else { return builtIn }
         return min(max(value, range.lowerBound), range.upperBound)
     }
 
-    func option(_ name: String) -> (pick: Int, at: Double)? {
-        let id = String(name.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
-        guard let entry = entry(id), case .number(let value) = entry.value else { return nil }
-        return (Int(min(max(value.rounded(), 1), 1000)) - 1, entry.at)
-    }
-
-    private func entry(_ name: String) -> Entry? {
-        registrar.access(self, keyPath: \.version)
-        return state.withLock { $0.off ? nil : $0.entries[name] }
-    }
-
-    private static func entries(_ raw: [String: String]) -> [String: Entry] {
+    private static func entries(_ raw: [String: String]) -> [String: Value] {
         Dictionary(uniqueKeysWithValues: raw.compactMap { id, json in
             parse(json).map { (String(id.dropFirst(prefix.count)), $0) }
         })
     }
 
-    private static func parse(_ json: String) -> Entry? {
+    private static func parse(_ json: String) -> Value? {
         guard let fields = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
-              let at = real(fields["at"]), let value = fields["value"]
+              real(fields["at"]) != nil, let value = fields["value"]
         else { return nil }
-        if let number = real(value) { return Entry(value: .number(number), at: at) }
+        if let number = real(value) { return .number(number) }
         let halves = value as? [String: Any] ?? ["light": value, "dark": value]
         let light = hex(halves["light"]), dark = hex(halves["dark"])
         guard light != nil || dark != nil else { return nil }
-        return Entry(value: .color(light: light, dark: dark), at: at)
+        return .color(light: light, dark: dark)
     }
 
     private static func real(_ value: Any?) -> Double? {

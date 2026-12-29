@@ -31,7 +31,7 @@ struct GlassTabs: UIViewRepresentable {
         }
 
         func tabBar(_ bar: UITabBar, didSelect item: UITabBarItem) {
-            if let tab = Panes.Tab(rawValue: CGFloat(item.tag)) { panes.go(to: tab) }
+            if let tab = Panes.Tab(rawValue: CGFloat(item.tag)) { panes.pick(tab) }
         }
     }
 }

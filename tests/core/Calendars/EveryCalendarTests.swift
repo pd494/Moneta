@@ -593,6 +593,39 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         #expect(FakeServers.calls.filter { $0.hasSuffix("/watch") }.count == 2)
     }
 
+    @Test func reopeningARepeatingTodoLeavesItsEarlierBlocksDone() async throws {
+        let time = #""start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"},"extendedProperties":{"shared":{"monetaTodo":"t1","monetaBlock":"1","monetaDone":"true"}}"#
+        FakeServers.reply = { request in
+            let path = request.url!.path()
+            if request.httpMethod == "PATCH" {
+                let id = request.url!.lastPathComponent
+                FakeServers.lock.withLock { FakeServers.sent.append(id) }
+                return (200, #"{"id":"\#(id)",\#(time)}"#)
+            }
+            return switch path {
+            case "/calendar/v3/users/me/calendarList": (200, #"{"items":[{"id":"work","summary":"Work","accessRole":"owner"}]}"#)
+            case "/calendar/v3/calendars/work/events": (200, #"{"items":[{"id":"earlier",\#(time)},{"id":"today",\#(time)}]}"#)
+            default: FakeServers.backendReply(request)
+            }
+        }
+        var todo = Todo(title: "Water the plants")
+        todo.id = "t1"
+        try await moneta.todos.timeBlocking.markBlocks(todo, done: false, only: ["today"])
+        #expect(FakeServers.sent == ["today"])
+        FakeServers.sent = []
+        try await moneta.todos.timeBlocking.markBlocks(todo, done: false)
+        #expect(Set(FakeServers.sent) == ["earlier", "today"])
+    }
+
+    @Test func aBlockChangeSavedByAnEarlierVersionStillReads() throws {
+        let saved = try JSONEncoder().encode(TodoWrite.Effect.markBlocks(Todo(title: "Milk"), done: true))
+        #expect(!String(decoding: saved, as: UTF8.self).contains("only"))
+        guard case .markBlocks(_, true, nil) = try JSONDecoder().decode(TodoWrite.Effect.self, from: saved) else {
+            Issue.record("The saved change was read differently.")
+            return
+        }
+    }
+
     @Test func aChangeGoesToTheServiceOfItsAccount() async throws {
         serveGoogleAndOutlook { account, _ in (200, #"{"accessToken":"\#(account)","expiresAt":32503680000000}"#) }
         await #expect(throws: HTTPError.self) { try await moneta.events.on("o2").delete("other", in: "o2-main") }

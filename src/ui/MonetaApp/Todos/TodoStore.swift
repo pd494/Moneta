@@ -99,6 +99,8 @@ extension Todo {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(looks), forKey: Self.looksKey) }
     }
     private var finished: [String: Bool] = [:]
+    private(set) var checked: [String: Bool] = [:]
+    @ObservationIgnored private var rolled: [String: (from: Todo, blocks: [String])] = [:]
     private(set) var hasUnsent = false
     @ObservationIgnored private var unshared: [String] = []
     @ObservationIgnored private var unsharedSettings: [String: String] = [:]
@@ -318,12 +320,18 @@ extension Todo {
                 leaving.remove(todo.id)
             }
         }
-        if done, let next = try? todo.repeat?.next(after: todo.due, in: .current) { roll(todo, to: next) }
+        let before = rolled.removeValue(forKey: todo.id)
+        let blocks = todo.repeat == nil ? [] : done ? eventStore.openBlocks(of: todo).map(\.id) : before?.blocks ?? []
+        for block in blocks { checked[block] = done }
+        if done, let next = try? todo.repeat?.next(after: todo.due, in: .current) {
+            rolled[todo.id] = (todo, blocks)
+            roll(todo, to: next)
+        }
         save(failure: "Couldn't save the to-do.") {
             if done {
                 return try await moneta.todos.complete(todo.id, in: .current)
             } else {
-                return try await moneta.todos.reopen(todo)
+                return try await moneta.todos.reopen(todo, blocks: blocks)
             }
         } saved: { [self] saved in
             guard done == (saved.completedAt != nil), let index = todos.firstIndex(where: { $0.id == saved.id }) else { return }
@@ -331,6 +339,8 @@ extension Todo {
         } undo: { [self] in
             guard toggles[todo.id] == toggle else { return }
             finished[todo.id] = nil
+            for block in blocks { checked[block] = !done }
+            rolled[todo.id] = done ? nil : before
             if todo.repeat != nil, let index = todos.firstIndex(where: { $0.id == todo.id }) { todos[index].due = todo.due }
         }
     }
@@ -358,6 +368,20 @@ extension Todo {
         saving -= 1
         if saving == 0 { Task { await load() } }
         return saved
+    }
+
+    func check(_ event: CalendarEvent) {
+        guard let todo = event.todo else { return }
+        guard todo.repeat != nil, event.done else { return toggle(todo) }
+        guard let rolled = rolled[todo.id], rolled.blocks.contains(event.id), let index = todos.firstIndex(where: { $0.id == todo.id }) else { return eventStore.open(event) }
+        finished[todo.id] = true
+        todos[index].due = rolled.from.due
+        toggle(rolled.from)
+    }
+
+    func settle(_ events: [Event]) {
+        guard !checked.isEmpty else { return }
+        for event in events where checked[event.id] == event.done { checked[event.id] = nil }
     }
 
     private func leave(_ id: String, after toggle: Int?) {
@@ -500,6 +524,8 @@ extension Todo {
         groupsByDate = true
         selected = Category.all.id
         finished = [:]
+        checked = [:]
+        rolled = [:]
         carried = nil
         sliding = nil
         leaving = []
