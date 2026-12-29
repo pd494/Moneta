@@ -109,7 +109,7 @@ struct TodoEditor: View {
                 }
             }
             .typed(in: .text(Self.titleSize, weight: 600), tint: accent)
-            .baseline(of: Self.titleSize, weight: 600)
+            .alignmentGuide(.firstTextBaseline) { _ in UIFont.text(Self.titleSize, weight: 600).ascender }
             .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { titleWidth = $0 }
             .opacity(deleting ? 0 : 1)
