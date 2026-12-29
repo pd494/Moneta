@@ -15,6 +15,7 @@ extension TodoStore {
         let section: String
         let after: String?
         let before: String?
+        let day: Date
     }
 
     struct Layout {
@@ -72,17 +73,25 @@ extension TodoStore {
     }
 
     func place(_ todo: Todo, at spot: Spot) {
-        let before = todos, list = spot.section == section(of: todo) ? nil : spot.section
-        let moved = arranged(todo, at: spot)
-        guard let index = moved.firstIndex(where: { $0.id == todo.id }) else { return }
-        let family = family(of: todo)
-        let below = moved[(index + 1)...].first { !family.contains($0.id) }?.id
-        todos = moved
+        let before = todos
+        keep(arranged(todo, at: spot), moving: todo.id)
+        let due = todos.first { $0.id == todo.id }?.due
+        guard due != todo.due else { return }
+        offerUndo(of: todo, due.map { "Moved to \(Due.name($0.start))" } ?? "Date removed", from: before)
+    }
+
+    func keep(_ arranged: [Todo], moving id: String) {
+        let before = todos
+        guard let old = before.first(where: { $0.id == id }), let index = arranged.firstIndex(where: { $0.id == id }) else { return }
+        let new = arranged[index], family = family(of: old)
+        let below = arranged[(index + 1)...].first { !family.contains($0.id) }?.id
+        todos = arranged
         save(failure: "Couldn't move the to-do.") {
-            if let list { try await moneta.todos.move(todo.id, to: list) }
-            try await moneta.todos.reorder(todo.id, after: below)
+            if new.listId != old.listId { try await moneta.todos.move(id, to: new.listId) }
+            if new.due != old.due { try await moneta.todos.edit(id) { $0.due = new.due } }
+            try await moneta.todos.reorder(id, after: below)
         } undo: { [self] in
-            restore([todo.id], from: before)
+            restore([id], from: before)
         }
     }
 
@@ -90,6 +99,7 @@ extension TodoStore {
         guard let index = todos.firstIndex(where: { $0.id == todo.id }) else { return todos }
         var moved = todos, placed = moved.remove(at: index)
         if spot.section != section(of: todo) { placed.move(to: spot.section) }
+        if spot.day != rank(todo) { placed.due = spot.day == .distantFuture ? nil : Due(spot.day, timeOf: todo.due) }
         let after = spot.after.flatMap { id in moved.firstIndex { $0.id == id } }.map { $0 + 1 }
         let before = spot.before.flatMap { id in moved.firstIndex { $0.id == id } }
         moved.insert(placed, at: after ?? before ?? index)
@@ -97,9 +107,16 @@ extension TodoStore {
     }
 
     private func spot(for todo: Todo, in section: String, among rows: [Todo], at row: Int) -> Spot {
-        let day = rank(todo)
+        let day = day(for: todo, among: rows, at: row)
         let after = rows[..<row].last { rank($0) == day }?.id
-        return Spot(section: section, after: after, before: after == nil ? rows[row...].first { rank($0) == day }?.id : nil)
+        return Spot(section: section, after: after, before: after == nil ? rows[row...].first { rank($0) == day }?.id : nil, day: day)
+    }
+
+    private func day(for todo: Todo, among rows: [Todo], at row: Int) -> Date {
+        let own = rank(todo)
+        guard dated, todo.repeat == nil, eventStore.drawn.blocks[todo.id] == nil else { return own }
+        let near = [row - 1, row].filter(rows.indices.contains).map { rank(rows[$0]) }
+        return near.contains(own) ? own : near.first ?? own
     }
 
     func accepts(_ todo: Todo, in section: String) -> Bool {

@@ -44,18 +44,6 @@ extension EventStore.Sketch {
             end = start + preferences.eventLength
         }
     }
-
-    @MainActor mutating func setLength(_ minutes: Int, in zones: (start: TimeZone, end: TimeZone)) {
-        if minutes == LengthSetter.longest, !allDay {
-            let before = DateInterval(start: start, end: end)
-            end = start + 1
-            setAllDay(true, in: zones)
-            timed = before
-        } else if minutes < LengthSetter.longest {
-            setAllDay(false, in: zones)
-            end = start + Double(minutes * 60)
-        }
-    }
 }
 
 extension Calendar {

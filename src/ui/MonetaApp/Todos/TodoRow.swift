@@ -28,7 +28,7 @@ struct TodoRow: View {
     private func details(done: Bool) -> String {
         let steps = todoStore.steps(of: todo)
         let finished = steps.isEmpty ? nil : "\(steps.count(where: todoStore.isDone)) of \(steps.count) subtasks done"
-        return [done ? "Done" : nil, todo.estimateMinutes.map(Todo.length), finished, todo.priority.map { "\($0.name) priority" }, todoStore.category(of: todo).name]
+        return [done ? "Done" : nil, eventStore.drawn.blocks[todo.id] == nil ? todo.estimateMinutes.map(Todo.length) : nil, finished, todoStore.category(of: todo).name]
             .compactMap(\.self).joined(separator: ", ")
     }
 }
@@ -98,13 +98,11 @@ private struct TodoMarks: View {
     let todo: Todo
 
     var body: some View {
-        if todo.priority == .high || todo.repeat != nil {
-            HStack(spacing: 6) {
-                if todo.priority == .high { Image(systemName: "flag.fill").accessibilityHidden(true) }
-                if let cadence = todo.cadence.short { Image(systemName: "arrow.trianglehead.2.clockwise").accessibilityLabel("Repeats, \(cadence)") }
-            }
-            .font(.symbol(11, weight: .semibold))
-            .foregroundStyle(Color.soft)
+        if let cadence = todo.cadence.short {
+            Image(systemName: "arrow.trianglehead.2.clockwise")
+                .accessibilityLabel("Repeats, \(cadence)")
+                .font(.symbol(11, weight: .semibold))
+                .foregroundStyle(Color.soft)
         }
     }
 }

@@ -110,6 +110,7 @@ extension Todo {
     var slidOpen: String?
     private var undos = 0
     private var held: Deletion?
+    private var shifted: (todo: String, from: [Todo])?
     var undoable: Undoable? {
         didSet { if undoable == nil { sendHeld() } }
     }
@@ -142,7 +143,7 @@ extension Todo {
     @ObservationIgnored var reading: Task<Void, Never>?
 
     var categories: [Category] {
-        let usual = [.all] + lists + (phoneReminders.on ? [.reminders] : []) + [.completed]
+        let usual = [.all] + lists + (phoneReminders.on ? [.reminders(look: look(of: .reminders))] : []) + [.completed]
         let named = Dictionary(usual.map { ($0.id, $0) }) { first, _ in first }
         return CategoryOrder.arrange(usual.map(\.id), lists: lists.map(\.id), like: placed).compactMap { named[$0] }
     }
@@ -178,7 +179,7 @@ extension Todo {
 
     var nextLook: Category.Look { Self.look(at: lists.count) }
 
-    func look(of category: Category) -> Category.Look { looks[category.id] ?? Self.look(for: category.id, at: lists.count) }
+    func look(of category: Category) -> Category.Look { looks[category.id] ?? (category.id == Category.reminders.id ? Category.reminderLook : Self.look(for: category.id, at: lists.count)) }
 
     private static func look(at index: Int) -> Category.Look { Category.Look(tone: Category.tones[index % Category.tones.count].hex) }
 
@@ -469,7 +470,8 @@ extension Todo {
         }
     }
 
-    private func offerUndo(of todo: Todo, _ text: String) {
+    func offerUndo(of todo: Todo, _ text: String, from before: [Todo]? = nil) {
+        shifted = before.map { (todo.id, $0) }
         eventStore.undoable = nil
         undos += 1
         undoable = Undoable(todo: todo.id, count: undos, text: text)
@@ -493,12 +495,21 @@ extension Todo {
             return
         }
         undoable = nil
+        if let shifted, shifted.todo == id { return putBack(id, from: shifted.from) }
         guard let index = todos.firstIndex(where: { $0.id == id }) else { return }
         if let rolled = rolled[id] {
             uncheck(rolled.from, at: index)
         } else if isDone(todos[index]) {
             toggle(todos[index])
         }
+    }
+
+    private func putBack(_ id: String, from before: [Todo]) {
+        shifted = nil
+        guard let place = before.firstIndex(where: { $0.id == id }), todos.contains(where: { $0.id == id }) else { return }
+        var restored = todos.filter { $0.id != id }
+        restored.insert(before[place], at: min(place, restored.count))
+        withAnimation(.change) { keep(restored, moving: id) }
     }
 
     private func uncheck(_ todo: Todo, at index: Int) {
@@ -559,6 +570,7 @@ extension Todo {
     }
 
     func style(_ category: Category, as look: Category.Look) {
+        if category.id == Category.reminders.id { return looks[category.id] = look }
         let old = self.look(of: category)
         show(look, for: category.id)
         sendLook(look, of: category.id, replacing: old)
