@@ -274,6 +274,38 @@ private func offline(_ name: String) -> (any Error)? { URLError(.notConnectedToI
         #expect(server.writes.changes.map { $0.added.map(\.summary) } == [["Later"]])
     }
 
+    @Test func aSplitSeriesStaysWholeUntilBothHalvesHaveSynced() async throws {
+        let server = try Server()
+        try server.rename(server.occurrence("2027-01-06"), to: "Planning", scope: .following, id: "tail")
+        await server.settle()
+        let earlier = try #require(server.shown.events.first { $0.id == "s" }), tail = try #require(server.shown.events.first { $0.id == "tail" })
+        func arrive(_ events: [Event]) -> Bool {
+            let arrival = Events.Arrival.changes(events, deleted: [], calendar: "work", account: nil)
+            server.synced.add(arrival)
+            return server.writes.confirm(server.writes.sent, by: arrival)
+        }
+        #expect(!arrive([earlier]))
+        #expect(try server.occurrence("2027-01-07").summary == "Planning")
+        #expect(arrive([earlier, tail]))
+        #expect(server.writes.changes.isEmpty)
+        #expect(try server.occurrence("2027-01-07").summary == "Planning")
+    }
+
+    @Test func aSyncedChangeToTheWholeSeriesTakesOlderChangesToItsDaysWithIt() async throws {
+        let server = try Server()
+        try server.rename(server.occurrence("2027-01-06"), to: "Once")
+        try server.rename(server.occurrence("2027-01-07"), to: "Twice")
+        await server.settle()
+        let twice = try server.occurrence("2027-01-07")
+        #expect(server.writes.confirm(server.writes.sent, by: .changes([twice], deleted: [], calendar: "work", account: nil)))
+        #expect(server.writes.changes.map { $0.added.map(\.summary) } == [["Once"]])
+        try server.rename(server.occurrence("2027-01-05"), to: "Every", scope: .all)
+        await server.settle()
+        let series = try #require(server.shown.events.first { $0.id == "s" })
+        #expect(server.writes.confirm(server.writes.sent, by: .changes([series], deleted: [], calendar: "work", account: nil)))
+        #expect(server.writes.changes.isEmpty)
+    }
+
     @Test func aSentChangeToACalendarThatIsGoneIsForgotten() async throws {
         let server = try Server()
         try server.rename(server.one(), to: "Dinner")

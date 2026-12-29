@@ -62,7 +62,7 @@ struct DayEvents: View {
                 .foregroundStyle(Color.cardInk)
             ScrollView {
                 VStack(spacing: 4) {
-                    ForEach(events, id: \.self) { event in
+                    ForEach(events, id: \.place) { event in
                         Button { open(event) } label: {
                             EventBlock(event: event, chip: true, size: CGSize(width: Self.width, height: Self.row))
                         }
@@ -468,7 +468,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         for row in rows.values { row.restyle() }
         setNeedsLayout()
         layoutIfNeeded()
-        guard let pill = rows.values.lazy.compactMap({ $0.pill(showing: carry.event.id, at: target) }).first else { return finish() }
+        guard let moved = eventStore.landed(at: target), let pill = rows.values.lazy.compactMap({ $0.pill(showing: moved.id, at: target) }).first else { return finish() }
         pill.mask = UIView()
         UIView.animate(springDuration: 0.3, bounce: 0) {
             carry.ghost.frame = pill.convert(pill.bounds, to: self)

@@ -140,7 +140,7 @@ private struct AgendaDay: View {
                 .foregroundStyle(Color.muted)
                 .frame(minHeight: 44)
         }
-        ForEach(events, id: \.self) { event in
+        ForEach(events, id: \.place) { event in
             if event == next { AgendaNow() }
             Button { eventStore.open(event) } label: { AgendaRow(event: event) }
             .buttonStyle(PressStyle())

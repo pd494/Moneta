@@ -139,7 +139,8 @@ public final class Occurrences: Sendable {
             let middle = (range.lowerBound + range.upperBound) / 2
             let wanted = range.sorted { abs($0 - middle) < abs($1 - middle) }
             let task = Task.detached(priority: .userInitiated) { [self] in
-                for chunk in wanted where !Task.isCancelled {
+                for chunk in wanted {
+                    if Task.isCancelled { return }
                     _ = chunked(chunk)
                 }
             }
@@ -150,18 +151,17 @@ public final class Occurrences: Sendable {
 
     private func chunked(_ chunk: Int) -> [Occurrence] {
         if let cached = memo.withLock({ $0.chunks[chunk] }) { return cached }
-        guard let built = build(chunk) else { return [] }
+        let built = build(chunk)
         memo.withLock { $0.chunks[chunk] = built }
         return built
     }
 
-    private func build(_ chunk: Int) -> [Occurrence]? {
+    private func build(_ chunk: Int) -> [Occurrence] {
         let start = Self.start(of: chunk)
         let end = Self.start(of: chunk + 1)
         let calendar = Calendar.gregorian(zone)
         var result = singles[chunk] ?? []
         for series in series {
-            if Task.isCancelled { return nil }
             let reach = series.length + 86_400
             guard series.first < end, series.end + reach > start else { continue }
             for slot in series.slots(start - reach, end) where !series.skipped.contains(slot) {
@@ -170,8 +170,13 @@ public final class Occurrences: Sendable {
                 if Self.overlaps(occurrence, start, end) { result.append(occurrence) }
             }
         }
-        result.sort { ($0.start, $0.item) < ($1.start, $1.item) }
+        result.sort { $0.start == $1.start ? key($0) < key($1) : $0.start < $1.start }
         return result
+    }
+
+    private func key(_ occurrence: Occurrence) -> (String, String) {
+        let item = items[occurrence.item]
+        return (item.id, item.calendar ?? "")
     }
 
     static func compile(_ rules: RepeatRules) -> Slots? {

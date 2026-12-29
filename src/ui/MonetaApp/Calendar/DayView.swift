@@ -51,7 +51,7 @@ struct DayView: View {
                     }
                 }
             HStack(spacing: 2) {
-                ForEach(eventStore.events(on: day).prefix(3), id: \.self) { event in
+                ForEach(eventStore.events(on: day).prefix(3), id: \.place) { event in
                     Circle()
                         .fill(event.tone.faint)
                         .frame(width: Self.dot, height: Self.dot)

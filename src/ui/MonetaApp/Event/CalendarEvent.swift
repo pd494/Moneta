@@ -2,6 +2,12 @@ import Moneta
 import SwiftUI
 
 struct CalendarEvent: Hashable, Identifiable {
+    struct Place: Hashable {
+        let id: String
+        let calendar: String
+        let start: Date?
+    }
+
     @MainActor static var over: Double { preferences.saved.fadesPast ? 0.7 : 1 }
 
     let id: String
@@ -17,6 +23,9 @@ struct CalendarEvent: Hashable, Identifiable {
     var fromHealth = false
     var todoID: String?
     var finished = false
+    var repeats = false
+
+    var place: Place { Place(id: id, calendar: calendar, start: repeats ? start : nil) }
 
     var declined: Bool { answer == .declined }
 
@@ -76,7 +85,8 @@ extension CalendarEvent {
     init(_ event: Event, in zone: TimeZone) {
         let color = EventForm.hex(event.colorId) ?? event.color
         self.init(id: event.id, title: event.summary ?? "", start: event.start.instant(in: zone), end: event.end.instant(in: zone), allDay: event.start.isDay,
-                  tone: Tone(hex: color), answer: event.myAnswer ?? .accepted, calendar: event.calendar ?? "", todoID: event.todo, finished: event.done)
+                  tone: Tone(hex: color), answer: event.myAnswer ?? .accepted, calendar: event.calendar ?? "", todoID: event.todo, finished: event.done,
+                  repeats: event.recurrence?.isEmpty == false)
     }
 }
 
