@@ -57,18 +57,18 @@ extension Color {
     static var nowLine: Color { live(light: 0xFF3B30, dark: 0xFF5A50) }
     static var firstDay: Color { nowLine.opacity(0.15) }
     static var darkInk: Color { live(light: 0x1C1C1E, dark: 0x1C1C1E) }
-    static var darkCanvas: Color { live(light: 0x141417, dark: 0x141417) }
+    static var darkCanvas: Color { live(light: 0x0D0D0F, dark: 0x0D0D0F) }
     static var cardInk: Color { live(light: darkInk, dark: Color(0xF2F2F4)) }
-    static var card: Color { live(light: 0xFFFFFF, dark: 0x1C1C21) }
-    static var raised: Color { live(light: 0xFFFFFF, dark: 0x2B2B32) }
+    static var card: Color { live(light: 0xFFFFFF, dark: 0x17171B) }
+    static var raised: Color { live(light: 0xFFFFFF, dark: 0x25252B) }
     static var canvas: Color { live(light: Color(0xFCFAFA), dark: darkCanvas) }
     static var ground: Color { live(light: Color(0xF1F0F4), dark: darkCanvas) }
     static var scrim: Color { live(light: .black.opacity(0.14), dark: .black.opacity(0.5)) }
-    static var gridLine: Color { live(light: 0xEEEEEE, dark: 0x27272C) }
+    static var gridLine: Color { live(light: 0xEEEEEE, dark: 0x222227) }
     static var hairline: Color { live(light: Color(0xEEEEEE), dark: .white.opacity(0.085)) }
     static var muted: Color { live(light: 0x6E6E73, dark: 0xACACB0) }
     static var soft: Color { live(light: 0x8E8E93, dark: 0x8E8E93) }
-    static var chipFill: Color { live(light: 0xF1F1F5, dark: 0x3B3B44) }
+    static var chipFill: Color { live(light: 0xF1F1F5, dark: 0x34343C) }
     static var chipInk: Color { live(light: 0x3A3A3C, dark: 0xD6D6DA) }
     static var moreFill: Color { soft.opacity(0.16) }
     static var rowOff: Color { live(light: 0xC2C2C8, dark: 0x606066) }

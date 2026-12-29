@@ -233,10 +233,10 @@ private final class Paint: Sendable {
             Color(light: faint.mix(with: light, by: amount), dark: faint.mix(with: dark, by: darkAmount))
         }
         self.faint = faint
-        let shade = amount("eventShade", 0.64)
+        let shade = amount("eventDepth", 0.58)
         fill = mixed(.white, 0.8, dark: .darkCanvas, (1 + shade) / 2)
         block = mixed(.white, 0.64, dark: .darkCanvas, shade)
-        ink = mixed(.black, 0.55, dark: .white, amount("eventInk", 0.58))
+        ink = mixed(.black, 0.55, dark: .white, amount("eventText", 0.66))
         label = mixed(.black, 0.35, dark: .white, 0.4)
         let color = faint.resolve(in: EnvironmentValues())
         let luminance = 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
