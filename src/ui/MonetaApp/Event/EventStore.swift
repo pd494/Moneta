@@ -495,6 +495,7 @@ import os
 
     func change(_ event: Event, _ edit: EventEdit?, across scope: Scope) throws(SiriError) -> String {
         guard editable(event) else { throw .readOnly }
+        guard loaded.latest(event).otherGuests.isEmpty else { throw .guests }
         var edit = edit
         edit?.displayZone = drawn.zone
         let scopes = loaded.scopes(for: event, edit: edit, zone: drawn.zone)
@@ -504,7 +505,6 @@ import os
         let tail = wanted == .following && edit != nil ? Self.newID : nil
         edit?.id = tail
         let action = edit.map(Action.edit) ?? .delete
-        guard guestNews(of: action, on: event, scope: wanted) == nil else { throw .guests }
         guard save(event, action, scope: wanted) != nil else { throw .unsaved }
         return tail ?? series
     }

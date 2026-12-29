@@ -176,8 +176,9 @@ struct SpokenEventQuery: EntityStringQuery {
 
     @MainActor private func found(where fits: (CalendarEvent) -> Bool) async throws -> [SpokenEvent] {
         try await SiriData.read()
-        let rows = SiriData.indexed.filter(fits)
-        return Array(rows.lazy.compactMap { eventStore.event($0) }.compactMap { SpokenEvent($0) }.prefix(Self.most))
+        let rows = SiriData.indexed.filter(fits), now = Date.now
+        let nearest = rows.filter { $0.end > now } + rows.filter { $0.end <= now }.reversed()
+        return Array(nearest.lazy.compactMap { eventStore.event($0) }.compactMap { SpokenEvent($0) }.prefix(Self.most))
     }
 }
 
