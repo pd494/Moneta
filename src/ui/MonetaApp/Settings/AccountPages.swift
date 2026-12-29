@@ -3,20 +3,18 @@ import Moneta
 import SwiftUI
 
 struct AccountsPage: View {
-    private static let face: CGFloat = 40
-
     let show: (SettingChoices.Page) -> Void
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
         Group {
-            SettingGroup(inset: 30 + Self.face) {
+            SettingGroup(inset: SettingIcon.inset) {
                 if accountStore.account(.apple) != nil { apple }
                 ForEach(accountStore.calendarAccounts) { account in
-                    AccountRow(account: account, open: { show(.account(account)) }) { AccountFace(account: account, size: Self.face) }
+                    AccountRow(account: account, open: { show(.account(account)) }) { AccountFace(account: account, size: SettingIcon.size) }
                 }
             }
-            SettingGroup(inset: 30 + SettingAdd.mark) {
+            SettingGroup(inset: SettingIcon.inset) {
                 ForEach(AccountKind.withCalendars, id: \.self, content: add)
             }
             SettingCard(footer: accountStore.needsCalendar ? nil : "Your calendars and events stay in Google and Outlook.") {
@@ -37,9 +35,9 @@ struct AccountsPage: View {
     private var apple: some View {
         HStack(spacing: 14) {
             Image(systemName: "apple.logo")
-                .font(.system(size: 18, weight: .semibold))
+                .font(.symbol(15, weight: .semibold))
                 .foregroundStyle(Color.cardInk)
-                .frame(width: Self.face, height: Self.face)
+                .frame(width: SettingIcon.size, height: SettingIcon.size)
                 .background(Color.chipFill, in: .circle)
                 .accessibilityHidden(true)
             SettingWords(title: "Using Sign in with Apple")
@@ -64,7 +62,7 @@ struct ConnectionsPage: View {
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
-        SettingGroup(inset: 30 + SettingIcon.size) {
+        SettingGroup(inset: SettingIcon.inset) {
             ForEach(IssueStore.providers, id: \.self, content: provider)
             if healthStore.available { SettingLink(title: SettingChoices.Page.health.title, icon: .health) { show(.health) } }
         }
@@ -124,7 +122,7 @@ struct AccountWords: View {
     var body: some View {
         let name = account.kind.hasCalendars ? contactBook.name(of: account.guest) : account.kind.name
         SettingWords(title: name, note: name == account.email ? nil : account.email)
-            .lineLimit(1)
+            .lineLimit(textSize.isLarge ? 2 : 1)
             .truncationMode(.middle)
             .hotReload()
     }

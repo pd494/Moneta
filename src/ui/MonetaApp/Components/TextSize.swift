@@ -7,6 +7,8 @@ import SwiftUI
 
     private(set) var scale = TextSize.current
 
+    var isLarge: Bool { scale > 1.15 }
+
     func update() {
         let current = Self.current
         if scale != current { scale = current }
