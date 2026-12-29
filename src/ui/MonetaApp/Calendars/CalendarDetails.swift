@@ -177,15 +177,12 @@ struct CalendarNameField<Trailing: View>: View {
 }
 
 struct CalendarColors: View {
-    private static let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 8)
-
     let chosen: String?
     let pick: (String) -> Void
 
     var body: some View {
-        let current = CalendarColor.named(chosen)
-        LazyVGrid(columns: Self.columns, spacing: 0) {
-            ForEach(CalendarColor.all) { swatch($0.hex, $0.name, on: $0.id == current?.id) }
+        HStack(spacing: 0) {
+            ForEach(EventForm.offered(with: chosen), id: \.hex) { swatch($0.hex, $0.name, on: $0.hex.caseInsensitiveCompare(chosen ?? "") == .orderedSame) }
         }
         .sensoryFeedback(.selection, trigger: chosen)
         .hotReload()

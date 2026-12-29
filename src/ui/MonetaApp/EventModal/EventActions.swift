@@ -60,9 +60,9 @@ struct EventActions: View {
             .overlay(alignment: .topTrailing) {
                 if on, badged {
                     badge()
-                        .foregroundStyle(tone.onFaint)
+                        .foregroundStyle(tone.ink)
                         .frame(width: 16, height: 16)
-                        .background(tone.faint, in: .circle)
+                        .background(tone.block, in: .circle)
                         .overlay { Circle().stroke(Color.card, lineWidth: 1.5) }
                         .offset(x: 3, y: -3)
                         .transition(.scale.combined(with: .opacity))

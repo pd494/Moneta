@@ -3,7 +3,7 @@ import SwiftUI
 
 struct NewCalendar: View {
     @State private var name = ""
-    @State private var color = CalendarColor.usual.hex
+    @State private var color = EventForm.offered(with: nil)[0].hex
     @FocusState private var naming: Bool
     @Environment(\.dismiss) private var dismiss
 

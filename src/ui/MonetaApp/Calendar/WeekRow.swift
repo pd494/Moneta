@@ -300,7 +300,7 @@ final class MonthPill: PixelView {
         backgroundColor = switch event.answer {
         case .needsAction: UIColor(Color.canvas)
         case .tentative: UIColor(patternImage: event.tone.stripes(traitCollection.userInterfaceStyle == .dark ? .dark : .light))
-        case .accepted, .declined: UIColor(event.tone.fill)
+        case .accepted, .declined: UIColor(event.tone.block)
         }
     }
 
