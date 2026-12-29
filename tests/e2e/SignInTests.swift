@@ -13,7 +13,9 @@ struct BackendTests {
 
     @Test func accountsMatchTheBackend() async throws {
         let me = try await request("GET", google.backend.appending(path: "v1/me"), bearer: google.session).object
-        let expected = (me["accounts"] as? [Object] ?? []).compactMap { $0["id"] as? String }
+        // The app leaves out kinds it does not know, such as one that the server stopped linking and has not deleted yet.
+        let known = (me["accounts"] as? [Object] ?? []).filter { ($0["kind"] as? String).flatMap(AccountKind.init) != nil }
+        let expected = known.compactMap { $0["id"] as? String }
         let actual = try await google.moneta.backend.accounts().map(\.id)
         #expect(!actual.isEmpty)
         #expect(actual.sorted() == expected.sorted())
