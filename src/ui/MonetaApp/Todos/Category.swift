@@ -11,7 +11,7 @@ struct Category: Identifiable {
     static let plain = Look(tone: "#6F63D9")
     static let all = Category(id: "all", name: "All", icon: .emoji("🗂️"), tone: Tone(hex: plain.tone))
     static let completed = Category(id: "completed", name: "Completed", icon: .emoji("✅"), tone: Tone(hex: "#42B780"))
-    static let tones = EventForm.colors.map { (hex: String(format: "#%06X", $0.hex), name: $0.name) }
+    static let tones = EventForm.offered(with: nil)
     static let emoji = ["💼", "🏠", "🛒", "❤️", "🎓", "✈️", "💰", "💡", "🏋️", "📚", "🎨"]
     static let inbox = Category.list(id: Todo.inbox, name: "Inbox", look: plain)
     private static let guesses = [
@@ -216,7 +216,7 @@ struct CategoryTabs: View {
         .background {
             if moving { Capsule().fill(category.tone.fill).shadow(color: .black.opacity(lifted ? 0.16 : 0), radius: 4, y: 2) }
             if selected { Capsule().fill(category.tone.fill).matchedGeometryEffect(id: "selected", in: pill) }
-            if target { Capsule().fill(category.tone.faint.opacity(0.36)) }
+            if target { Capsule().fill(category.tone.block) }
         }
         .scaleEffect(target && !reduceMotion ? 1.12 : 1)
         .animation(.pop, value: target)
@@ -445,7 +445,7 @@ private struct LookPicker: View {
     var body: some View {
         VStack(spacing: 4) {
             LazyVGrid(columns: grid, spacing: 0) {
-                ForEach(Category.tones, id: \.hex) { swatch($0.hex, name: $0.name) }
+                ForEach(EventForm.offered(with: look.tone), id: \.hex) { swatch($0.hex, name: $0.name) }
             }
             LazyVGrid(columns: grid, spacing: 0) {
                 ForEach(Category.emoji, id: \.self) { icon($0) }
