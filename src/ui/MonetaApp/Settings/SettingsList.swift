@@ -26,7 +26,7 @@ struct SettingsList: View {
     @ViewBuilder private var app: some View {
         let saved = preferences.saved
         if !accountStore.needsCalendar {
-            SettingFact(symbol: "calendar", title: "Calendars", open: { show(.calendars) }) { CalendarColors() }
+            SettingFact(symbol: "calendar", title: "Calendars", open: { show(.calendars) }) { ShownColors() }
         }
         SettingFact(symbol: "plus.rectangle", title: "Events", open: { show(.section(.events)) }) { UsualEvent() }
         SettingFact(symbol: "bell", title: "Alerts", open: { show(.section(.alerts)) }) { FactText(saved.alerts && !eventAlerts.denied ? "On" : "Off") }
@@ -106,7 +106,7 @@ private struct FactText: View {
     var body: some View { Text(text).font(.row).foregroundStyle(Color.muted).lineLimit(1).hotReload() }
 }
 
-private struct CalendarColors: View {
+private struct ShownColors: View {
     private static let most = 4
 
     var body: some View {
