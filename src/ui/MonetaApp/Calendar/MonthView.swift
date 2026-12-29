@@ -505,6 +505,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         soft.impactOccurred()
         ticks.prepare()
         layoutMaking(animated: false)
+        Task { if self.making != nil { eventStore.prepare() } }
         let still = UIAccessibility.isReduceMotionEnabled
         for pill in making!.pills {
             pill.alpha = 0
@@ -571,6 +572,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         stopScrolling()
         guard let made = making else { return }
         making = nil
+        eventStore.unprepare()
         made.pills.forEach { $0.removeFromSuperview() }
     }
 

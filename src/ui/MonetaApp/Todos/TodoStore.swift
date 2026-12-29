@@ -71,6 +71,7 @@ extension Todo {
         }
     }
     private(set) var revision = 0
+    var blockChanges = BlockChanges()
     var carried: Carried? { didSet { if carried == nil { finger = nil } } }
     var finger: CGPoint?
     var dropped: Dropped?
@@ -212,7 +213,10 @@ extension Todo {
             let synced = try await moneta.todos.sync()
             guard session == started else { return }
             for error in synced.refused { Self.log.error("A to-do change was refused: \(error.localizedDescription)") }
-            if !synced.refused.isEmpty { eventStore.failure = "Couldn't save a to-do change." }
+            if !synced.refused.isEmpty {
+                eventStore.failure = "Couldn't save a to-do change."
+                blockChanges.undo(synced.refusedBlocks)
+            }
             if synced.changed { outdated = true }
             if outdated { try await show() }
             if !outdated {
@@ -229,6 +233,7 @@ extension Todo {
         let started = session, before = changes
         let loaded = try await moneta.todos.everything()
         let settings = try await moneta.todos.settings()
+        let waiting = try await moneta.todos.waitingBlocks
         guard session == started else { return }
         guard changes == before, saving == 0 else { return outdated = true }
         lists = loaded.lists.enumerated().map { index, list in
@@ -246,6 +251,7 @@ extension Todo {
         if !groupsByDate { mine[Self.byDateKey] = "false" }
         if !placed.isEmpty { mine[Self.orderKey] = placed.joined(separator: ",") }
         unsharedSettings = mine.filter { settings[$0.key] == nil }
+        blockChanges.add(waiting)
         todos = loaded.todos.reversed()
         finished = [:]
         outdated = false
@@ -389,6 +395,7 @@ extension Todo {
     }
 
     func settle(_ events: [Event]) {
+        if !blockChanges.titles.isEmpty { blockChanges.settle(events) }
         guard !checked.isEmpty else { return }
         for event in events where checked[event.id] == event.done { checked[event.id] = nil }
     }
@@ -537,6 +544,7 @@ extension Todo {
         selected = Category.all.id
         finished = [:]
         checked = [:]
+        blockChanges = BlockChanges()
         rolled = [:]
         carried = nil
         sliding = nil
