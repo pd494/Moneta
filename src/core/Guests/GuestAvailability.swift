@@ -18,7 +18,6 @@ public struct GuestAvailability: Sendable, Equatable {
     }
 
     private static let timesPerDay = 3
-    private static let workdays: Set<Weekday> = [.monday, .tuesday, .wednesday, .thursday, .friday]
 
     public let guests: [String]
     public let range: DateInterval
@@ -65,11 +64,11 @@ public struct GuestAvailability: Sendable, Equatable {
         return "Can't see calendars for \(names.dropLast().joined(separator: ", ")) and \(last)"
     }
 
-    public func openings(for length: TimeInterval, near chosen: Date, after now: Date, mine: [DateInterval], in zone: TimeZone) -> [Day] {
+    public func openings(for length: TimeInterval, near chosen: Date, after now: Date, mine: [DateInterval], hours: WorkingHours = WorkingHours(), in zone: TimeZone) -> [Day] {
         let calendar = Calendar.gregorian(zone)
         let taken = (busy.values.flatMap(\.self) + mine).map { FreeBusy.Interval(start: $0.start, end: $0.end) }
         let gaps = FindTime.freeSlots(
-            from: max(range.start, now), to: range.end, busy: taken, length: Int((length / 60).rounded(.up)), hours: .workday, days: Self.workdays, zone: zone)
+            from: max(range.start, now), to: range.end, busy: taken, length: Int((length / 60).rounded(.up)), hours: hours.hours, days: hours.weekdays, zone: zone)
         let clock = calendar.dateComponents([.hour, .minute], from: chosen)
         return Dictionary(grouping: gaps) { calendar.startOfDay(for: $0.start) }.sorted { $0.key < $1.key }.map { day, gaps in
             let wanted = calendar.date(bySettingHour: clock.hour!, minute: clock.minute!, second: 0, of: day, matchingPolicy: .nextTime)!

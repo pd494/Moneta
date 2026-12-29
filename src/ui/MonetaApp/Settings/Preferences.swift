@@ -8,6 +8,7 @@ import SwiftUI
         var zone: String?
         var secondZone: String?
         var customDays = 3
+        var workingHours = WorkingHours()
         var weekends = true
         var weekNumbers = false
         var fadesPast = true

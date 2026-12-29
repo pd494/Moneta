@@ -112,3 +112,15 @@ func theVerdictSaysWhoIsBusy(people: [String], text: String) {
     #expect(occurrences.busy(in: range, except: "edited", skipping: ["sam@example.com"]) == [span(3, 9, 10), span(3, 14, 15), span(4, 14, 15)])
     #expect(occurrences.busy(in: range, except: "daily_20280303T220000Z", skipping: ["sam@example.com"]) == [span(3, 9, 10), span(3, 10, 11), span(4, 14, 15)])
 }
+
+@Test func openingsFollowMyOwnWorkingHours() {
+    let days = availability(["sam": []]).openings(for: 3600, near: clock(4, 9), after: clock(3, 0), mine: [], hours: WorkingHours(start: 600, end: 720, days: [7]), in: la)
+    #expect(texts(days) == ["4 10:0", "4 11:0"])
+}
+
+@Test func freeTimesAreTheGapsBetweenEventsLongEnoughToOffer() {
+    let busy = [span(3, 10, 11), span(3, 15, 17), DateInterval(start: clock(6, 9), end: clock(6, 16, 45)), span(7, 0, 24)]
+    let range = DateInterval(start: clock(3, 9, 20), end: clock(8, 0))
+    let days = WorkingHours().free(in: range, busy: busy, atLeast: 30, zone: la)
+    #expect(days == [GuestAvailability.Day(start: clock(3, 0), times: [DateInterval(start: clock(3, 9, 30), end: clock(3, 10)), span(3, 11, 15)])])
+}
