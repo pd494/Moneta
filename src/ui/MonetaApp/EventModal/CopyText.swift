@@ -12,6 +12,7 @@ struct CopyText: UIViewRepresentable {
     var struck = false
     var lines = 0
     var shortLinks = false
+    var heading: UIFont?
 
     func makeCoordinator() -> NSMutableAttributedString { NSMutableAttributedString() }
 
@@ -36,6 +37,12 @@ struct CopyText: UIViewRepresentable {
         var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: solid(.cardInk)]
         if struck { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         let styled = NSMutableAttributedString(string: text, attributes: attributes)
+        if let heading {
+            let spacing = NSMutableParagraphStyle()
+            spacing.paragraphSpacing = 4
+            let first = (text as NSString).lineRange(for: NSRange(location: 0, length: 0))
+            styled.addAttributes([.font: heading, .paragraphStyle: spacing], range: first)
+        }
         link(styled)
         if view.textContainer.maximumNumberOfLines != lines {
             view.textContainer.maximumNumberOfLines = lines

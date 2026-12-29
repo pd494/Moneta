@@ -13,7 +13,6 @@ struct PlaceRow: View {
     var focus: FocusState<EventEditor.Field?>.Binding
     let toggle: (EventEditor.Panel) -> Void
     let edit: (() -> Void) -> Void
-    @State private var frame = CGRect.zero
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -40,19 +39,18 @@ struct PlaceRow: View {
                 address
                     .contentShape(.rect)
                     .multilineTextAlignment(.leading)
-                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame = $0 }
                     .onTapGesture { toggle(.place) }
-                    .onLongPressGesture { if !form.location.isEmpty { popups.open([[copy]], from: frame) } }
+                    .contextMenu { if !form.location.isEmpty { Button("Copy address", systemImage: "doc.on.doc", action: copy) } }
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
-                    .accessibilityAction(named: "Copy address", copy.run)
+                    .accessibilityAction(named: "Copy address", copy)
                 meet
             }
         }
     }
 
-    private var copy: PopupChoice {
-        PopupChoice(title: "Copy address", symbol: "doc.on.doc") { UIPasteboard.general.string = form.location }
+    private func copy() {
+        UIPasteboard.general.string = form.location
     }
 
     private var address: some View {
@@ -86,7 +84,10 @@ struct PlaceRow: View {
         Line(symbol: form.location.isEmpty ? "video" : "mappin.and.ellipse") {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    if !form.location.isEmpty { CopyText(text: form.location, font: .text(15, weight: 600), accent: ink) }
+                    if !form.location.isEmpty {
+                        let place = EventForm.Place(form.location)
+                        CopyText(text: [place.name, place.detail].compactMap(\.self).joined(separator: "\n"), font: .text(14, weight: 400), accent: ink, heading: .text(15, weight: 600))
+                    }
                     if form.meet { CopyText(text: meetLink ?? "Google Meet", font: .text(14, weight: 400), accent: ink) }
                     if form.location.isEmpty, !form.meet, let call { CopyText(text: call.absoluteString, font: .text(14, weight: 400), accent: ink) }
                 }

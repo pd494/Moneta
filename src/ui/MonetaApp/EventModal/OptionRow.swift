@@ -86,11 +86,9 @@ extension View {
 }
 
 struct RowPress: ButtonStyle {
-    var corner: CGFloat = 10
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(Color.chipFill.opacity(configuration.isPressed ? 1 : 0), in: .rect(cornerRadius: corner, style: .continuous))
+            .background(Color.chipFill.opacity(configuration.isPressed ? 1 : 0), in: .rect(cornerRadius: 10, style: .continuous))
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
             .animation(configuration.isPressed ? .press : .pop, value: configuration.isPressed)
     }
@@ -127,7 +125,6 @@ struct OptionRow<Leading: View>: View {
             }
             .padding(.horizontal, 6)
             .frame(minHeight: 48)
-            .overlay(alignment: .bottom) { Hairline(inset: 42).padding(.trailing, 6) }
             .contentShape(.rect)
         }
         .buttonStyle(RowPress())
@@ -140,7 +137,6 @@ struct Choice: View {
     var note: String?
     var detail: String?
     var dot: Color?
-    var last = false
     let on: Bool
     let accent: Color
     let action: () -> Void
@@ -170,7 +166,6 @@ struct Choice: View {
             }
             .padding(.horizontal, 6)
             .frame(minHeight: note == nil ? 44 : 54)
-            .overlay(alignment: .bottom) { if !last { Hairline(inset: dot == nil ? 6 : 26).padding(.trailing, 6) } }
             .contentShape(.rect)
         }
         .buttonStyle(RowPress())

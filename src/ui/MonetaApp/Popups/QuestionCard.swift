@@ -2,19 +2,9 @@ import SwiftUI
 
 struct QuestionCard: View {
     let question: PopupQuestion
-    let low: Bool
     @State private var drag: CGFloat = 0
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 10) {
-            DesignSwitch(only: Popups.design)
-            card
-        }
-        .offset(y: max(0, drag))
-        .hotReload()
-    }
-
-    private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(question.title)
                 .font(.text(18, weight: 600))
@@ -35,9 +25,11 @@ struct QuestionCard: View {
         .contentShape(shape)
         .gesture(pull)
         .accessibilityElement(children: .contain)
+        .offset(y: max(0, drag))
+        .hotReload()
     }
 
-    private var shape: UnevenRoundedRectangle { .card(atBottom: low && popups.keyboard == 0) }
+    private var shape: UnevenRoundedRectangle { .card(atBottom: popups.keyboard == 0) }
 
     @ViewBuilder private var buttons: some View {
         if question.choices.count == 1 {

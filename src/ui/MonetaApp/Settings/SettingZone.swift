@@ -10,7 +10,7 @@ struct SettingZone: View {
         Group {
             SettingChoiceCard {
                 Choice(
-                    title: second ? "None" : "Follow your iPhone", note: second ? nil : "Changes when you travel", last: true, on: saved == nil, accent: .violetInk) { choose(nil) }
+                    title: second ? "None" : "Follow your iPhone", note: second ? nil : "Changes when you travel", on: saved == nil, accent: .violetInk) { choose(nil) }
             }
             ZoneSearchList(picked: saved.flatMap(TimeZone.init(identifier:)) ?? .current) { choose($0.identifier) }
         }
