@@ -9,14 +9,16 @@ struct SettingsList: View {
     var body: some View {
         Group {
             VStack(spacing: 20) {
-                if let account = accountStore.profile { ProfileBlock(account: account) { show(.account(account)) } }
+                if let account = accountStore.profile ?? accountStore.account(.apple) {
+                    ProfileBlock(account: account) { show(account.kind.hasCalendars ? .account(account) : .accounts) }
+                }
                 SettingGroup(inset: SettingIcon.textStart) {
                     SettingEntry(symbol: "person.2.fill", title: "Accounts", expired: expired(accountStore.calendarAccounts)) { show(.accounts) }
                     SettingEntry(symbol: "puzzlepiece.extension.fill", title: "Connections", expired: expired(accountStore.accounts.filter { AccountKind.connections.contains($0.kind) })) { show(.connections) }
                 }
             }
             SettingGroup(inset: SettingIcon.textStart) {
-                if !accountStore.needsCalendar { SettingEntry(symbol: "calendar", title: "Calendars") { show(.calendars) } }
+                if !accountStore.needsCalendar || phoneCalendars.on { SettingEntry(symbol: "calendar", title: "Calendars") { show(.calendars) } }
                 SettingEntry(symbol: "plus.square.fill", title: "Events") { show(.section(.events)) }
                 SettingEntry(symbol: "bell.fill", title: "Alerts") { show(.section(.alerts)) }
                 SettingEntry(symbol: "capsule.fill", title: "Dynamic Island") { show(.section(.live)) }

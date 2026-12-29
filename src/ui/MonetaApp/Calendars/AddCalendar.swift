@@ -41,7 +41,7 @@ struct AddCalendar: View {
     var body: some View {
         let holidays = typed.isEmpty ? HolidayCalendar.all : HolidayCalendar.all.filter { $0.name.localizedStandardContains(typed) }
         SettingPage(title: "Add a calendar") {
-            SettingChoiceCard(footer: "Its owner needs to share it with you first.") {
+            SettingChoiceCard {
                 HStack(spacing: 8) {
                     AddressField(symbol: "link", prompt: "Email or calendar address", text: $address, typing: $typing, submit: add).lineLimit(1...3)
                         .contentShape(.rect)
