@@ -221,7 +221,7 @@ import os
     }
 
     func open(_ event: Event, as row: CalendarEvent) {
-        if let todo = row.todo, editable(event), rules(of: event).isEmpty { return todoStore.opened = todo }
+        if let todo = row.todo, block(of: todo)?.id == event.id { return todoStore.opened = todo }
         let times = Sketch(start: row.start, end: row.end, allDay: row.allDay, tone: row.tone, title: row.title)
         sketch = times
         opened = Opened(event: event, times: times)

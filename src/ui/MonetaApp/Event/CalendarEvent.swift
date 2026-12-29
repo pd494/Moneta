@@ -21,6 +21,8 @@ struct CalendarEvent: Hashable, Identifiable {
 
     @MainActor var todo: Todo? { todoID.flatMap { id in todoStore.todos.first { $0.id == id } } }
 
+    @MainActor var checkable: Todo? { todo.flatMap { $0.repeat == nil ? $0 : nil } }
+
     @MainActor var done: Bool { todo.map(todoStore.isDone) == true }
 
     var label: String { title.isEmpty ? "(No title)" : title }
@@ -57,7 +59,7 @@ struct CalendarEvent: Hashable, Identifiable {
 
 extension View {
     func speaks(_ event: CalendarEvent) -> some View {
-        let todo = event.todo, done = event.done
+        let todo = event.checkable, done = event.done
         return accessibilityElement(children: .ignore)
             .accessibilityLabel(event.label)
             .accessibilityValue(event.spoken + (done ? ", done" : ""))

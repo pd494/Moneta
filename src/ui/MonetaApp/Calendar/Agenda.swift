@@ -169,7 +169,7 @@ private struct AgendaRow: View {
     let event: CalendarEvent
 
     var body: some View {
-        let todo = event.todo, done = event.done
+        let todo = event.checkable, done = event.done
         HStack(spacing: 10) {
             VStack(alignment: .trailing, spacing: 1) {
                 if event.inAllDayRow {

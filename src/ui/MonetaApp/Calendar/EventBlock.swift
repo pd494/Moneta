@@ -7,7 +7,7 @@ struct EventBlock: View {
     let size: CGSize
 
     var body: some View {
-        let todo = event.todo, done = event.done
+        let todo = event.checkable, done = event.done
         let (points, top, _) = EventPill.text(size, chip: chip)
         let centered = chip || size.height < 24
         EventPill(title: event.label, tone: event.tone, detail: detail, answer: event.answer, chip: chip, done: todo.map { _ in done }, size: size)

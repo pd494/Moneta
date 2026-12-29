@@ -175,12 +175,13 @@ struct TodoEditor: View {
             }
             let changes = form.todo(from: todo, initial: initial)
             todoStore.change(todo, to: changes, steps: form.steps)
-            if planned, form.due != initial.due || form.minutes != initial.minutes {
-                if let due = form.due, due.timed {
-                    eventStore.block(changes, at: due.start, length: form.minutes == initial.minutes ? nil : changes.blockLength)
-                } else if form.due != initial.due {
-                    eventStore.unblock(todo)
+            let moved = form.due != initial.due, resized = form.minutes != initial.minutes
+            if let due = form.due, due.timed {
+                if moved && eventStore.planned(todo) != nil || planned && resized {
+                    eventStore.block(changes, at: due.start, length: resized ? changes.blockLength : nil)
                 }
+            } else if planned, moved {
+                eventStore.unblock(todo)
             }
         }
         closing = true
