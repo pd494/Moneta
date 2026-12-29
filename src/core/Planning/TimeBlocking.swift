@@ -9,16 +9,9 @@ extension EventEdit {
         title = todo.title
         properties = ["monetaTodo": todo.id, "monetaBlock": "1", "monetaDone": todo.completedAt == nil ? "" : "true"]
         if description == nil, existing == nil, let notes = todo.notes, !notes.isEmpty { description = notes }
-        keepLink(of: todo, over: existing)
     }
 
     public mutating func mark(done: Bool) { properties = ["monetaDone": done ? "true" : ""] }
-
-    public mutating func keepLink(of todo: Todo, over existing: Event?) {
-        guard let link = todo.issue?.url.absoluteString else { return }
-        let notes = description ?? existing?.description ?? ""
-        if !notes.contains(link) { description = notes.isEmpty ? link : "\(notes)\n\(link)" }
-    }
 }
 
 extension Event {
@@ -36,8 +29,7 @@ extension Event {
     }
 
     public func notes(of todo: Todo) -> String {
-        let link = todo.issue?.url.absoluteString ?? ""
-        let own = (link.isEmpty ? notes : notes.replacing(link, with: "")).trimmingCharacters(in: .whitespacesAndNewlines)
+        let own = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         return own.isEmpty ? todo.notes ?? "" : own
     }
 }
@@ -79,6 +71,12 @@ package struct TimeBlocking: Sendable {
         return found
     }
 
+    func everyBlock(of todos: [Todo]) async throws -> [Event] {
+        let accounts = try await events.service.backend.linkedCalendarAccounts()
+        guard accounts.allSatisfy({ $0.status == .active }) else { throw HTTPError(409, "an account needs a new sign-in") }
+        return try await blocks(of: todos)
+    }
+
     package func unblock(_ todos: [Todo]) async throws {
         for block in try await blocks(of: todos) {
             try await events.on(block.account).delete(block.id, in: block.calendar!)
@@ -97,7 +95,6 @@ package struct TimeBlocking: Sendable {
         for block in try await blocks(of: [todo]) {
             var edit = EventEdit()
             edit.title = todo.title
-            edit.keepLink(of: todo, over: block)
             if todo.estimateMinutes != old.estimateMinutes, block.minutes == old.blockMinutes { edit.length = todo.blockMinutes }
             _ = try await events.on(block.account).patch(block, in: block.calendar!, edit)
         }

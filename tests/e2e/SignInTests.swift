@@ -48,7 +48,7 @@ struct BackendTests {
 
     @Test func linkConfirmsTheAccountWithTheCodeFromTheLoopbackCallback() async throws {
         let (starts, sink) = AsyncStream.makeStream(of: URL.self)
-        let link = Task { try await google.moneta.backend.link(.github) { sink.yield($0) } }
+        let link = Task { try await google.moneta.backend.link(.zoom) { sink.yield($0) } }
         let returnURL = try loopback(try #require(await starts.first { _ in true }))
         try await answer(returnURL, [URLQueryItem(name: "account", value: String(repeating: "0", count: 32)), URLQueryItem(name: "code", value: fakeCode)])
         await #expect { try await link.value } throws: { ($0 as? HTTPError)?.status == 403 }

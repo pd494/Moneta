@@ -9,7 +9,7 @@ public struct BlockChanges: Equatable, Sendable {
             switch effect {
             case .unblock(let todos): delete(todos.map(\.id))
             case .updateBlocks(let todo, _): rename(todo.id, to: todo.title)
-            case .setIssue, .markBlocks: break
+            case .markBlocks: break
             }
         }
     }

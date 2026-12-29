@@ -108,7 +108,7 @@ private struct TodoMarks: View {
     }
 }
 
-struct TodoTime: View {
+private struct TodoTime: View {
     let todo: Todo
 
     var body: some View {

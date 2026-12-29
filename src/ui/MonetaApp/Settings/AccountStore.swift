@@ -10,8 +10,6 @@ extension AccountKind {
         switch self {
         case .google: "Google"
         case .microsoft: "Outlook"
-        case .github: "GitHub"
-        case .linear: "Linear"
         case .zoom: "Zoom"
         case .apple: "Apple"
         }
@@ -39,7 +37,7 @@ extension WebAuthenticationSession {
     @ObservationIgnored private var session = 0
 
     private static var saved: [Account] {
-        UserDefaults.standard.data(forKey: savedKey).flatMap { try? JSONDecoder().decode([Account].self, from: $0) } ?? []
+        UserDefaults.standard.data(forKey: savedKey).flatMap { try? JSONDecoder().decode(KnownAccounts.self, from: $0).accounts } ?? []
     }
 
     #if DEBUG
@@ -70,9 +68,7 @@ extension WebAuthenticationSession {
             let loaded = try await moneta.backend.accounts()
             guard session == started else { return }
             let changed = !accounts.isEmpty && Set(loaded.map(\.id)) != Set(accounts.map(\.id))
-            let removed = accounts.filter { old in !loaded.contains { $0.id == old.id } }
             accounts = loaded
-            removed.filter { !$0.kind.hasCalendars }.forEach(issueStore.forget)
             accounts.forEach(contactBook.load)
             if changed { eventStore.accountsChanged() }
         } catch {
@@ -92,7 +88,7 @@ extension WebAuthenticationSession {
             guard session == started else { return }
             if let old = accounts.firstIndex(where: { $0.id == linked.id }) { accounts[old] = linked } else { accounts.append(linked) }
             contactBook.load(linked)
-            if kind.hasCalendars { eventStore.accountsChanged() } else if IssueStore.providers.contains(kind) { Task { await issueStore.load(kind) } }
+            if kind.hasCalendars { eventStore.accountsChanged() }
         } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {
         } catch {
             Self.log.error("Linking \(kind.rawValue) failed: \(error.localizedDescription)")
@@ -110,7 +106,7 @@ extension WebAuthenticationSession {
             guard session == started else { return }
             accounts.removeAll { $0.id == account.id }
             contactBook.forget(account)
-            if account.kind.hasCalendars { eventStore.accountsChanged() } else { issueStore.forget(account) }
+            if account.kind.hasCalendars { eventStore.accountsChanged() }
         } catch {
             Self.log.error("Unlinking \(account.kind.rawValue) failed: \(error.localizedDescription)")
             guard session == started else { return }

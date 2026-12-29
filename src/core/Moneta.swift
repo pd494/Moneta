@@ -9,7 +9,6 @@ public struct Moneta: Sendable {
     package let agenda: Agenda
     package let liveUpdates: LiveUpdates
     package let insights: TimeInsights
-    public let issues: Issues
     package let timeBlocking: TimeBlocking
     public let todos: Todos
     package let capture: SentenceCapture
@@ -26,9 +25,8 @@ public struct Moneta: Sendable {
         agenda = Agenda(events: events)
         liveUpdates = LiveUpdates(backend: backend, calendars: calendars)
         insights = TimeInsights(calendars: calendars, events: events)
-        issues = Issues(backend: backend)
         timeBlocking = TimeBlocking(events: events)
-        todos = Todos(backend: backend, issues: issues, timeBlocking: timeBlocking, cache: database.map(TodoCache.init))
+        todos = Todos(backend: backend, timeBlocking: timeBlocking, cache: database.map(TodoCache.init))
         capture = SentenceCapture(todos: todos, contacts: contacts)
     }
 }

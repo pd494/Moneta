@@ -11,7 +11,6 @@ private struct SavedSetting: Decodable {
 
 public struct Todos: Sendable {
     let backend: Backend
-    let issues: Issues
     let timeBlocking: TimeBlocking
     let cache: TodoCache?
 
@@ -118,27 +117,10 @@ public struct Todos: Sendable {
         return shown.sorted { ($0.orderKey, $0.id) < ($1.orderKey, $1.id) }
     }
 
-    package func todo(of issue: Issue) async throws -> Todo? {
-        try await records("todo", as: Todo.self).first { $0.source?.ref == issue.id }
-    }
-
-    package func setIssue(_ reference: Issue.Reference, open: Bool) async throws -> Issue {
-        let issue = try await issues.issue(reference, open: open)
-        if let todo = try await todo(of: issue), (todo.completedAt != nil) == open {
-            _ = try await edit(todo.id) { $0.completedAt = open ? nil : .now }
-        }
-        return issue
-    }
-
-    package func importIssue(_ issue: Issue, into list: String = Todo.inbox) async throws -> Todo {
-        try await add(Todo(issue, listId: try await self.list(list).id))
-    }
-
     @discardableResult public func add(_ todo: Todo) async throws -> Todo {
         var todo = todo
         try todo.validate()
         let all = try await records("todo", as: Todo.self)
-        if let ref = todo.source?.ref, let existing = all.first(where: { $0.source?.ref == ref }) { return existing }
         var keys = try appendedKeys([todo.id], to: all.map { ($0.id, $0.orderKey) })
         todo.orderKey = keys.removeValue(forKey: todo.id)!
         try await write([set("todo", todo.id, try fields(todo))] + keyPatches("todo", keys))
@@ -232,6 +214,21 @@ public struct Todos: Sendable {
         try await write(todos.map { remove("todo", $0.id) }, then: [.unblock(todos)])
     }
 
+    func releaseIssues() async throws -> Bool {
+        let all = try await records("todo", as: Todo.self), linked = all.filter { $0.source != nil }
+        guard !linked.isEmpty else { return false }
+        let parents = Set(all.compactMap(\.parentId))
+        let mirrors = linked.filter { $0.onlyMirrorsIssue && !parents.contains($0.id) }
+        let scheduled = Set(try await timeBlocking.everyBlock(of: mirrors).compactMap(\.todo))
+        let gone = Set(mirrors.map(\.id)).subtracting(scheduled)
+        try await write(linked.map { todo in
+            if gone.contains(todo.id) { return remove("todo", todo.id) }
+            let notes = todo.notes ?? "", link = todo.source!.url
+            return set("todo", todo.id, ["source": .null, "notes": .string(notes.contains(link) ? notes : notes.isEmpty ? link : "\(notes)\n\(link)")])
+        })
+        return true
+    }
+
     private func changed(_ old: Todo, in all: [Todo], change: (inout Todo) async throws -> Void) async throws -> (Todo, [JSON]) {
         let id = old.id
         var todo = old
@@ -239,10 +236,6 @@ public struct Todos: Sendable {
         try todo.validate()
         if let parent = todo.parentId, parent == id || subtodos(of: id, in: all).contains(where: { $0.id == parent }) {
             throw HTTPError(400, "a todo cannot be under itself or its subtodos")
-        }
-        let done = todo.completedAt != nil
-        if done != (old.completedAt != nil), todo.source?.isIssue == true {
-            todo.source?.state = done ? "closed" : "open"
         }
         var patches: [JSON] = []
         if todo.listId != old.listId {
@@ -262,10 +255,7 @@ public struct Todos: Sendable {
     private func effects(of todo: Todo, from old: Todo) -> [TodoWrite.Effect] {
         var effects: [TodoWrite.Effect] = []
         let done = todo.completedAt != nil
-        if done != (old.completedAt != nil) {
-            if let source = todo.source, source.isIssue { effects.append(.setIssue(source, open: !done)) }
-            effects.append(.markBlocks(todo, done: done))
-        }
+        if done != (old.completedAt != nil) { effects.append(.markBlocks(todo, done: done)) }
         if todo.title != old.title || todo.estimateMinutes != old.estimateMinutes { effects.append(.updateBlocks(todo, from: old)) }
         return effects
     }

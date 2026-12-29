@@ -2,18 +2,16 @@ import SwiftUI
 
 struct Note: Identifiable {
     let id: String
-    let source: Source?
-    let detail: String?
+    let tone: Tone
     let duration: String
     var x: CGFloat = 0
     var row: Double = 0
     var angle: Double = 0
     var depth: CGFloat = 1
 
-    init(_ title: String, _ source: Source? = nil, _ detail: String? = nil, _ duration: String = "30m") {
+    init(_ title: String, _ duration: String = "30m", _ tone: Tone = .yellow) {
         id = title
-        self.source = source
-        self.detail = detail
+        self.tone = tone
         self.duration = duration
     }
 
@@ -28,27 +26,27 @@ struct Note: Identifiable {
 }
 
 private let starting = [
-    Note("Agenda empty state", .linear, "MON-14", "1h").at(1, DayFrame.above, 3, 0.9),
-    Note("Book flights", nil, nil, "15m").at(0, DayFrame.above, -3, 0.9),
-    Note("Add week view", .pullRequest, "#91", "45m").at(1, 1.5, 2, 1.0),
-    Note("Gym", nil, nil, "1h").at(1, 7.5, -2, 1.0),
-    Note("Pay rent", nil, nil, "15m").at(0, 2.5, -2, 1.0),
-    Note("Triage inbox", .linear, "MON-9", "30m").at(0, 8.5, 2, 0.9),
+    Note("Dinner with Ana", "1h", .blue).at(1, DayFrame.above, 3, 0.9),
+    Note("Book flights", "15m").at(0, DayFrame.above, -3, 0.9),
+    Note("Read a chapter", "45m", .blue).at(1, 1.5, 2, 1.0),
+    Note("Gym", "1h").at(1, 7.5, -2, 1.0),
+    Note("Pay rent", "15m").at(0, 2.5, -2, 1.0),
+    Note("Clean the desk", "30m", .blue).at(0, 8.5, 2, 0.9),
     Note("Send invoice").at(0, DayFrame.below, -3, 0.8),
-    Note("Fix calendar sync", .issue, "#82", "1h").at(1, DayFrame.below, 2, 1.0),
+    Note("Plan the week", "1h", .green).at(1, DayFrame.below, 2, 1.0),
 ]
 
 private let pool = [
     Note("Call mom"),
-    Note("Review onboarding", .pullRequest, "#97", "45m"),
-    Note("Water plants", nil, nil, "15m"),
-    Note("Ship repeat rules", .linear, "MON-22", "1h"),
-    Note("Dark mode flicker", .issue, "#104"),
+    Note("Review the slides", "45m", .blue),
+    Note("Water plants", "15m"),
+    Note("Bake bread", "1h", .blue),
+    Note("Fix the bike", "30m", .green),
     Note("Pick up laundry"),
-    Note("Bump to Swift 6.3", .pullRequest, "#99", "45m"),
-    Note("Plan offsite", .linear, "MON-31", "1h"),
+    Note("Practice piano", "45m", .blue),
+    Note("Plan offsite", "1h", .blue),
     Note("Renew passport"),
-    Note("Crash on sign-out", .issue, "#88", "1h"),
+    Note("Sort the photos", "1h", .green),
 ]
 
 private struct Hold {
@@ -292,7 +290,7 @@ private struct NoteCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TodoCard(title: note.id, source: note.source, detail: note.detail, duration: note.duration, done: done, block: block, size: size, toggle: toggle)
+        TodoCard(title: note.id, tone: note.tone, duration: note.duration, done: done, block: block, size: size, toggle: toggle)
             .rotationEffect(.degrees(block ? 0 : falling ? -note.angle * 3 : note.angle))
             .shadow(color: .black.opacity(block ? 0 : lifted ? 0.3 : 0.16), radius: lifted ? 22 : 10, y: lifted ? 14 : 5)
             .scaleEffect(lifted ? 1.05 : 1)

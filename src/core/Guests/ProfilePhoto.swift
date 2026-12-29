@@ -20,7 +20,7 @@ extension Contacts {
             return try await google.backend.authorized(.microsoft, account: account.id) { token in
                 try await download(Graph.base.appending(path: Self.outlookPhoto), bearer: token)
             }
-        case .github, .linear, .zoom, .apple: return nil
+        case .zoom, .apple: return nil
         }
     }
 

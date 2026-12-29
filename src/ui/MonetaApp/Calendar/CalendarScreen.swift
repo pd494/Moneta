@@ -61,7 +61,7 @@ struct CalendarScreen: View {
             .task(id: phase) { if phase == .active { await eventStore.load() } }
             .task(id: phase) { if phase == .active { await todoStore.load() } }
             .onChange(of: phase) { if phase == .active { healthStore.refresh() } }
-            .task(id: phase) { if phase == .active { await issueStore.showSaved(); await accountStore.load(); await AppleCredential.signOutIfRevoked(); await issueStore.load() } }
+            .task(id: phase) { if phase == .active { await accountStore.load(); await AppleCredential.signOutIfRevoked() } }
             .animation(.fade, value: accountStore.needsCalendar)
             .onChange(of: phase) { if phase == .background { eventStore.finishInBackground() } }
     }

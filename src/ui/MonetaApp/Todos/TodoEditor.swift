@@ -67,7 +67,6 @@ struct TodoEditor: View {
     }
 
     @ViewBuilder private var rows: some View {
-        if let issue = todo.issue { IssueLink(issue: issue) }
         StepRows(steps: $form.steps, next: $nextStep, open: $stepsOpen, editable: editing, accent: accent, focus: $focus, edit: edit)
         DueRow(due: $form.due, open: open == .due, editable: editing, accent: accent, toggle: { toggle(.due) })
         if options.count > 1 {

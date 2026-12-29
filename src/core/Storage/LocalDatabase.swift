@@ -35,7 +35,7 @@ public struct LocalDatabase: Sendable {
     }
 
     private static func clear(_ db: Database) throws {
-        try db.execute(sql: "DELETE FROM calendar; DELETE FROM account; DELETE FROM eventWrite; DELETE FROM calendarChange; DELETE FROM issue; DELETE FROM todoRecord; DELETE FROM todoCursor; DELETE FROM todoWrite")
+        try db.execute(sql: "DELETE FROM calendar; DELETE FROM account; DELETE FROM eventWrite; DELETE FROM calendarChange; DELETE FROM todoRecord; DELETE FROM todoCursor; DELETE FROM todoWrite")
     }
 
     private static func open(_ file: URL) throws -> DatabaseQueue {
@@ -69,7 +69,7 @@ public struct LocalDatabase: Sendable {
         migrator.registerMigration("accounts", migrate: EventCache.createAccountTable)
         migrator.registerMigration("owner") { try $0.execute(sql: "CREATE TABLE owner (person TEXT NOT NULL)") }
         migrator.registerMigration("calendarChanges") { try CalendarChanges.createTable(CalendarChanges.table, in: $0) }
-        migrator.registerMigration("issues", migrate: IssueCache.createTable)
+        migrator.registerMigration("noIssues", migrate: TodoCache.dropIssues)
         try migrator.migrate(queue)
         return queue
     }
