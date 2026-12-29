@@ -107,7 +107,6 @@ struct TimeRow: View {
 
     private func zonePill(_ name: String) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "globe").font(.symbol(12, weight: .bold))
             Text(name)
             Image(systemName: "chevron.right").font(.symbol(10, weight: .bold))
         }

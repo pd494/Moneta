@@ -90,7 +90,7 @@ struct CalendarSharing: View {
         return RoleMenu(role: rule.role, choices: open ? [.freeBusyReader, .reader] : Role.shared, remove: { change(rule, to: .none) }, pick: { change(rule, to: $0) }) {
             HStack(spacing: 14) {
                 if open {
-                    Image(systemName: "globe").font(.symbol(18, weight: .bold)).foregroundStyle(Color.soft).frame(width: Self.face, height: Self.face).background(Color.chipFill, in: .circle)
+                    Image(systemName: "globe").font(.symbol(18, weight: .bold)).foregroundStyle(Color.soft).frame(width: Self.face, height: Self.face)
                 } else {
                     Face(guest: rule.guest, size: Self.face)
                 }
@@ -133,6 +133,6 @@ private struct RoleMenu<Label: View>: View {
     private var groups: [[PopupChoice]] {
         let roles = choices.map { choice in PopupChoice(title: choice.title, on: choice == role) { if choice != role { pick(choice) } } }
         guard let remove else { return [roles] }
-        return [roles, [PopupChoice(title: "Remove", symbol: "trash", destructive: true, run: remove)]]
+        return [roles, [PopupChoice(title: "Remove", destructive: true, run: remove)]]
     }
 }
