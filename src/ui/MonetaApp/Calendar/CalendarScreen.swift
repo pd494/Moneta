@@ -95,8 +95,8 @@ struct CalendarScreen: View {
             let space = PaneSpace(size: size, insets: insets, roomy: roomy, halfFolded: proxy.isHalfFolded)
             let corner = PaneLayout.tuck * panes.opened
             PaneLayout(page: panes.page, split: panes.split, space: space) {
-                pane(calendar.padding(.top, panes.inset(.calendar, in: space)).overlay(alignment: .bottomLeading) { today(in: space) }, .calendar, corner: corner, in: space)
-                pane(TodoList(panes: panes, space: space, mode: $mode), .todos, corner: corner, in: space)
+                pane(calendar.padding(.top, panes.inset(.calendar, in: space)).overlay(alignment: .bottom) { if mode == .agenda { fade } }.overlay(alignment: .bottomLeading) { today(in: space) }, .calendar, corner: corner, in: space)
+                pane(TodoList(panes: panes, space: space, mode: $mode).overlay(alignment: .bottom) { fade }, .todos, corner: corner, in: space)
                 TabBar(panes: panes, space: space, newEvent: newEvent, search: { searching = true })
                     .zIndex(2)
                 if space.beside { SideSeam(panes: panes, space: space, newEvent: newEvent).zIndex(3) }
@@ -170,6 +170,14 @@ struct CalendarScreen: View {
                 LinearKeyframe(1, duration: 0.15, timingCurve: .easeOut)
             }
         }
+    }
+
+    private var fade: some View {
+        LinearGradient(stops: [.init(color: .canvas.opacity(0), location: 0), .init(color: .canvas.opacity(0.9), location: 0.4), .init(color: .canvas, location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+            .frame(height: TabBar.clearance + TabBar.grabber)
+            .opacity(1 - panes.opened)
+            .allowsHitTesting(false)
     }
 
     private func today(in space: PaneSpace) -> some View {

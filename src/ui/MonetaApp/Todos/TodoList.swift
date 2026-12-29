@@ -133,7 +133,7 @@ struct TodoList: View {
             HStack(spacing: 0) {
                 if todoStore.category.id == Category.all.id { grouping }
                 if let provider, waiting != nil { issueGrouping(provider) }
-                plus
+                if panes.opened > 0.5 { plus }
             }
         }
         .padding(.horizontal, Self.side)
