@@ -324,14 +324,12 @@ struct TimeGrid: View {
             let bottom = max(GridPage.hours(sketch.end, in: shown[day]), top)
             let left = gutter + CGFloat(day) * column
             let width = max(0, inner - 2)
-            NewEventBlock(title: sketch.title, tone: sketch.tone,
-                          detail: CalendarEvent(id: "", title: "", start: sketch.start, end: sketch.end, tone: sketch.tone).duration,
-                          size: CGSize(width: width, height: max((bottom - top) * scaled - 2 * GridPage.gap, EventPill.steadyHeight(width))),
-                          saved: sketch.landing != nil)
-                .contentShape(.rect)
+            DraggedBlock(title: sketch.title, tone: sketch.tone,
+                         detail: CalendarEvent(id: "", title: "", start: sketch.start, end: sketch.end, tone: sketch.tone).duration,
+                         width: width, height: max((bottom - top) * scaled - 2 * GridPage.gap, EventPill.steadyHeight(width)),
+                         top: top * scaled + GridPage.gap, saved: sketch.landing != nil)
+                .offset(x: left + Self.inset(step))
                 .gesture(eventStore.opened?.new == true ? resize(on: shown[day]) : nil)
-                .offset(x: left + Self.inset(step), y: top * scaled + GridPage.gap)
-                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { eventStore.sketchFrame = $0 }
                 .animation(.follow, value: sketch.start)
                 .animation(.follow, value: sketch.end)
                 .transition(.identity)

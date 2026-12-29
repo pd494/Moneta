@@ -11,6 +11,7 @@ struct EventEditor: View {
     enum Field: Hashable { case title, zone, guests, place, notes, reply, step(String) }
 
     static let panelSettle = Duration.milliseconds(350)
+    private static let cardFirst = Duration.milliseconds(80)
     private static let keyboardPatience = Duration.seconds(1)
     private static let side: CGFloat = 8
     private static let titleSize: CGFloat = 22
@@ -181,7 +182,9 @@ struct EventEditor: View {
         .onChange(of: waiting) { _, waiting in if !waiting { reopen() } }
         .task(id: waiting) {
             guard opened.new, !waiting else { return }
-            focus = .title
+            try? await Task.sleep(for: Self.cardFirst)
+            guard !Task.isCancelled, !finished else { return }
+            if focus == nil { focus = .title }
             try? await Task.sleep(for: Self.keyboardPatience)
             guard !Task.isCancelled, !keyboardCame, !finished else { return }
             withAnimation(.keyboard) { keyboard = 0 }
