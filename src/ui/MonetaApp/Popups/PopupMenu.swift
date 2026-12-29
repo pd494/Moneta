@@ -16,8 +16,6 @@ struct PopupMenu<Label: View>: View {
 private struct GlassChoices: View {
     let groups: [[PopupChoice]]
 
-    private var checked: Bool { groups.joined().contains(where: \.on) }
-
     var body: some View {
         ForEach(Array(groups.enumerated()), id: \.offset) { _, choices in
             Section {
@@ -33,7 +31,7 @@ private struct GlassChoices: View {
             Toggle(choice.title, isOn: Binding { choice.on } set: { _ in choice.run() })
         } else {
             Button(role: choice.destructive ? .destructive : nil, action: choice.run) {
-                if let symbol = choice.symbol, !checked { SwiftUI.Label(choice.title, systemImage: symbol) } else { Text(choice.title) }
+                Text(choice.title)
             }
         }
     }

@@ -14,13 +14,9 @@ struct LiveMark: View {
     var size: CGFloat = 22
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
-            .fill(event.tone.faint)
-            .overlay {
-                Image(systemName: event.symbol)
-                    .font(.system(size: size * 0.48, weight: .bold))
-                    .foregroundStyle(event.tone.onFaint)
-            }
+        Image(systemName: event.symbol)
+            .font(.system(size: size * 0.7, weight: .semibold))
+            .foregroundStyle(event.tone.faint)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
             .hotReload()
