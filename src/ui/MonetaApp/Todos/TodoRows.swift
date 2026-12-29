@@ -34,10 +34,15 @@ struct DueRow: View {
     private var picker: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                quick("Today", 0)
-                quick("Tomorrow", 1)
-                if daysToNextWeek > 1 { quick("Next week", daysToNextWeek) }
-                Spacer(minLength: 0)
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        quick("Today", 0)
+                        quick("Tomorrow", 1)
+                        if daysToNextWeek > 1 { quick("Next week", daysToNextWeek) }
+                    }
+                }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 if due != nil {
                     Button { due = nil } label: { Image(systemName: "xmark").pill(Color.muted, fill: Color.chipFill) }
                         .buttonStyle(PressStyle())
