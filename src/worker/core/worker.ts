@@ -98,15 +98,21 @@ function tokenOf(c: Context) {
   return token;
 }
 
-async function revokeAgentGrants(c: Context<App>): Promise<void> {
-  const helpers = c.env.OAUTH_PROVIDER;
+async function agentGrants(c: Context<App>) {
   const { userKey } = tokenOf(c);
+  const grants = [];
   let cursor: string | undefined;
   do {
-    const page = await helpers.listUserGrants(userKey, cursor === undefined ? {} : { cursor });
-    await Promise.all(page.items.map((grant) => helpers.revokeGrant(grant.id, userKey)));
+    const page = await c.env.OAUTH_PROVIDER.listUserGrants(userKey, cursor === undefined ? {} : { cursor });
+    grants.push(...page.items);
     cursor = page.cursor;
   } while (cursor !== undefined);
+  return grants;
+}
+
+async function revokeAgentGrants(c: Context<App>): Promise<void> {
+  const { userKey } = tokenOf(c);
+  await Promise.all((await agentGrants(c)).map((grant) => c.env.OAUTH_PROVIDER.revokeGrant(grant.id, userKey)));
 }
 
 const authed = createMiddleware<App>(async (c, next) => {
@@ -238,6 +244,18 @@ app.delete("/v1/accounts/:id", authed, async (c) => {
   const removed = await c.var.session.removeAccount(id);
   if (removed !== "removed") return refused(c, removed);
   if (isGoogle) await revokeAgentGrants(c);
+  return c.body(null, 204);
+});
+
+app.get("/v1/agents", authed, async (c) => {
+  const agents = await Promise.all(
+    (await agentGrants(c)).map(async ({ id, clientId }) => ({ id, name: (await c.env.OAUTH_PROVIDER.lookupClient(clientId))?.clientName ?? "AI app" })),
+  );
+  return c.json({ agents });
+});
+
+app.delete("/v1/agents/:id", authed, async (c) => {
+  await c.env.OAUTH_PROVIDER.revokeGrant(c.req.param("id"), tokenOf(c).userKey);
   return c.body(null, 204);
 });
 

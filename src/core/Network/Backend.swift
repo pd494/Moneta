@@ -57,6 +57,15 @@ private struct Me: Decodable {
     }
 }
 
+public struct AgentApp: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let name: String
+}
+
+private struct AgentApps: Decodable {
+    let agents: [AgentApp]
+}
+
 private struct Ticket: Decodable {
     let url: URL
 }
@@ -225,6 +234,14 @@ public actor Backend {
         tokens[id] = nil
         answered = asked
         linked?.removeAll { $0.id == id }
+    }
+
+    public func agentApps() async throws -> [AgentApp] {
+        try await request("GET", "v1/agents", as: AgentApps.self).agents
+    }
+
+    public func disconnect(agentApp id: String) async throws {
+        _ = try await request("DELETE", "v1/agents/\(segment(id))", as: JSON?.self)
     }
 
     public func signOut() throws {

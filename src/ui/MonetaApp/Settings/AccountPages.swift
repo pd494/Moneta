@@ -72,7 +72,8 @@ struct ConnectionsPage: View {
             ForEach(AccountKind.connections, id: \.self, content: provider)
             if healthStore.available { health }
         }
-        .hotReload()
+        AgentAppList()
+            .hotReload()
     }
 
     private var health: some View {
@@ -120,6 +121,48 @@ struct ConnectionMark: View {
             .foregroundStyle(Color(light: 0x0B5CFF, dark: 0x5C93FF))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
+    }
+}
+
+private struct AgentAppList: View {
+    @State private var apps: [AgentApp] = []
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !apps.isEmpty {
+                SettingGroup("AI apps") { ForEach(apps, content: row) }
+            }
+        }
+        .task {
+            guard EventStore.fixture == nil else { return }
+            apps = (try? await moneta.backend.agentApps()) ?? []
+        }
+        .hotReload()
+    }
+
+    private func row(_ app: AgentApp) -> some View {
+        Button {
+            popups.ask(PopupQuestion(title: "Disconnect \(app.name)?", choices: [PopupChoice(title: "Disconnect", destructive: true) { disconnect(app) }]))
+        } label: {
+            HStack(spacing: 14) {
+                SettingWords(title: app.name).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Disconnect").pill(.violetInk, fill: .violetWash)
+            }
+            .settingRow()
+            .contentShape(.rect)
+        }
+        .buttonStyle(RowPress())
+    }
+
+    private func disconnect(_ app: AgentApp) {
+        Task {
+            do {
+                try await moneta.backend.disconnect(agentApp: app.id)
+                apps.removeAll { $0.id == app.id }
+            } catch {
+                eventStore.failure = "Couldn't disconnect \(app.name)."
+            }
+        }
     }
 }
 
