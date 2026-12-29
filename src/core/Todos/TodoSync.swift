@@ -16,6 +16,7 @@ extension Todos {
     public struct Synced: Sendable {
         public var changed = false
         public var refused: [any Error] = []
+        public var refusedBlocks = BlockChanges()
     }
 
     public var saved: Bool {
@@ -39,12 +40,13 @@ extension Todos {
             } catch let error as HTTPError where [400, 413, 422].contains(error.status) {
                 try await cache.dropRefused(id, write)
                 synced.refused.append(error)
+                synced.refusedBlocks.add(BlockChanges(waiting: write.effects))
             }
         }
         synced.changed = try await pull(into: cache) || !synced.refused.isEmpty
         for (id, write) in try await cache.unsent() where write.patches.isEmpty {
             do {
-                synced.refused += try await performEffects(of: write, id, in: cache)
+                try await performEffects(of: write, id, in: cache, refusing: &synced)
             } catch {
                 log.info("Keeping a time block or issue update for later: \(error.localizedDescription)")
                 break
@@ -67,9 +69,8 @@ extension Todos {
         }
     }
 
-    private func performEffects(of write: TodoWrite, _ id: Int, in cache: TodoCache) async throws -> [any Error] {
+    private func performEffects(of write: TodoWrite, _ id: Int, in cache: TodoCache, refusing synced: inout Synced) async throws {
         var write = write
-        var refused: [any Error] = []
         while let effect = write.effects.first {
             do {
                 try await perform(effect)
@@ -83,13 +84,13 @@ extension Todos {
                     try await cache.update(id, to: write)
                     if Date.now.timeIntervalSince(since) < longestOutage { throw error }
                 }
-                refused.append(error)
+                synced.refused.append(error)
+                synced.refusedBlocks.add(BlockChanges(waiting: [effect]))
             }
             write.failingSince = nil
             write.effects.removeFirst()
             try await cache.update(id, to: write)
         }
-        return refused
     }
 
     private func pull(into cache: TodoCache) async throws -> Bool {

@@ -37,7 +37,9 @@ struct BlockChangesTests {
         var changes = BlockChanges()
         changes.delete(["milk"])
         #expect(loaded.events(shownIn: ["work"], with: ShownEvents(), blocks: changes).isEmpty)
-        changes.restore(["milk"])
+        var refused = BlockChanges()
+        refused.delete(["milk"])
+        changes.undo(refused)
         #expect(loaded.events(shownIn: ["work"], with: ShownEvents(), blocks: changes).map(\.id) == ["one"])
     }
 
@@ -47,7 +49,12 @@ struct BlockChangesTests {
         changes.rename("milk", to: "Oat milk")
         changes.settle(events)
         #expect(changes.titles == ["milk": "Oat milk"])
+        changes.settle([])
+        #expect(changes.titles == ["milk": "Oat milk"])
         changes.settle(changes.applied(to: events))
+        #expect(changes == BlockChanges())
+        changes.rename("eggs", to: "Brown eggs")
+        changes.settle(events)
         #expect(changes == BlockChanges())
     }
 }

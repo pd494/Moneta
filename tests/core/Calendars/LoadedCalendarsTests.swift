@@ -111,6 +111,16 @@ private let guest = #","attendees":[{"email":"me@example.com","self":true,"respo
     #expect(try twoAccounts(one: [copy("invite", guest)], two: [copy("own")], role: "reader").events(shownIn: ["mine", "job"]).map(\.id) == ["invite"])
 }
 
+@Test func deletingAnEventOnTwoAccountsTakesItsCopyOffTheCalendarToo() throws {
+    let daily = #","recurrence":["RRULE:FREQ=DAILY"]"#, slot = #","recurringEventId":"own","originalStartTime":\#(timed("2027-01-04 09:00"))"#
+    for (invite, own, scope) in [(copy("invite", guest), [copy("own")], Scope.this), (copy("invite", guest + daily), [copy("own", daily), copy("own_1", slot)], .all)] {
+        var loaded = try twoAccounts(one: [invite], two: own)
+        let shown = try #require(loaded.events(shownIn: ["mine", "job"]).last)
+        loaded.apply(try loaded.deleting(shown, scope: scope, zone: .gmt))
+        #expect(loaded.events(shownIn: ["mine", "job"]).isEmpty)
+    }
+}
+
 @Test func aDeclinedCopyGivesWayToTheOneYouAccepted() throws {
     let declined = guest.replacing("accepted", with: "declined")
     #expect(try twoAccounts(one: [copy("no", declined)], two: [copy("yes", guest)]).events(shownIn: ["mine", "job"]).map(\.id) == ["yes"])

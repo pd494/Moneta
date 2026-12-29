@@ -209,9 +209,7 @@ extension Todo {
             for error in synced.refused { Self.log.error("A to-do change was refused: \(error.localizedDescription)") }
             if !synced.refused.isEmpty {
                 eventStore.failure = "Couldn't save a to-do change."
-                let waiting = try await moneta.todos.waitingBlocks
-                guard session == started else { return }
-                if saving == 0 { blockChanges = waiting }
+                blockChanges.undo(synced.refusedBlocks)
             }
             if synced.changed { outdated = true }
             if outdated { try await show() }

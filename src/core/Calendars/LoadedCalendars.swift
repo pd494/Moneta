@@ -202,7 +202,7 @@ public struct LoadedCalendars: Sendable {
     }
 
     public func deleting(_ event: Event, scope: Scope, zone: TimeZone) throws -> Change {
-        guard let seriesID = event.recurringEventId else { return Change(removed: [event], added: []) }
+        guard let seriesID = event.recurringEventId else { return Change(removed: [event] + copies(of: event), added: []) }
         let old = stored(event.id, near: event).map { [$0] } ?? []
         guard scope != .this, let series = stored(seriesID, near: event) else {
             var cancelled = event
@@ -212,7 +212,7 @@ public struct LoadedCalendars: Sendable {
         let seriesZone = series.start.zone ?? zone
         let exceptions = exceptions(of: seriesID, near: event)
         guard scope == .following, let earlier = try split(series, at: event, later: [], edit: nil, zone: seriesZone)?.earlier else {
-            return Change(removed: [series] + exceptions, added: [])
+            return Change(removed: [series] + exceptions + copies(of: series), added: [])
         }
         return Change(removed: [series] + exceptions.filter(following(event, in: seriesZone)), added: [earlier])
     }
@@ -275,6 +275,11 @@ public struct LoadedCalendars: Sendable {
 
     private func stored(_ id: String, near event: Event) -> Event? {
         items[event.source]?.first { $0.id == id }
+    }
+
+    private func copies(of event: Event) -> [Event] {
+        guard let uid = event.iCalUID, event.organizedByMe else { return [] }
+        return items.filter { $0.key.account != event.account }.values.joined().filter { $0.iCalUID == uid }
     }
 
     private func exceptions(of seriesID: String, near event: Event) -> [Event] {

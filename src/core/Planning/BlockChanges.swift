@@ -23,6 +23,11 @@ public struct BlockChanges: Equatable, Sendable {
         }
     }
 
+    public mutating func undo(_ refused: BlockChanges) {
+        restore(refused.deleted)
+        restore(refused.titles.keys)
+    }
+
     public mutating func rename(_ todo: String, to title: String) { titles[todo] = title }
 
     public mutating func add(_ waiting: BlockChanges) {
@@ -31,8 +36,9 @@ public struct BlockChanges: Equatable, Sendable {
     }
 
     public mutating func settle(_ events: [Event]) {
-        guard !titles.isEmpty else { return }
-        for event in events { if let todo = event.todo, titles[todo] == event.summary { titles[todo] = nil } }
+        guard !titles.isEmpty, !events.isEmpty else { return }
+        let old = Set(events.compactMap { event in event.todo.flatMap { titles[$0] == event.summary ? nil : $0 } })
+        titles = titles.filter { old.contains($0.key) }
     }
 
     func applied(to events: [Event]) -> [Event] {
