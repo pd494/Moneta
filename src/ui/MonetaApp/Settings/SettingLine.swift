@@ -16,7 +16,7 @@ struct SettingCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             if let title { SettingHeading(title: title) }
             content.frame(maxWidth: .infinity, alignment: .leading).settingSurface()
-            if let footer { Caption(footer).padding(.horizontal, 8) }
+            if let footer { Caption(footer).padding(.horizontal, 12) }
         }
         .hotReload()
     }
@@ -31,7 +31,7 @@ struct SettingHeading: View {
             .foregroundStyle(Color.muted)
             .lineLimit(1)
             .truncationMode(.middle)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .accessibilityAddTraits(.isHeader)
             .hotReload()
     }
@@ -72,7 +72,7 @@ struct SettingButton<Leading: View>: View {
         switch weight {
         case .strong: .violet
         case .soft: .violetWash
-        case .quiet: .chipFill
+        case .quiet: .card
         }
     }
 }
