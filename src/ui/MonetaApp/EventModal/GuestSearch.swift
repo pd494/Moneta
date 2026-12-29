@@ -325,7 +325,7 @@ private struct GuestRightsRow: View {
         let see = PopupChoice(title: "See who's coming", on: rights.seeOthers) { rights.seeOthers.toggle(); if !rights.seeOthers { rights.change = false } }
         guard !outlook else { return [see] }
         return [
-            PopupChoice(title: "Change the event", on: rights.change) { rights = rights.change ? .init(change: false, invite: rights.invite, seeOthers: rights.seeOthers) : .init(change: true, invite: true, seeOthers: true) },
+            PopupChoice(title: "Change the event", on: rights.change) { rights.change.toggle(); if rights.change { (rights.invite, rights.seeOthers) = (true, true) } },
             PopupChoice(title: "Invite others", on: rights.invite) { rights.invite.toggle(); if !rights.invite { rights.change = false } },
             see,
         ]

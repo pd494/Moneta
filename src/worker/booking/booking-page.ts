@@ -1,7 +1,6 @@
+import { escape } from "../auth/consent-page";
 import { randomSecret } from "../core/crypto";
 import type { Booked, BookingOffer, BookingRefusal } from "./booking";
-
-const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
 const STYLE = `
 :root { color-scheme: light dark; --page: #fbfaf8; --ink: #1f1d2b; --soft: #77747f; --line: #1f1d2b14; --accent: #6f63d9; --wash: #6f63d91a; }

@@ -182,7 +182,6 @@ struct EventForm: Equatable {
     }
 
     static let presets: [RepeatPreset] = [.daily, .weekdays, .weekly, .monthly, .monthlyWeekday, .monthlyLastWeekday, .yearly]
-    static let blocks: [Event.Kind] = [.focusTime, .outOfOffice]
     static let quickReminders = [0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080]
     static let mostReminders = 5
     static let colors: [(id: String, name: String, hex: UInt32)] = [
@@ -289,7 +288,7 @@ struct EventForm: Equatable {
             })
         }
         if new || busy != initial.busy { edit.availability = busy ? .busy : .free }
-        if new, Self.blocks.contains(kind), !times.allDay, guests.isEmpty {
+        if new, blockName != nil, !times.allDay, guests.isEmpty {
             (edit.kind, edit.availability) = (kind, .busy)
             edit.autoDecline = .declineNone
         }

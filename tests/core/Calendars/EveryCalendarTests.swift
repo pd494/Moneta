@@ -66,7 +66,7 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
 
     func seed(_ id: String, syncToken: String?) async throws {
         let entry = try await cache.keep([work], account: "a1")[0]
-        try await cache.keep(palette: ["11": decode(Palette.Swatch.self, ##"{"background":"#dc2127","foreground":"#1d1d1d"}"##)])
+        try await cache.keep(colors: ["11": "#dc2127"])
         _ = try await cache.save([decode([String: JSON].self, day(id))], in: entry, syncToken: syncToken, replacing: true)
     }
 

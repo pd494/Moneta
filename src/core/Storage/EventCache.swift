@@ -70,8 +70,6 @@ public struct EventCache: Sendable {
         try await queue.read(Self.colors)
     }
 
-    func keep(palette: [String: Palette.Swatch]) async throws { try await keep(colors: palette.mapValues(\.background)) }
-
     func keep(colors: [String: String]) async throws {
         try await queue.write { db in
             for (id, background) in colors {

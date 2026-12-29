@@ -142,10 +142,8 @@ export class Booking {
   }
 
   private link(secret: string): Link | undefined {
-    const saved = this.user.records.live("setting").find(({ id }) => id === SETTING)?.body;
-    if (saved === undefined || !("value" in saved) || saved.value === undefined) return undefined;
-    const link = z.preprocess((text) => { try { return JSON.parse(String(text)); } catch { return undefined; } }, Link).safeParse(saved.value).data;
-    return link !== undefined && link.on && sameText(secret, link.secret) ? link : undefined;
+    const link = Link.safeParse(this.user.settings.stored(SETTING)).data;
+    return link?.on && sameText(secret, link.secret) ? link : undefined;
   }
 
   private bookedToday(): number {

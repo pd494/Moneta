@@ -76,15 +76,7 @@ struct BookingSettings: View {
     }
 
     private func replace() {
-        guard let old = preferences.saved.booking else { return }
-        var new = BookingPage(host: old.host)
-        new.on = old.on
-        new.title = old.title
-        new.minutes = old.minutes
-        new.noticeHours = old.noticeHours
-        new.daysAhead = old.daysAhead
-        new.meet = old.meet
-        preferences.saved.booking = new
+        preferences.saved.booking?.renewSecret()
     }
 }
 

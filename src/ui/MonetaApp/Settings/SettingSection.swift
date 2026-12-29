@@ -143,6 +143,6 @@ private struct WorkingDays: View {
 
     private func toggle(_ day: Int) {
         guard days != [day] else { return }
-        days = days.contains(day) ? days.filter { $0 != day } : (days + [day]).sorted()
+        days = Set(days).symmetricDifference([day]).sorted()
     }
 }

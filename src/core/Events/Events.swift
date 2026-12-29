@@ -108,7 +108,7 @@ public struct Events: Sendable {
     private func loadPalette(into cache: EventCache) async -> Bool {
         do {
             guard try await !cache.palette().keys.contains(where: { Int($0) != nil }) else { return false }
-            try await cache.keep(palette: calendars.colors().event)
+            try await cache.keep(colors: calendars.colors().event.mapValues(\.background))
             return true
         } catch {
             log.error("Loading event colors failed: \(error.localizedDescription)")

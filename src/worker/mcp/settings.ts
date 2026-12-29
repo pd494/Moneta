@@ -199,7 +199,11 @@ export class Settings {
   }
 
   allDayReminders(): z.output<typeof AllDayReminders> {
-    return AllDayReminders.safeParse(json(this.saved().get(ALL_DAY_REMINDERS) ?? "{}")).data ?? {};
+    return AllDayReminders.safeParse(this.stored(ALL_DAY_REMINDERS)).data ?? {};
+  }
+
+  stored(id: string): unknown {
+    return json(this.saved().get(id) ?? "");
   }
 
   setAllDayReminders(calendar: string, minutes: number[]): void {

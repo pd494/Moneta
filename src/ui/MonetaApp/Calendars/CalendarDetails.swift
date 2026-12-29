@@ -37,7 +37,7 @@ struct CalendarDetails: View {
                     if !outlook { description }
                     link("Shared with", sharing) { CalendarSharing(calendar: calendar) }
                 } else {
-                    fact("You can", access)
+                    fact("You can", (calendar.accessRole ?? .freeBusyReader).title)
                 }
                 if let zone {
                     if calendar.owned { link("Time zone", zone) { CalendarZone(calendar: calendar) } } else { fact("Time zone", zone) }
@@ -120,10 +120,6 @@ struct CalendarDetails: View {
         case 1: people[0].scope.type == .user ? "1 person" : people[0].name
         default: "\(people.count) people"
         }
-    }
-
-    private var access: String {
-        (calendar.accessRole ?? .freeBusyReader).title
     }
 
     private func rename() {

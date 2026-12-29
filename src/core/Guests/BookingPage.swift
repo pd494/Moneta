@@ -5,24 +5,21 @@ public struct BookingPage: Codable, Equatable, Sendable {
     public static let notices = [1, 4, 24, 48]
     public static let reaches = [7, 14, 30, 60]
 
-    public let secret: String
-    public var on: Bool
-    public var title: String
+    public private(set) var secret = Backend.makeVerifier()
+    public var on = true
+    public var title = "Meeting"
     public var host: String
-    public var minutes: Int
-    public var noticeHours: Int
-    public var daysAhead: Int
-    public var meet: Bool
+    public var minutes = 30
+    public var noticeHours = 4
+    public var daysAhead = 14
+    public var meet = true
 
     public init(host: String) {
-        secret = Backend.makeVerifier()
-        on = true
-        title = "Meeting"
         self.host = host
-        minutes = 30
-        noticeHours = 4
-        daysAhead = 14
-        meet = true
+    }
+
+    public mutating func renewSecret() {
+        secret = Backend.makeVerifier()
     }
 }
 
