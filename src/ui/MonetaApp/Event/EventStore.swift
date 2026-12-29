@@ -400,8 +400,8 @@ import os
         return Calendar.current.dateComponents(in: drawn.zone, from: block.start.instant(in: drawn.zone))
     }
 
-    func block(_ todo: Todo, at start: Date) {
-        let end = start + length(of: todo)
+    func block(_ todo: Todo, at start: Date, length: TimeInterval? = nil) {
+        let end = start + (length ?? self.length(of: todo))
         var edit = EventEdit()
         if let block = block(of: todo) {
             let old = (block.start.instant(in: drawn.zone), block.end.instant(in: drawn.zone), block.start.isDay)
@@ -595,6 +595,7 @@ import os
     }
 
     func load() async {
+        Task { await phoneReminders.load() }
         let task = Task {
             if let fixture = Self.fixture {
                 synced = fixture

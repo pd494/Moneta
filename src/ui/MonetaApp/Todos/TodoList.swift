@@ -65,7 +65,7 @@ struct TodoList: View {
             .onScrollPhaseChange { _, phase in if phase == .interacting { todoStore.slidOpen = nil } }
             .id(todoStore.category.id)
             .overlay {
-                if entries.isEmpty, waiting == nil {
+                if entries.isEmpty, waiting == nil, !reminding || phoneReminders.items.isEmpty {
                     empty
                 }
             }
@@ -89,6 +89,7 @@ struct TodoList: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.measured(entry.id, $0) }
             }
             if let provider { IssuePicker(provider: provider) }
+            if reminding { ReminderRows() }
         }
         .scrollTargetLayout()
         .coordinateSpace(.named(TodoStore.Layout.space))
@@ -100,6 +101,8 @@ struct TodoList: View {
         .padding(.top, lead)
         .padding(.bottom, covered)
     }
+
+    private var reminding: Bool { todoStore.category.id == Category.reminders.id }
 
     private var provider: AccountKind? { todoStore.category.provider.flatMap(AccountKind.init) }
 
@@ -131,6 +134,7 @@ struct TodoList: View {
     private var hint: String {
         let category = todoStore.category
         if category.id == Category.completed.id { return "Nothing completed yet." }
+        if reminding { return phoneReminders.denied ? "Moneta can't see your reminders. Allow it in Settings." : "No open reminders." }
         if category.provider != nil { return "Nothing open for you in \(category.name)." }
         return category.list == nil ? "No to-dos yet." : "Hold a to-do and drop it on \(category.name), or add one above."
     }
@@ -192,10 +196,8 @@ struct TodoList: View {
     private var plus: some View {
         Button { panes.adding = true } label: {
             Image(systemName: "plus")
-                .font(.symbol(14, weight: .bold))
+                .font(.symbol(16, weight: .bold))
                 .foregroundStyle(Color.violetInk)
-                .frame(width: 30, height: 30)
-                .background(Color.violetWash, in: .circle)
                 .frame(width: 44, height: 44, alignment: .trailing)
                 .contentShape(.rect)
         }

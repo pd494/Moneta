@@ -45,7 +45,7 @@ struct CalendarSharing: View {
                         field
                         if !query.isEmpty { matches(people) }
                     }
-                    if !people.isEmpty { SettingGroup(inset: 30 + Self.face) { ForEach(people, content: row) } }
+                    if !people.isEmpty { SettingGroup { ForEach(people, content: row) } }
                 } else if calendarStore.unreachable.contains(calendar.id) {
                     SettingGroup { SettingAction(title: "Couldn't load this. Try again") { Task { await calendarStore.loadSharing(of: calendar) } } }
                 } else {
@@ -90,7 +90,7 @@ struct CalendarSharing: View {
         return RoleMenu(role: rule.role, choices: open ? [.freeBusyReader, .reader] : Role.shared, remove: { change(rule, to: .none) }, pick: { change(rule, to: $0) }) {
             HStack(spacing: 14) {
                 if open {
-                    Image(systemName: "globe").font(.symbol(18, weight: .bold)).foregroundStyle(Color.soft).frame(width: Self.face, height: Self.face).background(Color.chipFill, in: .circle)
+                    Image(systemName: "globe").font(.symbol(18, weight: .bold)).foregroundStyle(Color.soft).frame(width: Self.face, height: Self.face)
                 } else {
                     Face(guest: rule.guest, size: Self.face)
                 }

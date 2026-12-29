@@ -30,6 +30,7 @@ struct CalendarScreen: View {
     @State private var managingCalendars = false
     @State private var reviewingWeek = false
     @State private var sharingTimes = false
+    @State private var planning = false
     @State private var jumps = 0
     @State private var jumping = false
     @State private var panes = Panes()
@@ -95,10 +96,9 @@ struct CalendarScreen: View {
             let insets = proxy.safeAreaInsets
             let size = CGSize(width: proxy.size.width + insets.leading + insets.trailing, height: proxy.size.height + insets.top + insets.bottom)
             let space = PaneSpace(size: size, insets: insets, roomy: roomy, halfFolded: proxy.isHalfFolded)
-            let corner = PaneLayout.corner * panes.opened
             PaneLayout(page: panes.page, split: panes.split, space: space) {
-                pane(calendar.padding(.top, panes.inset(.calendar, in: space)).overlay(alignment: .bottom) { if mode == .agenda { fade } }.overlay(alignment: .bottomLeading) { today(in: space) }, .calendar, corner: corner, in: space)
-                pane(TodoList(panes: panes, space: space, mode: $mode).overlay(alignment: .bottom) { fade }, .todos, corner: corner, in: space)
+                pane(calendar.padding(.top, panes.inset(.calendar, in: space)).overlay(alignment: .bottom) { if mode == .agenda { fade } }.overlay(alignment: .bottomLeading) { today(in: space) }, .calendar, in: space)
+                pane(TodoList(panes: panes, space: space, mode: $mode).overlay(alignment: .bottom) { fade }, .todos, in: space)
                 TabBar(panes: panes, space: space, newEvent: newEvent, search: { searching = true })
                     .zIndex(2)
                 if space.beside { SideSeam(panes: panes, space: space, newEvent: newEvent).zIndex(3) }
@@ -120,7 +120,7 @@ struct CalendarScreen: View {
         }
     }
 
-    private func pane(_ content: some View, _ tab: Panes.Tab, corner: CGFloat, in space: PaneSpace) -> some View {
+    private func pane(_ content: some View, _ tab: Panes.Tab, in space: PaneSpace) -> some View {
         let sheet = tab != panes.tab
         let apart = 1 - (space.beside ? panes.opened : 0)
         return content
@@ -129,7 +129,7 @@ struct CalendarScreen: View {
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             .frame(maxWidth: .infinity)
             .background(Color.canvas)
-            .clipShape(rounded(corner, sheet: sheet, in: space))
+            .clipShape(PaneShape(split: panes.split, sheet: sheet, beside: space.beside))
             .zIndex(sheet ? 1 : 0)
             .modifier(Away(hidden: panes.isAway(tab)))
     }
@@ -235,7 +235,7 @@ struct CalendarScreen: View {
         guard let link = WidgetLink(link) else { return }
         if case .join(let id) = link { return liveEvents.join(id) }
         popups.dismiss()
-        (settings, searching, managingCalendars, reviewingWeek, sharingTimes, jumping) = (false, false, false, false, false, false)
+        (settings, searching, managingCalendars, reviewingWeek, sharingTimes, planning, jumping) = (false, false, false, false, false, false, false)
         switch link {
         case .day(let day):
             panes.go(to: .calendar)
@@ -288,13 +288,6 @@ struct CalendarScreen: View {
         selected = calendar.startOfDay(for: start)
     }
 
-    private func rounded(_ corner: CGFloat, sheet: Bool, in space: PaneSpace) -> UnevenRoundedRectangle {
-        UnevenRoundedRectangle(topLeadingRadius: sheet ? corner : 0,
-                               bottomLeadingRadius: sheet == space.beside ? corner : 0,
-                               bottomTrailingRadius: sheet ? 0 : corner,
-                               topTrailingRadius: sheet == space.beside ? 0 : corner, style: .continuous)
-    }
-
     private var header: some View {
         bar
             .padding(.horizontal, 16)
@@ -304,6 +297,7 @@ struct CalendarScreen: View {
             .sheet(isPresented: $managingCalendars) { CalendarsSheet() }
             .sheet(isPresented: $reviewingWeek) { YourWeek(day: mode.pages ? selected : shown) }
             .sheet(isPresented: $sharingTimes) { FreeTimes() }
+            .sheet(isPresented: $planning) { PlanTodos() }
     }
 
     private var bar: some View {
@@ -365,7 +359,8 @@ struct CalendarScreen: View {
         let calendars = PopupChoice(title: "Calendars", symbol: "calendar") { managingCalendars = true }
         let week = PopupChoice(title: "Your week", symbol: "chart.bar") { reviewingWeek = true }
         let free = PopupChoice(title: "Share free times", symbol: "clock.badge.checkmark") { sharingTimes = true }
-        return [modes, eventStore.loaded.calendars.isEmpty ? [week] : [calendars, week, free]]
+        let plan = PopupChoice(title: "Plan to-dos", symbol: "checklist") { planning = true }
+        return [modes, eventStore.loaded.calendars.isEmpty ? [week] : eventStore.home == nil ? [calendars, week, free] : [calendars, week, plan, free]]
     }
 
     private func monthTitle(_ date: Date) -> some View {
@@ -385,9 +380,7 @@ private struct Away: ViewModifier {
     let hidden: Bool
 
     func body(content: Content) -> some View {
-        content
-            .opacity(hidden ? 0 : 1)
-            .animation(hidden ? .linear(duration: 0.01).delay(0.5) : nil, value: hidden)
+        content.animation(hidden ? .linear(duration: 0.01).delay(0.5) : nil) { $0.opacity(hidden ? 0 : 1) }
     }
 }
 

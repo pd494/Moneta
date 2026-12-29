@@ -26,15 +26,15 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         public let id: String
         public let title: String
         public let category: String?
-        public let emoji: String?
+        public let color: String?
         public internal(set) var time: Date?
         public let due: Date?
 
-        public init(id: String, title: String, category: String? = nil, emoji: String? = nil, time: Date? = nil, due: Date? = nil) {
+        public init(id: String, title: String, category: String? = nil, color: String? = nil, time: Date? = nil, due: Date? = nil) {
             self.id = id
             self.title = title
             self.category = category
-            self.emoji = emoji
+            self.color = color
             self.time = time
             self.due = due
         }
