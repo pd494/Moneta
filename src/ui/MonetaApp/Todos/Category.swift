@@ -201,7 +201,7 @@ struct CategoryTabs: View {
         let target = todoStore.carried?.category == category.id
         let moving = held?.id == category.id
         let lifted = moving && held?.lifted == true
-        let lit = selected || target || moving
+        let lit = selected || target
         return HStack(spacing: 6) {
             CategoryIcon(category: category, size: 13)
                 .foregroundStyle(lit ? category.tone.faint : Color.soft)
@@ -215,7 +215,7 @@ struct CategoryTabs: View {
         .padding(.horizontal, 12)
         .frame(height: Self.height)
         .background {
-            if moving { Capsule().fill(category.tone.fill).shadow(color: .black.opacity(lifted ? 0.16 : 0), radius: 4, y: 2) }
+            if moving { Capsule().fill(Color.canvas) }
             if selected { Capsule().fill(category.tone.fill).matchedGeometryEffect(id: "selected", in: pill) }
             if target { Capsule().fill(category.tone.block) }
         }
