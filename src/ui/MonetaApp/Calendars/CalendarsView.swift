@@ -21,6 +21,7 @@ struct CalendarsSheet: View {
 
 struct CalendarsView: View {
     @State private var address = ""
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let listed = eventStore.loaded.calendars, arriving = calendarStore.arriving
@@ -28,7 +29,7 @@ struct CalendarsView: View {
         SettingPage(title: "Calendars") {
             ForEach(homes, id: \.self) { home in
                 CalendarStack(
-                    title: accountStore.accounts.first { $0.id == home }?.email ?? "Your calendars", calendars: Self.ordered(listed.filter { $0.account == home }),
+                    title: accountStore.accounts.first { $0.id == home }?.email ?? (home == PhoneCalendars.account ? "On this iPhone" : "Your calendars"), calendars: Self.ordered(listed.filter { $0.account == home }),
                     arriving: home == homes.first ? arriving : [])
             }
             if calendarStore.canAdd {
@@ -37,8 +38,15 @@ struct CalendarsView: View {
                     NavigationLink { AddCalendar(address: $address) } label: { SettingAdd(symbol: "link", title: "Add a calendar") }.buttonStyle(RowPress())
                 }
             }
+            SettingGroup {
+                SettingSwitch(title: "Apple calendars", note: "From this iPhone, to look at only", on: Binding { phoneCalendars.on } set: { phoneCalendars.show($0) })
+                if phoneCalendars.on, phoneCalendars.denied {
+                    SettingLink(title: "Moneta can't see them", value: "Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
+                }
+            }
         }
         .animation(.change, value: listed.map(\.id) + arriving.map(\.id))
+        .animation(.change, value: phoneCalendars.denied)
         .hotReload()
     }
 
@@ -86,16 +94,18 @@ private struct CalendarLine: View {
                 .accessibilityLabel(name)
                 .accessibilityValue(on ? "Shown" : "Hidden")
                 .accessibilityAddTraits(.isToggle)
-            NavigationLink { CalendarDetails(calendar) } label: {
-                Image(systemName: "ellipsis")
-                    .font(.symbol(15, weight: .bold))
-                    .foregroundStyle(Color.soft)
-                    .padding(.trailing, 16)
-                    .frame(minWidth: 52, maxHeight: .infinity, alignment: .trailing)
-                    .contentShape(.rect)
+            if calendar.account != PhoneCalendars.account {
+                NavigationLink { CalendarDetails(calendar) } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.symbol(15, weight: .bold))
+                        .foregroundStyle(Color.soft)
+                        .padding(.trailing, 16)
+                        .frame(minWidth: 52, maxHeight: .infinity, alignment: .trailing)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("Details of \(name)")
             }
-            .buttonStyle(PressStyle())
-            .accessibilityLabel("Details of \(name)")
         }
         .fixedSize(horizontal: false, vertical: true)
         .animation(.fade, value: on)

@@ -143,7 +143,7 @@ import os
         let started = session
         sendingShown = Task {
             var sent = false
-            while let calendar = loaded.calendars.first(where: { shown[$0.id] != nil && sentShown[Place($0)] == nil }), let value = shown[calendar.id] {
+            while let calendar = loaded.calendars.first(where: { $0.account != PhoneCalendars.account && shown[$0.id] != nil && sentShown[Place($0)] == nil }), let value = shown[calendar.id] {
                 do {
                     let saved = try await moneta.calendars.on(calendar.account).show(calendar.id, value)
                     guard session == started else { return }
@@ -524,6 +524,7 @@ import os
         var latest = synced
         calendarStore.changes.apply(to: &latest)
         for change in writes.changes { latest.apply(change) }
+        phoneCalendars.listed.add(to: &latest)
         loaded = latest
         if let event = opened?.event { opened?.event = loaded.latest(event) }
         version += 1
@@ -570,6 +571,7 @@ import os
             }
             if synced.calendars.isEmpty { await readCache() }
             guard !Task.isCancelled else { return }
+            Task { await phoneCalendars.load() }
             do {
                 try await updates.watch(moneta.events, todos: { Task { await todoStore.load() } }) { self.refresh() }
             } catch where Task.isCancelled {
@@ -617,6 +619,7 @@ import os
     func refreshInBackground() async -> Bool {
         if synced.calendars.isEmpty { await readCache() }
         let saved = !synced.calendars.isEmpty
+        await phoneCalendars.load()
         refresh()
         let task = filling
         await withTaskCancellationHandler { await task?.value } onCancel: { task?.cancel() }

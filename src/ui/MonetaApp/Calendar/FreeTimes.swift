@@ -121,7 +121,7 @@ struct FreeTimes: View {
 
     private func find() {
         let range = DateInterval(start: .now, end: Self.end(after: .now))
-        let owned = Set(eventStore.loaded.calendars.filter(\.owned).map(\.id))
+        let owned = Set(eventStore.loaded.calendars.filter(\.owned).map(\.id)).union(phoneCalendars.listed.mine)
         let events = eventStore.loaded.events.filter { $0.calendar.map(owned.contains) == true }
         let busy = Occurrences(events, zone: .current).busy(in: range, except: "", skipping: [])
         days = Array(preferences.saved.workingHours.free(in: range, busy: busy, atLeast: shortest, zone: .current).prefix(5))
