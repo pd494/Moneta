@@ -6,7 +6,7 @@ final class NewPill: UIView {
     init(tone: Tone) {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
-        backgroundColor = UIColor(tone.fill)
+        backgroundColor = UIColor(tone.block)
         layer.cornerRadius = MonthPill.radius
         layer.cornerCurve = .continuous
         addBar(tone)
