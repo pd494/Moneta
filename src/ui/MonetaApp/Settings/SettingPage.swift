@@ -27,7 +27,7 @@ struct SettingPage<Content: View>: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Text(title).font(.allo(17, weight: 700)).foregroundStyle(Color.cardInk).lineLimit(1).accessibilityAddTraits(.isHeader)
+                Text(title).font(.allo(16, weight: 600)).foregroundStyle(Color.cardInk).lineLimit(1).accessibilityAddTraits(.isHeader)
             }
         }
         .hotReload()

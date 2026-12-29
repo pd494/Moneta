@@ -61,12 +61,6 @@ extension Color {
     static var cardInk: Color { live(light: darkInk, dark: Color(0xF2F2F4)) }
     static var card: Color { live(light: 0xFFFFFF, dark: 0x17171B) }
     static var raised: Color { live(light: 0xFFFFFF, dark: 0x25252B) }
-    static var slabTop: Color { live(light: 0xFFFFFF, dark: 0x2D2D34) }
-    static var slabFoot: Color { live(light: 0xFCFBFE, dark: 0x25252B) }
-    static var slabSide: Color { live(light: 0xD3CFDF, dark: 0x17171B) }
-    static var slabShadow: Color { live(light: Color(0x281E50).opacity(0.1), dark: .black.opacity(0.6)) }
-    static var slabShine: Color { live(light: Color(0x281E50).opacity(0.05), dark: .white.opacity(0.2)) }
-    static var slabEdge: Color { live(light: Color(0x281E50).opacity(0.08), dark: .white.opacity(0.05)) }
     static var canvas: Color { live(light: Color(0xFCFAFA), dark: darkCanvas) }
     static var ground: Color { live(light: Color(0xECEAF1), dark: darkCanvas) }
     static var scrim: Color { live(light: .black.opacity(0.14), dark: .black.opacity(0.5)) }
@@ -82,6 +76,10 @@ extension Color {
 }
 
 extension View {
+    func cardSurface(_ shape: some InsettableShape) -> some View {
+        clipShape(shape).background { shape.fill(Color.raised).shadow(color: Color(light: .black.opacity(0.1), dark: .black.opacity(0.5)), radius: 16, y: 8) }.rim(shape)
+    }
+
     func rim(_ shape: some InsettableShape) -> some View {
         overlay {
             shape

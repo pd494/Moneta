@@ -33,7 +33,7 @@ struct CalendarsView: View {
                     arriving: home == homes.first ? arriving : [])
             }
             if calendarStore.canAdd {
-                SettingGroup(inset: SettingIcon.inset) {
+                SettingGroup {
                     NavigationLink { NewCalendar() } label: { SettingAdd(title: "New calendar") }.buttonStyle(RowPress())
                     NavigationLink { AddCalendar(address: $address) } label: { SettingAdd(symbol: "link", title: "Add a calendar") }.buttonStyle(RowPress())
                 }
@@ -75,7 +75,7 @@ struct CalendarStack: View {
     var arriving: [CalendarListEntry] = []
 
     var body: some View {
-        SettingGroup(title, inset: SettingIcon.inset) {
+        SettingGroup(title) {
             ForEach(calendars) { CalendarLine(calendar: $0) }
             ForEach(arriving) { CalendarName(calendar: $0, on: true).settingRow().opacity(0.5) }
         }

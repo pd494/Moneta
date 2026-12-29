@@ -1,21 +1,20 @@
 import Moneta
 import SwiftUI
 
-struct ProfileCard: View {
+struct ProfileHeader: View {
     let account: Account
 
     var body: some View {
         let name = contactBook.name(of: account.guest)
         HStack(spacing: 14) {
-            ProfileFace(size: 56)
+            ProfileFace(size: 44)
             VStack(alignment: .leading, spacing: 2) {
-                Text(name.breakingEmails).font(.text(20, weight: 700)).foregroundStyle(Color.cardInk).accessibilityLabel(name)
-                if name != account.email { Text(account.email.breakingEmails).font(.text(14, weight: 400)).foregroundStyle(Color.muted).accessibilityLabel(account.email) }
+                Text(name.breakingEmails).font(.text(21, weight: 600)).foregroundStyle(Color.cardInk).accessibilityLabel(name)
+                if name != account.email { Text(account.email.breakingEmails).font(.text(13, weight: 400)).foregroundStyle(Color.muted).accessibilityLabel(account.email) }
             }
             .lineLimit(textSize.isLarge ? 2 : 1)
             .truncationMode(.middle)
         }
-        .padding(.horizontal, 16)
         .accessibilityElement(children: .combine)
         .hotReload()
     }
