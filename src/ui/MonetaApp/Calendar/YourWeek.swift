@@ -19,7 +19,7 @@ struct YourWeek: View {
             header
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
-                    ForEach(window(around: week), id: \.self) { week in
+                    ForEach(window(around: week, step: 7), id: \.self) { week in
                         WeekSummary(week: week, current: current)
                             .containerRelativeFrame(.horizontal)
                             .accessibilityHidden(week != self.week)

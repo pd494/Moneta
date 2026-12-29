@@ -16,7 +16,7 @@ struct WeekView: View {
     private var header: some View {
         HStack(spacing: 0) {
             ZoneLabel(day: selected).frame(width: TimeGrid.rail - TimeGrid.overhang, alignment: .leading)
-            DayLabels(pages: window(around: page(containing: selected, step: step)), step: step, offset: offset)
+            DayLabels(pages: window(around: page(containing: selected, step: step), step: step), step: step, offset: offset)
         }
     }
 }
