@@ -89,7 +89,7 @@ struct ConnectionsPage: View {
 }
 
 extension AccountKind {
-    static let connections = IssueStore.providers + [zoom]
+    @MainActor static let connections = IssueStore.providers + [zoom]
 }
 
 struct ConnectionMark: View {

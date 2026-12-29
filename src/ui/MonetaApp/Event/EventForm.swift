@@ -245,7 +245,7 @@ struct EventForm: Equatable {
         location = MeetingLink.remove(from: location)
     }
 
-    mutating func addCall(meet allowsMeet: Bool = true) {
+    @MainActor mutating func addCall(meet allowsMeet: Bool = true) {
         guard callName == nil else { return }
         if accountStore.makesZoomLinks {
             zoom = true
