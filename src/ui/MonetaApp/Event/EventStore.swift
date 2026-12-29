@@ -33,6 +33,7 @@ import os
         var start: Date
         var end: Date
         var allDay: Bool
+        var timed: DateInterval?
         var tone: Tone
         var title = ""
         var landing: Int?
@@ -401,11 +402,13 @@ import os
     }
 
     func block(_ todo: Todo, at start: Date, length: TimeInterval? = nil) {
-        let end = start + (length ?? self.length(of: todo))
+        let length = length ?? self.length(of: todo), allDay = length == 86_400
+        let start = allDay ? Calendar.current.startOfDay(for: start) : start
+        let end = allDay ? Calendar.current.date(byAdding: .day, value: 1, to: start)! : start + length
         var edit = EventEdit()
         if let block = block(of: todo) {
             let old = (block.start.instant(in: drawn.zone), block.end.instant(in: drawn.zone), block.start.isDay)
-            edit.setTimes(start: start, end: end, allDay: false, from: old, zone: drawn.zone)
+            edit.setTimes(start: start, end: end, allDay: allDay, from: old, zone: drawn.zone)
             if let calendar = calendar(of: block), !isShown(calendar) { toggle(calendar) }
             return land(save(block, .edit(edit), scope: .this))
         }
@@ -416,7 +419,7 @@ import os
             return land(nil)
         }
         edit.id = Self.newID
-        edit.allDay = false
+        edit.allDay = allDay
         edit.startZone = drawn.zone
         edit.block(todo)
         create(edit, in: calendar.id)
