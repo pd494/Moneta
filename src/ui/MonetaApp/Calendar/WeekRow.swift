@@ -12,10 +12,16 @@ final class WeekRow: UIView {
     private static let full: CGFloat = 157
     private static let divider: CGFloat = 1
 
+    private struct Spot: Hashable {
+        let place: CalendarEvent.Place
+        let day: Int?
+    }
+
     private let line = UIView()
     private let marks = (0..<7).map { _ in DayMark() }
     private let mores = (0..<7).map { _ in UILabel() }
-    private var pills: [MonthPill] = []
+    private var pills: [Spot: MonthPill] = [:]
+    private var spare: [MonthPill] = []
     private var week: Int?
     private var stale = false
     private var bars: [AllDayRow.Bar] = []
@@ -45,7 +51,7 @@ final class WeekRow: UIView {
     required init?(coder: NSCoder) { nil }
 
     func pill(at point: CGPoint) -> MonthPill? {
-        pills.last { !$0.isHidden && $0.alpha > 0 && $0.frame.insetBy(dx: -Self.inset, dy: -Self.gap / 2).contains(point) }
+        pills.values.first { !$0.isHidden && $0.alpha > 0 && $0.frame.insetBy(dx: -Self.inset, dy: -Self.gap / 2).contains(point) }
     }
 
     func more(at point: CGPoint) -> UIView? {
@@ -53,11 +59,11 @@ final class WeekRow: UIView {
     }
 
     func pill(showing id: String, at start: Date) -> MonthPill? {
-        pills.first { !$0.isHidden && $0.event?.id == id && $0.event?.start == start }
+        pills.values.first { !$0.isHidden && $0.event?.id == id && $0.event?.start == start }
     }
 
     func dim() {
-        pills.forEach { $0.dim() }
+        pills.values.forEach { $0.dim() }
     }
 
     func restyle() {
@@ -110,13 +116,14 @@ final class WeekRow: UIView {
             let crowded = timed.indices.contains { hidden[$0] > 0 && first + CGFloat(used[$0]) * pitch + Self.more > bottom }
             if crowded && lanes > 0 { lanes -= 1 } else { break }
         } while true
+        let order = spots
         var index = 0
         var reachable: [[UIView]] = marks.prefix(timed.count).map { [$0] }
         func place(_ rect: CGRect, on day: Int, shown: Bool) {
-            let item = pills[index]
+            let item = pills[order[index]]!
             index += 1
             if shown || !item.isHidden { item.place(rect) }
-            item.reveal(shown, compact: compact, animated: !fresh)
+            item.reveal(shown, compact: compact, animated: !fresh && item.settled)
             if shown { reachable[day].append(item) }
         }
         for bar in bars {
@@ -171,13 +178,22 @@ final class WeekRow: UIView {
         bars = data.bars
         for (mark, date) in zip(marks, data.dates) { mark.show(date, numbered: date == data.dates.first) }
         let events = data.events
-        while pills.count < events.count {
-            let pill = MonthPill()
-            insertSubview(pill, belowSubview: line)
-            pills.append(pill)
+        let spots = spots, wanted = Set(spots)
+        for (spot, pill) in pills where !wanted.contains(spot) {
+            pills[spot] = nil
+            pill.retire()
+            spare.append(pill)
         }
-        for (index, event) in events.enumerated() { pills[index].show(event, done: data.done[index]) }
-        for pill in pills.dropFirst(events.count) { pill.reveal(false, compact: false, animated: false) }
+        for (index, spot) in spots.enumerated() {
+            let pill = pills[spot] ?? spare.popLast() ?? MonthPill()
+            if pill.superview == nil { insertSubview(pill, belowSubview: line) }
+            pills[spot] = pill
+            pill.show(events[index], done: data.done[index])
+        }
+    }
+
+    private var spots: [Spot] {
+        bars.map { Spot(place: $0.event.place, day: nil) } + timed.enumerated().flatMap { day, events in events.map { Spot(place: $0.place, day: day) } }
     }
 }
 
@@ -260,6 +276,7 @@ final class MonthPill: PixelView {
     private var done = false
     private var showing = false
     private(set) var compact = false
+    private(set) var settled = false
 
     init() {
         super.init(frame: .zero)
@@ -313,11 +330,18 @@ final class MonthPill: PixelView {
         return event.declined || done ? 0.5 : event.end <= .now ? CalendarEvent.over : 1
     }
 
+    func retire() {
+        reveal(false, compact: compact, animated: false)
+        mask = nil
+        settled = false
+    }
+
     func reveal(_ on: Bool, compact: Bool, animated: Bool) {
+        settled = true
         if compact != self.compact {
             self.compact = compact
             setNeedsLayout()
-            UIView.transition(with: self, duration: Self.fade, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.layoutIfNeeded() }
+            if animated { UIView.transition(with: self, duration: Self.fade, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.layoutIfNeeded() } }
         }
         guard on != showing else { return }
         showing = on
