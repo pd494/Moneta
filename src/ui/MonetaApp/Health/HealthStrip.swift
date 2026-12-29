@@ -83,25 +83,15 @@ struct HealthStrips: View {
     }
 
     private func night(of sleep: Sleep, in piece: Piece) -> some View {
-        ZStack(alignment: .top) {
+        let stages = sleep.spans.map { span in
+            let top: CGFloat = GridPage.hours(span.start, in: day) * scaled
+            let bottom: CGFloat = GridPage.hours(span.end, in: day) * scaled
+            return Stars.Run(top: top - piece.top, bottom: bottom - piece.top, gap: span.stage.starGap)
+        }
+        return ZStack {
             Color.night
-            if sleep.hasStages { bands(of: sleep, in: piece) }
-            Stars()
+            Stars(runs: sleep.hasStages ? stages : [Stars.Run(top: 0, bottom: piece.height, gap: 22)])
         }
-    }
-
-    private func bands(of sleep: Sleep, in piece: Piece) -> some View {
-        ZStack(alignment: .top) {
-            ForEach(Array(sleep.spans.enumerated()), id: \.offset) { _, span in
-                let top: CGFloat = GridPage.hours(span.start, in: day) * scaled
-                let bottom: CGFloat = GridPage.hours(span.end, in: day) * scaled
-                Rectangle()
-                    .fill(.white.opacity(max(0, 0.65 - span.stage.band) * 0.4))
-                    .frame(height: max(0, bottom - top))
-                    .offset(y: top - piece.top)
-            }
-        }
-        .frame(height: piece.height, alignment: .top)
     }
 
     private func label(_ entry: HealthEntry) -> some View {
@@ -152,28 +142,42 @@ private extension Color {
 }
 
 private struct Stars: View {
-    private static let tile: CGFloat = 96
-    private static let dots: [(x: CGFloat, y: CGFloat, radius: CGFloat)] = [(0.3, 8, 1), (0.72, 27, 0.6), (0.22, 44, 0.7), (0.62, 58, 1.1), (0.38, 77, 0.6), (0.78, 90, 0.8)]
-    private static let sparkles: [(x: CGFloat, y: CGFloat)] = [(0.68, 13), (0.34, 67)]
+    struct Run {
+        let top, bottom: CGFloat
+        let gap: CGFloat?
+    }
+
+    private static let spots: [(x: CGFloat, radius: CGFloat)] = [(0.3, 1), (0.72, 0.6), (0.5, 0.8), (0.22, 0.7), (0.66, 1.1), (0.4, 0.6), (0.78, 0.8)]
     private static let arm: CGFloat = 2.4
+    private static let empty: CGFloat = 6
+
+    let runs: [Run]
 
     var body: some View {
         Canvas { context, size in
             let light = Color(0xE4EAFF)
-            for start in stride(from: 0, to: size.height, by: Self.tile) {
-                for dot in Self.dots {
-                    let spot = CGRect(x: dot.x * size.width - dot.radius, y: start + dot.y - dot.radius, width: 2 * dot.radius, height: 2 * dot.radius)
-                    context.fill(Path(ellipseIn: spot), with: .color(light.opacity(0.85)))
+            var y = Self.empty
+            var count = 0
+            while y < size.height {
+                guard let gap = runs.first(where: { $0.top <= y && y < $0.bottom })?.gap else {
+                    y += Self.empty
+                    continue
                 }
-                for sparkle in Self.sparkles where size.width > 3 * Self.arm {
-                    let x = sparkle.x * size.width, y = start + sparkle.y
+                let spot = Self.spots[count % Self.spots.count]
+                let x = spot.x * size.width
+                if count % 3 == 1 && size.width > 3 * Self.arm {
                     var cross = Path()
                     cross.move(to: CGPoint(x: x - Self.arm, y: y))
                     cross.addLine(to: CGPoint(x: x + Self.arm, y: y))
                     cross.move(to: CGPoint(x: x, y: y - Self.arm))
                     cross.addLine(to: CGPoint(x: x, y: y + Self.arm))
                     context.stroke(cross, with: .color(light), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
+                } else {
+                    let dot = CGRect(x: x - spot.radius, y: y - spot.radius, width: 2 * spot.radius, height: 2 * spot.radius)
+                    context.fill(Path(ellipseIn: dot), with: .color(light.opacity(0.85)))
                 }
+                y += gap
+                count += 1
             }
         }
     }
@@ -189,6 +193,15 @@ extension SleepSample.Stage {
         case .core, .asleep: "Core"
         case .deep: "Deep"
         case .inBed: "In bed"
+        }
+    }
+
+    var starGap: CGFloat? {
+        switch self {
+        case .deep: 7
+        case .core, .asleep: 18
+        case .rem: 36
+        case .awake, .inBed: nil
         }
     }
 
