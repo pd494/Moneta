@@ -134,9 +134,9 @@ private struct WorkingDays: View {
                 Button { toggle(day.rawValue) } label: {
                     Text(day.letter)
                         .font(.text(15, weight: on ? 600 : 400))
-                        .foregroundStyle(on ? Color.violetInk : Color.muted)
+                        .foregroundStyle(on ? .white : Color.muted)
                         .frame(width: 38, height: 38)
-                        .background(on ? Color.violetWash : .clear, in: .circle)
+                        .background(on ? Color.violet : Color.chipFill, in: .circle)
                         .frame(minHeight: 44)
                         .contentShape(.rect)
                 }

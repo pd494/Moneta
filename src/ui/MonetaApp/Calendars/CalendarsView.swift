@@ -15,10 +15,15 @@ struct CalendarsView: View {
                     arriving: home == homes.first ? arriving : [])
             }
             if calendarStore.canAdd {
-                SettingGroup {
-                    NavigationLink { NewCalendar() } label: { SettingAdd(title: "New calendar") }.buttonStyle(RowPress())
-                    NavigationLink { AddCalendar(address: $address) } label: { SettingAdd(title: "Add by email or address") }.buttonStyle(RowPress())
+                VStack(spacing: 0) {
+                    NavigationLink { NewCalendar() } label: {
+                        SettingButton(title: "New calendar", weight: .strong) { Image(systemName: "plus").font(.symbol(15, weight: .bold)) }
+                    }
+                    NavigationLink { AddCalendar(address: $address) } label: {
+                        SettingButton(title: "Add by email or address") { Image(systemName: "link").font(.symbol(15, weight: .semibold)) }
+                    }
                 }
+                .buttonStyle(PressStyle())
             }
             SettingGroup {
                 SettingSwitch(title: "Apple Reminders", note: "Next to your to-do categories", on: Binding { phoneReminders.on } set: { phoneReminders.show($0) })
