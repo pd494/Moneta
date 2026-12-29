@@ -20,13 +20,14 @@ import SwiftUI
 
     func end(_ value: DragGesture.Value) -> Bool {
         let move = value.translation, thrown = value.predictedEndTranslation
-        let leaves = sideways ? move.width < -100 || thrown.width < -260 : move.height > 90 || thrown.height > 240
+        let speed = sideways ? -value.velocity.width : value.velocity.height
+        let leaves = speed < -100 ? false : sideways ? move.width < -100 || thrown.width < -260 : move.height > 90 || thrown.height > 240
         guard leaves else {
-            settle(speed: sideways ? value.velocity.width : value.velocity.height)
+            settle(speed: sideways ? -speed : speed)
             return false
         }
         start = nil
-        speed = max(0, sideways ? -value.velocity.width : value.velocity.height)
+        self.speed = max(0, speed)
         return true
     }
 
