@@ -84,7 +84,7 @@ struct CalendarRow: View {
         var ids: [String?] = [nil] + EventForm.choices.map(\.id)
         if !ids.contains(form.color) { ids.append(form.color) }
         return HStack(spacing: 0) {
-            ForEach(ids, id: \.self) { colorButton($0).frame(maxWidth: .infinity) }
+            ForEach(ids, id: \.self, content: colorButton)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
@@ -101,8 +101,8 @@ struct CalendarRow: View {
             Circle().fill(fill).frame(width: 26, height: 26)
                 .overlay { Circle().strokeBorder(Color.chipFill, lineWidth: on ? 3 : 0) }
                 .overlay { Circle().strokeBorder(fill, lineWidth: on ? 1.5 : 0).padding(-2) }
-                .frame(width: 34, height: 34)
-                .contentShape(.circle)
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .contentShape(.rect)
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(EventForm.color(id)?.name ?? "Calendar color")
