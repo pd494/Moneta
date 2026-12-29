@@ -111,7 +111,7 @@ private struct CalendarName: View {
         let name = EventStore.label(calendar, underAccount: true)
         HStack(spacing: 14) {
             CalendarCheck(tone: Tone(hex: calendar.backgroundColor), on: on)
-            SettingWords(title: name).lineLimit(name.contains("@") && !textSize.isLarge ? 1 : 2).truncationMode(.middle).opacity(on ? 1 : 0.65).frame(maxWidth: .infinity, alignment: .leading)
+            SettingWords(title: name).lineLimit(name.contains("@") && !textSize.isLarge ? 1 : 2).truncationMode(name.contains("@") ? .middle : .tail).opacity(on ? 1 : 0.65).frame(maxWidth: .infinity, alignment: .leading)
         }
         .hotReload()
     }
