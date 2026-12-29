@@ -6,7 +6,7 @@ struct PaneSwipe: ViewModifier {
     let panes: Panes
     let from: Panes.Tab
     @Binding var mode: CalendarMode
-    let begins: (CGPoint) -> Bool
+    let begins: () -> Bool
     @State private var previousMode: CalendarMode?
     @State private var swipes = 0
     @State private var width: CGFloat = 1
@@ -15,7 +15,7 @@ struct PaneSwipe: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
-            .gesture(Pan(axis: .horizontal, begins: { !panes.isSplit && panes.page == from.rawValue && todoStore.carried == nil && begins($0) }, changed: swipe))
+            .gesture(Pan(axis: .horizontal, begins: { !panes.isSplit && panes.page == from.rawValue && todoStore.carried == nil && begins() }, changed: swipe))
     }
 
     private func swipe(_ state: UIGestureRecognizer.State, moved: CGFloat, speed: CGFloat) {

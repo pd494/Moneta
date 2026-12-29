@@ -31,11 +31,11 @@ public struct Sleep: Hashable, Sendable {
     public var start: Date { spans[0].start }
     public let end: Date
     public let asleep: TimeInterval
-    public let inBed: TimeInterval?
+    public private(set) var inBed: TimeInterval?
     public var hasStages: Bool { spans.contains { [.rem, .core, .deep].contains($0.stage) } }
     public var onlyInBed: Bool { asleep == 0 }
 
-    private init?(_ samples: [SleepSample], beds: [SleepSample] = []) {
+    private init?(_ samples: [SleepSample]) {
         let asleep = samples.filter { ![.awake, .inBed].contains($0.stage) }
         let bounding = asleep.isEmpty ? samples.filter { $0.stage == .inBed } : asleep
         guard let first = bounding.map(\.start).min(), let last = bounding.map(\.end).max(), last.timeIntervalSince(first) >= Self.shortest else { return nil }
@@ -45,17 +45,19 @@ public struct Sleep: Hashable, Sendable {
         }
         end = last
         source = samples[0].source
-        let around = beds.filter { $0.start < last && $0.end > first }
-        inBed = around.isEmpty ? nil : around.map(\.end).reduce(last, max).timeIntervalSince(around.map(\.start).reduce(first, min))
-        var counted = Date.distantPast
-        self.asleep = asleep.reduce(0) { total, sample in
-            defer { counted = max(counted, sample.end) }
-            return total + max(0, sample.end.timeIntervalSince(max(sample.start, counted)))
-        }
+        self.asleep = Self.covered(asleep.map { ($0.start, $0.end) })
     }
 
     public func time(in stage: SleepSample.Stage) -> TimeInterval {
-        spans.reduce(0) { $0 + ($1.stage == stage ? $1.end.timeIntervalSince($1.start) : 0) }
+        Self.covered(spans.filter { $0.stage == stage }.map { ($0.start, $0.end) })
+    }
+
+    private static func covered(_ times: [(start: Date, end: Date)]) -> TimeInterval {
+        var counted = Date.distantPast
+        return times.sorted { $0.start < $1.start }.reduce(0) { total, time in
+            defer { counted = max(counted, time.end) }
+            return total + max(0, time.end.timeIntervalSince(max(time.start, counted)))
+        }
     }
 
     public func isNap(in calendar: Calendar) -> Bool {
@@ -65,14 +67,23 @@ public struct Sleep: Hashable, Sendable {
     public static func sessions(from samples: [SleepSample]) -> [Sleep] {
         let found = Dictionary(grouping: samples.filter { $0.end > $0.start }, by: \.app).values.flatMap { samples in
             let (inBed, measured) = (samples.filter { $0.stage == .inBed }, samples.filter { $0.stage != .inBed })
-            return split(measured).compactMap { Sleep($0, beds: inBed) } + split(inBed).compactMap { Sleep($0) }
+            return (split(measured) + split(inBed)).compactMap(Sleep.init)
         }
         var kept: [Sleep] = []
         for sleep in found.sorted(by: { $0.isBetter(than: $1) }) where !kept.contains(where: { $0.start < sleep.end && sleep.start < $0.end }) {
             kept.append(sleep)
         }
+        let beds = Dictionary(grouping: samples.filter { $0.stage == .inBed }) { bed in kept.indices.max { kept[$0].shared(with: bed) < kept[$1].shared(with: bed) } }
+        for index in kept.indices where !kept[index].onlyInBed {
+            let near = (beds[index] ?? []).filter { kept[index].shared(with: $0) > 0 }
+            let own = near.filter { $0.source == kept[index].source }
+            guard !near.isEmpty else { continue }
+            kept[index].inBed = covered((own.isEmpty ? near : own).map { ($0.start, $0.end) } + [(kept[index].start, kept[index].end)])
+        }
         return kept.sorted { $0.start < $1.start }
     }
+
+    private func shared(with sample: SleepSample) -> TimeInterval { min(end, sample.end).timeIntervalSince(max(start, sample.start)) }
 
     private func isBetter(than other: Sleep) -> Bool {
         (worth, end.timeIntervalSince(start), other.source) > (other.worth, other.end.timeIntervalSince(other.start), source)

@@ -18,7 +18,8 @@ struct PaneSpace: Equatable {
 
     var limits: ClosedRange<CGFloat> {
         guard beside else { return Panes.lowest...max(Panes.lowest, 1 - Self.closest / travel) }
-        return (Self.narrowest + insets.trailing) / travel...1 - (Self.narrowest + insets.leading) / travel
+        let low = (Self.narrowest + insets.trailing) / travel
+        return low...max(low, 1 - (Self.narrowest + insets.leading) / travel)
     }
 
     var center: CGFloat { roomy && !beside ? (size.height / 2 - bar) / travel : 0.5 }

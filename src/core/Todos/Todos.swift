@@ -161,8 +161,8 @@ public struct Todos: Sendable {
         return todo
     }
 
-    @discardableResult public func reopen(_ old: Todo) async throws -> Todo {
-        try await edit(old.id, then: { $0.repeat == nil ? [] : [.markBlocks($0, done: false)] }) { todo in
+    @discardableResult public func reopen(_ old: Todo, blocks: [String]? = nil) async throws -> Todo {
+        try await edit(old.id, then: { $0.repeat == nil ? [] : [.markBlocks($0, done: false, only: blocks)] }) { todo in
             todo.completedAt = nil
             if todo.repeat != nil { todo.due = old.due }
         }

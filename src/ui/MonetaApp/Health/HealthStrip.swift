@@ -10,6 +10,8 @@ struct HealthStrips: View {
     }
 
     private static let labeledColumn: CGFloat = 80
+    private static let markedColumn: CGFloat = 60
+    private static let roomyColumn: CGFloat = 120
     private static let ring: CGFloat = 1.5
     private static let touch = CGSize(width: 44, height: 30)
 
@@ -20,7 +22,7 @@ struct HealthStrips: View {
 
     private var side: CGFloat { Self.side(in: width) }
 
-    private static func side(in column: CGFloat) -> CGFloat { column < labeledColumn ? 14 : 22 }
+    private static func side(in column: CGFloat) -> CGFloat { column < markedColumn ? 6 : column < roomyColumn ? 14 : 22 }
 
     static func lane(in column: CGFloat) -> CGFloat { side(in: column) + 3 }
 
@@ -54,10 +56,10 @@ struct HealthStrips: View {
             drawing(piece, ringed: ringed)
                 .frame(minWidth: min(Self.touch.width, width), minHeight: Self.touch.height, alignment: .leading)
                 .contentShape(.rect)
-            if let symbolTop {
+            if let symbolTop, width >= Self.markedColumn {
                 HStack(spacing: 4) {
                     Image(systemName: entry.symbol)
-                        .font(.symbol(width < Self.labeledColumn ? 8 : 11, weight: .semibold))
+                        .font(.symbol(width < Self.roomyColumn ? 8 : 11, weight: .semibold))
                         .foregroundStyle(entry.tone.label)
                         .frame(width: side, height: side)
                     if width >= Self.labeledColumn, ends, !covered(from: symbolTop) { label(entry) }
@@ -88,7 +90,7 @@ struct HealthStrips: View {
 
     private func bands(of sleep: Sleep, in piece: Piece) -> some View {
         ZStack(alignment: .top) {
-            ForEach(sleep.spans, id: \.self) { span in
+            ForEach(Array(sleep.spans.enumerated()), id: \.offset) { _, span in
                 let top: CGFloat = GridPage.hours(span.start, in: day) * scaled
                 let bottom: CGFloat = GridPage.hours(span.end, in: day) * scaled
                 Rectangle()

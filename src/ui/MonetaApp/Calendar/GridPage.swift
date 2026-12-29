@@ -51,7 +51,7 @@ struct GridPage: View {
             HealthStrips(day: day, width: proxy.size.width, scaled: scaled, covers: slots)
             ForEach(all.filter { !$0.folded }, id: \.event) { slot in
                 let height = max((slot.bottom - slot.top) * scaled - 2 * Self.gap, Self.shortest)
-                EventBlock(event: slot.event, detail: slot.event.detail ?? slot.event.duration,
+                EventBlock(event: slot.event, detail: slot.event.duration,
                            size: CGSize(width: max(0, proxy.size.width * slot.width - 2), height: height))
                     .fadesWhenOver(slot.event)
                     .background {

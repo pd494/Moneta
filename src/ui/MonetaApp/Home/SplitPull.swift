@@ -14,7 +14,7 @@ struct SplitPull: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .gesture(Pan(axis: axis, begins: { _ in (axis == .horizontal) == space.beside }, changed: pull))
+            .gesture(Pan(axis: axis, begins: { (axis == .horizontal) == space.beside }, changed: pull))
             .sensoryFeedback(.selection, trigger: notch)
             .sensoryFeedback(.impact(weight: .medium), trigger: closing) { _, _ in start != nil }
     }

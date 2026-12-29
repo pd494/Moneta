@@ -34,33 +34,32 @@ struct IssuePicker: View {
 
 struct IssueHeader: View {
     let title: String
-    let count: Int
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text(title).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
-            Text(count, format: .number).foregroundStyle(Color.muted)
-        }
-        .font(.text(13, weight: 700))
-        .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
-        .padding(.horizontal, TodoList.side)
-        .padding(.top, 14)
-        .padding(.bottom, 2)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-        .hotReload()
+        Text(title)
+            .font(.text(14, weight: 700))
+            .foregroundStyle(Color.cardInk)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: TodoHeader.height)
+            .padding(.horizontal, TodoList.side)
+            .accessibilityAddTraits(.isHeader)
+            .hotReload()
     }
 }
 
 struct IssueLink: View {
     let issue: (kind: Issue.Kind, id: String, url: URL)
 
+    private var name: String { String(issue.id.split(separator: "/").last ?? "").replacing("#", with: " #") }
+
     var body: some View {
         Link(destination: issue.url) {
             HStack(spacing: 14) {
                 SourceMark(source: issue.kind.source).frame(width: 22, height: 24)
                 HStack(spacing: 6) {
-                    Text(issue.id).font(.rowValue).foregroundStyle(Color.cardInk).lineLimit(1).truncationMode(.middle)
+                    Text(name).font(.rowValue).foregroundStyle(Color.cardInk).lineLimit(1).truncationMode(.middle)
                     Image(systemName: "arrow.up.right").font(.symbol(11, weight: .bold)).foregroundStyle(Color.soft)
                 }
                 Spacer(minLength: 0)
@@ -81,18 +80,25 @@ struct IssueButton: View {
     var body: some View {
         let todo = todoStore.todo(of: issue)
         Button { if let todo { todoStore.opened = todo } else { todoStore.add(Todo(issue)) } } label: {
-            Image(systemName: todo == nil ? "plus" : "checkmark")
-                .font(.symbol(12, weight: .bold))
-                .contentTransition(.symbolEffect(.replace))
-                .foregroundStyle(todo == nil ? Color.violetInk : .soft)
-                .frame(width: 28, height: 28)
-                .background(todo == nil ? Color.violetWash : .clear, in: .circle)
-                .frame(width: 44, height: 44)
-                .contentShape(.rect)
+            Group {
+                if let todo, todo.due != nil || eventStore.drawn.blocks[todo.id] != nil {
+                    TodoTime(todo: todo)
+                } else {
+                    Image(systemName: todo == nil ? "plus" : "calendar")
+                        .font(.symbol(12, weight: .bold))
+                        .contentTransition(.symbolEffect(.replace))
+                        .foregroundStyle(Color.violetInk)
+                        .frame(width: 28, height: 28)
+                        .background(todo == nil ? Color.violetWash : .clear, in: .circle)
+                }
+            }
+            .frame(minHeight: 44)
+            .padding(.leading, 10)
+            .padding(.trailing, TodoList.side)
+            .contentShape(.rect)
         }
         .buttonStyle(PressStyle())
-        .padding(-8)
-        .accessibilityLabel(todo == nil ? "Add \(issue.title) to to-dos" : "Show the to-do for \(issue.title)")
+        .accessibilityLabel(todo == nil ? "Add \(issue.title) to to-dos" : "Schedule \(issue.title)")
         .hotReload()
     }
 }

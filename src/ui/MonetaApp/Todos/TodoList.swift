@@ -57,12 +57,11 @@ struct TodoList: View {
                     empty
                 }
             }
-            .modifier(PaneSwipe(panes: panes, from: .todos, mode: $mode) { _ in todoStore.sliding == nil })
+            .modifier(PaneSwipe(panes: panes, from: .todos, mode: $mode) { todoStore.sliding == nil })
     }
 
     private func rows(_ entries: [TodoStore.Entry]) -> some View {
-        let provider = provider
-        return LazyVStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(entries) { entry in
                 Group {
                     if let todo = entry.todo { TodoRow(todo: todo, open: open) } else if let category = entry.category {

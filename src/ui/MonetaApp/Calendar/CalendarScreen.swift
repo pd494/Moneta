@@ -86,6 +86,7 @@ struct CalendarScreen: View {
             .onChange(of: eventStore.weekStart) { if !mode.pages, let day = browsed { selected = day } }
             .onChange(of: preferences.saved) { if !mode.pages, let day = browsed { selected = day } }
             .onChange(of: todoStore.finishedCount) { if !preferences.saved.finishedTodos { eventStore.redrawAll() } }
+            .onChange(of: todoStore.checked) { eventStore.redrawAll() }
     }
 
     private var layout: some View {
@@ -158,7 +159,7 @@ struct CalendarScreen: View {
                 case .agenda: Agenda(selected: selected, shown: $shown)
                 case .month:
                     MonthView(selected: selected, shown: $shown) { open($0) }
-                        .modifier(PaneSwipe(panes: panes, from: .calendar, mode: $mode) { _ in eventStore.opened == nil })
+                        .modifier(PaneSwipe(panes: panes, from: .calendar, mode: $mode) { eventStore.opened == nil })
                 }
             }
             .id(eventStore.drawn.zone)
