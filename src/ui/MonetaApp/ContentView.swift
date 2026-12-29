@@ -11,8 +11,8 @@ struct ContentView: View {
             if signedIn || EventStore.fixture != nil {
                 CalendarScreen()
                     .task { await widgetFeed.follow() }
-                    .onChange(of: phase, initial: true) { _, phase in
-                        if phase == .active { todoStore.addShared() } else { widgetFeed.save() }
+                    .onChange(of: phase) { _, phase in
+                        if phase != .active { widgetFeed.save() }
                         if phase == .background { siriIndex.update() }
                     }
             } else {
