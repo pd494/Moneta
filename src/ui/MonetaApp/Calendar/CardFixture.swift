@@ -104,21 +104,6 @@ enum CardFixture {
         ]
     }
 
-    static func availability(of guests: [String], in range: DateInterval) -> GuestAvailability {
-        let unseen: Set = ["j@example.com", "priya@example.com"]
-        let meetings = ["sam@example.com": [(9, 10), (14, 15)], "jo@example.com": [(9, 10), (13, 14)]]
-        let calendar = Calendar.current
-        let days = (0..<calendar.dateComponents([.day], from: range.start, to: range.end).day!).map { calendar.date(byAdding: .day, value: $0, to: range.start)! }
-        let busy = Dictionary(uniqueKeysWithValues: guests.filter { !unseen.contains($0) }.map { guest in
-            (guest, days.flatMap { day in
-                (meetings[guest] ?? [(12, 13)]).map { from, to in
-                    DateInterval(start: calendar.date(bySettingHour: from, minute: 0, second: 0, of: day)!, end: calendar.date(bySettingHour: to, minute: 0, second: 0, of: day)!)
-                }
-            })
-        })
-        return GuestAvailability(of: guests, in: range, busy: busy)
-    }
-
     private static var me: [String: Any] { ["email": "me@example.com", "self": true, "organizer": true, "responseStatus": "accepted"] }
 
     private static var invited: [[String: Any]] {

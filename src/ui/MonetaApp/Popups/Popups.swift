@@ -59,7 +59,7 @@ struct PopupQuestion {
 
     func followKeyboard(_ note: Notification) {
         guard let height = note.keyboardHeight else { return }
-        withAnimation(.settle) { keyboard = height }
+        withAnimation(.keyboard) { keyboard = height }
     }
 
     func resized(to size: CGSize) {
