@@ -72,36 +72,31 @@ struct HealthStrips: View {
 
     private func drawing(_ piece: Piece, ringed: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: side / 2, style: .circular)
-        return shape
-            .fill(piece.entry.tone.fill)
-            .overlay(alignment: .top) {
-                if case .sleep(let sleep) = piece.entry { night(of: sleep, in: piece) }
-            }
-            .clipShape(shape)
-            .frame(width: side, height: piece.height)
-            .background { if ringed { shape.stroke(Color.canvas, lineWidth: 2 * Self.ring) } }
-    }
-
-    private func night(of sleep: Sleep, in piece: Piece) -> some View {
-        ZStack(alignment: .top) {
-            Color.night
-            if sleep.hasStages { bands(of: sleep, in: piece) }
-            Stars()
-        }
-    }
-
-    private func bands(of sleep: Sleep, in piece: Piece) -> some View {
-        ZStack(alignment: .top) {
-            ForEach(Array(sleep.spans.enumerated()), id: \.offset) { _, span in
-                let top: CGFloat = GridPage.hours(span.start, in: day) * scaled
-                let bottom: CGFloat = GridPage.hours(span.end, in: day) * scaled
-                Rectangle()
-                    .fill(.white.opacity(max(0, 0.65 - span.stage.band) * 0.5))
-                    .frame(height: max(0, bottom - top))
-                    .offset(y: top - piece.top)
+        return Group {
+            if case .sleep(let sleep) = piece.entry {
+                Constellation(stars: stars(of: sleep, in: piece))
+            } else {
+                shape.fill(piece.entry.tone.fill)
+                    .background { if ringed { shape.stroke(Color.canvas, lineWidth: 2 * Self.ring) } }
             }
         }
-        .frame(height: piece.height, alignment: .top)
+        .frame(width: side, height: piece.height)
+    }
+
+    private func stars(of sleep: Sleep, in piece: Piece) -> [Constellation.Star] {
+        let inset = Constellation.inset
+        let end = piece.height - side
+        let stages = sleep.spans.sorted { $0.start < $1.start }.map { span in
+            let middle: CGFloat = (GridPage.hours(span.start, in: day) + GridPage.hours(span.end, in: day)) / 2 * scaled
+            return Constellation.Star(depth: span.stage.depth, y: middle - piece.top, bright: span.stage == .deep)
+        }
+        let loose: [(CGFloat, CGFloat)] = [(0.5, 0), (0.2, 0.35), (0.7, 0.7)]
+        let path: [Constellation.Star] = sleep.hasStages ? stages : loose.map { Constellation.Star(depth: $0.0, y: end * $0.1, bright: false) }
+        var shown: [Constellation.Star] = []
+        for star in path where star.y >= inset && star.y <= end - inset && star.y - (shown.last?.y ?? -.infinity) >= Constellation.spacing {
+            shown.append(star)
+        }
+        return [Constellation.Star(depth: 0.5, y: inset, bright: true)] + shown.filter { $0.y >= inset + Constellation.spacing }
     }
 
     private func label(_ entry: HealthEntry) -> some View {
@@ -131,49 +126,58 @@ struct HealthBadge: View {
     let size: CGFloat
 
     var body: some View {
-        let asleep = entry.kind == .sleep
         Image(systemName: entry.symbol)
             .resizable()
             .scaledToFit()
             .fontWeight(.semibold)
-            .foregroundStyle(asleep ? .white : entry.tone.onFaint)
+            .foregroundStyle(entry.kind == .sleep ? Color.starlight : entry.tone.onFaint)
             .frame(width: size * 0.62, height: size * 0.62)
             .frame(width: size, height: size)
-            .background(asleep ? AnyShapeStyle(Color.night) : AnyShapeStyle(entry.tone.faint), in: .circle)
+            .background(entry.kind == .sleep ? Color.clear : entry.tone.faint, in: .circle)
             .hotReload()
     }
 }
 
-private extension Color {
-    static let night = LinearGradient(colors: [Color(0x6C5CC4), Color(0x8769D6), Color(0xA184E4)], startPoint: .top, endPoint: .bottom)
-}
+private struct Constellation: View {
+    struct Star {
+        let depth: CGFloat
+        let y: CGFloat
+        let bright: Bool
+    }
 
-private struct Stars: View {
-    private static let tile: CGFloat = 96
-    private static let dots: [(x: CGFloat, y: CGFloat, radius: CGFloat)] = [(0.3, 8, 1), (0.72, 27, 0.6), (0.22, 44, 0.7), (0.62, 58, 1.1), (0.38, 77, 0.6), (0.78, 90, 0.8)]
-    private static let sparkles: [(x: CGFloat, y: CGFloat)] = [(0.68, 13), (0.34, 67)]
-    private static let arm: CGFloat = 2.4
+    static let inset: CGFloat = 4
+    static let spacing: CGFloat = 14
+
+    let stars: [Star]
 
     var body: some View {
         Canvas { context, size in
-            let light = Color(0xE4EAFF)
-            for start in stride(from: 0, to: size.height, by: Self.tile) {
-                for dot in Self.dots {
-                    let spot = CGRect(x: dot.x * size.width - dot.radius, y: start + dot.y - dot.radius, width: 2 * dot.radius, height: 2 * dot.radius)
-                    context.fill(Path(ellipseIn: spot), with: .color(light.opacity(0.85)))
-                }
-                for sparkle in Self.sparkles where size.width > 3 * Self.arm {
-                    let x = sparkle.x * size.width, y = start + sparkle.y
-                    var cross = Path()
-                    cross.move(to: CGPoint(x: x - Self.arm, y: y))
-                    cross.addLine(to: CGPoint(x: x + Self.arm, y: y))
-                    cross.move(to: CGPoint(x: x, y: y - Self.arm))
-                    cross.addLine(to: CGPoint(x: x, y: y + Self.arm))
-                    context.stroke(cross, with: .color(light), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
+            let points = stars.map { CGPoint(x: min(2, size.width / 2) + $0.depth * max(0, size.width - 4), y: $0.y) }
+            var line = Path()
+            line.addLines(points + [CGPoint(x: size.width / 2, y: size.height - size.width)])
+            context.stroke(line, with: .color(.starlight.opacity(0.3)), lineWidth: 1)
+            for (star, point) in zip(stars, points) {
+                if star.bright && size.width >= 12 {
+                    context.fill(Self.sparkle(at: point, arm: 4), with: .color(.starlight))
+                } else {
+                    context.fill(Path(ellipseIn: CGRect(x: point.x - 1.5, y: point.y - 1.5, width: 3, height: 3)), with: .color(.starlight))
                 }
             }
         }
     }
+
+    private static func sparkle(at center: CGPoint, arm: CGFloat) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: center.x, y: center.y - arm))
+        for tip in [CGPoint(x: arm, y: 0), CGPoint(x: 0, y: arm), CGPoint(x: -arm, y: 0), CGPoint(x: 0, y: -arm)] {
+            path.addQuadCurve(to: CGPoint(x: center.x + tip.x, y: center.y + tip.y), control: center)
+        }
+        return path
+    }
+}
+
+private extension Color {
+    static let starlight = Color(light: 0x7252D6, dark: 0xB7A1F7)
 }
 
 extension SleepSample.Stage {
@@ -186,6 +190,15 @@ extension SleepSample.Stage {
         case .core, .asleep: "Core"
         case .deep: "Deep"
         case .inBed: "In bed"
+        }
+    }
+
+    var depth: CGFloat {
+        switch self {
+        case .deep: 1
+        case .core, .asleep: 0.65
+        case .rem: 0.35
+        case .awake, .inBed: 0
         }
     }
 
