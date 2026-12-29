@@ -12,15 +12,18 @@ extension TodoStore {
     var sections: [Section] { sections(of: todos) }
 
     func sections(of todos: [Todo]) -> [Section] {
-        let groups = Dictionary(grouping: top(of: todos, in: category).filter { !isPast($0) }, by: section)
-        let shown = category.id == Category.all.id ? Array(categories.dropFirst()) : [category]
+        var groups = Dictionary(grouping: top(of: todos, in: category).filter { !isPast($0) }, by: section)
+        let done = past(of: todos), shown = category.id == Category.all.id ? stacked : [category]
+        if !done.isEmpty { groups[Category.completed.id] = done }
         return shown.compactMap { category in
-            groups[category.id].map { todos in Section(category: category, todos: dated ? todos.sorted { rank($0) < rank($1) } : todos) }
+            groups[category.id].map { todos in Section(category: category, todos: dated && category.id != Category.completed.id ? todos.sorted { rank($0) < rank($1) } : todos) }
         }
     }
 
-    var past: [Todo] {
-        top(of: todos, in: selected == Category.completed.id ? .all : category).filter(isPast).sorted { ($0.completedAt ?? .distantFuture) > ($1.completedAt ?? .distantFuture) }
+    var past: [Todo] { past(of: todos) }
+
+    private func past(of todos: [Todo]) -> [Todo] {
+        top(of: todos, in: .all).filter(isPast).sorted { ($0.completedAt ?? .distantFuture) > ($1.completedAt ?? .distantFuture) }
     }
 
     var headed: Bool { category.id == Category.all.id && (lists.count > 1 || !past.isEmpty || sections.count > 1) }

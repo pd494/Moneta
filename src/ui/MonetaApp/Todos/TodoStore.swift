@@ -12,6 +12,7 @@ extension Todo {
     private static let log = Logger(subsystem: "app.moneta.ios", category: "todos")
     private static let looksKey = "categoryLooks"
     private static let byDateKey = "todosByDate"
+    nonisolated private static let orderKey = "categoryOrder"
     private static let foldedKey = "foldedCategories"
     private static let rolling = Duration.milliseconds(700)
     private static let leave = Duration.milliseconds(900)
@@ -95,6 +96,9 @@ extension Todo {
     @ObservationIgnored var tabs: [String: CGRect] = [:]
     @ObservationIgnored var layout = Layout()
     private(set) var lists = [Category.inbox]
+    private var placed = UserDefaults.standard.stringArray(forKey: TodoStore.orderKey) ?? [] {
+        didSet { UserDefaults.standard.set(placed, forKey: Self.orderKey) }
+    }
     private var looks: [String: Category.Look] = UserDefaults.standard.data(forKey: TodoStore.looksKey).flatMap { try? JSONDecoder().decode([String: Category.Look].self, from: $0) } ?? [:] {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(looks), forKey: Self.looksKey) }
     }
@@ -119,8 +123,12 @@ extension Todo {
 
     var categories: [Category] {
         let linked = accountStore.accounts.map(\.kind).filter(IssueStore.providers.contains).map(\.rawValue)
-        return [.all] + lists + Set(todos.compactMap(\.provider) + linked).sorted().map(Category.provider) + [.completed]
+        let usual = [.all] + lists + Set(todos.compactMap(\.provider) + linked).sorted().map(Category.provider) + [.completed]
+        let named = Dictionary(usual.map { ($0.id, $0) }) { first, _ in first }
+        return CategoryOrder.arrange(usual.map(\.id), lists: lists.map(\.id), like: placed).compactMap { named[$0] }
     }
+
+    var stacked: [Category] { categories.filter { $0.id != Category.all.id } }
 
     var category: Category { selected == Category.all.id ? .all : categories.first { $0.id == selected } ?? .all }
 
@@ -223,12 +231,14 @@ extension Todo {
             return .list(id: list.id, name: list.name, look: look)
         }
         if let byDate = settings[Self.byDateKey] { groupsByDate = byDate == "true" }
+        if let order = settings[Self.orderKey] { placed = order.split(separator: ",").map(String.init) }
         preferences.follow(settings)
         liveDesign.follow(settings)
         eventStore.follow(settings)
         healthStore.follow(settings)
         var mine = preferences.settings.merging(eventStore.settings) { $1 }.merging(healthStore.settings) { $1 }
         if !groupsByDate { mine[Self.byDateKey] = "false" }
+        if !placed.isEmpty { mine[Self.orderKey] = placed.joined(separator: ",") }
         unsharedSettings = mine.filter { settings[$0.key] == nil }
         todos = loaded.todos.reversed()
         finished = [:]
@@ -462,25 +472,27 @@ extension Todo {
         lists[index] = .list(id: category.id, name: name, look: look(of: category))
     }
 
-    func reorder(_ id: String, to index: Int) {
-        guard let old = lists.firstIndex(where: { $0.id == id }), lists.indices.contains(index), index != old else { return }
-        place(id, at: index)
-        let previous = index > 0 ? lists[index - 1].id : nil
+    func reorder(_ id: String, to index: Int, among shown: [Category]) {
+        let before = lists.map(\.id), old = placed, current = categories.map(\.id)
+        let order = CategoryOrder.move(id, to: index, among: shown.map(\.id), in: current)
+        guard order != current else { return }
+        arrange(order)
+        let moved = lists.map(\.id)
+        let previous = moved.firstIndex(of: id).flatMap { $0 > 0 ? moved[$0 - 1] : nil }
+        unsharedSettings[Self.orderKey] = nil
         save(failure: "Couldn't move the category.") {
-            try await moneta.todos.reorderList(id, after: previous)
+            if moved != before { try await moneta.todos.reorderList(id, after: previous) }
+            try await moneta.todos.saveSetting(Self.orderKey, order.joined(separator: ","))
         } undo: { [self] in
-            place(id, at: old)
+            arrange(before)
+            placed = old
         }
     }
 
-    func ordered(moving id: String, to index: Int) -> [Category] {
-        guard let old = lists.firstIndex(where: { $0.id == id }) else { return lists }
-        var moved = lists
-        moved.insert(moved.remove(at: old), at: min(index, lists.count - 1))
-        return moved
+    private func arrange(_ order: [String]) {
+        lists = order.compactMap { id in lists.first { $0.id == id } } + lists.filter { !order.contains($0.id) }
+        placed = order
     }
-
-    private func place(_ id: String, at index: Int) { lists = ordered(moving: id, to: index) }
 
     func remove(_ category: Category) {
         guard category.id != Todo.inbox, let position = lists.firstIndex(where: { $0.id == category.id }) else { return }
@@ -515,6 +527,7 @@ extension Todo {
         todos = []
         opened = nil
         lists = [.inbox]
+        placed = []
         looks = [:]
         unshared = []
         unsharedSettings = [:]

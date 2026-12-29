@@ -7,6 +7,7 @@ extension TodoStore {
         var category: Category?
         var todo: Todo?
 
+        var finished: Bool { section == Category.completed.id }
         var id: String { todo?.id ?? "section \(section)" }
     }
 
@@ -56,12 +57,12 @@ extension TodoStore {
     }
 
     func todo(at point: CGPoint) -> Todo? {
-        entries.lazy.compactMap(\.todo).first { self.layout.frame(of: $0.id)?.contains(point) == true }
+        entries.lazy.filter { !$0.finished }.compactMap(\.todo).first { self.layout.frame(of: $0.id)?.contains(point) == true }
     }
 
     func spot(at point: CGPoint, for todo: Todo) -> Spot? {
         guard layout.viewport.contains(point), !isListed(todo), todos.contains(where: { $0.id == todo.id }) || !issueStore.isBelowTodos(point) else { return nil }
-        let others = entries.filter { $0.todo?.id != todo.id }
+        let others = entries.filter { !$0.finished && $0.todo?.id != todo.id }
         var above: Entry?, measured = false
         for entry in others {
             if let frame = layout.frame(of: entry.id) {
