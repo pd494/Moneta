@@ -94,9 +94,9 @@ public struct Event: Codable, Sendable, Identifiable {
         func has(_ address: String) -> Bool { email.caseInsensitiveCompare(address) == .orderedSame }
     }
 
-    package struct Attachment: Codable {
-        package let fileUrl: String
-        package var title: String?
+    public struct Attachment: Codable, Sendable {
+        public let fileUrl: String
+        public var title: String?
         package var mimeType: String?
         package var iconLink: String?
         package var fileId: String?
@@ -139,12 +139,12 @@ public struct Event: Codable, Sendable, Identifiable {
     public let htmlLink: String?
     public let organizer: Attendee?
     public internal(set) var attendees: [Attendee]?
-    package let guestsCanModify: Bool?
-    package let guestsCanInviteOthers: Bool?
-    package let guestsCanSeeOtherGuests: Bool?
+    public let guestsCanModify: Bool?
+    public let guestsCanInviteOthers: Bool?
+    public let guestsCanSeeOtherGuests: Bool?
     package let hangoutLink: String?
     package let conferenceData: Conference?
-    package let attachments: [Attachment]?
+    public let attachments: [Attachment]?
     public let reminders: Reminders?
     public let colorId: String?
     public internal(set) var eventLabelId: String?
@@ -181,6 +181,8 @@ public struct Event: Codable, Sendable, Identifiable {
     public var videoLink: String? {
         hangoutLink ?? conferenceData?.entryPoints?.first { $0.entryPointType == "video" }?.uri
     }
+
+    public var files: [Attachment] { (attachments ?? []).filter { URL(string: $0.fileUrl)?.scheme == "https" } }
 
     public var placeName: String? {
         let name = location?.split(whereSeparator: { $0 == "," || $0.isNewline }).first?.trimmingCharacters(in: .whitespaces) ?? ""

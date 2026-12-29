@@ -341,9 +341,7 @@ import os
         var edit = edit
         edit.id = draft.id
         guard let calendar = edit.calendar ?? draft.calendar else { return }
-        let allowed = preferences.saved
-        edit.guestsCanSeeOtherGuests = allowed.guestsCanSeeOthers
-        if !isOutlook(calendar) { (edit.guestsCanModify, edit.guestsCanInviteOthers) = (allowed.guestsCanChange, allowed.guestsCanInvite) }
+        if isOutlook(calendar) { (edit.guestsCanModify, edit.guestsCanInviteOthers) = (nil, nil) }
         create(edit, in: calendar)
     }
 

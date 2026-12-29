@@ -229,7 +229,7 @@ public struct LoadedCalendars: Sendable {
 
     public func guestNews(of event: Event, scope: Scope, edit: EventEdit?, zone: TimeZone, now: Date = .now) -> GuestNews? {
         let event = latest(event)
-        let added = (edit?.guests ?? []) + (edit?.optionalGuests ?? [])
+        let added = ((edit?.guests ?? []) + (edit?.optionalGuests ?? [])).filter { address in event.attendees?.contains { $0.has(address) } != true }
         let guests = event.otherGuests.count { $0.organizer != true } + added.count
         let details = edit?.guestDetails ?? []
         guard event.organizedByMe, guests > 0, edit == nil || !details.isEmpty else { return nil }

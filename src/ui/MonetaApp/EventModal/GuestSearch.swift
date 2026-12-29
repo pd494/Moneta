@@ -9,6 +9,8 @@ struct GuestSearch: View {
 
     @Binding var guests: [EventForm.Guest]
     @Binding var query: String
+    let rights: Binding<EventForm.GuestRights>?
+    let outlook: Bool
     let attendees: [Event.Attendee]
     let accent: Color
     let editable: Bool
@@ -43,6 +45,7 @@ struct GuestSearch: View {
                                 .padding(.leading, 42)
                                 .padding(.trailing, 2)
                         }
+                        if editable, !guests.isEmpty, let rights { GuestRightsRow(rights: rights, outlook: outlook).padding(.leading, 42).padding(.trailing, 2) }
                     }
                 }
                 .scrollPosition($position)
@@ -193,8 +196,8 @@ struct GuestSearch: View {
                         .foregroundStyle(Color.cardInk)
                         .matchedGeometryEffect(id: "name \(guest.email)", in: circles, properties: .position, anchor: .leading)
                         .lineLimit(1)
-                    if let reply {
-                        Text(words(reply))
+                    if let detail = detail(reply, optional: guest.optional) {
+                        Text(detail)
                             .font(.text(13, weight: 400))
                             .foregroundStyle(Color.muted)
                             .lineLimit(1)
@@ -210,11 +213,26 @@ struct GuestSearch: View {
             }
             .accessibilityElement(children: .combine)
             if editable {
-                IconButton(symbol: "xmark", label: "Remove \(name)", width: 32) { guests.removeAll { $0.email == guest.email } }
-                    .buttonStyle(PressStyle())
+                PopupMenu(groups: { [choices(guest)] }) {
+                    Image(systemName: "ellipsis").font(.symbol(14, weight: .bold)).foregroundStyle(Color.soft).frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .padding(.trailing, -10)
+                .accessibilityLabel("Options for \(name)")
             }
         }
         .frame(minHeight: 44)
+    }
+
+    private func choices(_ guest: EventForm.Guest) -> [PopupChoice] {
+        let presence = PopupChoice(title: guest.optional ? "Make required" : "Make optional", symbol: guest.optional ? "person.fill.checkmark" : "person.fill.questionmark") {
+            if let index = guests.firstIndex(of: guest) { guests[index].optional.toggle() }
+        }
+        return [presence, PopupChoice(title: "Remove", symbol: "xmark", destructive: true) { guests.removeAll { $0.email == guest.email } }]
+    }
+
+    private func detail(_ reply: Event.Response?, optional: Bool) -> String? {
+        let parts = [reply.map(words), optional ? "Optional" : nil].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
     @ViewBuilder private func mark(_ reply: Event.Response?) -> some View {
@@ -283,6 +301,34 @@ struct GuestSearch: View {
             }
         }
         return seen.values.sorted { ($1.count, $0.guest.email) < ($0.count, $1.guest.email) }.map(\.guest)
+    }
+}
+
+private struct GuestRightsRow: View {
+    @Binding var rights: EventForm.GuestRights
+    let outlook: Bool
+
+    var body: some View {
+        PopupMenu(groups: { [choices] }) {
+            HStack(spacing: 8) {
+                Text(rights.text).font(.text(13, weight: 400)).foregroundStyle(Color.muted).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down").font(.symbol(11, weight: .bold)).foregroundStyle(Color.soft).frame(width: 24)
+            }
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .hotReload()
+    }
+
+    private var choices: [PopupChoice] {
+        let see = PopupChoice(title: "See who's coming", on: rights.seeOthers) { rights.seeOthers.toggle(); if !rights.seeOthers { rights.change = false } }
+        guard !outlook else { return [see] }
+        return [
+            PopupChoice(title: "Change the event", on: rights.change) { rights = rights.change ? .init(change: false, invite: rights.invite, seeOthers: rights.seeOthers) : .init(change: true, invite: true, seeOthers: true) },
+            PopupChoice(title: "Invite others", on: rights.invite) { rights.invite.toggle(); if !rights.invite { rights.change = false } },
+            see,
+        ]
     }
 }
 

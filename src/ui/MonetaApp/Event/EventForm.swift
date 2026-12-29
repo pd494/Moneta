@@ -143,10 +143,12 @@ struct EventForm: Equatable {
     struct Guest: Hashable {
         let email: String
         var name: String
+        var optional: Bool
 
-        init(email: String, name: String) {
+        init(email: String, name: String, optional: Bool = false) {
             self.email = email.lowercased()
             self.name = name
+            self.optional = optional
         }
 
         static func isEmail(_ text: String) -> Bool { text.wholeMatch(of: /[^@\s]+@[^@\s]+\.[^@\s]+/) != nil }
@@ -154,6 +156,17 @@ struct EventForm: Equatable {
         var initials: String {
             guard !name.contains("@") else { return email.first.map { String($0).uppercased() } ?? "" }
             return name.split(separator: " ").prefix(2).compactMap(\.first).map { String($0).uppercased() }.joined()
+        }
+    }
+
+    struct GuestRights: Equatable {
+        var change: Bool
+        var invite: Bool
+        var seeOthers: Bool
+
+        var text: String {
+            let rights = [(change, "change this"), (invite, "invite others"), (seeOthers, "see who's coming")].filter(\.0).map(\.1)
+            return rights.isEmpty ? "Guests can only reply" : "Guests can " + rights.formatted(.list(type: .and))
         }
     }
 
@@ -186,6 +199,7 @@ struct EventForm: Equatable {
     var location: String
     var notes: String
     var guests: [Guest]
+    var rights: GuestRights
     var meet: Bool
     var reminders: [Int]
     var savedReminders: [Reminder]
@@ -202,7 +216,8 @@ struct EventForm: Equatable {
         calendar = event.calendar ?? ""
         location = event.location ?? ""
         notes = event.notes
-        guests = (event.attendees ?? []).map { Guest(email: $0.email, name: $0.displayName ?? $0.email) }
+        guests = (event.attendees ?? []).map { Guest(email: $0.email, name: $0.displayName ?? $0.email, optional: $0.optional == true) }
+        rights = GuestRights(change: event.guestsCanModify ?? false, invite: event.guestsCanInviteOthers ?? true, seeOthers: event.guestsCanSeeOtherGuests ?? true)
         meet = event.videoLink != nil
         savedReminders = event.reminders?.useDefault == false ? event.reminders?.overrides ?? [] : event.start.isDay ? [] : defaults
         reminders = Self.minutes(savedReminders)
@@ -223,6 +238,7 @@ struct EventForm: Equatable {
         var copy = EventForm(event, rules: [], start: start, defaults: savedReminders)
         copy.calendar = calendar
         copy.guests = []
+        copy.rights = rights
         copy.savedReminders = savedReminders
         return copy
     }
@@ -245,8 +261,14 @@ struct EventForm: Equatable {
         if repeats != initial.repeats && (new || lines != current) { edit.recurrence = lines }
         if repeats != .never, edit.recurrence != nil || ends != initial.ends { edit.ends = ends }
         if new || calendar != initial.calendar { edit.calendar = calendar }
-        let before = Set(initial.guests.map(\.email)), after = Set(guests.map(\.email))
-        edit.invite(guests.map(\.email).filter { !before.contains($0) })
+        let before = Dictionary(initial.guests.map { ($0.email, $0.optional) }) { first, _ in first }, after = Set(guests.map(\.email))
+        let added = guests.filter { before[$0.email] == nil }, switched = guests.filter { before[$0.email] == !$0.optional }
+        edit.invite(added.filter { !$0.optional }.map(\.email), optional: added.filter(\.optional).map(\.email))
+        edit.guests += switched.filter { !$0.optional }.map(\.email)
+        edit.optionalGuests += switched.filter(\.optional).map(\.email)
+        if new || rights.change != initial.rights.change { edit.guestsCanModify = rights.change }
+        if new || rights.invite != initial.rights.invite { edit.guestsCanInviteOthers = rights.invite }
+        if new || rights.seeOthers != initial.rights.seeOthers { edit.guestsCanSeeOtherGuests = rights.seeOthers }
         edit.removeGuests = initial.guests.map(\.email).filter { !after.contains($0) }
         if meet != initial.meet { edit.meet = meet }
         if reminders != Self.minutes(savedReminders) {

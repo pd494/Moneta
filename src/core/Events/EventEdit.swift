@@ -29,7 +29,7 @@ public struct EventEdit: Codable, Sendable {
     package var anchor: Date?
     package var excluding: [Date] = []
     public var guests: [String] = []
-    package var optionalGuests: [String] = []
+    public var optionalGuests: [String] = []
     public var removeGuests: [String] = []
     public var guestsCanModify: Bool?
     public var guestsCanInviteOthers: Bool?
@@ -68,9 +68,9 @@ public struct EventEdit: Codable, Sendable {
         keepEnd = self.start != nil && self.end == nil
     }
 
-    public mutating func invite(_ addresses: [String]) {
-        guests = addresses
-        if !addresses.isEmpty { notify = .all }
+    public mutating func invite(_ addresses: [String], optional: [String] = []) {
+        (guests, optionalGuests) = (addresses, optional)
+        if !addresses.isEmpty || !optional.isEmpty { notify = .all }
     }
 
     public var repeats: Bool { recurrence != nil || ends != nil || every != nil || days != nil || until != nil || count != nil }

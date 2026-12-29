@@ -66,6 +66,8 @@ struct EventEditor: View {
         if opened.new {
             form.visibility = .private
             form.busy = !opened.times.allDay
+            let usual = preferences.saved
+            form.rights = EventForm.GuestRights(change: usual.guestsCanChange, invite: usual.guestsCanInvite, seeOthers: usual.guestsCanSeeOthers)
         }
         return form
     }
@@ -326,6 +328,7 @@ struct EventEditor: View {
         PlaceRow(form: $form, query: $placeQuery, meetLink: opened.event.videoLink, call: opened.event.callLink, open: open, owned: owned, editable: editable, accent: accent, ink: tone.ink, focus: $focus, toggle: toggle, edit: edit)
             .geometryGroup()
         NoteRow(notes: $form.notes, owned: owned, editable: editable, accent: tone.ink, focus: $focus, edit: edit)
+        ForEach(opened.event.files, id: \.fileUrl) { FileRow(file: $0) }
         if !owned, !form.reminders.isEmpty {
             Line(symbol: "bell") { RowText(form.alertText) }
         }
@@ -333,11 +336,13 @@ struct EventEditor: View {
 
     @ViewBuilder private var guestRow: some View {
         if editable || !form.guests.isEmpty {
-            GuestSearch(guests: $form.guests, query: $guestQuery, attendees: opened.event.attendees ?? [], accent: accent, editable: editable, expanded: open == .guests, room: guestRoom, focus: $focus) { toggle(.guests) }
+            GuestSearch(guests: $form.guests, query: $guestQuery, rights: organizing ? $form.rights : nil, outlook: eventStore.isOutlook(form.calendar), attendees: opened.event.attendees ?? [], accent: accent, editable: editable, expanded: open == .guests, room: guestRoom, focus: $focus) { toggle(.guests) }
         } else if owned {
             AddRow(symbol: "person.2", prompt: "Add people") { edit { toggle(.guests) } }
         }
     }
+
+    private var organizing: Bool { opened.new || opened.event.organizer == nil || opened.event.organizer?.me == true }
 
     private var guestSearch: GuestTimes.Search? {
         let now = times.wrappedValue
