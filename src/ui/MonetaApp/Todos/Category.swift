@@ -216,7 +216,7 @@ struct CategoryTabs: View {
         .background {
             if moving { Capsule().fill(category.tone.fill).shadow(color: .black.opacity(lifted ? 0.16 : 0), radius: 4, y: 2) }
             if selected { Capsule().fill(category.tone.fill).matchedGeometryEffect(id: "selected", in: pill) }
-            if target { Capsule().fill(category.tone.block) }
+            if target { Capsule().fill(category.tone.faint.opacity(0.36)) }
         }
         .scaleEffect(target && !reduceMotion ? 1.12 : 1)
         .animation(.pop, value: target)

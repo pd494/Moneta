@@ -169,7 +169,7 @@ private struct TodoBlock: View, Animatable {
             if tint > 0 { face.opacity(tint) }
         }
         .frame(width: max(0, size.width), height: max(0, size.height), alignment: .topLeading)
-        .background(Color.raised.mix(with: moving.event.tone.block, by: tint), in: shape)
+        .background(Color.raised.mix(with: moving.event.tone.fill, by: tint), in: shape)
         .clipShape(shape)
         .opacity(moving.past ? 1 - 0.3 * tint : 1)
         .background(Color.canvas.opacity(tint), in: shape)
