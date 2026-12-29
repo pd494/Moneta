@@ -28,7 +28,7 @@ extension EventStore.Sketch {
         end = calendar.date(byAdding: .day, value: max(days, 0) + 1, to: start)!
     }
 
-    mutating func setAllDay(_ on: Bool, in zones: (start: TimeZone, end: TimeZone)) {
+    @MainActor mutating func setAllDay(_ on: Bool, in zones: (start: TimeZone, end: TimeZone)) {
         guard on != allDay else { return }
         let calendar = Calendar.current
         allDay = on
@@ -45,7 +45,7 @@ extension EventStore.Sketch {
         }
     }
 
-    mutating func setLength(_ minutes: Int, in zones: (start: TimeZone, end: TimeZone)) {
+    @MainActor mutating func setLength(_ minutes: Int, in zones: (start: TimeZone, end: TimeZone)) {
         if minutes == LengthSetter.longest, !allDay {
             let before = DateInterval(start: start, end: end)
             end = start + 1
