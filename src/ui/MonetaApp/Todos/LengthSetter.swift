@@ -2,8 +2,8 @@ import Moneta
 import SwiftUI
 
 struct LengthSetter: View {
-    static let longest = 240
-    private static let step = 5
+    static let longest = 1440
+    private static let step = 15
     private static let quick = [15, 30, 60, 120]
 
     @Binding var minutes: Int?
@@ -12,13 +12,13 @@ struct LengthSetter: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            LengthDial(minutes: $minutes, tone: tone)
+            LengthDial(minutes: $minutes, tone: tone, shortest: removable ? 0 : Double(Self.step))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Length")
-                .accessibilityValue(minutes.map(Todo.length) ?? "Not set")
+                .accessibilityLabel("Duration")
+                .accessibilityValue(minutes.map(Self.text) ?? "Not set")
                 .accessibilityAdjustableAction { direction in
-                    let now = minutes ?? 0
-                    if direction == .decrement || now < Self.longest { minutes = Self.snapped(Double(now + (direction == .increment ? Self.step : -Self.step))) }
+                    let next = Self.snapped(Double(minutes ?? 0) + Double(direction == .increment ? Self.step : -Self.step))
+                    if next != nil || removable { minutes = next }
                 }
             picks
         }
@@ -28,6 +28,8 @@ struct LengthSetter: View {
         .sensoryFeedback(.selection, trigger: minutes)
         .hotReload()
     }
+
+    static func text(_ minutes: Int) -> String { minutes == longest ? "All day" : Todo.length(minutes) }
 
     static func snapped(_ minutes: Double) -> Int? {
         let whole = Int((minutes / Double(step)).rounded()) * step
@@ -45,7 +47,7 @@ struct LengthSetter: View {
             }
             if removable, minutes != nil {
                 Button { withAnimation(.change) { minutes = nil } } label: { Image(systemName: "xmark").pill(Color.muted, fill: Color.chipFill) }
-                    .accessibilityLabel("Remove the length")
+                    .accessibilityLabel("Remove the duration")
                     .transition(.opacity)
             }
         }
@@ -54,52 +56,52 @@ struct LengthSetter: View {
 }
 
 private struct LengthDial: View {
-    private static let size: CGFloat = 216
-    private static let band: CGFloat = 30
-    private static let hub: CGFloat = 56
+    private static let size: CGFloat = 176
+    private static let band: CGFloat = 28
+    private static let hub: CGFloat = 40
+    private static let day = Double(LengthSetter.longest)
+    private static let curve = log(24) / log(4)
 
     @Binding var minutes: Int?
     let tone: Tone
+    let shortest: Double
     @State private var turned: Double?
     @State private var angle: Double?
     @GestureState private var held = false
 
-    private var amount: Double { turned ?? Double(min(minutes ?? 0, LengthSetter.longest)) }
+    private var part: Double { turned ?? Self.part(of: Double(minutes ?? 0)) }
+
+    private static func part(of minutes: Double) -> Double { pow(min(max(minutes, 0), day) / day, 1 / curve) }
+
+    private static func minutes(at part: Double) -> Double { day * pow(part, curve) }
 
     var body: some View {
-        let lap = amount > 60
-        let part = amount > 0 ? (amount - 60 * ((amount / 60).rounded(.up) - 1)) / 60 : 0
         ZStack {
-            Circle().stroke(lap ? tone.fill : Color.chipFill, lineWidth: Self.band)
-            ForEach(0..<12) { tick in
-                Capsule()
-                    .fill(Color.soft.opacity(tick % 3 == 0 ? 0.7 : 0.35))
-                    .frame(width: 2, height: tick % 3 == 0 ? 8 : 5)
-                    .offset(y: Self.band - Self.size / 2 + 2)
-                    .rotationEffect(.degrees(Double(tick) * 30))
-            }
+            Ring(part: 1, band: Self.band)
+                .fill(Color.chipFill.shadow(.inner(color: .black.opacity(0.1), radius: 2, y: 1)))
+            Ring(part: part, band: Self.band)
+                .fill(
+                    LinearGradient(colors: [tone.faint.mix(with: .white, by: 0.14), tone.faint.mix(with: .black, by: 0.06)], startPoint: .top, endPoint: .bottom)
+                        .shadow(.inner(color: .white.opacity(0.55), radius: 1.5, y: 2))
+                        .shadow(.inner(color: .black.opacity(0.28), radius: 2.5, y: -2.5))
+                )
             Circle()
-                .trim(from: 0, to: part)
-                .stroke(tone.faint, style: StrokeStyle(lineWidth: Self.band, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-            Circle()
-                .fill(.white)
+                .fill(Color.white.shadow(.inner(color: .black.opacity(0.12), radius: 1.5, y: -1.5)).shadow(.drop(color: .black.opacity(0.22), radius: 2, y: 1)))
                 .frame(width: Self.band - 8)
-                .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
-                .scaleEffect(held ? 1.15 : 1)
+                .scaleEffect(held ? 1.12 : 1)
+                .rotationEffect(.degrees(part * -360))
                 .offset(y: (Self.band - Self.size) / 2)
                 .rotationEffect(.degrees(part * 360))
-                .animation(.pop, value: held)
-            Text(minutes.map(Todo.length) ?? "Not set")
-                .font(.text(26, weight: 600, digits: true))
+                .animation(.press, value: held)
+            Text(minutes.map(LengthSetter.text) ?? "Not set")
+                .font(.text(22, weight: 600, digits: true))
                 .foregroundStyle(minutes == nil ? Color.muted : Color.cardInk)
                 .contentTransition(.numericText(value: Double(minutes ?? 0)))
                 .animation(.change, value: minutes)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .padding(.horizontal, Self.band + 22)
+                .padding(.horizontal, Self.band + 10)
         }
-        .padding(Self.band / 2)
         .frame(width: Self.size, height: Self.size)
         .contentShape(.circle)
         .highPriorityGesture(turn)
@@ -121,10 +123,29 @@ private struct LengthDial: View {
                 let now = atan2(y, x)
                 defer { angle = now }
                 guard let angle else { return }
-                let moved = remainder(now - angle, 2 * .pi)
-                let next = min(max(amount + moved / (2 * .pi) * 60, 0), Double(LengthSetter.longest))
-                if LengthSetter.snapped(next) != LengthSetter.snapped(amount) { minutes = LengthSetter.snapped(next) }
+                let next = min(max(part + remainder(now - angle, 2 * .pi) / (2 * .pi), Self.part(of: shortest)), 1)
+                let length = LengthSetter.snapped(Self.minutes(at: next))
+                if length != LengthSetter.snapped(Self.minutes(at: part)) { minutes = length }
                 turned = next
             }
+    }
+}
+
+private struct Ring: Shape {
+    var part: Double
+    let band: CGFloat
+
+    var animatableData: Double {
+        get { part }
+        set { part = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        guard part > 0 else { return Path() }
+        let line = rect.insetBy(dx: band / 2, dy: band / 2)
+        guard part < 1 else { return Path(ellipseIn: line).strokedPath(StrokeStyle(lineWidth: band)) }
+        var arc = Path()
+        arc.addArc(center: CGPoint(x: line.midX, y: line.midY), radius: line.width / 2, startAngle: .degrees(-90), endAngle: .degrees(part * 360 - 90), clockwise: false)
+        return arc.strokedPath(StrokeStyle(lineWidth: band, lineCap: .round))
     }
 }
