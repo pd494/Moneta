@@ -12,10 +12,10 @@ struct ProfileCard: View {
                 Text(name).font(.text(20, weight: 700)).foregroundStyle(Color.cardInk)
                 if name != account.email { Text(account.email).font(.text(14, weight: 400)).foregroundStyle(Color.muted) }
             }
-            .lineLimit(1)
+            .lineLimit(textSize.isLarge ? 2 : 1)
             .truncationMode(.middle)
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 16)
         .accessibilityElement(children: .combine)
         .hotReload()
     }

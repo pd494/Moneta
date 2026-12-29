@@ -2,8 +2,6 @@ import Moneta
 import SwiftUI
 
 struct SettingsList: View {
-    private static let iconInset = 30 + SettingIcon.size
-
     let signingOut: Bool
     let show: (SettingChoices.Page) -> Void
     let leave: () -> Void
@@ -11,7 +9,7 @@ struct SettingsList: View {
     var body: some View {
         Group {
             if let account = accountStore.profile { ProfileCard(account: account) }
-            SettingGroup(inset: Self.iconInset) {
+            SettingGroup(inset: SettingIcon.inset) {
                 if !accountStore.needsCalendar { link(.calendars, .calendars) }
                 link(.section(.events), .events)
                 link(.section(.alerts), .alerts)
@@ -19,7 +17,7 @@ struct SettingsList: View {
                 link(.section(.time), .time)
                 link(.section(.appearance), .appearance)
             }
-            SettingGroup(inset: Self.iconInset) {
+            SettingGroup(inset: SettingIcon.inset) {
                 link(.accounts, .accounts, accountStore.calendarAccounts)
                 link(.connections, .connections, accountStore.accounts.filter { AccountKind.connections.contains($0.kind) })
                 SettingAction(title: signingOut ? "Signing out…" : "Sign out", icon: .leave, busy: signingOut, run: leave)

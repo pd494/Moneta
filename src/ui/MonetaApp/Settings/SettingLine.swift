@@ -38,8 +38,6 @@ struct SettingHeading: View {
 }
 
 struct SettingAdd: View {
-    static let mark: CGFloat = 28
-
     var symbol = "plus"
     let title: String
 
@@ -48,7 +46,7 @@ struct SettingAdd: View {
             Image(systemName: symbol)
                 .font(.symbol(15, weight: .semibold))
                 .foregroundStyle(Color.violetInk)
-                .frame(width: Self.mark, height: Self.mark)
+                .frame(width: SettingIcon.size, height: SettingIcon.size)
                 .accessibilityHidden(true)
             SettingWords(title: title).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -165,6 +163,29 @@ struct SettingMenu<Option: Hashable>: View {
         .accessibilityValue(name(picked))
         .animation(.change, value: picked)
         .sensoryFeedback(.selection, trigger: picked)
+        .hotReload()
+    }
+}
+
+struct SettingPick: View {
+    let title: String
+    var dot: Color?
+    let on: Bool
+    let pick: () -> Void
+
+    var body: some View {
+        Button(action: pick) {
+            HStack(spacing: 14) {
+                if let dot { Circle().fill(dot).frame(width: 12, height: 12).frame(width: SettingIcon.size) }
+                SettingWords(title: title).frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "checkmark").font(.symbol(14, weight: .bold)).foregroundStyle(Color.violetInk).opacity(on ? 1 : 0)
+            }
+            .settingRow()
+            .contentShape(.rect)
+        }
+        .buttonStyle(RowPress())
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .animation(.fade, value: on)
         .hotReload()
     }
 }

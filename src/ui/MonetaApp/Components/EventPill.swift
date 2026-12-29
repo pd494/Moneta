@@ -27,7 +27,7 @@ struct EventPill: View {
                 } else if narrow {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(Self.rows(title, in: room, font: .allo(points, weight: weight)).enumerated()), id: \.offset) { row in
-                            Text(row.element.text).lineLimit(1)
+                            Text(row.element.overflows && room < Self.tight ? Self.cut(row.element.text, to: room, font: .allo(points, weight: weight)) : row.element.text).lineLimit(1)
                         }
                     }
                     .font(font)
@@ -69,6 +69,14 @@ struct EventPill: View {
     static let narrowTrail: CGFloat = 2
     static let narrowPoints: CGFloat = 10
     private static let shortWord: CGFloat = 3
+
+    private static let tight: CGFloat = 28
+
+    private static func cut(_ text: String, to room: CGFloat, font: UIFont) -> String {
+        var text = text
+        while text.count > 1, text.size(withAttributes: [.font: font]).width > room { text.removeLast() }
+        return text
+    }
 
     private static let readableGlyphs = "000"
     private static let foldGlyphs = "+0"

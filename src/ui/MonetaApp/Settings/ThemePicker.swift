@@ -4,9 +4,9 @@ struct ThemePicker: View {
     @Binding var picked: Appearance
 
     var body: some View {
-        SettingChoiceCard("Theme") {
+        SettingGroup("Theme") {
             ForEach(Appearance.allCases, id: \.self) { theme in
-                Choice(title: theme.name, on: theme == picked, accent: .violetInk) { picked = theme }
+                SettingPick(title: theme.name, on: theme == picked) { picked = theme }
             }
         }
         .sensoryFeedback(.selection, trigger: picked)

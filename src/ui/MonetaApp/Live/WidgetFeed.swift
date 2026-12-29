@@ -82,7 +82,7 @@ import os
         guard let event = eventStore.event(row) else { return nil }
         return WidgetSnapshot.Event(
             id: "\(row.calendar)/\(row.id)/\(Int(row.start.timeIntervalSince1970))", title: row.label, start: row.start, end: row.end, allDay: row.allDay,
-            color: event.color ?? EventForm.hex(event.colorId), calendar: eventStore.calendar(of: event).map(EventStore.label), todo: event.todo)
+            color: event.color ?? EventForm.hex(event.colorId), calendar: eventStore.calendar(of: event).map { EventStore.label($0) }, todo: event.todo)
     }
 
     private func todo(_ todo: Todo, at time: Date?) -> WidgetSnapshot.Todo {

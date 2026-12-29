@@ -237,8 +237,10 @@ import os
         event(row).map(editable) == true
     }
 
-    static func label(_ calendar: CalendarListEntry) -> String {
-        calendar.primary == true && calendar.name.contains("@") && accountStore.calendarAccounts.count < 2 ? "Personal" : calendar.name
+    static func label(_ calendar: CalendarListEntry, underAccount: Bool = false) -> String {
+        guard calendar.primary == true, calendar.name.contains("@") else { return calendar.name }
+        if accountStore.calendarAccounts.count < 2 { return "Personal" }
+        return underAccount ? "Main calendar" : calendar.name
     }
 
     func calendar(of event: Event) -> CalendarListEntry? {
