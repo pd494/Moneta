@@ -91,6 +91,7 @@ import os
     }
     private(set) var drawn = Drawn() { didSet { weeks = [:] } }
     var opened: Opened?
+    private(set) var ready: Opened?
     var asking: Question?
     var askingGuests: GuestQuestion?
     var failure: String?
@@ -328,16 +329,29 @@ import os
             accountStore.wantsCalendar = accountStore.needsCalendar
             return false
         }
+        let id = calendar.id == ready?.event.calendar ? ready?.id : nil
+        ready = nil
+        opened = blank(sketch, in: calendar, id: id)
+        return opened != nil
+    }
+
+    func prepare() {
+        guard opened == nil, ready == nil, let home else { return }
+        ready = blank(sketch ?? Sketch(start: .now, end: .now + preferences.eventLength, allDay: false, tone: homeTone), in: home)
+    }
+
+    func unprepare() { ready = nil }
+
+    private func blank(_ sketch: Sketch, in calendar: CalendarListEntry, id: String? = nil) -> Opened? {
         var edit = EventEdit()
-        edit.id = Self.newID
+        edit.id = id ?? Self.newID
         edit.title = ""
         edit.start = sketch.start
         edit.end = sketch.end
         edit.allDay = sketch.allDay
         edit.startZone = drawn.zone
-        guard let change = try? loaded.creating(edit, in: calendar.id, zone: drawn.zone) else { return false }
-        opened = Opened(event: change.added[0], times: sketch, new: true)
-        return true
+        guard let change = try? loaded.creating(edit, in: calendar.id, zone: drawn.zone) else { return nil }
+        return Opened(event: change.added[0], times: sketch, new: true)
     }
 
     func create(_ draft: Event, _ edit: EventEdit) {
@@ -717,7 +731,7 @@ import os
         drawing = nil
         redraw = false
         drawn = Drawn()
-        opened = nil
+        (opened, ready) = (nil, nil)
         asking = nil
         askingGuests = nil
         undoable = nil

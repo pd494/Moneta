@@ -99,10 +99,11 @@ extension Animation {
     static var press: Animation { spring(duration: seconds(0.12)) }
     static var fade: Animation { easeOut(duration: seconds(0.18)) }
     static var follow: Animation { timingCurve(0.32, 0.72, 0, 1, duration: seconds(0.16)) }
-    static var change: Animation { snappy(duration: seconds(0.24)) }
-    static var settle: Animation { spring(duration: seconds(0.344)) }
+    static var change: Animation { smooth(duration: seconds(0.18)) }
+    static var settle: Animation { smooth(duration: seconds(0.22)) }
+    static var keyboard: Animation { spring(duration: seconds(0.344)) }
     static func release(_ speed: CGFloat, over distance: CGFloat) -> Animation {
-        interpolatingSpring(duration: seconds(0.32), bounce: 0, initialVelocity: abs(distance) < 1 ? 0 : min(max(speed / distance, -6), 12))
+        interpolatingSpring(duration: seconds(0.22, "release"), bounce: 0, initialVelocity: abs(distance) < 1 ? 0 : min(max(speed / distance, -6), 12))
     }
     static var pop: Animation { spring(duration: seconds(0.28), bounce: 0.3) }
 }

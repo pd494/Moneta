@@ -3,15 +3,15 @@ import SwiftUI
 
 struct EventEditor: View {
     enum Panel: Hashable {
-        case start, end, zone, endZone, calendar, color, repeats, alerts, guests, findTime, place, due, category, length
+        case start, end, zone, endZone, calendar, color, repeats, alerts, guests, place, due, category, length
 
         var picksZone: Bool { self == .zone || self == .endZone }
     }
 
     enum Field: Hashable { case title, zone, guests, place, notes, reply, step(String) }
 
-
     static let panelSettle = Duration.milliseconds(350)
+    private static let keyboardPatience = Duration.milliseconds(600)
     private static let side: CGFloat = 8
     private static let titleSize: CGFloat = 22
     private static let shortest: CGFloat = 420
@@ -26,7 +26,6 @@ struct EventEditor: View {
     @State private var todoForm: TodoForm?
     @State private var nextStep = TodoForm.Step(title: "")
     @State private var stepsOpen = false
-    @State private var guestTimes: GuestTimes
     @State private var editing: Bool
     @State private var open: Panel?
     @State private var customRepeat = false
@@ -39,7 +38,8 @@ struct EventEditor: View {
     @State private var finished = false
     @State private var pull = CardPull()
     @State private var space = CGSize.zero
-    @State private var keyboard: CGFloat = 0
+    @State private var keyboard: CGFloat
+    @State private var keyboardCame = false
     @State private var headerHeight: CGFloat = 0
     @State private var rowsHeight: CGFloat = 0
     @State private var closedRowsHeight: CGFloat = 0
@@ -63,8 +63,8 @@ struct EventEditor: View {
         _todoForm = State(initialValue: todoForm)
         _initial = State(initialValue: form)
         _form = State(initialValue: opened.copied.map { form.copying($0, start: opened.times.start) } ?? form)
-        _guestTimes = State(initialValue: GuestTimes(opened))
         _editing = State(initialValue: opened.new)
+        _keyboard = State(initialValue: opened.new ? Keyboard.expected : 0)
     }
 
     private static func todo(of opened: EventStore.Opened) -> Todo? {
@@ -82,6 +82,7 @@ struct EventEditor: View {
         var form = EventForm(opened.event, rules: rules, start: opened.times.start, defaults: defaults)
         if opened.new {
             form.visibility = .private
+            if eventStore.calendar(of: opened.event)?.accessRole == .writerWithoutPrivateAccess { form.visibility = .default }
             form.busy = !opened.times.allDay
             let usual = preferences.saved
             form.rights = EventForm.GuestRights(change: usual.guestsCanChange, invite: usual.guestsCanInvite, seeOthers: usual.guestsCanSeeOthers)
@@ -93,6 +94,8 @@ struct EventEditor: View {
         return form
     }
 
+    // A new event's card is built while its block is still being dragged, so letting go only has to bring it up.
+    private var waiting: Bool { eventStore.ready?.id == opened.id }
     private var owned: Bool { opened.new || eventStore.editable(opened.event) }
     private var editable: Bool { owned && editing }
     private var reopened: Bool { finished && !opened.new && eventStore.sketch != nil }
@@ -132,7 +135,7 @@ struct EventEditor: View {
     }
 
     private var times: Binding<EventStore.Sketch> {
-        Binding { eventStore.sketch ?? closing ?? opened.times } set: { new in
+        Binding { waiting ? opened.times : eventStore.sketch ?? closing ?? opened.times } set: { new in
             if eventStore.sketch != nil { eventStore.sketch = new }
         }
     }
@@ -167,17 +170,23 @@ struct EventEditor: View {
                 .modifier(PulledCard(pull: pull, shown: shown, away: away))
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .bottom)
-        .allowsHitTesting(!finished)
+        .allowsHitTesting(!finished && !waiting)
+        .accessibilityHidden(waiting)
         .onGeometryChange(for: CGSize.self, of: \.size) { space = $0 }
         .ignoresSafeArea(.all, edges: .bottom)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification), perform: followKeyboard)
         .onAppear {
-            withAnimation(reduceMotion ? .fade : .follow) { shown = true }
+            if !waiting { withAnimation(reduceMotion ? .fade : .follow) { shown = true } }
         }
-        .task {
-            if opened.new { focus = .title }
+        .onChange(of: waiting) { _, waiting in if !waiting { reopen() } }
+        .task(id: waiting) {
+            guard opened.new, !waiting else { return }
+            focus = .title
+            try? await Task.sleep(for: Self.keyboardPatience)
+            guard !Task.isCancelled, !keyboardCame, !finished else { return }
+            Keyboard.remember(0)
+            withAnimation(.keyboard) { keyboard = 0 }
         }
-        .task(id: guestSearch) { await guestTimes.load(guestSearch) }
         .onChange(of: reopened) { _, again in if again { reopen() } }
         .onChange(of: eventAlerts.tapped) { _, tapped in if tapped != nil { leave() } }
         .onOpenURL { if WidgetLink($0)?.leavesCard == true { leave() } }
@@ -197,17 +206,16 @@ struct EventEditor: View {
     private var away: CGFloat { max(height, Self.shortest) + lift + 20 }
     private var lift: CGFloat { keyboard > 0 ? keyboard + Self.side : 6 }
     private var room: CGFloat { space.height > 0 ? space.height - lift - Self.side : .infinity }
-    private var guestRoom: CGFloat { max(132, room - headerHeight - closedRowsHeight - findTimeHeight - actionsHeight) }
-    private var findTimeHeight: CGFloat { guestSearch == nil ? 0 : FindTimeRow.height }
+    private var guestRoom: CGFloat { max(132, room - headerHeight - closedRowsHeight - actionsHeight) }
     private var footer: CGFloat { keyboard > 0 ? 10 : 22 }
     private var content: CGFloat { headerHeight + rowsHeight + actionsHeight }
-    private var page: Panel? { [.alerts, .repeats, .zone, .endZone, .findTime, .length].contains(open) ? open : nil }
+    private var page: Panel? { [.alerts, .repeats, .zone, .endZone, .length].contains(open) ? open : nil }
 
     private var height: CGFloat {
         if page?.picksZone == true { return min(max(content, Self.zonePage), room) }
-        guard page == .repeats || page == .findTime || page == .length, choicesHeight > 0 else { return min(content, room) }
+        guard page == .repeats || page == .length, choicesHeight > 0 else { return min(content, room) }
         let choices = SlidingPage<EmptyView, EmptyView>.header + choicesHeight + footer
-        return min(page == .findTime || customRepeat ? choices : max(choices, content), room)
+        return min(customRepeat ? choices : max(choices, content), room)
     }
 
     private var card: some View {
@@ -217,17 +225,16 @@ struct EventEditor: View {
                 .accessibilityHidden(page != nil)
             if let page {
                 ChoicesPage(form: $form, customRepeat: $customRepeat, moreBelow: $choicesBelow, height: $choicesHeight, panel: page,
-                            times: times, ownZone: page == .endZone ? initial.endZone : initial.zone, footer: footer, tone: tone, focus: $focus, keepTyping: keepTyping, findTime: findTime,
+                            times: times, ownZone: page == .endZone ? initial.endZone : initial.zone, footer: footer, tone: tone, focus: $focus, keepTyping: keepTyping,
                             back: { back(from: page) }, picked: { toggle(page) })
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                     .zIndex(1)
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
-        .background(Color.card, in: shape)
         .clipShape(shape)
         .rim(shape)
-        .shadow(color: .black.opacity(0.18), radius: 22, y: 14)
+        .background { shape.fill(Color.card.shadow(.drop(color: .black.opacity(0.18), radius: 22, y: 14))) }
         .frame(height: height)
     }
 
@@ -241,7 +248,7 @@ struct EventEditor: View {
                     VStack(alignment: .leading, spacing: 0) { rows }
                         .padding(.horizontal, 12)
                         .onGeometryChange(for: CGFloat.self, of: \.size.height) { rows in
-                            if open == nil { closedRowsHeight = rows - findTimeHeight }
+                            if open == nil { closedRowsHeight = rows }
                             withAnimation(rowsHeight > 0 ? .change : nil) { rowsHeight = rows }
                         }
                 }
@@ -382,9 +389,6 @@ struct EventEditor: View {
         CalendarRow(form: $form, entry: entry, open: open, editable: editable, new: opened.new, accent: accent, toggle: toggle)
             .geometryGroup()
         guestRow.geometryGroup()
-        if let guestSearch {
-            FindTimeRow(busy: guestTimes.verdict(guestSearch, start: times.wrappedValue.start, end: times.wrappedValue.end, name: guestName)?.busy) { toggle(.findTime) }
-        }
         PlaceRow(form: $form, query: $placeQuery, meetLink: opened.event.videoLink, call: opened.event.callLink, open: open, owned: owned, editable: editable, accent: accent, ink: tone.ink, focus: $focus, toggle: toggle, edit: edit)
             .geometryGroup()
         NoteRow(notes: $form.notes, owned: owned, editable: editable, accent: tone.ink, focus: $focus, edit: edit)
@@ -441,27 +445,15 @@ struct EventEditor: View {
 
     private var organizing: Bool { opened.new || opened.event.organizer == nil || opened.event.organizer?.me == true }
 
-    private var guestSearch: GuestTimes.Search? {
-        let now = times.wrappedValue
-        return editable && !now.allDay ? guestTimes.search(for: form.guests, at: now.start) : nil
-    }
-
-    private var findTime: FindTimeList {
-        FindTimeList(guestTimes: guestTimes, search: guestSearch, times: times.wrappedValue, accent: accent, name: guestName) { time in
-            times.wrappedValue.start = time.start
-            times.wrappedValue.end = time.end
-            toggle(.findTime)
-        }
-    }
-
-    private func guestName(_ email: String) -> String {
-        contactBook.name(of: form.guests.first { $0.email == email } ?? EventForm.Guest(email: email, name: email))
-    }
-
     private func followKeyboard(_ note: Notification) {
-        guard !finished || reduceMotion, let height = note.keyboardHeight else { return }
+        guard !waiting, !finished || reduceMotion, let height = note.keyboardHeight else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-        withAnimation(duration > 0 ? .settle : nil) { keyboard = height > 0 ? max(keyboard, height) : 0 }
+        let tallest = keyboardCame ? max(keyboard, height) : height
+        if height > 0 {
+            keyboardCame = true
+            Keyboard.remember(height)
+        }
+        withAnimation(duration > 0 ? .keyboard : nil) { keyboard = height > 0 ? tallest : 0 }
     }
 
     private func useSentence() -> Bool {
@@ -506,6 +498,7 @@ struct EventEditor: View {
     }
 
     private func leave() {
+        guard !waiting else { return }
         guard opened.new else {
             guestQuery = ""
             return close(save: true)
@@ -532,6 +525,7 @@ struct EventEditor: View {
     private func close(save: Bool) {
         guard !finished else { return }
         guard save && editable && changed else {
+            closing = times.wrappedValue
             withAnimation(.fade) { eventStore.sketch = nil }
             return dismiss()
         }
@@ -602,7 +596,7 @@ struct EventEditor: View {
 
     private func dismiss(then next: @escaping () -> Void = { eventStore.opened = nil }) {
         let across = pull.offset.width < 0 ? space.width + 40 + pull.offset.width : away
-        let motion: Animation = pull.speed > 0 ? .release(pull.speed, over: across) : keyboard > 0 ? .settle : .follow
+        let motion: Animation = pull.speed > 0 ? .release(pull.speed, over: across) : .follow
         finished = true
         dropKeyboard()
         withAnimation(reduceMotion ? .fade : motion) {
@@ -618,13 +612,13 @@ struct EventEditor: View {
         let fresh = Self.form(for: opened, rules: rules, todo: todo), freshTodo = todo.map { Self.form(for: $0, titled: fresh.title) }
         (initial, form) = (fresh, fresh)
         (initialTodo, todoForm, nextStep) = (freshTodo, freshTodo, TodoForm.Step(title: ""))
-        (editing, customRepeat, finished) = (false, false, false)
+        (editing, customRepeat, finished) = (opened.new, false, false)
         (guestQuery, placeQuery) = ("", "")
         open = nil
         withAnimation(reduceMotion ? .fade : .follow) {
             shown = true
             pull.reset()
-            keyboard = 0
+            if !opened.new { keyboard = 0 }
         }
     }
 }
