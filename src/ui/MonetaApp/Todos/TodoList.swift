@@ -5,11 +5,10 @@ struct TodoList: View {
     static let side: CGFloat = 16
     static let box: CGFloat = 20
     static let row: CGFloat = 50
-    static let typingHeight = Panes.headroom + splitHeader + CategoryTabs.row + 3 * row
+    static let typingHeight = Panes.headroom + CategoryTabs.row + 3 * row
     private static let header: CGFloat = 44
-    private static let splitHeader: CGFloat = 32
     private static let title: CGFloat = 24
-    private static let splitTitle: CGFloat = 17
+    private static let plusSpace: CGFloat = 44 + side
     private static let edge: CGFloat = 40
     private static let nudge: CGFloat = 12
     private static let scrollStep: CGFloat = 7
@@ -26,7 +25,15 @@ struct TodoList: View {
         let entries = todoStore.entries
         VStack(spacing: 0) {
             header
-            CategoryTabs(panes: panes)
+            HStack(spacing: 0) {
+                CategoryTabs(panes: panes)
+                plus
+                    .padding(.trailing, Self.side)
+                    .frame(width: Self.plusSpace * panes.opened, alignment: .trailing)
+                    .opacity(panes.opened)
+                    .allowsHitTesting(panes.opened > 0.5)
+                    .accessibilityHidden(panes.opened <= 0.5)
+            }
             BlankTodo(panes: panes)
                 .frame(height: panes.adding ? nil : 0, alignment: .top)
                 .clipped()
@@ -127,22 +134,23 @@ struct TodoList: View {
         }
         .font(.allo(Self.title, weight: 700))
         .lineLimit(1)
-        .scaleEffect(1 - (1 - Self.splitTitle / Self.title) * squeeze, anchor: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: Self.header - (Self.header - Self.splitHeader) * squeeze)
+        .frame(height: Self.header)
         .overlay(alignment: .trailing) {
             HStack(spacing: 0) {
                 if todoStore.category.id == Category.all.id { grouping }
                 if let provider, waiting != nil { issueGrouping(provider) }
-                if panes.opened > 0.5 { plus }
             }
         }
         .padding(.horizontal, Self.side)
-        .padding(.vertical, 1 - squeeze)
+        .padding(.vertical, 1)
+        .frame(height: (Self.header + 2) * (1 - panes.opened), alignment: .bottom)
+        .clipped()
+        .opacity(1 - panes.opened)
+        .allowsHitTesting(panes.opened < 0.5)
+        .accessibilityHidden(panes.opened >= 0.5)
         .padding(.top, panes.inset(.todos, in: space))
     }
-
-    private var squeeze: CGFloat { panes.squeeze(in: space) }
 
     private var grouping: some View {
         PopupMenu(groups: { [[group("By category and date", byDate: true), group("By category only", byDate: false)]] }) { groupingMark }
