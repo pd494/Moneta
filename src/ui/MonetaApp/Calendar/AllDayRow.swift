@@ -62,7 +62,7 @@ struct AllDayRow: View {
             }
             ForEach(Array(hidden.enumerated()), id: \.offset) { day, count in
                 if count > 0 {
-                    pill(narrow ? "+\(count)" : "+\(count) more", label: "Show \(count) more all-day events")
+                    pill(narrow ? "+\(count)" : "+\(count) more", label: "Show \(count) more all-day event\(count == 1 ? "" : "s")")
                         .offset(x: width * CGFloat(day) + gap, y: top)
                 }
             }

@@ -63,7 +63,7 @@ struct CalendarStack: View {
     }
 
     var body: some View {
-        SettingGroup(title) {
+        SettingGroup(title, inset: SettingIcon.textStart) {
             ForEach(ordered) { CalendarLine(calendar: $0) }
             ForEach(arriving) { CalendarName(calendar: $0, on: true).settingRow().opacity(0.5) }
         }

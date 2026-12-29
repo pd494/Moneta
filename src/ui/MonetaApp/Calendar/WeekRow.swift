@@ -154,7 +154,7 @@ final class WeekRow: UIView {
             indent.firstLineHeadIndent = MonthPill.lead
             mores[day].attributedText = count == 0 ? nil : NSAttributedString(string: fits ? full : "+\(count)", attributes: [.paragraphStyle: indent])
             mores[day].isHidden = count == 0
-            mores[day].accessibilityLabel = "\(count) more events"
+            mores[day].accessibilityLabel = "\(count) more event\(count == 1 ? "" : "s")"
             mores[day].frame = frame
             if count > 0 { reachable[day].append(mores[day]) }
         }
