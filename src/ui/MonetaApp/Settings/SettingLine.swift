@@ -38,8 +38,6 @@ struct SettingHeading: View {
 }
 
 struct SettingAdd: View {
-    static let mark: CGFloat = 28
-
     var symbol = "plus"
     let title: String
 
@@ -48,7 +46,7 @@ struct SettingAdd: View {
             Image(systemName: symbol)
                 .font(.symbol(15, weight: .semibold))
                 .foregroundStyle(Color.violetInk)
-                .frame(width: Self.mark, height: Self.mark)
+                .frame(width: SettingIcon.size, height: SettingIcon.size)
                 .accessibilityHidden(true)
             SettingWords(title: title).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -178,7 +176,7 @@ struct SettingPick: View {
     var body: some View {
         Button(action: pick) {
             HStack(spacing: 14) {
-                if let dot { Circle().fill(dot).frame(width: 10, height: 10) }
+                if let dot { Circle().fill(dot).frame(width: 12, height: 12).frame(width: SettingIcon.size) }
                 SettingWords(title: title).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "checkmark").font(.symbol(14, weight: .bold)).foregroundStyle(Color.violetInk).opacity(on ? 1 : 0)
             }
