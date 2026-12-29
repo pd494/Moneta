@@ -29,7 +29,7 @@ struct RepeatEnds: View {
                 .contentShape(.rect)
             }
             .buttonStyle(RowPress())
-            .accessibilityLabel("Ends")
+            .accessibilityLabel("Repeat ends")
             .accessibilityValue(value)
             if open { choices.transition(.opacity) }
         }
