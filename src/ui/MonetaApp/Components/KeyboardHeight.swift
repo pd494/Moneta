@@ -1,3 +1,4 @@
+import GameController
 import SwiftUI
 
 extension Notification {
@@ -8,5 +9,25 @@ extension Notification {
         guard let end = userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
               let window = UIApplication.shared.connectedScenes.lazy.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return nil }
         return (window.convert(end, from: window.screen.coordinateSpace).minY, window.bounds.height)
+    }
+}
+
+// Remembers how tall the keyboard was in a window of this size, so a card can open right above it instead of waiting for it.
+@MainActor enum Keyboard {
+    private static let key = "keyboardHeights"
+
+    static var expected: CGFloat { GCKeyboard.coalesced == nil ? remembered : 0 }
+
+    private static var remembered: CGFloat { (UserDefaults.standard.dictionary(forKey: key)?[window ?? ""] as? Double).map { CGFloat($0) } ?? 0 }
+
+    static func remember(_ height: CGFloat) {
+        guard let window, height != remembered else { return }
+        var heights = UserDefaults.standard.dictionary(forKey: key) ?? [:]
+        heights[window] = Double(height)
+        UserDefaults.standard.set(heights, forKey: key)
+    }
+
+    private static var window: String? {
+        UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow?.bounds.size }.first.map { "\(Int($0.width))x\(Int($0.height))" }
     }
 }

@@ -132,21 +132,20 @@ struct SpokenEvent: IndexedEntity {
     var attendees: [SpokenGuest]
 
     var displayRepresentation: DisplayRepresentation {
-        let day = startDate.formatted(.dateTime.weekday().month().day())
-        let time = isAllDay ? "All day" : startDate.formatted(date: .omitted, time: .shortened)
-        return DisplayRepresentation(title: "\(title)", subtitle: "\(day), \(time)")
+        DisplayRepresentation(title: "\(title)", subtitle: "\(EventForm.day(startDate)), \(isAllDay ? "All day" : EventForm.clock(startDate))")
     }
 
     @MainActor init?(_ event: Event) {
-        guard let entry = eventStore.calendar(of: event), let id = EventSpot(event).text else { return nil }
+        guard let entry = eventStore.calendar(of: event) else { return nil }
         let zone = eventStore.drawn.zone
-        self.id = id
+        id = EventSpot(event, in: zone).text
         calendar = SpokenCalendar(entry)
-        title = event.summary ?? "(No title)"
+        title = CalendarEvent(event, in: zone).label
         startDate = event.start.instant(in: zone)
-        endDate = event.end.instant(in: zone)
         isAllDay = event.start.isDay
-        recurrence = eventStore.rules(of: event).first { $0.hasPrefix("RRULE:") }.flatMap { Repeat(rule: String($0.dropFirst("RRULE:".count))).spoken(in: .current) }
+        endDate = event.end.instant(in: zone) - (event.start.isDay ? 1 : 0)
+        let rules = eventStore.rules(of: event)
+        recurrence = rules.first { $0.hasPrefix("RRULE:") }.flatMap { Repeat(rule: String($0.dropFirst("RRULE:".count))).spoken(in: .current, until: RepeatEnd(rules: rules, in: zone)) }
         note = event.notes.isEmpty ? nil : AttributedString(event.notes)
         travelTime = nil
         location = event.location.map(SpokenPlace.address)
@@ -168,13 +167,17 @@ struct SpokenEventQuery: EntityStringQuery {
     }
 
     @MainActor func entities(matching text: String) async throws -> [SpokenEvent] {
-        try await SiriData.read()
-        return Array(SiriData.indexed.filter { $0.label.localizedStandardContains(text) }.compactMap(eventStore.event).compactMap(SpokenEvent.init).prefix(Self.most))
+        try await found { $0.label.localizedStandardContains(text) }
     }
 
     @MainActor func suggestedEntities() async throws -> [SpokenEvent] {
+        try await found { $0.end > .now }
+    }
+
+    @MainActor private func found(where fits: (CalendarEvent) -> Bool) async throws -> [SpokenEvent] {
         try await SiriData.read()
-        return Array(SiriData.indexed.filter { $0.end > .now }.compactMap(eventStore.event).compactMap(SpokenEvent.init).prefix(Self.most))
+        let rows = SiriData.indexed.filter(fits)
+        return Array(rows.lazy.compactMap { eventStore.event($0) }.compactMap { SpokenEvent($0) }.prefix(Self.most))
     }
 }
 
@@ -192,22 +195,17 @@ struct CreateSpokenEvent {
     var note: AttributedString?
 
     @MainActor func perform() async throws -> some ReturnsValue<SpokenEvent> & ProvidesDialog {
-        try await SiriData.read()
+        try await SiriData.readCalendars()
         guard let entry = eventStore.writable.first(where: { $0.id == calendar.id }) else { throw SiriError.noCalendar }
         let zone = eventStore.drawn.zone
         var edit = EventEdit()
         edit.title = title
         edit.location = location?.text
         edit.description = note.map { String($0.characters) }
-        if let recurrence, let repeating = Repeat(recurrence) {
-            edit.recurrence = ["RRULE:" + repeating.rule]
-            edit.ends = RepeatEnd(recurrence.end, in: zone)
-        }
+        if let recurrence, !edit.follow(recurrence, in: zone) { throw SiriError.noRepeat }
         let times = SiriData.times(startDate, endDate, allDay: isAllDay)
         edit.setTimes(start: times.start, end: times.end, allDay: isAllDay, from: nil, zone: zone)
-        guard let id = eventStore.add(edit, in: entry) else { throw SiriError.unsaved }
-        try await SiriData.sendEvents()
-        guard let saved = eventStore.loaded.events.first(where: { $0.id == id }), let event = SpokenEvent(saved) else { throw SiriError.unsaved }
+        guard let event = SpokenEvent(try await SiriData.add(edit, in: entry)) else { throw SiriError.unsaved }
         return .result(value: event, dialog: attendees.isEmpty ? "Added \u{201C}\(title)\u{201D}." : "Added \u{201C}\(title)\u{201D} without guests. You can invite people in Moneta.")
     }
 }
@@ -237,24 +235,21 @@ struct UpdateSpokenEvent {
         let before = (start: old.start.instant(in: zone), end: old.end.instant(in: zone), allDay: old.start.isDay)
         var edit = EventEdit()
         edit.title = title
-        if case .set(let note) = $note.valueState { edit.description = note ?? "" }
-        if case .set(let place) = $location.valueState { edit.location = place?.text ?? "" }
+        edit.description = note
+        edit.location = location?.text
         if let calendar, calendar.id != old.calendar { edit.calendar = calendar.id }
-        if case .set(let spoken) = $recurrence.valueState {
-            edit.recurrence = spoken.flatMap(Repeat.init).map { ["RRULE:" + $0.rule] } ?? []
-            if let spoken { edit.ends = RepeatEnd(spoken.end, in: zone) }
-        }
+        if let recurrence, recurrence != event.recurrence, !edit.follow(recurrence, in: zone) { throw SiriError.noRepeat }
         if startDate != nil || endDate != nil || isAllDay != nil {
             let start = startDate ?? before.start, allDay = isAllDay ?? before.allDay
-            let kept = allDay == before.allDay ? start + before.end.timeIntervalSince(before.start) : nil
+            let kept = allDay == before.allDay ? before.end.moved(from: before.start, to: start, allDay: allDay, in: zone) : nil
             let times = SiriData.times(start, endDate ?? kept, allDay: allDay)
             edit.setTimes(start: times.start, end: times.end, allDay: allDay, from: before, zone: zone)
-            if !allDay { edit.startZone = zone }
         }
-        try eventStore.change(old, edit, across: span?.scope ?? .this)
+        let series = try eventStore.change(old, edit, across: span?.scope ?? .this)
         try await SiriData.sendEvents()
         let start = edit.start ?? before.start
-        let spot = EventSpot(event: old.recurringEventId ?? old.id, calendar: edit.calendar ?? old.calendar ?? "", account: old.account, start: start)
+        let home = eventStore.loaded.calendars.first { $0.id == edit.calendar ?? old.calendar }
+        let spot = EventSpot(event: series, calendar: home?.id ?? "", account: home?.account, start: start)
         let saved = eventStore.loaded.event(spot, zone: zone) ?? eventStore.loaded.events.first { $0.id == old.id }
         return .result(value: saved.flatMap(SpokenEvent.init) ?? event)
     }
@@ -271,7 +266,7 @@ struct DeleteSpokenEvent {
     @MainActor func perform() async throws -> some IntentResult {
         try await SiriData.read()
         guard let event = SiriData.event(entity.id) else { throw SiriError.goneEvent }
-        try eventStore.change(event, nil, across: span?.scope ?? .this)
+        _ = try eventStore.change(event, nil, across: span?.scope ?? .this)
         try await SiriData.sendEvents()
         return .result()
     }
@@ -293,20 +288,11 @@ struct OpenSpokenEvent: OpenIntent {
     }
 }
 
-extension EventSpot {
-    @MainActor init(_ event: Event) {
-        self.init(event: event.recurringEventId ?? event.id, calendar: event.calendar ?? "", account: event.account,
-                  start: (event.originalStartTime ?? event.start).instant(in: eventStore.drawn.zone))
-    }
-
-    var text: String? {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        return (try? encoder.encode(self)).map { String(decoding: $0, as: UTF8.self) }
-    }
-
-    init?(text: String) {
-        guard let spot = try? JSONDecoder().decode(EventSpot.self, from: Data(text.utf8)) else { return nil }
-        self = spot
+extension Date {
+    fileprivate func moved(from old: Date, to new: Date, allDay: Bool, in zone: TimeZone) -> Date {
+        guard allDay else { return new + timeIntervalSince(old) }
+        let calendar = Calendar.current(in: zone)
+        let days = calendar.dateComponents([.day], from: old, to: self).day ?? 1
+        return calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: new))!
     }
 }

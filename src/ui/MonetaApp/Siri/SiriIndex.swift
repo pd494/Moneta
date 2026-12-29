@@ -9,17 +9,28 @@ import os
     private static let log = Logger(subsystem: "app.moneta.ios", category: "siri")
     private static let name = "moneta"
 
-    private var known: [String: Int]?
+    private var events: [String: [String]]?
+    private var todos: [String: [String]]?
     private var working: Task<Void, Never>?
 
     func update() {
-        guard #available(iOS 27, *), EventStore.fixture == nil, todoStore.status == .loaded, !eventStore.loaded.calendars.isEmpty else { return }
-        run { [self] in try await index() }
+        guard #available(iOS 27, *), EventStore.fixture == nil else { return }
+        run { [self] in
+            let index = CSSearchableIndex(name: Self.name)
+            if !eventStore.loaded.calendars.isEmpty, await eventStore.finishDrawing() {
+                let found = SiriData.indexed.compactMap { eventStore.event($0) }.compactMap { SpokenEvent($0) }
+                try await Self.save(found, over: &events, in: index) { [$0.title, "\($0.startDate)", "\($0.endDate)", "\($0.isAllDay)", $0.location?.text ?? "", $0.calendar.title, "\($0.note, default: "")", "\($0.recurrence, default: "")"] }
+            }
+            if todoStore.status == .loaded {
+                let found = todoStore.openTodos.map { SpokenTodo($0) }
+                try await Self.save(found, over: &todos, in: index) { [$0.title, "\($0.dueDate, default: "")", $0.list.name, "\($0.isFlagged, default: "")", "\($0.note, default: "")", "\($0.recurrence, default: "")"] }
+            }
+        }
     }
 
     func clear() {
         run { [self] in
-            known = nil
+            (events, todos) = (nil, nil)
             try await CSSearchableIndex(name: Self.name).deleteAllSearchableItems()
         }
     }
@@ -31,21 +42,16 @@ import os
         }
     }
 
-    @available(iOS 27, *) private func index() async throws {
-        let index = CSSearchableIndex(name: Self.name)
-        let events = SiriData.indexed.compactMap(eventStore.event).compactMap(SpokenEvent.init)
-        let todos = SiriData.openTodos.map(SpokenTodo.init)
-        let marks = events.map { ($0.id, [$0.title, "\($0.endDate)", $0.location?.text ?? "", $0.calendar.title].hashValue) }
-            + todos.map { ($0.id, [$0.title, "\($0.dueDate?.description ?? "")", $0.list.name].hashValue) }
-        let latest = Dictionary(marks) { $1 }
+    @available(iOS 27, *)
+    private static func save<Entity: IndexedEntity>(_ entities: [Entity], over known: inout [String: [String]]?, in index: CSSearchableIndex, facts: (Entity) -> [String]) async throws where Entity.ID == String {
+        let latest = Dictionary(entities.map { ($0.id, facts($0)) }) { $1 }
         guard latest != known else { return }
-        if known == nil { try await index.deleteAllSearchableItems() }
-        let old = known ?? [:], gone = old.keys.filter { latest[$0] == nil }
+        let old = known ?? [:]
+        if known == nil { try await index.deleteAppEntities(ofType: Entity.self) }
         known = nil
-        try await index.deleteAppEntities(identifiedBy: gone, ofType: SpokenEvent.self)
-        try await index.deleteAppEntities(identifiedBy: gone, ofType: SpokenTodo.self)
-        try await index.indexAppEntities(events.filter { old[$0.id] != latest[$0.id] })
-        try await index.indexAppEntities(todos.filter { old[$0.id] != latest[$0.id] })
+        let gone = old.keys.filter { latest[$0] == nil }
+        if !gone.isEmpty { try await index.deleteAppEntities(identifiedBy: gone, ofType: Entity.self) }
+        try await index.indexAppEntities(entities.filter { old[$0.id] != latest[$0.id] })
         known = latest
     }
 }

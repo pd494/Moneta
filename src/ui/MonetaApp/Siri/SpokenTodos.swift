@@ -58,7 +58,8 @@ struct SpokenSection {
 }
 
 @available(iOS 27, *)
-struct SpokenSectionQuery: EntityQuery {
+struct SpokenSectionQuery: EntityStringQuery {
+    func entities(matching text: String) async throws -> [SpokenSection] { [] }
     func entities(for identifiers: [String]) async throws -> [SpokenSection] { [] }
 }
 
@@ -83,7 +84,8 @@ struct SpokenTrigger {
 }
 
 @available(iOS 27, *)
-struct SpokenTriggerQuery: EntityQuery {
+struct SpokenTriggerQuery: EntityStringQuery {
+    func entities(matching text: String) async throws -> [SpokenTrigger] { [] }
     func entities(for identifiers: [String]) async throws -> [SpokenTrigger] { [] }
 }
 
@@ -138,7 +140,7 @@ struct SpokenTodoQuery: EntityStringQuery {
 
     @MainActor func suggestedEntities() async throws -> [SpokenTodo] {
         try await SiriData.read()
-        return SiriData.openTodos.map(SpokenTodo.init)
+        return todoStore.openTodos.map(SpokenTodo.init)
     }
 }
 
@@ -165,10 +167,10 @@ struct CreateSpokenTodo {
         let notes = [note.map { String($0.characters) }].compactMap(\.self) + urls.map(\.absoluteString)
         if !notes.isEmpty { todo.notes = notes.joined(separator: "\n") }
         todo.due = dueDate.flatMap { Due($0, in: .current) }
-        todo.repeat = recurrence.flatMap(Repeat.init)
+        todo.repeat = try recurrence.map(SiriData.repeating)
         if isFlagged == true { todo.priority = .high }
         todoStore.add(todo)
-        await todoStore.finishSending(within: SiriData.sending)
+        await SiriData.sendTodos()
         guard let saved = todoStore.todos.first(where: { $0.id == todo.id }) else { throw SiriError.unsaved }
         return .result(value: SpokenTodo(saved))
     }
@@ -196,11 +198,11 @@ struct UpdateSpokenTodo {
         try await SiriData.read()
         guard let old = todoStore.todos.first(where: { $0.id == target.id }) else { throw SiriError.gone }
         var new = old
-        if let title { new.title = title }
-        if case .set(let note) = $note.valueState { new.notes = note.map { String($0.characters) } }
-        if case .set(let due) = $dueDate.valueState { new.due = due.flatMap { Due($0, in: .current) } }
-        if case .set(let spoken) = $recurrence.valueState { new.repeat = spoken.flatMap(Repeat.init) }
-        if let isFlagged { new.priority = isFlagged ? .high : nil }
+        if let title, !title.allSatisfy(\.isWhitespace) { new.title = title }
+        if let note { new.notes = String(note.characters) }
+        if let due = dueDate.flatMap({ Due($0, in: .current) }) { new.due = due }
+        if let recurrence { new.repeat = try SiriData.repeating(recurrence) }
+        if let isFlagged, isFlagged != (old.priority == .high) { new.priority = isFlagged ? .high : nil }
         if let list, let category = todoStore.lists.first(where: { $0.id == list.id }) { new.move(to: todoStore.home(category)) }
         if new.title != old.title || new.notes != old.notes || new.due != old.due || new.repeat != old.repeat || new.priority != old.priority || new.listId != old.listId {
             todoStore.change(old, to: new, steps: todoStore.steps(of: old).map { TodoForm.Step(id: $0.id, title: $0.title) })
@@ -208,8 +210,9 @@ struct UpdateSpokenTodo {
         if let isCompleted, isCompleted != todoStore.isDone(old) {
             if isCompleted { try await SiriData.checkOff(old.id) } else { todoStore.toggle(old) }
         }
-        await todoStore.finishSending(within: SiriData.sending)
+        await SiriData.sendTodos()
         guard let saved = todoStore.todos.first(where: { $0.id == old.id }) else { throw SiriError.gone }
+        guard isCompleted != nil || (saved.title, saved.notes, saved.listId) == (new.title, new.notes, new.listId) && (saved.due, saved.repeat) == (new.due, new.repeat) else { throw SiriError.unsaved }
         return .result(value: SpokenTodo(saved))
     }
 }
@@ -225,7 +228,7 @@ struct DeleteSpokenTodos: DeleteIntent {
         try await SiriData.read()
         let ids = Set(entities.map(\.id))
         for todo in todoStore.todos.filter({ ids.contains($0.id) }) { todoStore.delete(todo) }
-        await todoStore.finishSending(within: SiriData.sending)
+        await SiriData.sendTodos()
         guard !todoStore.todos.contains(where: { ids.contains($0.id) }) else { throw SiriError.unsaved }
         return .result()
     }

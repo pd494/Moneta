@@ -24,12 +24,12 @@ struct TodoQuery: EntityStringQuery {
 
     @MainActor func entities(matching text: String) async throws -> [TodoEntity] {
         try await SiriData.read()
-        return SiriData.openTodos.filter { $0.title.localizedStandardContains(text) }.map(TodoEntity.init)
+        return todoStore.openTodos.filter { $0.title.localizedStandardContains(text) }.map(TodoEntity.init)
     }
 
     @MainActor func suggestedEntities() async -> [TodoEntity] {
         guard (try? await SiriData.read()) != nil else { return [] }
-        return SiriData.openTodos.map(TodoEntity.init)
+        return todoStore.openTodos.map(TodoEntity.init)
     }
 }
 
@@ -47,7 +47,7 @@ struct AddTodo: AppIntent {
         try await SiriData.read()
         let todo = await todoStore.read(typed, plain: [], into: Todo.inbox)?.todo ?? Todo(title: typed)
         todoStore.add(todo)
-        await todoStore.finishSending(within: SiriData.sending)
+        await SiriData.sendTodos()
         guard todoStore.todos.contains(where: { $0.id == todo.id }) else { throw SiriError.unsaved }
         return .result(dialog: "Added \u{201C}\(todo.title)\u{201D}\(todo.spokenDue).")
     }
@@ -64,19 +64,15 @@ struct CheckOffTodo: AppIntent {
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         try await SiriData.read()
-        guard let open = todoStore.todos.first(where: { $0.id == todo.id }) else { throw SiriError.gone }
-        try await SiriData.checkOff(open.id)
-        await todoStore.finishSending(within: SiriData.sending)
-        return .result(dialog: "Checked off \u{201C}\(open.title)\u{201D}.")
+        try await SiriData.checkOff(todo.id)
+        await SiriData.sendTodos()
+        return .result(dialog: "Checked off \u{201C}\(todo.title)\u{201D}.")
     }
 }
 
 extension Todo {
     fileprivate var spokenDue: String {
-        switch due {
-        case .day: dueDate(in: .current).map { " for " + EventForm.day($0) } ?? ""
-        case .at(let time): " for " + EventForm.day(time) + " at " + EventForm.clock(time)
-        case nil: ""
-        }
+        guard let due else { return "" }
+        return " for " + EventForm.day(due.start) + (due.timed ? " at " + EventForm.clock(due.start) : "")
     }
 }

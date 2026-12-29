@@ -91,10 +91,12 @@ import os
     }
     private(set) var drawn = Drawn() { didSet { weeks = [:] } }
     var opened: Opened?
+    private(set) var ready: Opened?
     var asking: Question?
     var askingGuests: GuestQuestion?
     var failure: String?
     var mailing: EventWrite?
+    @ObservationIgnored private(set) var refusals = 0
     var undoable: Undoable?
     var lifted: CalendarEvent?
     var sketch: Sketch?
@@ -109,6 +111,7 @@ import os
         failure = "Saved without a Zoom link. Check Zoom in Settings."
     } done: { [unowned self] write, error in
         if let error {
+            refusals += 1
             Self.log.error("Saving a change failed: \(error.localizedDescription)")
             if Events.wouldMailGuests(error), mailing == nil { mailing = write.mailingGuests } else { failure = write.call.failure }
             redrawLoaded()
@@ -328,16 +331,29 @@ import os
             accountStore.wantsCalendar = accountStore.needsCalendar
             return false
         }
+        let id = calendar.id == ready?.event.calendar ? ready?.id : nil
+        ready = nil
+        opened = blank(sketch, in: calendar, id: id)
+        return opened != nil
+    }
+
+    func prepare() {
+        guard opened == nil, ready == nil, let home else { return }
+        ready = blank(sketch ?? Sketch(start: .now, end: .now + preferences.eventLength, allDay: false, tone: homeTone), in: home)
+    }
+
+    func unprepare() { ready = nil }
+
+    private func blank(_ sketch: Sketch, in calendar: CalendarListEntry, id: String? = nil) -> Opened? {
         var edit = EventEdit()
-        edit.id = Self.newID
+        edit.id = id ?? Self.newID
         edit.title = ""
         edit.start = sketch.start
         edit.end = sketch.end
         edit.allDay = sketch.allDay
         edit.startZone = drawn.zone
-        guard let change = try? loaded.creating(edit, in: calendar.id, zone: drawn.zone) else { return false }
-        opened = Opened(event: change.added[0], times: sketch, new: true)
-        return true
+        guard let change = try? loaded.creating(edit, in: calendar.id, zone: drawn.zone) else { return nil }
+        return Opened(event: change.added[0], times: sketch, new: true)
     }
 
     func create(_ draft: Event, _ edit: EventEdit) {
@@ -438,16 +454,20 @@ import os
         perform(.delete, on: event, scopes: loaded.scopes(for: event, edit: nil, zone: drawn.zone), done: done)
     }
 
-    func change(_ event: Event, _ edit: EventEdit?, across scope: Scope) throws(SiriError) {
+    func change(_ event: Event, _ edit: EventEdit?, across scope: Scope) throws(SiriError) -> String {
         guard editable(event) else { throw .readOnly }
         var edit = edit
         edit?.displayZone = drawn.zone
         let scopes = loaded.scopes(for: event, edit: edit, zone: drawn.zone)
+        let series = event.recurringEventId ?? event.id
         let wanted = event.recurringEventId == nil ? .this : scope == .following && !scopes.contains(.following) ? .all : scope
         guard scopes.contains(wanted) else { throw .wrongScope }
+        let tail = wanted == .following && edit != nil ? Self.newID : nil
+        edit?.id = tail
         let action = edit.map(Action.edit) ?? .delete
         guard guestNews(of: action, on: event, scope: wanted) == nil else { throw .guests }
         guard save(event, action, scope: wanted) != nil else { throw .unsaved }
+        return tail ?? series
     }
 
     func canAnswer(_ event: Event) -> Bool {
@@ -501,7 +521,7 @@ import os
         guard let calendar = event.calendar else { return nil }
         switch action {
         case .edit(var edit):
-            if scope == .following { edit.id = Self.newID }
+            if scope == .following { edit.id = edit.id ?? Self.newID }
             if let notify { edit.notify = notify }
             return commit(.edit(event.id, calendar: calendar, scope: scope, edit), undo: "Event changed") {
                 try $0.editing(event, scope: scope, edit, zone: $1)
@@ -735,7 +755,7 @@ import os
         drawing = nil
         redraw = false
         drawn = Drawn()
-        opened = nil
+        (opened, ready) = (nil, nil)
         asking = nil
         askingGuests = nil
         undoable = nil
@@ -760,7 +780,7 @@ import os
                 let hides = !preferences.saved.finishedTodos
                 let finished = hides ? Set(todoStore.todos.filter { $0.repeat == nil && todoStore.isDone($0) }.map(\.id)) : []
                 let repeating = Set(todoStore.todos.filter { $0.repeat != nil }.map(\.id))
-                guard var next = try? await Self.build(loaded, shown, preferences.saved.events, finished, repeating, todoStore.checked, hides, .current, visible), !Task.isCancelled else { return }
+                guard var next = try? await Self.build(loaded, shown, preferences.saved.events, finished, todoStore.blockChanges, repeating, todoStore.checked, hides, .current, visible), !Task.isCancelled else { return }
                 next.version = stamp
                 drawn = next
                 if let landing = sketch?.landing, stamp >= landing { sketch = nil }
@@ -770,9 +790,9 @@ import os
         }
     }
 
-    @concurrent private static func build(_ loaded: LoadedCalendars, _ shown: Set<String>, _ choices: ShownEvents, _ finished: Set<String>, _ repeating: Set<String>, _ checked: [String: Bool], _ hides: Bool, _ zone: TimeZone, _ visible: DateInterval) async throws -> Drawn {
+    @concurrent private static func build(_ loaded: LoadedCalendars, _ shown: Set<String>, _ choices: ShownEvents, _ finished: Set<String>, _ blocks: BlockChanges, _ repeating: Set<String>, _ checked: [String: Bool], _ hides: Bool, _ zone: TimeZone, _ visible: DateInterval) async throws -> Drawn {
         func isPast(_ item: Event) -> Bool { (checked[item.id] ?? item.done) && item.todo.map(repeating.contains) == true }
-        let items = loaded.events(shownIn: shown, with: choices, finished: finished).filter { !hides || !isPast($0) }
+        let items = loaded.events(shownIn: shown, with: choices, finished: finished, blocks: blocks).filter { !hides || !isPast($0) }
         try Task.checkCancellation()
         let occurrences = Occurrences(items, zone: zone)
         try Task.checkCancellation()
