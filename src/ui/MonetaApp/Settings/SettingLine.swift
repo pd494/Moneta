@@ -14,7 +14,6 @@ struct SettingCard<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Hairline().padding(.horizontal, -SettingPage<EmptyView>.edge).padding(.bottom, title == nil ? 0 : 10)
             if let title { SettingHeading(title: title) }
             content.frame(maxWidth: .infinity, alignment: .leading)
             if let footer { Caption(footer).padding(.bottom, 6) }

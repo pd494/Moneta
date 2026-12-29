@@ -49,7 +49,7 @@ struct SettingsList: View {
         return Text("Moneta \(app["CFBundleShortVersionString"] as? String ?? "") (\(app["CFBundleVersion"] as? String ?? ""))")
             .font(.text(12, weight: 400, digits: true))
             .foregroundStyle(Color.muted)
-            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
     }
 }
 

@@ -2,7 +2,7 @@ import Moneta
 import SwiftUI
 
 struct SettingPage<Content: View>: View {
-    static var edge: CGFloat { 12 }
+    private static var edge: CGFloat { 12 }
     private static var titleEnd: CGFloat { 44 }
 
     let title: String
@@ -14,7 +14,12 @@ struct SettingPage<Content: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 header
-                content
+                Group(subviews: content) { sections in
+                    ForEach(sections) { section in
+                        if section.id != sections.first?.id { Hairline().padding(.horizontal, -Self.edge) }
+                        section
+                    }
+                }
             }
             .frame(maxWidth: .readable, alignment: .leading)
             .padding(.horizontal, Self.edge)
@@ -51,5 +56,6 @@ struct SettingPage<Content: View>: View {
             if account != nil { ProfileFace(size: 52) }
         }
         .padding(.horizontal, 8)
+        .padding(.bottom, 6)
     }
 }
