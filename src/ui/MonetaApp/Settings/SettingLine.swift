@@ -241,14 +241,5 @@ extension View {
 
     func settingRow() -> some View { padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 54) }
 
-    func settingCard() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        return clipShape(shape)
-            .background {
-                shape.fill(Color.raised)
-                    .shadow(color: .black.opacity(0.05), radius: 1, y: 1)
-                    .shadow(color: .black.opacity(0.05), radius: 10, y: 4)
-            }
-            .rim(shape)
-    }
+    func settingCard() -> some View { modifier(Slab()) }
 }
