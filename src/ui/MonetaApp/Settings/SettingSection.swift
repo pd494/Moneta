@@ -127,15 +127,17 @@ private struct WorkingDays: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(eventStore.weekStart.week, id: \.self) { day in
+            let week = eventStore.weekStart.week
+            ForEach(week, id: \.self) { day in
                 let on = days.contains(day.rawValue)
+                if day != week.first { Spacer(minLength: 0) }
                 Button { toggle(day.rawValue) } label: {
                     Text(day.letter)
                         .font(.text(15, weight: on ? 600 : 400))
                         .foregroundStyle(on ? Color.violetInk : Color.muted)
                         .frame(width: 38, height: 38)
                         .background(on ? Color.violetWash : .clear, in: .circle)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .frame(minHeight: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(PressStyle())

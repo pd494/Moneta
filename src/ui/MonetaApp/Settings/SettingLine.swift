@@ -155,7 +155,7 @@ struct SettingMenu<Option: Hashable>: View {
         SettingLine(title: title) {
             PopupMenu(groups: { [options.map { option in PopupChoice(title: name(option), on: option == picked) { picked = option } }] }) {
                 HStack(spacing: 8) {
-                    Text(name(picked)).font(.row).foregroundStyle(Color.muted).lineLimit(textSize.isLarge ? 2 : 1).multilineTextAlignment(.trailing)
+                    Text(name(picked)).font(.row).foregroundStyle(Color.muted).lineLimit(textSize.isLarge ? 2 : 1).multilineTextAlignment(.trailing).fixedSize(horizontal: !textSize.isLarge, vertical: false)
                     SettingArrow(menu: true)
                 }
                 .padding(.leading, 24)

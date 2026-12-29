@@ -29,7 +29,7 @@ struct CalendarsView: View {
         SettingPage(title: "Calendars") {
             ForEach(homes, id: \.self) { home in
                 CalendarStack(
-                    title: accountStore.accounts.first { $0.id == home }?.email ?? (home == PhoneCalendars.account ? "On this iPhone" : "Your calendars"), calendars: Self.ordered(listed.filter { $0.account == home }),
+                    title: accountStore.accounts.first { $0.id == home }?.email ?? (home == PhoneCalendars.account ? "On this iPhone" : "Your calendars"), calendars: listed.filter { $0.account == home },
                     arriving: home == homes.first ? arriving : [])
             }
             if calendarStore.canAdd {
@@ -49,10 +49,6 @@ struct CalendarsView: View {
         .animation(.change, value: listed.map(\.id) + arriving.map(\.id))
         .animation(.change, value: phoneCalendars.denied || phoneReminders.denied)
         .hotReload()
-    }
-
-    private static func ordered(_ calendars: [CalendarListEntry]) -> [CalendarListEntry] {
-        calendars.filter { $0.primary == true } + calendars.filter { $0.owned && $0.primary != true } + calendars.filter { !$0.owned && $0.primary != true }
     }
 }
 
@@ -75,9 +71,13 @@ struct CalendarStack: View {
     let calendars: [CalendarListEntry]
     var arriving: [CalendarListEntry] = []
 
+    private var ordered: [CalendarListEntry] {
+        calendars.filter { $0.primary == true } + calendars.filter { $0.owned && $0.primary != true } + calendars.filter { !$0.owned && $0.primary != true }
+    }
+
     var body: some View {
         SettingGroup(title) {
-            ForEach(calendars) { CalendarLine(calendar: $0) }
+            ForEach(ordered) { CalendarLine(calendar: $0) }
             ForEach(arriving) { CalendarName(calendar: $0, on: true).settingRow().opacity(0.5) }
         }
         .hotReload()

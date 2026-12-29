@@ -22,7 +22,7 @@ struct AccountsPage: View {
                     Text("Delete account")
                         .font(.rowValue)
                         .foregroundStyle(Color.nowLine)
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .settingRow()
                         .contentShape(.rect)
                 }
