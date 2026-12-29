@@ -36,7 +36,7 @@ extension TodoStore {
 
     func entries(of todos: [Todo], in view: Category) -> [Entry] {
         let sections = sections(of: todos, in: view)
-        let headed = headed(in: view)
+        let headed = headed(in: view, with: sections)
         return sections.flatMap { section in
             let todos = section.todos
             let header = headed ? [Entry(section: section.id, category: section.category)] : []

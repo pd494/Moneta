@@ -27,9 +27,9 @@ extension TodoStore {
         top(of: todos, in: .all).filter(isPast).sorted { ($0.completedAt ?? .distantFuture) > ($1.completedAt ?? .distantFuture) }
     }
 
-    var headed: Bool { headed(in: category) }
+    var headed: Bool { headed(in: category, with: sections) }
 
-    func headed(in view: Category) -> Bool { view.id == Category.all.id && (lists.count > 1 || !past.isEmpty || sections(of: todos, in: view).count > 1) }
+    func headed(in view: Category, with sections: @autoclosure () -> [Section]) -> Bool { view.id == Category.all.id && (lists.count > 1 || !past.isEmpty || sections().count > 1) }
 
     func steps(of todo: Todo) -> [Todo] { todos.reversed().filter { $0.parentId == todo.id } }
 
