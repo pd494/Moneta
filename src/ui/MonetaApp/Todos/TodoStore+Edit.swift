@@ -17,8 +17,12 @@ extension TodoStore {
         let done = past(of: todos), shown = view.id == Category.all.id ? stacked : [view]
         if !done.isEmpty { groups[Category.completed.id] = done }
         return shown.compactMap { category in
-            groups[category.id].map { todos in Section(category: category, todos: byDate && view.id == Category.all.id && category.id != Category.completed.id ? todos.sorted { rank($0, byDay: true) < rank($1, byDay: true) } : todos) }
+            groups[category.id].map { todos in Section(category: category, todos: byDate && view.id == Category.all.id && category.id != Category.completed.id ? byDay(todos) : todos) }
         }
+    }
+
+    private func byDay(_ todos: [Todo]) -> [Todo] {
+        todos.map { (day: rank($0, byDay: true), todo: $0) }.sorted { $0.day < $1.day }.map(\.todo)
     }
 
     var past: [Todo] { past(of: todos) }

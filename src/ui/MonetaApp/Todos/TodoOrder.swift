@@ -73,11 +73,12 @@ extension TodoStore {
             above = entry
         }
         guard let section = above?.section ?? others.first?.section, accepts(todo, in: section) else { return nil }
-        let hidden = headed && folded.contains(section) ? sections(of: todos).first { $0.id == section }?.todos.filter { $0.id != todo.id } : nil
+        let current = sections
+        let hidden = headed(in: category, with: current) && folded.contains(section) ? current.first { $0.id == section }?.todos.filter { $0.id != todo.id } : nil
         let rows = hidden ?? others.filter { $0.section == section }.compactMap(\.todo)
         let row = above?.todo.flatMap { above in rows.firstIndex { $0.id == above.id } }.map { $0 + 1 } ?? 0
         let spot = spot(for: todo, in: section, among: rows, at: row)
-        return spot == home(of: todo) ? nil : spot
+        return spot == home(of: todo, in: current) ? nil : spot
     }
 
     func place(_ todo: Todo, at spot: Spot) {
@@ -131,7 +132,7 @@ extension TodoStore {
         section == self.section(of: todo) || category(of: todo, in: section).id == section
     }
 
-    private func home(of todo: Todo) -> Spot? {
+    private func home(of todo: Todo, in sections: [Section]) -> Spot? {
         guard let section = sections.first(where: { $0.todos.contains { $0.id == todo.id } }) else { return nil }
         let rows = section.todos
         guard let row = rows.firstIndex(where: { $0.id == todo.id }) else { return nil }
