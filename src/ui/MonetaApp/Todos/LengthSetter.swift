@@ -14,7 +14,7 @@ struct LengthSetter: View {
         VStack(spacing: 18) {
             LengthDial(minutes: $minutes, tone: tone, shortest: removable ? 0 : Double(Self.step))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Length")
+                .accessibilityLabel("Duration")
                 .accessibilityValue(minutes.map(Self.text) ?? "Not set")
                 .accessibilityAdjustableAction { direction in
                     let next = Self.snapped(Double(minutes ?? 0) + Double(direction == .increment ? Self.step : -Self.step))
@@ -47,7 +47,7 @@ struct LengthSetter: View {
             }
             if removable, minutes != nil {
                 Button { withAnimation(.change) { minutes = nil } } label: { Image(systemName: "xmark").pill(Color.muted, fill: Color.chipFill) }
-                    .accessibilityLabel("Remove the length")
+                    .accessibilityLabel("Remove the duration")
                     .transition(.opacity)
             }
         }

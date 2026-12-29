@@ -53,7 +53,7 @@ struct ChoicesPage: View {
         case .alerts: "Remind me"
         case .zone: "Time zone"
         case .endZone: "End time zone"
-        case .length: "Length"
+        case .length: "Duration"
         default: customRepeat ? "Custom repeat" : "Repeat"
         }
     }
