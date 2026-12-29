@@ -22,7 +22,7 @@ struct HealthStrips: View {
 
     private var side: CGFloat { Self.side(in: width) }
 
-    private static func side(in column: CGFloat) -> CGFloat { column < markedColumn ? 6 : column < roomyColumn ? 14 : 22 }
+    private static func side(in column: CGFloat) -> CGFloat { column < markedColumn ? 6 : column < roomyColumn ? 16 : 22 }
 
     static func lane(in column: CGFloat) -> CGFloat { side(in: column) + 3 }
 
@@ -58,10 +58,7 @@ struct HealthStrips: View {
                 .contentShape(.rect)
             if let symbolTop, width >= Self.markedColumn {
                 HStack(spacing: 4) {
-                    Image(systemName: entry.symbol)
-                        .font(.symbol(width < Self.roomyColumn ? 8 : 11, weight: .semibold))
-                        .foregroundStyle(entry.tone.label)
-                        .frame(width: side, height: side)
+                    HealthBadge(entry: entry, size: side - 4).frame(width: side, height: side)
                     if width >= Self.labeledColumn, ends, !covered(from: symbolTop) { label(entry) }
                 }
                 .contentShape(.rect)
@@ -74,10 +71,7 @@ struct HealthStrips: View {
     }
 
     private func drawing(_ piece: Piece, ringed: Bool) -> some View {
-        let radius = side / 2
-        let head = piece.entry.start >= day ? radius : 0
-        let foot = piece.entry.end <= Calendar.current.date(byAdding: .day, value: 1, to: day)! ? radius : 0
-        let shape = UnevenRoundedRectangle(topLeadingRadius: head, bottomLeadingRadius: foot, bottomTrailingRadius: foot, topTrailingRadius: head, style: .circular)
+        let shape = RoundedRectangle(cornerRadius: side / 2, style: .circular)
         return shape
             .fill(piece.entry.tone.fill)
             .overlay(alignment: .top) {
@@ -121,6 +115,23 @@ struct HealthStrips: View {
             let top: CGFloat = slot.top * scaled
             return top < y + side && max(slot.bottom * scaled, top + GridPage.shortest) > y
         }
+    }
+}
+
+struct HealthBadge: View {
+    let entry: HealthEntry
+    let size: CGFloat
+
+    var body: some View {
+        Image(systemName: entry.symbol)
+            .resizable()
+            .scaledToFit()
+            .fontWeight(.semibold)
+            .foregroundStyle(entry.tone.onFaint)
+            .frame(width: size * 0.62, height: size * 0.62)
+            .frame(width: size, height: size)
+            .background(entry.tone.faint, in: .circle)
+            .hotReload()
     }
 }
 
