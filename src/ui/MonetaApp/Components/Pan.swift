@@ -4,7 +4,7 @@ struct Pan: UIGestureRecognizerRepresentable {
     let axis: Axis
     var toward: FloatingPointSign?
     var begins: () -> Bool = { true }
-    var starts: (CGPoint) -> Bool = { _ in true }
+    var starts: (CGPoint, CGFloat) -> Bool = { _, _ in true }
     var located: (CGPoint) -> Void = { _ in }
     let changed: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
 
@@ -34,9 +34,9 @@ final class PanDelegate: NSObject, UIGestureRecognizerDelegate {
     private let axis: Axis
     var toward: FloatingPointSign?
     var begins: () -> Bool
-    var starts: (CGPoint) -> Bool
+    var starts: (CGPoint, CGFloat) -> Bool
 
-    init(axis: Axis, toward: FloatingPointSign? = nil, begins: @escaping () -> Bool, starts: @escaping (CGPoint) -> Bool = { _ in true }) {
+    init(axis: Axis, toward: FloatingPointSign? = nil, begins: @escaping () -> Bool, starts: @escaping (CGPoint, CGFloat) -> Bool = { _, _ in true }) {
         self.axis = axis
         self.toward = toward
         self.begins = begins
@@ -48,7 +48,7 @@ final class PanDelegate: NSObject, UIGestureRecognizerDelegate {
         let speed = pan.velocity(in: nil), along = axis == .horizontal ? speed.x : speed.y
         if let toward, along.sign != toward { return false }
         let now = pan.location(in: nil), moved = pan.translation(in: nil)
-        return begins() && starts(CGPoint(x: now.x - moved.x, y: now.y - moved.y)) && (axis == .horizontal ? Self.isSideways(speed) : abs(speed.y) > abs(speed.x))
+        return begins() && starts(CGPoint(x: now.x - moved.x, y: now.y - moved.y), along) && (axis == .horizontal ? Self.isSideways(speed) : abs(speed.y) > abs(speed.x))
     }
 
     static func isSideways(_ speed: CGPoint) -> Bool { abs(speed.x) > 1.5 * abs(speed.y) }

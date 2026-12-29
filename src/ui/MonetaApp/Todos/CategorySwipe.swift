@@ -11,6 +11,7 @@ struct CategorySwipe<Page: View>: ViewModifier {
     @State private var step = 1
     @State private var landing = false
     @State private var swipes = 0
+    @State private var dragging = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -18,8 +19,9 @@ struct CategorySwipe<Page: View>: ViewModifier {
             .offset(x: offset)
             .overlay { if let next { page(next).offset(x: offset + CGFloat(step) * width) } }
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
+            .contentShape(.rect)
             .gesture(Pan(axis: .horizontal, toward: toward, begins: begins, starts: starts, changed: swipe))
-            .onChange(of: todoStore.category.id) { reset() }
+            .onChange(of: todoStore.category.id) { if !dragging { reset() } }
     }
 
     private var toward: FloatingPointSign? {
@@ -32,8 +34,8 @@ struct CategorySwipe<Page: View>: ViewModifier {
             && todoStore.carried == nil && todoStore.sliding == nil && todoStore.slidOpen == nil
     }
 
-    private func starts(_ point: CGPoint) -> Bool {
-        !SlideToDelete.claims(point, in: todoStore.layout.viewport) || todoStore.todo(rowAt: point) == nil
+    private func starts(_ point: CGPoint, _ along: CGFloat) -> Bool {
+        along > 0 || !SlideToDelete.claims(point, in: todoStore.layout.viewport) || todoStore.todo(rowAt: point) == nil
     }
 
     private func swipe(_ state: UIGestureRecognizer.State, moved: CGFloat, speed: CGFloat) {
@@ -41,14 +43,17 @@ struct CategorySwipe<Page: View>: ViewModifier {
         case .began:
             finish()
             swipes += 1
+            dragging = true
         case .changed:
             step = moved < 0 ? 1 : -1
             next = todoStore.neighbor(step)
             withTransaction(\.tracksVelocity, true) { offset = next == nil ? 0 : min(max(moved, -width), width) }
         case .ended:
+            dragging = false
             let aim = offset + speed * Self.flick
             land(turning: abs(aim) > width / 2 && aim * offset > 0)
         default:
+            dragging = false
             land(turning: false)
         }
     }
