@@ -58,7 +58,6 @@ struct CalendarScreen: View {
         return layout
             .overlay(alignment: .bottomLeading) { DesignSwitch().padding(.leading, 12).padding(.bottom, panes.isSplit ? 11 : TabBar.height + TabBar.grabber) }
             .overlay { CarriedTodo() }
-            .offers(SleepOnGrid.design, when: onGrid && healthStore.shown.contains(.sleep))
             .offers(TimeGrid.design, when: onGrid)
             .offers(Seam.design, when: panes.isSplit)
             .offers(Popups.menus, when: !panes.isSplit && panes.tab == .calendar)

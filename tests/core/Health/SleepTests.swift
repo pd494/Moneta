@@ -24,6 +24,7 @@ private func sample(_ stage: SleepSample.Stage, _ start: String, _ end: String, 
     #expect(night.asleep == 7 * 3600 + 10 * 60)
     #expect(night.time(in: .awake) == 600)
     #expect(night.hasStages)
+    #expect(night.inBed == 9 * 3600)
 }
 
 @Test func theSourceWithStagesWinsOverAnotherOfTheSameNight() throws {
@@ -33,6 +34,7 @@ private func sample(_ stage: SleepSample.Stage, _ start: String, _ end: String, 
         sample(.inBed, "2041-03-04 21:30", "2041-03-05 08:30", app: "clock"),
     ])
     #expect(nights.map(\.source) == ["watch"])
+    #expect(nights.map(\.inBed) == [nil])
 }
 
 @Test func aShortSleepWithStagesDoesNotReplaceAWholeNight() throws {

@@ -26,13 +26,11 @@ import os
 
     func workouts(on day: Date) -> [CalendarEvent] { entries(on: day).filter { $0.kind == .workouts }.map(\.row) }
 
-    func sleep(on day: Date) -> [Sleep] { entries(on: day).compactMap(\.asSleep) }
-
     func listed(on day: Date) -> [CalendarEvent] {
         entries(on: day).filter { $0.kind == .workouts || $0.ends(on: day) }.map(\.row)
     }
 
-    private func entries(on day: Date) -> [HealthEntry] { days[Calendar.current.startOfDay(for: day)] ?? [] }
+    func entries(on day: Date) -> [HealthEntry] { days[Calendar.current.startOfDay(for: day)] ?? [] }
 
     func open(_ row: CalendarEvent) { opened = entries.first { $0.id == row.id } }
 

@@ -485,7 +485,7 @@ struct TimeGrid: View {
         }
         guard drag == nil, eventStore.opened == nil else { return }
         let hit = GridPage.slots(on: day, width: inner, scaled: scaled).last { slot in
-            !slot.folded && !slot.event.fromHealth && slot.left <= fraction && fraction <= slot.left + slot.width
+            !slot.folded && slot.left <= fraction && fraction <= slot.left + slot.width
                 && slot.top <= hour && hour <= max(slot.bottom, slot.top + Double(GridPage.shortest / scaled))
         }
         guard let hit, eventStore.editable(hit.event) else { return create(at: point) }
