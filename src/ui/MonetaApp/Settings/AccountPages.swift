@@ -69,14 +69,30 @@ struct ConnectionsPage: View {
 
     let show: (SettingChoices.Page) -> Void
     @Environment(\.webAuthenticationSession) private var browser
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         SettingGroup {
             ForEach(AccountKind.connections, id: \.self, content: provider)
             if healthStore.available { health }
+            reminders
+            if phoneReminders.on && phoneReminders.denied {
+                SettingLink(title: "Moneta can't see them", value: "Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
+            }
         }
+        .animation(.change, value: phoneReminders.denied)
         AgentAppList()
             .hotReload()
+    }
+
+    private var reminders: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "checklist").font(.symbol(18, weight: .bold)).foregroundStyle(Color.violetInk).frame(width: SettingIcon.size).accessibilityHidden(true)
+            Toggle(isOn: Binding { phoneReminders.on } set: { phoneReminders.show($0) }) { SettingWords(title: "Apple Reminders") }
+                .settingSwitch()
+        }
+        .settingRow()
+        .sensoryFeedback(.selection, trigger: phoneReminders.on)
     }
 
     private var health: some View {
@@ -174,13 +190,12 @@ private struct PhoneSources: View {
 
     var body: some View {
         SettingGroup {
-            SettingSwitch(title: "Apple Reminders", on: Binding { phoneReminders.on } set: { phoneReminders.show($0) })
             SettingSwitch(title: "Apple calendars", note: "View only", on: Binding { phoneCalendars.on } set: { phoneCalendars.show($0) })
-            if phoneCalendars.on && phoneCalendars.denied || phoneReminders.on && phoneReminders.denied {
+            if phoneCalendars.on && phoneCalendars.denied {
                 SettingLink(title: "Moneta can't see them", value: "Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
             }
         }
-        .animation(.change, value: phoneCalendars.denied || phoneReminders.denied)
+        .animation(.change, value: phoneCalendars.denied)
         .hotReload()
     }
 }

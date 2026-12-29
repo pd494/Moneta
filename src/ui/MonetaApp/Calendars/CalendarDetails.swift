@@ -49,7 +49,9 @@ struct CalendarDetails: View {
                     HoldToDelete(
                         wide: .constant(true), verb: removal == .delete ? "delete" : "unsubscribe",
                         name: removal == .delete ? "calendar" : "from calendar", delete: remove) { ask(removal) }
+                    if removal == .delete { Caption("Deletes it for everyone") }
                 }
+                .padding(.horizontal, 4)
             }
         }
         .scrollDismissesKeyboard(.interactively)
