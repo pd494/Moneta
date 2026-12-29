@@ -31,3 +31,7 @@ private func plan(_ todos: [Todo], from start: String = "2027-01-04 08:00", busy
 @Test func aPlanStartsOnAQuarterHourAndSkipsWhatDoesNotFit() throws {
     #expect(try plan([todo("a"), todo("long", minutes: 600)], from: "2027-01-04 13:07") == ["a 4 13:15 30"])
 }
+
+@Test func todosDueSoonDoNotWaitForAnotherDay() throws {
+    #expect(try plan((1...4).map { try todo("\($0)", due: "2027-01-04") }) == ["1 4 9:0 30", "2 4 9:30 30", "3 4 10:0 30", "4 4 10:30 30"])
+}
