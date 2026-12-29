@@ -125,7 +125,7 @@ public struct Repeat: Codable, Hashable, Sendable {
         self.rule = rule
     }
 
-    var fields: [String: String] {
+    public var fields: [String: String] {
         Dictionary(rule.split(separator: ";").compactMap { part in
             let pair = part.split(separator: "=", maxSplits: 1)
             return pair.count == 2 ? (String(pair[0]), String(pair[1])) : nil

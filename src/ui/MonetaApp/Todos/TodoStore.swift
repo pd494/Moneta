@@ -105,12 +105,13 @@ extension Todo {
         didSet { UserDefaults.standard.set(Array(folded), forKey: Self.foldedKey) }
     }
     var sliding: Slide?
-    private(set) var added: String?
+    var added: String?
     private(set) var finishes = 0
     private(set) var leaving: Set<String> = []
     var slidOpen: String?
     private var undos = 0
     private var held: Deletion?
+    private var heldReminder: (undo: () -> Void, send: () -> Void)?
     private var shifted: (todo: String, from: [Todo])?
     var undoable: Undoable? {
         didSet { if undoable == nil { sendHeld() } }
@@ -471,6 +472,17 @@ extension Todo {
         changes += 1
         held = deletion
         offerUndo(of: deletion.todo, "To-do deleted")
+        expire()
+    }
+
+    func hold(_ text: String, undo: @escaping () -> Void, send: @escaping () -> Void) {
+        undoable = nil
+        heldReminder = (undo, send)
+        offerUndo(of: "", text)
+        expire()
+    }
+
+    private func expire() {
         let undo = undoable
         Task {
             try? await Task.sleep(for: Self.holding)
@@ -478,14 +490,19 @@ extension Todo {
         }
     }
 
-    func offerUndo(of todo: Todo, _ text: String, from before: [Todo]? = nil) {
-        shifted = before.map { (todo.id, $0) }
+    func offerUndo(of todo: Todo, _ text: String, from before: [Todo]? = nil) { offerUndo(of: todo.id, text, from: before) }
+
+    private func offerUndo(of todo: String, _ text: String, from before: [Todo]? = nil) {
+        shifted = before.map { (todo, $0) }
         eventStore.undoable = nil
         undos += 1
-        undoable = Undoable(todo: todo.id, count: undos, text: text)
+        undoable = Undoable(todo: todo, count: undos, text: text)
     }
 
     private func sendHeld() {
+        let reminder = heldReminder
+        heldReminder = nil
+        reminder?.send()
         guard let deletion = held else { return }
         held = nil
         saving -= 1
@@ -494,6 +511,11 @@ extension Todo {
 
     func undo() {
         guard let id = undoable?.todo else { return }
+        if let reminder = heldReminder {
+            heldReminder = nil
+            undoable = nil
+            return reminder.undo()
+        }
         if let deletion = held {
             held = nil
             undoable = nil

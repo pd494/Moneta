@@ -99,7 +99,7 @@ struct TodoList: View {
                 .zIndex(todoStore.sliding?.id == entry.section ? 1 : 0)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { if live { todoStore.measured(entry.id, $0) } }
             }
-            if category.id == Category.reminders.id { ReminderRows(live: live) }
+            if category.id == Category.reminders.id { ReminderRows(live: live, open: open) }
         }
         .scrollTargetLayout()
         .coordinateSpace(.named(TodoStore.Layout.space))

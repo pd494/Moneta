@@ -35,7 +35,7 @@ struct CategorySwipe<Page: View>: ViewModifier {
     }
 
     private func starts(_ point: CGPoint, _ along: CGFloat) -> Bool {
-        along > 0 || !SlideToDelete.claims(point, in: todoStore.layout.viewport) || todoStore.todo(rowAt: point) == nil
+        along > 0 || !SlideToDelete.claims(point, in: todoStore.layout.viewport) || !(todoStore.category.id == Category.reminders.id ? phoneReminders.has(rowAt: point) : todoStore.todo(rowAt: point) != nil)
     }
 
     private func swipe(_ state: UIGestureRecognizer.State, moved: CGFloat, speed: CGFloat) {
