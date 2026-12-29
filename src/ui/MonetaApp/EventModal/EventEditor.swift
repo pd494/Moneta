@@ -277,10 +277,10 @@ struct EventEditor: View {
                         .onReturn(in: $form.title) { _ in if !useSentence() { focus = nil } }
                 } else {
                     CopyText(text: form.title.isEmpty ? "(No title)" : form.title, font: .text(Self.titleSize, weight: 600), accent: tone.ink, struck: opened.event.declined)
-                        .alignmentGuide(.firstTextBaseline) { _ in UIFont.text(Self.titleSize, weight: 600).ascender }
                 }
             }
             .typed(in: .text(Self.titleSize, weight: 600), tint: accent)
+            .alignmentGuide(.firstTextBaseline) { _ in UIFont.text(Self.titleSize, weight: 600).ascender }
             .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { titleWidth = $0 }
             .opacity(deleting ? 0 : 1)
