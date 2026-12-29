@@ -45,12 +45,14 @@ struct DueRow: View {
             }
             .padding(.leading, 42)
             .padding(.trailing, 6)
+            .zIndex(1)
             DatePicker("Date", selection: date, displayedComponents: timed.wrappedValue ? [.date, .hourAndMinute] : .date)
                 .datePickerStyle(.wheel)
                 .labelsHidden()
                 .frame(maxWidth: .infinity)
                 .frame(height: 170)
                 .clipped()
+                .contentShape(.rect)
             Toggle(isOn: timed) { Text("Time").font(.row).foregroundStyle(Color.cardInk) }
                 .tint(accent)
                 .padding(.leading, 42)
