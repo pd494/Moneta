@@ -123,7 +123,7 @@ private struct AccountRow<Leading: View>: View {
                     if account.status == .needsReauth { Text("Needs a new sign-in").font(.text(13, weight: 600)).foregroundStyle(Color.nowLine) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
+                SettingArrow()
             }
             .settingRow()
             .contentShape(.rect)
