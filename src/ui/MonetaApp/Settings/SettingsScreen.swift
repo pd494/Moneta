@@ -67,7 +67,7 @@ struct SettingsScreen: View {
     private func askToLeaveEverywhere() {
         popups.ask(PopupQuestion(
             title: "Sign out everywhere?",
-            message: "Signs out every device and disconnects AI apps.",
+            message: "AI apps are disconnected too.",
             choices: [PopupChoice(title: "Sign out", destructive: true) { everywhere = true; leave() }]))
     }
 

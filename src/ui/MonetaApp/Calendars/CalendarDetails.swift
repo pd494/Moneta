@@ -207,7 +207,7 @@ private struct CalendarAlerts: View {
         let minutes = EventForm.minutes(saved)
         let full = saved.count >= EventForm.mostReminders
         SettingPage(title: "Alerts") {
-            SettingChoiceCard(footer: "Used when an event has no alerts of its own.") {
+            SettingChoiceCard {
                 ReminderChoices(picked: minutes, full: full, accent: .violetInk) { toggle($0, on: minutes.contains($0)) }
             }
         }
