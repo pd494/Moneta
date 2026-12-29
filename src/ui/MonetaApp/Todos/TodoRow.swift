@@ -28,7 +28,7 @@ struct TodoRow: View {
     private func details(done: Bool) -> String {
         let steps = todoStore.steps(of: todo)
         let finished = steps.isEmpty ? nil : "\(steps.count(where: todoStore.isDone)) of \(steps.count) subtasks done"
-        return [done ? "Done" : nil, todo.estimateMinutes.map(Todo.length), finished, todo.priority.map { "\($0.name) priority" }, todoStore.category(of: todo).name]
+        return [done ? "Done" : nil, eventStore.drawn.blocks[todo.id] == nil ? todo.estimateMinutes.map(Todo.length) : nil, finished, todo.priority.map { "\($0.name) priority" }, todoStore.category(of: todo).name]
             .compactMap(\.self).joined(separator: ", ")
     }
 }

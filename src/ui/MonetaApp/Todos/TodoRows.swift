@@ -159,7 +159,8 @@ struct StepRows: View {
                         }
                         .padding(.top, steps.isEmpty ? 6 : -4)
                         .padding(.bottom, 6)
-                        .padding(.horizontal, 6)
+                        .padding(.leading, steps.isEmpty ? 6 : 42)
+                        .padding(.trailing, 6)
                         .transition(.opacity)
                     }
                 }

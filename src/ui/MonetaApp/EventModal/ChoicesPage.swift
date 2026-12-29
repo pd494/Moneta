@@ -42,18 +42,11 @@ struct ChoicesPage: View {
 
     private var accent: Color { tone.faint }
 
-    private var minutes: Binding<Int?> {
-        Binding { times.allDay ? LengthSetter.longest : Int(times.end.timeIntervalSince(times.start) / 60) } set: { minutes in
-            if let minutes { times.setLength(minutes, in: (form.zone, form.endZone)) }
-        }
-    }
-
     private var title: String {
         switch panel {
         case .alerts: "Remind me"
         case .zone: "Time zone"
         case .endZone: "End time zone"
-        case .length: "Duration"
         default: customRepeat ? "Custom repeat" : "Repeat"
         }
     }
@@ -89,7 +82,6 @@ struct ChoicesPage: View {
     @ViewBuilder private var choices: some View {
         switch panel {
         case .alerts: alerts
-        case .length: LengthSetter(minutes: minutes, tone: tone, removable: false)
         case .zone, .endZone: ZonePicker(query: zoneQuery, search: zones, picked: panel == .endZone ? form.endZone : form.zone, own: ownZone, accent: accent, pick: pick)
         default: repeats
         }

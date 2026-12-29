@@ -3,7 +3,7 @@ import SwiftUI
 
 struct EventEditor: View {
     enum Panel: Hashable {
-        case start, end, zone, endZone, calendar, color, repeats, alerts, guests, place, due, category, length
+        case start, end, zone, endZone, calendar, color, repeats, alerts, guests, place, due, category
 
         var picksZone: Bool { self == .zone || self == .endZone }
     }
@@ -211,11 +211,11 @@ struct EventEditor: View {
     private var guestRoom: CGFloat { max(132, room - headerHeight - closedRowsHeight - actionsHeight) }
     private var footer: CGFloat { keyboard > 0 ? 10 : 22 }
     private var content: CGFloat { headerHeight + rowsHeight + actionsHeight }
-    private var page: Panel? { [.alerts, .repeats, .zone, .endZone, .length].contains(open) ? open : nil }
+    private var page: Panel? { [.alerts, .repeats, .zone, .endZone].contains(open) ? open : nil }
 
     private var height: CGFloat {
         if page?.picksZone == true { return min(max(content, Self.zonePage), room) }
-        guard page == .repeats || page == .length, choicesHeight > 0 else { return min(content, room) }
+        guard page == .repeats, choicesHeight > 0 else { return min(content, room) }
         let choices = SlidingPage<EmptyView, EmptyView>.header + choicesHeight + footer
         return min(customRepeat ? choices : max(choices, content), room)
     }
@@ -408,7 +408,7 @@ struct EventEditor: View {
             if dueElsewhere {
                 DueRow(due: form.due, open: open == .due, editable: editable, accent: accent, prefix: "Due ") { toggle(.due) }
             }
-            CategoryRow(list: form.list, category: category, options: categories(for: todo), trailing: 96, open: open == .category, editable: editable, accent: accent) { toggle(.category) }
+            CategoryRow(list: form.list, category: category, options: categories(for: todo), trailing: 48, open: open == .category, editable: editable, accent: accent) { toggle(.category) }
                 .overlay(alignment: .topTrailing) { todoChips(form).padding(.top, 7).padding(.trailing, 6) }
         }
     }
@@ -422,9 +422,8 @@ struct EventEditor: View {
     }
 
     private func todoChips(_ todo: Binding<TodoForm>) -> some View {
-        let now = times.wrappedValue, priority = todo.wrappedValue.priority
+        let priority = todo.wrappedValue.priority
         return HStack(spacing: 10) {
-            TodoOption(symbol: "timer", name: "Duration", tone: nil, value: now.allDay ? "All day" : EventForm.length(now.start, now.end)) { edit { toggle(.length) } }
             TodoOption(symbol: priority == nil ? "flag" : "flag.fill", name: "Priority", tone: priority == nil ? nil : tone, value: priority?.name ?? "None") {
                 edit { todo.wrappedValue.priority = Priority.next(after: priority) }
             }
