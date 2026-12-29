@@ -38,18 +38,43 @@ struct SettingHeading: View {
     }
 }
 
-struct SettingAdd: View {
+struct SettingButton<Leading: View>: View {
+    enum Weight { case strong, soft, quiet }
+
     let title: String
+    var weight = Weight.soft
+    @ViewBuilder let leading: Leading
 
     var body: some View {
-        Text(title)
-            .font(.rowValue)
-            .foregroundStyle(Color.violetInk)
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .settingRow()
-            .contentShape(.rect)
-            .hotReload()
+        HStack(spacing: 8) {
+            leading.accessibilityHidden(true)
+            Text(title).font(.text(16, weight: 600)).multilineTextAlignment(.center)
+        }
+        .foregroundStyle(ink)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 50)
+        .background(fill, in: .capsule)
+        .contentShape(.capsule)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .hotReload()
+    }
+
+    private var ink: Color {
+        switch weight {
+        case .strong: .white
+        case .soft: .violetInk
+        case .quiet: .cardInk
+        }
+    }
+
+    private var fill: Color {
+        switch weight {
+        case .strong: .violet
+        case .soft: .violetWash
+        case .quiet: .chipFill
+        }
     }
 }
 
@@ -154,11 +179,14 @@ struct SettingMenu<Option: Hashable>: View {
     var body: some View {
         SettingLine(title: title) {
             PopupMenu(groups: { [options.map { option in PopupChoice(title: name(option), on: option == picked) { picked = option } }] }) {
-                HStack(spacing: 8) {
-                    Text(name(picked)).font(.row).foregroundStyle(Color.muted).lineLimit(textSize.isLarge ? 2 : 1).multilineTextAlignment(.trailing).fixedSize(horizontal: !textSize.isLarge, vertical: false)
+                HStack(spacing: 6) {
+                    Text(name(picked)).font(.text(14, weight: 600)).foregroundStyle(Color.cardInk).lineLimit(textSize.isLarge ? 2 : 1).multilineTextAlignment(.trailing).fixedSize(horizontal: !textSize.isLarge, vertical: false)
                     SettingArrow(menu: true)
                 }
-                .padding(.leading, 24)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 34)
+                .background(Color.chipFill, in: .capsule)
+                .padding(.leading, 12)
                 .frame(minHeight: 50)
                 .contentShape(.rect)
             }
