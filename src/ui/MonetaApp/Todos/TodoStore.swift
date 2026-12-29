@@ -142,7 +142,7 @@ extension Todo {
     @ObservationIgnored var reading: Task<Void, Never>?
 
     var categories: [Category] {
-        let usual = [.all] + lists + (phoneReminders.on ? [.reminders] : []) + [.completed]
+        let usual = [.all] + lists + (phoneReminders.on ? [.reminders(look: look(of: .reminders))] : []) + [.completed]
         let named = Dictionary(usual.map { ($0.id, $0) }) { first, _ in first }
         return CategoryOrder.arrange(usual.map(\.id), lists: lists.map(\.id), like: placed).compactMap { named[$0] }
     }
@@ -178,7 +178,7 @@ extension Todo {
 
     var nextLook: Category.Look { Self.look(at: lists.count) }
 
-    func look(of category: Category) -> Category.Look { looks[category.id] ?? Self.look(for: category.id, at: lists.count) }
+    func look(of category: Category) -> Category.Look { looks[category.id] ?? (category.id == Category.reminders.id ? Category.reminderLook : Self.look(for: category.id, at: lists.count)) }
 
     private static func look(at index: Int) -> Category.Look { Category.Look(tone: Category.tones[index % Category.tones.count].hex) }
 
@@ -559,6 +559,7 @@ extension Todo {
     }
 
     func style(_ category: Category, as look: Category.Look) {
+        if category.id == Category.reminders.id { return looks[category.id] = look }
         let old = self.look(of: category)
         show(look, for: category.id)
         sendLook(look, of: category.id, replacing: old)

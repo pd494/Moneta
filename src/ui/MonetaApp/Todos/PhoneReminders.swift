@@ -13,13 +13,25 @@ import SwiftUI
         var repeats = false
     }
 
+    struct Held: Equatable {
+        let id: String
+        let grab: CGFloat
+        var middle: CGFloat
+        var finger: CGFloat
+
+        var shift: CGFloat { finger - grab - middle }
+    }
+
     private static let key = "phoneReminders"
+    private static let orderKey = "phoneRemindersOrder"
     private static let leave = Duration.milliseconds(1500)
 
     private(set) var on = UserDefaults.standard.bool(forKey: key)
     private(set) var denied = false
     private(set) var items: [Item] = []
     private var checking: [String: Task<Void, Never>] = [:]
+    private(set) var held: Held?
+    @ObservationIgnored private var frames: [String: CGRect] = [:]
     @ObservationIgnored private let access = EKEventStore()
     @ObservationIgnored private var watching: Task<Void, Never>?
 
@@ -50,20 +62,49 @@ import SwiftUI
     func load() async {
         guard on else { return }
         if EventStore.fixture != nil {
-            return items = [
+            return items = arranged([
                 Item(id: "1", title: "Water the plants", due: .now, timed: false),
                 Item(id: "2", title: "Pick up the parcel", due: .now + 86400, timed: false),
                 Item(id: "3", title: "Ask the landlord about the kitchen window and the new keys", due: nil, timed: false),
                 Item(id: "4", title: "Take vitamins", due: .now, timed: false, repeats: true),
-            ]
+            ])
         }
         let allowed = (try? await access.requestFullAccessToReminders()) == true
         denied = !allowed
         guard allowed else { return items = [] }
         watch()
-        let latest = await Self.read()
-        guard on, latest != items else { return }
+        let latest = arranged(await Self.read())
+        guard on, held == nil, latest != items else { return }
         withAnimation(.settle) { items = latest }
+    }
+
+    func measured(_ id: String, _ frame: CGRect) {
+        frames[id] = frame
+        if held?.id == id { held?.middle = frame.midY }
+    }
+
+    func drag(_ state: UIGestureRecognizer.State, to point: CGPoint) {
+        switch state {
+        case .began:
+            guard let item = items.first(where: { frames[$0.id]?.contains(point) == true }), let frame = frames[item.id] else { return }
+            withAnimation(.change) { held = Held(id: item.id, grab: point.y - frame.midY, middle: frame.midY, finger: point.y) }
+        case .changed:
+            guard let id = held?.id, let from = items.firstIndex(where: { $0.id == id }) else { return }
+            held?.finger = point.y
+            let to = items.count { $0.id != id && (frames[$0.id]?.midY ?? .infinity) < point.y }
+            guard to != from else { return }
+            withAnimation(.change) { items.insert(items.remove(at: from), at: to) }
+        default:
+            guard held != nil else { return }
+            UserDefaults.standard.set(items.map(\.id), forKey: Self.orderKey)
+            withAnimation(.change) { held = nil }
+        }
+    }
+
+    private func arranged(_ found: [Item]) -> [Item] {
+        let saved = UserDefaults.standard.stringArray(forKey: Self.orderKey) ?? []
+        let places = Dictionary(saved.enumerated().map { ($1, $0) }) { first, _ in first }
+        return found.enumerated().sorted { (places[$0.element.id] ?? saved.count, $0.offset) < (places[$1.element.id] ?? saved.count, $1.offset) }.map(\.element)
     }
 
     func toggle(_ item: Item) {
@@ -151,6 +192,10 @@ struct ReminderRows: View {
             .accessibilityValue(done ? "Done" : "")
             .accessibilityAddTraits(item.repeats ? [] : .isButton)
             .accessibilityAction { phoneReminders.toggle(item) }
+            .background(phoneReminders.held?.id == item.id ? Color.raised : .clear)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { phoneReminders.measured(item.id, $0) }
+            .offset(y: phoneReminders.held?.id == item.id ? phoneReminders.held?.shift ?? 0 : 0)
+            .zIndex(phoneReminders.held?.id == item.id ? 1 : 0)
         }
         .hotReload()
     }
