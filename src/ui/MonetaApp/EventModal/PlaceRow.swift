@@ -84,7 +84,11 @@ struct PlaceRow: View {
         Line(symbol: form.location.isEmpty ? "video" : "mappin.and.ellipse") {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    if !form.location.isEmpty { CopyText(text: form.location, font: .text(15, weight: 600), accent: ink) }
+                    if !form.location.isEmpty {
+                        let place = EventForm.Place(form.location)
+                        CopyText(text: place.name, font: .text(15, weight: 600), accent: ink)
+                        if let detail = place.detail { CopyText(text: detail, font: .text(14, weight: 400), accent: ink) }
+                    }
                     if form.meet { CopyText(text: meetLink ?? "Google Meet", font: .text(14, weight: 400), accent: ink) }
                     if form.location.isEmpty, !form.meet, let call { CopyText(text: call.absoluteString, font: .text(14, weight: 400), accent: ink) }
                 }

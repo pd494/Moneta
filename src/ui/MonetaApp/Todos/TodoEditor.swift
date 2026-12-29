@@ -19,6 +19,8 @@ struct TodoEditor: View {
     @State private var closing = false
     @State private var pageBelow = false
     @State private var pageHeight: CGFloat = 0
+    @State private var deleting = false
+    @State private var titleWidth: CGFloat = 0
     @FocusState private var focus: EventEditor.Field?
 
     init(todo: Todo) {
@@ -64,9 +66,7 @@ struct TodoEditor: View {
         } rows: {
             rows
         } actions: {
-            TodoActions(form: $form, tone: tone, toggle: toggle, edit: edit, delete: delete) {
-                popups.ask(PopupQuestion(title: "Delete this to-do?", choices: [PopupChoice(title: "Delete", destructive: true, run: delete)]))
-            }
+            TodoActions(form: $form, tone: tone, editing: editing, toggle: toggle, edit: edit, duplicate: duplicate)
         } page: { footer in
             SlidingPage(title: pageTitle, footer: footer, moreBelow: $pageBelow, height: $pageHeight, back: back) { choices }
         }
@@ -91,7 +91,7 @@ struct TodoEditor: View {
             Checkbox(done: done) { todoStore.toggle(current) }
                 .scaleEffect(22 / Grid.mark)
                 .frame(width: 22, height: 22)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + Self.titleSize * 0.35 * textSize.scale }
+                .besideTitle(Self.titleSize)
                 .accessibilityElement()
                 .accessibilityLabel(done ? "Mark as not done" : "Mark as done")
                 .accessibilityAddTraits(.isButton)
@@ -111,14 +111,19 @@ struct TodoEditor: View {
             }
             .typed(in: .text(Self.titleSize, weight: 600), tint: accent)
             .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-            if editing {
-                save
-            } else {
-                HStack(spacing: 8) {
-                    button("plus.square.on.square", "Duplicate", action: duplicate)
-                    button("pencil", "Edit to-do") { edit {} }
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { titleWidth = $0 }
+            .opacity(deleting && !editing ? 0 : 1)
+            Group {
+                if editing {
+                    save
+                } else {
+                    HStack(spacing: 8) {
+                        TitleTrash(name: "to-do", titleWidth: titleWidth, wide: $deleting, delete: delete)
+                        pencil
+                    }
                 }
             }
+            .besideTitle(Self.titleSize)
         }
     }
 
@@ -126,10 +131,10 @@ struct TodoEditor: View {
         ReadyButton(title: "Save", ready: changed, tone: tone) { close(save: true) }
     }
 
-    private func button(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).pill(accent) }
+    private var pencil: some View {
+        Button { edit {} } label: { Image(systemName: "pencil").pill(accent) }
             .buttonStyle(PressStyle())
-            .accessibilityLabel(name)
+            .accessibilityLabel("Edit to-do")
     }
 
     private var pageTitle: String {

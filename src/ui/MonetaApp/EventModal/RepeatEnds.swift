@@ -49,11 +49,11 @@ struct RepeatEnds: View {
     private var choices: some View {
         VStack(alignment: .leading, spacing: 0) {
             Choice(title: "Never", on: ends == .never, accent: accent) { pick(.never) }
-            Choice(title: "On a date", last: lastDay != nil, on: lastDay != nil, accent: accent) {
+            Choice(title: "On a date", on: lastDay != nil, accent: accent) {
                 if lastDay == nil { pick(.day(of: calendar.date(byAdding: .month, value: 3, to: start)!, in: zone)) }
             }
             if let lastDay { wheel(lastDay).transition(.opacity) }
-            Choice(title: "After a number of times", last: true, on: count != nil, accent: accent) {
+            Choice(title: "After a number of times", on: count != nil, accent: accent) {
                 if count == nil { pick(.after(Self.usualCount)) }
             }
             if let count { counter(count).transition(.opacity) }

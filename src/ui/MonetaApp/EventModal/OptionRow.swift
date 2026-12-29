@@ -125,7 +125,6 @@ struct OptionRow<Leading: View>: View {
             }
             .padding(.horizontal, 6)
             .frame(minHeight: 48)
-            .overlay(alignment: .bottom) { Hairline(inset: 42).padding(.trailing, 6) }
             .contentShape(.rect)
         }
         .buttonStyle(RowPress())
@@ -138,7 +137,6 @@ struct Choice: View {
     var note: String?
     var detail: String?
     var dot: Color?
-    var last = false
     let on: Bool
     let accent: Color
     let action: () -> Void
@@ -168,7 +166,6 @@ struct Choice: View {
             }
             .padding(.horizontal, 6)
             .frame(minHeight: note == nil ? 44 : 54)
-            .overlay(alignment: .bottom) { if !last { Hairline(inset: dot == nil ? 6 : 26).padding(.trailing, 6) } }
             .contentShape(.rect)
         }
         .buttonStyle(RowPress())

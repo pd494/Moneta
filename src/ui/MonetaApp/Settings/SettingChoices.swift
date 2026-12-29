@@ -91,7 +91,7 @@ struct SettingChoices: View {
             let calendars = eventStore.writable.filter { $0.account == account.id }
             SettingChoiceCard(account.email) {
                 ForEach(calendars, id: \.id) { calendar in
-                    Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, last: calendar.id == calendars.last?.id, on: calendar.id == eventStore.home?.id, accent: .violetInk) {
+                    Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, on: calendar.id == eventStore.home?.id, accent: .violetInk) {
                         eventStore.setHome(calendar)
                         done()
                     }
