@@ -10,8 +10,8 @@ struct EventEditor: View {
 
     enum Field: Hashable { case title, zone, guests, place, notes, reply, step(String) }
 
-
     static let panelSettle = Duration.milliseconds(350)
+    private static let keyboardPatience = Duration.milliseconds(600)
     private static let side: CGFloat = 8
     private static let titleSize: CGFloat = 22
     private static let shortest: CGFloat = 420
@@ -34,7 +34,8 @@ struct EventEditor: View {
     @State private var finished = false
     @State private var pull = CardPull()
     @State private var space = CGSize.zero
-    @State private var keyboard: CGFloat = 0
+    @State private var keyboard: CGFloat
+    @State private var keyboardCame = false
     @State private var headerHeight: CGFloat = 0
     @State private var rowsHeight: CGFloat = 0
     @State private var closedRowsHeight: CGFloat = 0
@@ -56,6 +57,7 @@ struct EventEditor: View {
         _form = State(initialValue: opened.copied.map { form.copying($0, start: opened.times.start) } ?? form)
         _guestTimes = State(initialValue: GuestTimes(opened))
         _editing = State(initialValue: opened.new)
+        _keyboard = State(initialValue: opened.new ? Keyboard.expected : 0)
     }
 
     private static func form(for opened: EventStore.Opened, rules: [String]) -> EventForm {
@@ -63,6 +65,7 @@ struct EventEditor: View {
         var form = EventForm(opened.event, rules: rules, start: opened.times.start, defaults: defaults)
         if opened.new {
             form.visibility = .private
+            if eventStore.calendar(of: opened.event)?.accessRole == .writerWithoutPrivateAccess { form.visibility = .default }
             form.busy = !opened.times.allDay
             let usual = preferences.saved
             form.rights = EventForm.GuestRights(change: usual.guestsCanChange, invite: usual.guestsCanInvite, seeOthers: usual.guestsCanSeeOthers)
@@ -70,6 +73,8 @@ struct EventEditor: View {
         return form
     }
 
+    // A new event's card is built while its block is still being dragged, so letting go only has to bring it up.
+    private var waiting: Bool { eventStore.ready?.id == opened.id }
     private var owned: Bool { opened.new || eventStore.editable(opened.event) }
     private var editable: Bool { owned && editing }
     private var reopened: Bool { finished && !opened.new && eventStore.sketch != nil }
@@ -93,7 +98,7 @@ struct EventEditor: View {
     }
 
     private var times: Binding<EventStore.Sketch> {
-        Binding { eventStore.sketch ?? closing ?? opened.times } set: { new in
+        Binding { waiting ? opened.times : eventStore.sketch ?? closing ?? opened.times } set: { new in
             if eventStore.sketch != nil { eventStore.sketch = new }
         }
     }
@@ -128,15 +133,22 @@ struct EventEditor: View {
                 .modifier(PulledCard(pull: pull, shown: shown, away: away))
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .bottom)
-        .allowsHitTesting(!finished)
+        .allowsHitTesting(!finished && !waiting)
+        .accessibilityHidden(waiting)
         .onGeometryChange(for: CGSize.self, of: \.size) { space = $0 }
         .ignoresSafeArea(.all, edges: .bottom)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification), perform: followKeyboard)
         .onAppear {
-            withAnimation(reduceMotion ? .fade : .follow) { shown = true }
+            if !waiting { withAnimation(reduceMotion ? .fade : .follow) { shown = true } }
         }
-        .task {
-            if opened.new { focus = .title }
+        .onChange(of: waiting) { _, waiting in if !waiting { reopen() } }
+        .task(id: waiting) {
+            guard opened.new, !waiting else { return }
+            focus = .title
+            try? await Task.sleep(for: Self.keyboardPatience)
+            guard !Task.isCancelled, !keyboardCame, !finished else { return }
+            Keyboard.remember(0)
+            withAnimation(.keyboard) { keyboard = 0 }
         }
         .task(id: guestSearch) { await guestTimes.load(guestSearch) }
         .onChange(of: reopened) { _, again in if again { reopen() } }
@@ -185,10 +197,9 @@ struct EventEditor: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
-        .background(Color.card, in: shape)
         .clipShape(shape)
         .rim(shape)
-        .shadow(color: .black.opacity(0.18), radius: 22, y: 14)
+        .background { shape.fill(Color.card.shadow(.drop(color: .black.opacity(0.18), radius: 22, y: 14))) }
         .frame(height: height)
     }
 
@@ -369,9 +380,14 @@ struct EventEditor: View {
     }
 
     private func followKeyboard(_ note: Notification) {
-        guard !finished || reduceMotion, let height = note.keyboardHeight else { return }
+        guard !waiting, !finished || reduceMotion, let height = note.keyboardHeight else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-        withAnimation(duration > 0 ? .settle : nil) { keyboard = height > 0 ? max(keyboard, height) : 0 }
+        let tallest = keyboardCame ? max(keyboard, height) : height
+        if height > 0 {
+            keyboardCame = true
+            Keyboard.remember(height)
+        }
+        withAnimation(duration > 0 ? .keyboard : nil) { keyboard = height > 0 ? tallest : 0 }
     }
 
     private func useSentence() -> Bool {
@@ -416,6 +432,7 @@ struct EventEditor: View {
     }
 
     private func leave() {
+        guard !waiting else { return }
         guard opened.new else {
             guestQuery = ""
             return close(save: true)
@@ -442,6 +459,7 @@ struct EventEditor: View {
     private func close(save: Bool) {
         guard !finished else { return }
         guard save && editable && changed else {
+            closing = times.wrappedValue
             withAnimation(.fade) { eventStore.sketch = nil }
             return dismiss()
         }
@@ -474,7 +492,7 @@ struct EventEditor: View {
 
     private func dismiss(then next: @escaping () -> Void = { eventStore.opened = nil }) {
         let across = pull.offset.width < 0 ? space.width + 40 + pull.offset.width : away
-        let motion: Animation = pull.speed > 0 ? .release(pull.speed, over: across) : keyboard > 0 ? .settle : .follow
+        let motion: Animation = pull.speed > 0 ? .release(pull.speed, over: across) : .follow
         finished = true
         dropKeyboard()
         withAnimation(reduceMotion ? .fade : motion) {
@@ -488,13 +506,13 @@ struct EventEditor: View {
     private func reopen() {
         let fresh = Self.form(for: opened, rules: rules)
         (initial, form) = (fresh, fresh)
-        (editing, customRepeat, finished) = (false, false, false)
+        (editing, customRepeat, finished) = (opened.new, false, false)
         (guestQuery, placeQuery) = ("", "")
         open = nil
         withAnimation(reduceMotion ? .fade : .follow) {
             shown = true
             pull.reset()
-            keyboard = 0
+            if !opened.new { keyboard = 0 }
         }
     }
 }

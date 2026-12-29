@@ -51,6 +51,7 @@ struct TabBar: View {
         .frame(height: Self.height)
         .animation(reduceMotion ? nil : .change, value: choosing)
         .modifier(SplitPull(panes: panes, space: space, axis: .vertical))
+        .onChange(of: choosing) { _, choosing in if choosing { eventStore.prepare() } else if eventStore.opened == nil { eventStore.unprepare() } }
         .onChange(of: panes.pulling) { if panes.pulling { choosing = false } }
         .sensoryFeedback(.selection, trigger: panes.tab)
         .sensoryFeedback(.impact(weight: .light), trigger: panes.isSplit)

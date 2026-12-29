@@ -24,7 +24,7 @@ struct Slab: ViewModifier {
                     .shadow(color: .slabShadow, radius: pressed ? 6 : 12, y: pressed ? 4 : 10)
             }
             .padding(.bottom, Self.height)
-            .animation(pressed ? .press : .pop, value: pressed)
+            .animation(.press, value: pressed)
             .onPreferenceChange(SlabPressed.self) { [$pressed] in $pressed.wrappedValue = $0 }
     }
 }
