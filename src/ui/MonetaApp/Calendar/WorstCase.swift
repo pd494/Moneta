@@ -10,7 +10,7 @@ func fixtureCalendars(_ data: String) -> LoadedCalendars {
     let (timed, allDay): ([Int: [(String, Double, Double, String)]], [[String: Any]]) = switch data {
     case "empty": ([:], [])
     case "one": ([4: [("Team sync", 10, 1, blue)]], [])
-    case "busy": (busyWeek, [conference, planned])
+    case "busy": (busyWeek, [conference, planned("gifts", "Wrap the gifts", at: 18), planned("plants", "Water the plants", at: 19)])
     case "heavy": (heavyWeek, [conference])
     case "breaks": (breakWeek, breakAllDay)
     default: (worstCase, [
@@ -74,9 +74,9 @@ private var oneOffs: [[String: Any]] {
     }
 }
 
-private var planned: [String: Any] {
-    let start = Calendar.current.startOfDay(for: .now).timeIntervalSinceReferenceDate + 18 * 3600
-    return ["id": "planned", "summary": "Wrap the gifts", "color": purple, "extendedProperties": ["shared": ["monetaTodo": "gifts"]],
+private func planned(_ todo: String, _ title: String, at hour: Double) -> [String: Any] {
+    let start = Calendar.current.startOfDay(for: .now).timeIntervalSinceReferenceDate + hour * 3600
+    return ["id": "planned \(todo)", "summary": title, "color": purple, "extendedProperties": ["shared": ["monetaTodo": todo]],
             "start": ["dateTime": start, "timeZone": TimeZone.current.identifier], "end": ["dateTime": start + 1800, "timeZone": TimeZone.current.identifier]]
 }
 

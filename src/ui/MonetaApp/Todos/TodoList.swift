@@ -62,7 +62,7 @@ struct TodoList: View {
     }
 
     private func rows(_ entries: [TodoStore.Entry]) -> some View {
-        let headed = todoStore.headed, provider = provider, issues = IssueLook.current
+        let provider = provider, issues = IssueLook.current
         return LazyVStack(spacing: 0) {
             if let provider, issues != .list { IssuePicker(provider: provider, look: issues) }
             ForEach(entries) { entry in
@@ -75,7 +75,7 @@ struct TodoList: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.measured(entry.id, $0) }
             }
             if let provider, issues == .list { IssuePicker(provider: provider, look: issues) }
-            FinishedTodos(todos: todoStore.past, first: entries.isEmpty || !headed, open: open)
+            FinishedTodos(todos: todoStore.past, first: entries.isEmpty, open: open)
         }
         .scrollTargetLayout()
         .coordinateSpace(.named(TodoStore.Layout.space))
