@@ -8,8 +8,11 @@ extension EventEdit {
     public mutating func block(_ todo: Todo, over existing: Event? = nil) {
         title = todo.title
         properties = ["monetaTodo": todo.id, "monetaBlock": "1", "monetaDone": todo.completedAt == nil ? "" : "true"]
+        if description == nil, existing == nil, let notes = todo.notes, !notes.isEmpty { description = notes }
         keepLink(of: todo, over: existing)
     }
+
+    public mutating func mark(done: Bool) { properties = ["monetaDone": done ? "true" : ""] }
 
     public mutating func keepLink(of todo: Todo, over existing: Event?) {
         guard let link = todo.issue?.url.absoluteString else { return }
@@ -21,6 +24,19 @@ extension EventEdit {
 extension Event {
     public var done: Bool { extendedProperties?["shared"]?["monetaDone"] != nil }
     public var todo: String? { extendedProperties?["shared"]?["monetaTodo"] }
+    public var inSeries: Bool { recurrence?.isEmpty == false || recurringEventId != nil }
+
+    public var cancelled: Event {
+        var event = self
+        event.status = "cancelled"
+        return event
+    }
+
+    public func notes(of todo: Todo) -> String {
+        let link = todo.issue?.url.absoluteString ?? ""
+        let own = (link.isEmpty ? notes : notes.replacing(link, with: "")).trimmingCharacters(in: .whitespacesAndNewlines)
+        return own.isEmpty ? todo.notes ?? "" : own
+    }
 }
 
 package struct TimeBlocking: Sendable {
@@ -68,8 +84,8 @@ package struct TimeBlocking: Sendable {
 
     func markBlocks(_ todo: Todo, done: Bool, only ids: [String]? = nil) async throws {
         var edit = EventEdit()
-        edit.properties = ["monetaDone": done ? "true" : ""]
-        for block in try await blocks(of: [todo]) where block.done != done && ids?.contains(block.id) != false {
+        edit.mark(done: done)
+        for block in try await blocks(of: [todo]) where block.done != done && ids?.contains(block.id) != false && !(todo.repeat != nil && block.inSeries) {
             _ = try await events.on(block.account).patch(block, in: block.calendar!, edit)
         }
     }

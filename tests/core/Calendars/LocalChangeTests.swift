@@ -729,3 +729,20 @@ func aNoteFollowsTheScopeOfTheAnswer(scope: Scope, notes: [String]) throws {
     calendars.apply(try calendars.answering(tuesday, scope: scope, .declined, comment: "Away"))
     #expect(try ["2027-01-04", "2027-01-05", "2027-01-06"].map { try occurrence(calendars, on: $0).myNote } == notes)
 }
+
+@Test func checkingOffOneDayOfASeriesLeavesTheOthersOpen() throws {
+    let series = try stored(#"{"id":"plants","summary":"Water the plants","recurrence":["RRULE:FREQ=WEEKLY"],"start":\#(timed("2027-01-04 12:00")),"end":\#(timed("2027-01-04 12:30")),"extendedProperties":{"shared":{"monetaTodo":"t1"}}}"#)
+    var calendars = loaded(series)
+    let weeks = DateInterval(start: ny("2027-01-04 00:00"), end: ny("2027-01-19 00:00"))
+    func days(_ events: [Event]) -> [Event] {
+        let occurrences = Occurrences(events, zone: newYork)
+        return occurrences.occurrences(in: weeks).map { occurrences.event($0) }
+    }
+    let first = try #require(days(calendars.events).first)
+    var edit = EventEdit()
+    edit.mark(done: true)
+    calendars.apply(try calendars.editing(first, scope: .this, edit, zone: newYork))
+    #expect(days(calendars.events).map(\.done) == [true, false, false])
+    #expect(days(calendars.events).allSatisfy { $0.todo == "t1" && $0.inSeries })
+    #expect(days(calendars.events.map { $0.done ? $0.cancelled : $0 }).map(\.done) == [false, false])
+}
