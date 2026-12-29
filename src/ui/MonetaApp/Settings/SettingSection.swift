@@ -45,7 +45,15 @@ struct SettingRows: View {
             SettingMenu(title: "Week starts on", options: WeekStart.allCases, picked: Binding { eventStore.weekStart } set: { eventStore.setWeekStart($0) }, name: \.name)
             SettingMenu(title: "Custom view", options: Self.customDays, picked: saved.customDays) { "\($0) days" }
         }
+        SettingGroup("Working hours") {
+            let hours = saved.workingHours.wrappedValue
+            SettingMenu(title: "Starts", options: Array(stride(from: 0, to: hours.end, by: 30)), picked: saved.workingHours.start, name: Self.clock)
+            SettingMenu(title: "Ends", options: Array(stride(from: hours.start + 30, to: 1440, by: 30)), picked: saved.workingHours.end, name: Self.clock)
+            WorkingDays(days: saved.workingHours.days)
+        }
     }
+
+    private static func clock(_ minutes: Int) -> String { Locale.autoupdatingCurrent.clock(minutes / 60, minutes % 60) }
 
     @ViewBuilder private func look(_ saved: Binding<Preferences.Saved>) -> some View {
         ThemePicker(picked: Binding { appearance } set: { preferences.setTheme($0) })
@@ -100,5 +108,38 @@ struct SettingRows: View {
                 SettingMenu(title: "Snooze", options: Self.snoozes, picked: saved.snoozeMinutes) { "\($0) min" }
             }
         }
+    }
+}
+
+private struct WorkingDays: View {
+    @Binding var days: [Int]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(eventStore.weekStart.week, id: \.self) { day in
+                let on = days.contains(day.rawValue)
+                Button { toggle(day.rawValue) } label: {
+                    Text(day.letter)
+                        .font(.text(15, weight: on ? 600 : 400))
+                        .foregroundStyle(on ? Color.violetInk : Color.muted)
+                        .frame(width: 38, height: 38)
+                        .background(on ? Color.violetWash : .clear, in: .circle)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel(day.name)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .sensoryFeedback(.selection, trigger: days)
+        .hotReload()
+    }
+
+    private func toggle(_ day: Int) {
+        guard days != [day] else { return }
+        days = days.contains(day) ? days.filter { $0 != day } : (days + [day]).sorted()
     }
 }
