@@ -68,10 +68,6 @@ public struct EventSentenceReader: Sendable {
         let place = takePlace(from: &title)
         phrases.take(leaving: title)
         title = phrases.restored(title)
-        if timing.marksDay, title.contains(/\bbirthday$/.ignoresCase()) {
-            let day = times(timing, card: EventSentence.Times(start: now, end: now, allDay: true), in: zone, now: now)
-            return EventSentence(text: text, title: title, times: day, rule: "RRULE:FREQ=YEARLY", place: place, people: [], phrases: phrases.ranges)
-        }
         let sentence = EventSentence(
             text: text, title: title, times: timing.isEmpty ? nil : times(timing, card: card, in: zone, now: now),
             rule: timing.repeating.map { "RRULE:" + $0.rule }, place: place, people: guests(in: title), phrases: phrases.ranges)

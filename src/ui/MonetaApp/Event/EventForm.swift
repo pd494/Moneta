@@ -175,9 +175,12 @@ struct EventForm: Equatable {
         let detail: String?
 
         init(_ location: String) {
-            let parts = location.split(separator: ", ", maxSplits: 1).map(String.init)
-            name = parts.first ?? location
-            detail = parts.count > 1 ? parts[1] : nil
+            let link = MeetingLink.find(in: location), place = MeetingLink.remove(from: location)
+            let address = link.map { String($0.absoluteString.dropFirst("https://".count)) }
+            let parts = place.split(separator: ", ", maxSplits: 1).map(String.init)
+            name = parts.first ?? link.flatMap { MeetingLink.service(of: $0) ?? $0.host() } ?? location
+            let details = [parts.count > 1 ? parts[1] : nil, address].compactMap(\.self)
+            detail = details.isEmpty ? nil : details.joined(separator: "\n")
         }
     }
 
@@ -226,6 +229,13 @@ struct EventForm: Equatable {
         kind = event.eventType ?? .default
         visibility = event.visibility ?? .default
         color = event.colorId
+    }
+
+    var link: URL? { MeetingLink.find(in: location) }
+
+    mutating func addCall(meet allowsMeet: Bool = true) {
+        guard !meet, link == nil else { return }
+        if let own = preferences.saved.meetingLink { location = MeetingLink.add(own, to: location) } else { meet = allowsMeet }
     }
 
     mutating func follow(allDay: Bool) {

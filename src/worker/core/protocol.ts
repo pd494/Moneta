@@ -79,6 +79,8 @@ const ticketOf = (text: z.ZodString) =>
     .transform((value) => value.split("."))
     .pipe(z.tuple([UserKey, z.string()]))
     .transform(([userKey, secret]) => ({ userKey, secret }));
+export const BOOKING_ENDING = /^[A-Za-z0-9_-]{3,43}$/;
+export const BookingTicket = ticketOf(z.string()).refine(({ secret }) => BOOKING_ENDING.test(secret));
 export const Ticket = ticketOf(z.string().regex(new RegExp(`^${HMAC_HEX}\\.${SECRET}$`), "malformed code"));
 
 export const Start = z.discriminatedUnion("intent", [

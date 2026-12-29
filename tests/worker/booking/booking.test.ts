@@ -119,6 +119,31 @@ describe("the booking page", () => {
     expect((await send(path)).status).toBe(503);
   });
 
+  it("puts the owner's own link on the event and shows it only after booking", async () => {
+    const calls = calendar();
+    await open({ secret: "coffee", meet: true, hours: { ...EVERY_DAY, start: 720, end: 780 } });
+    await postPatches(session, [setting("meetingLink", "https://zoom.us/j/1")]);
+    path = `/book/${userKeyOf(session)}.coffee`;
+    const html = await (await send(path)).text();
+    expect(html).toContain("on a video call");
+    expect(html).not.toContain("zoom.us");
+    const [start = ""] = await starts();
+    expect(Temporal.Instant.from(start).toZonedDateTimeISO("America/New_York").hour).toBe(12);
+    expect(await (await book({ ...VISITOR, start })).text()).toContain('href="https://zoom.us/j/1"');
+    const event = jsonOf<Record<string, unknown>>(callsTo(calls, events("POST"))[0]);
+    expect(event).toMatchObject({ location: "https://zoom.us/j/1" });
+    expect(event).not.toHaveProperty("conferenceData");
+  });
+
+  it("keeps a booked time taken before Google shows it, and refuses other bodies", async () => {
+    calendar();
+    await open();
+    const [start = ""] = await starts();
+    expect((await book({ ...VISITOR, start, name: "Jo\nLee" })).status).toBe(200);
+    expect((await book({ ...VISITOR, start })).status).toBe(409);
+    expect((await send(path, { method: "POST", body: "{}" })).status).toBe(400);
+  });
+
   it("stops after 20 bookings in a day", async () => {
     calendar();
     await open({ minutes: 15, daysAhead: 10 });

@@ -138,7 +138,7 @@ public struct EventEdit: Codable, Sendable {
         }
 
         let hadGuests = current?.attendees?.isEmpty == false
-        if meet == true && current?.hangoutLink == nil || autoMeet && !hadGuests && meet == nil && current?.videoLink == nil {
+        if meet == true && current?.hangoutLink == nil || autoMeet && !hadGuests && meet == nil && current?.videoLink == nil && MeetingLink.find(in: location ?? current?.location ?? "") == nil {
             fields["conferenceData"] = Events.newMeet
         } else if meet == false {
             fields["conferenceData"] = .null

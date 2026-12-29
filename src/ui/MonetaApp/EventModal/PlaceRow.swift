@@ -20,10 +20,10 @@ struct PlaceRow: View {
                 if !form.location.isEmpty || form.meet || call != nil {
                     details
                 } else if owned {
-                    AddRow(symbol: "mappin.and.ellipse", prompt: "Add a place") { edit { toggle(.place) } }
+                    AddRow(symbol: "mappin.and.ellipse", prompt: "Add a place or link") { edit { toggle(.place) } }
                 }
             } else if open == .place {
-                PlaceSearch(location: $form.location, query: $query, accent: accent, focus: focus, close: { toggle(.place) }) { meet }
+                PlaceSearch(location: $form.location, query: $query, accent: accent, focus: focus, close: { toggle(.place) }) { video }
                     .transition(.opacity)
             } else {
                 field
@@ -44,7 +44,7 @@ struct PlaceRow: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction(named: "Copy address", copy)
-                meet
+                video
             }
         }
     }
@@ -56,7 +56,7 @@ struct PlaceRow: View {
     private var address: some View {
         VStack(alignment: .leading, spacing: 1) {
             if form.location.isEmpty {
-                RowText("Add a place", on: false)
+                RowText("Add a place or link", on: false)
             } else {
                 let place = EventForm.Place(form.location)
                 Text(place.name)
@@ -96,7 +96,7 @@ struct PlaceRow: View {
                 if let call {
                     Link(destination: call) { Text("Join").pill(accent) }.frame(height: 24)
                 }
-                if !form.location.isEmpty, !form.location.hasPrefix("http"), let maps {
+                if !MeetingLink.remove(from: form.location).isEmpty, let maps {
                     Link(destination: maps) {
                         Image(systemName: "arrow.turn.up.right").pill(accent)
                     }
@@ -108,20 +108,34 @@ struct PlaceRow: View {
     }
 
     private var maps: URL? {
-        URL(string: "https://maps.apple.com/")?.appending(queryItems: [URLQueryItem(name: "q", value: form.location)])
+        URL(string: "https://maps.apple.com/")?.appending(queryItems: [URLQueryItem(name: "q", value: MeetingLink.remove(from: form.location))])
     }
 
-    private var meet: some View {
-        Button { withAnimation(.change) { form.meet.toggle() } } label: {
+    private var video: some View {
+        let on = form.meet || form.link != nil, own = preferences.saved.meetingLink.flatMap(URL.init), name = Self.name(form.meet ? nil : form.link ?? own)
+        return Button { withAnimation(.change, toggleCall) } label: {
             HStack(spacing: 6) {
-                Image(systemName: form.meet ? "video.fill" : "video").font(.symbol(12, weight: .bold))
-                Text("Meet")
-                if form.meet { Image(systemName: "xmark").font(.symbol(10, weight: .bold)) }
+                Image(systemName: on ? "video.fill" : "video").font(.symbol(12, weight: .bold))
+                Text(name)
+                if on { Image(systemName: "xmark").font(.symbol(10, weight: .bold)) }
             }
-            .pill(form.meet ? accent : Color.muted, fill: form.meet ? nil : Color.chipFill)
+            .pill(on ? accent : Color.muted, fill: on ? nil : Color.chipFill)
         }
         .buttonStyle(PressStyle())
+        .contextMenu { if own != nil, !on { Button("Google Meet", systemImage: "video") { withAnimation(.change) { form.meet = true } } } }
         .padding(.vertical, -5)
-        .accessibilityLabel(form.meet ? "Remove Google Meet" : "Add Google Meet")
+        .accessibilityLabel("\(on ? "Remove" : "Add") \(name) link")
+    }
+
+    private static func name(_ link: URL?) -> String {
+        guard let link else { return "Meet" }
+        return MeetingLink.service(of: link) ?? "Link"
+    }
+
+    private func toggleCall() {
+        if form.meet { return form.meet = false }
+        if open == .place { form.location = query.trimmingCharacters(in: .whitespaces) }
+        if form.link == nil { form.addCall() } else { form.location = MeetingLink.remove(from: form.location) }
+        if open == .place { query = form.location }
     }
 }

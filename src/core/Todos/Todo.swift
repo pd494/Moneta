@@ -388,10 +388,6 @@ struct Timing {
         text = rest.split(whereSeparator: \.isWhitespace).joined(separator: " ").trimmingCharacters(in: .init(charactersIn: " ,.:;-"))
     }
 
-    var marksDay: Bool {
-        if case .day = due { minutes == nil && repeating == nil } else { false }
-    }
-
     var isEmpty: Bool { due == nil && minutes == nil && repeating == nil }
 }
 

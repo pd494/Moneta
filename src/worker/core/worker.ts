@@ -35,6 +35,7 @@ import {
   SIGN_IN_KINDS,
   Since,
   Start,
+  BookingTicket,
   Ticket,
   WatchRequest,
   sessionToken,
@@ -371,16 +372,16 @@ app.post("/authorize", limit(MAX_JSON_BYTES), async (c) => {
 });
 
 app.get("/book/:ticket", async (c) => {
-  const ticket = Ticket.safeParse(c.req.param("ticket")).data;
+  const ticket = BookingTicket.safeParse(c.req.param("ticket")).data;
   if (ticket === undefined) return refusalPage("closed");
   const offer = await c.env.USER.getByName(ticket.userKey).bookingOffer(ticket.secret);
   return typeof offer === "string" ? refusalPage(offer) : offerPage(offer);
 });
 
 app.post("/book/:ticket", limit(MAX_BOOKING_BYTES), async (c) => {
-  const ticket = Ticket.safeParse(c.req.param("ticket")).data;
+  const ticket = BookingTicket.safeParse(c.req.param("ticket")).data;
   if (ticket === undefined) return refusalPage("closed");
-  const request = BookingRequest.safeParse(Object.fromEntries(await c.req.formData())).data;
+  const request = BookingRequest.safeParse(Object.fromEntries(await c.req.formData().catch(() => []))).data;
   if (request === undefined) return refusalPage("invalid");
   const booked = await c.env.USER.getByName(ticket.userKey).book(ticket.secret, request);
   return typeof booked === "string" ? refusalPage(booked) : bookedPage(booked, request.zone);

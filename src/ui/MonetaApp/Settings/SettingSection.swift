@@ -46,17 +46,12 @@ struct SettingRows: View {
             SettingMenu(title: "Custom view", options: Self.customDays, picked: saved.customDays) { "\($0) days" }
         }
         SettingGroup("Working hours") {
-            let hours = saved.workingHours.wrappedValue
-            SettingMenu(title: "Starts", options: Array(stride(from: 0, to: hours.end, by: 30)), picked: saved.workingHours.start, name: Self.clock)
-            SettingMenu(title: "Ends", options: Array(stride(from: hours.start + 30, to: 1440, by: 30)), picked: saved.workingHours.end, name: Self.clock)
-            WorkingDays(days: saved.workingHours.days)
+            HoursRows(hours: saved.workingHours)
             if accountStore.account(.google) != nil {
                 SettingLink(title: "Booking page", value: saved.wrappedValue.booking?.on == true ? "On" : "Off") { show(.booking) }
             }
         }
     }
-
-    private static func clock(_ minutes: Int) -> String { Locale.autoupdatingCurrent.clock(minutes / 60, minutes % 60) }
 
     @ViewBuilder private func look(_ saved: Binding<Preferences.Saved>) -> some View {
         ThemePicker(picked: Binding { appearance } set: { preferences.setTheme($0) })
@@ -85,7 +80,12 @@ struct SettingRows: View {
             }
             SettingMenu(title: "Length", options: Self.lengths, picked: saved.eventMinutes) { EventForm.length(.distantPast, .distantPast + Double($0 * 60)) }
             SettingSwitch(title: "End a little early", note: "5 or 10 minutes to breathe", on: saved.endsEarly)
-            SettingSwitch(title: "Add Google Meet", note: "When there are guests", on: saved.addsMeet)
+        }
+        SettingGroup("Video calls") {
+            SettingField(title: "Your meeting link", prompt: "Zoom, Teams or any other", saved: saved.wrappedValue.meetingLink ?? "", keyboard: .URL, read: { $0.isEmpty ? "" : MeetingLink.read($0) }) {
+                saved.meetingLink.wrappedValue = $0.isEmpty ? nil : $0
+            }
+            SettingSwitch(title: saved.wrappedValue.meetingLink == nil ? "Add Google Meet" : "Add your link", note: "When there are guests", on: saved.addsMeet)
         }
         SettingGroup("Guests can") {
             SettingSwitch(title: "Change the event", on: Binding { saved.guestsCanChange.wrappedValue } set: { on in
@@ -112,6 +112,18 @@ struct SettingRows: View {
             }
         }
     }
+}
+
+struct HoursRows: View {
+    @Binding var hours: WorkingHours
+
+    var body: some View {
+        SettingMenu(title: "Starts", options: Array(stride(from: 0, to: hours.end, by: 30)), picked: $hours.start, name: Self.clock)
+        SettingMenu(title: "Ends", options: Array(stride(from: hours.start + 30, to: 1440, by: 30)), picked: $hours.end, name: Self.clock)
+        WorkingDays(days: $hours.days)
+    }
+
+    private static func clock(_ minutes: Int) -> String { Locale.autoupdatingCurrent.clock(minutes / 60, minutes % 60) }
 }
 
 private struct WorkingDays: View {

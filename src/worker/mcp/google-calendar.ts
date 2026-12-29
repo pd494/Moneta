@@ -240,6 +240,8 @@ export class GoogleCalendar {
     const settings = this.user.settings.all();
     const hasGuests = event.guests !== undefined && event.guests.length > 0;
     const usual = hasGuests && picked(settings, ["guestsCanModify", "guestsCanInviteOthers", "guestsCanSeeOtherGuests"]);
+    const adds = event.meet ?? (hasGuests && settings.addMeetWithGuests);
+    const own = event.meet === undefined && adds ? settings.meetingLink : null;
     const body = {
       ...usual,
       ...defined(options({ ...event, busy: event.busy ?? (Zone.isDay(event.start) ? false : undefined) })),
@@ -247,7 +249,8 @@ export class GoogleCalendar {
       end: this.when(end, zone, zones.end),
       recurrence: event.recurrence,
       attendees: event.guests?.map((email) => ({ email })),
-      conferenceData: (event.meet ?? (hasGuests && settings.addMeetWithGuests)) ? newMeet() : undefined,
+      ...(own !== null && { location: [event.location, own].filter(Boolean).join(", ") }),
+      conferenceData: adds && own === null ? newMeet() : undefined,
       extendedProperties: properties && { shared: properties },
     };
     const created = await this.google.call(account, "POST", eventsPath(event.calendar), writeQuery(event.notifyGuests), body);

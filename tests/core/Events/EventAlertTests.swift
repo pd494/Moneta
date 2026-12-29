@@ -148,7 +148,9 @@ func theBodySaysHowFarAheadTheEventIs(_ minutes: Int, _ words: String) throws {
     (#""location":"Room 4","description":"Agenda https://docs.google.com/a\nJoin: <a href=\"https://teams.microsoft.com/l/meetup-join/19\">here</a>""#, "https://teams.microsoft.com/l/meetup-join/19"),
     (#""location":"https://zoom.us/j/1","hangoutLink":"https://meet.google.com/abc""#, "https://meet.google.com/abc"),
     (#""location":"https://zoom.us""#, nil),
-    (#""location":"https://notzoom.us/j/1","description":"http://zoom.us/j/1""#, nil),
+    (#""location":"Studio B, https://meet.acme.example/jo""#, "https://meet.acme.example/jo"),
+    (#""location":"https://maps.app.goo.gl/abc""#, nil),
+    (#""description":"https://notzoom.us/j/1 http://zoom.us/j/1""#, nil),
 ])
 func aCallLinkIsFoundInThePlaceAndTheNotes(_ details: String, _ link: String?) throws {
     #expect(try event(details).callLink?.absoluteString == link)

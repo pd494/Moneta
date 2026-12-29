@@ -60,7 +60,7 @@ import SwiftUI
     @concurrent private static func read() async -> PhoneCalendars {
         let store = EKEventStore(), calendar = Calendar.current
         let start = calendar.date(byAdding: .year, value: -1, to: .now)!, end = calendar.date(byAdding: .year, value: 2, to: .now)!
-        let calendars = store.calendars(for: .event)
+        let calendars = store.calendars(for: .event).filter { $0.type != .birthday }
         guard !calendars.isEmpty else { return PhoneCalendars() }
         let events = store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: calendars))
         return PhoneCalendars(calendars.map(PhoneCalendars.Calendar.init), items: events.filter { $0.status != .canceled }.map(PhoneCalendars.Item.init))
@@ -80,7 +80,7 @@ private extension PhoneCalendars.Item {
         self.init(
             id: event.calendarItemIdentifier, uid: event.calendarItemExternalIdentifier, calendar: event.calendar.calendarIdentifier, title: event.title ?? "",
             start: event.startDate, end: event.endDate, allDay: event.isAllDay, zone: event.timeZone, place: event.location, notes: event.notes,
-            free: event.availability == .free || event.calendar.type == .birthday, guests: (event.attendees ?? []).compactMap(PhoneCalendars.Guest.init))
+            free: event.availability == .free || event.isAllDay && event.availability == .notSupported, guests: (event.attendees ?? []).compactMap(PhoneCalendars.Guest.init))
     }
 }
 

@@ -28,6 +28,8 @@ struct FreeTimes: View {
         }
         .background(Color.canvas)
         .onChange(of: shortest, initial: true) { find() }
+        .onChange(of: eventStore.drawn.version) { find() }
+        .onChange(of: preferences.saved.workingHours) { find() }
         .sensoryFeedback(.selection, trigger: skipped)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)

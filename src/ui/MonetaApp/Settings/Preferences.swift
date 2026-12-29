@@ -20,6 +20,7 @@ import SwiftUI
         var eventMinutes = 60
         var endsEarly = false
         var addsMeet = false
+        var meetingLink: String?
         var guestsCanChange = false
         var guestsCanInvite = true
         var guestsCanSeeOthers = true

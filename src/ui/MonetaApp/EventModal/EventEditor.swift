@@ -84,7 +84,7 @@ struct EventEditor: View {
             form.guests.append(EventForm.Guest(email: email, name: email))
         }
         let place = placeQuery.trimmingCharacters(in: .whitespaces)
-        if open == .place, placeQuery != form.location, !place.isEmpty { form.location = place }
+        if open == .place, placeQuery != form.location, !place.isEmpty { form.location = MeetingLink.complete(place) }
         if opened.new { form.title = typed.title(of: form.title) }
         return form
     }
@@ -145,9 +145,12 @@ struct EventEditor: View {
         .onOpenURL { if WidgetLink($0)?.leavesCard == true { leave() } }
         .onChange(of: form.title) { _, title in if typed.offer?.hasDetails != true { eventStore.sketch?.title = title } }
         .onChange(of: form.guests.isEmpty) { _, alone in
-            if opened.new, !alone, preferences.saved.addsMeet, !eventStore.isOutlook(form.calendar) { form.meet = true }
+            if opened.new, !alone, preferences.saved.addsMeet { form.addCall(meet: !eventStore.isOutlook(form.calendar)) }
         }
-        .onChange(of: blocks) { _, blocks in if opened.new, !blocks { form.kind = .default } }
+        .onChange(of: blocks, initial: true) { _, blocks in if opened.new, !blocks { form.kind = .default } }
+        .onChange(of: entry?.accessRole, initial: true) { _, role in
+            if opened.new, role == .writerWithoutPrivateAccess, form.visibility == .private { form.visibility = .default }
+        }
         .onChange(of: firstDay) { old, new in form.follow(from: old, to: new, initial: initial) }
         .onChange(of: times.wrappedValue.allDay) { _, allDay in if opened.new { form.follow(allDay: allDay) } }
         .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }

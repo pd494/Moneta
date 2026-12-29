@@ -91,7 +91,7 @@ ${script && `<script nonce="${nonce}">${script}</script>`}
 }
 
 export function offerPage(offer: BookingOffer): Response {
-  const heading = `<h1>${escape(offer.title)}</h1><p>${offer.minutes} min with ${escape(offer.host)}${offer.meet ? " on Google Meet" : ""}</p>`;
+  const heading = `<h1>${escape(offer.title)}</h1><p>${offer.minutes} min with ${escape(offer.host)}${offer.call === undefined ? "" : offer.call === "meet" ? " on Google Meet" : " on a video call"}</p>`;
   if (offer.starts.length === 0) return page(offer.title, `${heading}<h2>No free times right now</h2><p>Check again in a few days.</p>`);
   const data = JSON.stringify({ starts: offer.starts, minutes: offer.minutes }).replaceAll("<", "\\u003c");
   const body = `${heading}<p id="zone"></p>
@@ -124,16 +124,16 @@ export function bookedPage(booked: Booked, zone: string): Response {
   const title = `${booked.title} with ${booked.host}`;
   const span = `${compact(booked.start)}/${compact(booked.end)}`;
   const google = new URL("https://calendar.google.com/calendar/render");
-  google.search = new URLSearchParams({ action: "TEMPLATE", text: title, dates: span, ...(booked.meetLink && { location: booked.meetLink }) }).toString();
+  google.search = new URLSearchParams({ action: "TEMPLATE", text: title, dates: span, ...(booked.callLink && { location: booked.callLink }) }).toString();
   const file = [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Moneta//Booking//EN", "BEGIN:VEVENT", `UID:${crypto.randomUUID()}`, `DTSTAMP:${compact(new Date().toISOString())}`,
-    `DTSTART:${compact(booked.start)}`, `DTEND:${compact(booked.end)}`, `SUMMARY:${line(title)}`, ...(booked.meetLink ? [`LOCATION:${line(booked.meetLink)}`] : []), "END:VEVENT", "END:VCALENDAR", "",
+    `DTSTART:${compact(booked.start)}`, `DTEND:${compact(booked.end)}`, `SUMMARY:${line(title)}`, ...(booked.callLink ? [`LOCATION:${line(booked.callLink)}`] : []), "END:VEVENT", "END:VCALENDAR", "",
   ].join("\r\n");
-  const meet = booked.meetLink ? `<a class="button" href="${escape(booked.meetLink)}">Meet link</a>` : "";
+  const call = booked.callLink ? `<a class="button" href="${escape(booked.callLink)}">Call link</a>` : "";
   return page(
     title,
     `<h1>You're booked</h1><p>${escape(title)}</p><h2>${escape(format.format(new Date(booked.start)))}</h2><p>No email is sent, so save it to your calendar.</p>
-<div class="links"><a class="button" href="${escape(google.href)}">Google Calendar</a><a class="button" download="booking.ics" href="data:text/calendar;charset=utf-8,${encodeURIComponent(file)}">Other calendars</a>${meet}</div>`,
+<div class="links"><a class="button" href="${escape(google.href)}">Google Calendar</a><a class="button" download="booking.ics" href="data:text/calendar;charset=utf-8,${encodeURIComponent(file)}">Other calendars</a>${call}</div>`,
   );
 }
 

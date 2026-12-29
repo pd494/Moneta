@@ -119,7 +119,8 @@ public struct Events: Sendable {
     private func loadLabels(of items: [[String: JSON]], in entry: CalendarListEntry, into cache: EventCache) async {
         guard items.contains(where: { $0["eventLabelId"]?.string?.isEmpty == false }) else { return }
         do {
-            try await cache.keep(colors: calendars.labelColors(of: entry.id))
+            let labels = try await calendars.labelColors(of: entry.id).map { (EventCache.label($0, in: entry.id), $1) }
+            try await cache.keep(colors: Dictionary(uniqueKeysWithValues: labels))
         } catch {
             log.error("Loading event labels in \(entry.id) failed: \(error.localizedDescription)")
         }
@@ -172,7 +173,9 @@ public struct Events: Sendable {
     package func duplicate(_ id: String, in calendar: String, to destination: String? = nil, notify: Notify = .none) async throws -> Event {
         let source = try await service.request("GET", "calendars/\(segment(calendar))/events/\(segment(id))", as: [String: JSON].self)
         if source["status"]?.string == "cancelled" { throw HTTPError(410, "the event was deleted", reason: "deleted") }
-        return try await call("POST", destination ?? calendar, body: .object(Self.duplicated(source)), write: true, notify: notify)
+        var body = Self.duplicated(source)
+        if let destination, destination != calendar { body["eventLabelId"] = nil }
+        return try await call("POST", destination ?? calendar, body: .object(body), write: true, notify: notify)
     }
 
     package func quickAdd(_ text: String, in calendar: String, _ edit: EventEdit) async throws -> Event {
