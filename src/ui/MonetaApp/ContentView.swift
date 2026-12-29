@@ -4,15 +4,19 @@ struct ContentView: View {
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var signedIn = moneta.backend.launchedSignedIn
+    @State private var visit = 0
     @Environment(\.scenePhase) private var phase
+
+    private var open: Bool { signedIn || EventStore.fixture != nil }
 
     var body: some View {
         Group {
-            if signedIn || EventStore.fixture != nil {
+            if open {
                 CalendarScreen()
-                    .task { await widgetFeed.follow() }
+                    .id(visit)
+                    .task { if !demoMode.on { await widgetFeed.follow() } }
                     .onChange(of: phase) { _, phase in
-                        if phase != .active { widgetFeed.save() }
+                        if phase != .active, !demoMode.on { widgetFeed.save() }
                         if phase == .background { siriIndex.update() }
                     }
             } else {
@@ -20,7 +24,8 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(appearance.scheme)
-        .animation(.settle, value: signedIn)
+        .animation(.settle, value: open)
+        .onChange(of: open) { if !open { visit += 1 } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification), perform: popups.followKeyboard)
         .onChange(of: dynamicTypeSize) { textSize.update() }
         .task {

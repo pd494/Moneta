@@ -220,7 +220,7 @@ extension Todo {
 
     func load() async {
         #if DEBUG
-        if EventStore.fixture != nil {
+        if EventStore.launchFixture != nil {
             if status != .loaded { (lists, todos, status) = (TodoFixture.chosen.lists, TodoFixture.chosen.todos, .loaded) }
             if phoneReminders.on != lists.contains(where: { $0.id == Todo.reminders }) {
                 lists = lists.filter { $0.id != Todo.reminders } + reminders
@@ -229,6 +229,10 @@ extension Todo {
             return
         }
         #endif
+        if demoMode.on {
+            if status != .loaded { (lists, todos, status) = (DemoData.lists, DemoData.todos, .loaded) }
+            return
+        }
         guard saving == 0, syncing == nil else { return stale = true }
         let started = session
         let task = Task {

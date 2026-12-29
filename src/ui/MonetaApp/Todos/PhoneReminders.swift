@@ -19,6 +19,7 @@ import os
     var shown: Bool { on && !denied }
 
     func show(_ on: Bool) {
+        if on, demoMode.on { return eventStore.failure = "Sign in to add Apple Reminders." }
         turn(on)
         Task { await todoStore.reread() }
     }

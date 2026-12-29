@@ -54,10 +54,6 @@ private func loadedCalendars(_ calendars: [[String: Any]], _ events: [[String: A
     return loaded
 }
 
-private func decoded<Item: Decodable>(_ items: [[String: Any]]) -> [Item] {
-    try! JSONDecoder().decode([Item].self, from: JSONSerialization.data(withJSONObject: items))
-}
-
 private let blue = "#5496EE"
 private let yellow = "#E8AA25"
 private let green = "#42B780"

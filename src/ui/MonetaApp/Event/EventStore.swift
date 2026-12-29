@@ -112,18 +112,7 @@ import os
     private var loading: Task<Void, Never>?
     @ObservationIgnored private var filling: Task<Void, Never>?
     @ObservationIgnored private var refill = false
-    @ObservationIgnored private lazy var writes = CalendarWrites(Self.fixture == nil ? database : LocalDatabase()) { [unowned self] write in
-        guard Self.fixture == nil, try await !moneta.events.on(write.account).send(write) else { return }
-        failure = "Couldn't add the Zoom link."
-    } done: { [unowned self] write, error in
-        if let error {
-            refusals += 1
-            Self.log.error("Saving a change failed: \(error.localizedDescription)")
-            if Events.wouldMailGuests(error), mailing == nil { mailing = write.mailingGuests } else { failure = write.call.failure }
-            redrawLoaded()
-        }
-        refresh()
-    }
+    @ObservationIgnored private lazy var writes = makeWrites()
     private let cache = EventCache(database)
     @ObservationIgnored private var background = UIBackgroundTaskIdentifier.invalid
     @ObservationIgnored private var session = 0
@@ -144,6 +133,26 @@ import os
         sentShown = sentShown.filter { $0.key.id != calendar.id }
         draw()
         sendShown()
+    }
+
+    func renewWrites() {
+        writes = makeWrites()
+        writes.stop()
+    }
+
+    private func makeWrites() -> CalendarWrites {
+        CalendarWrites(Self.fixture == nil ? database : LocalDatabase()) { [unowned self] write in
+            guard Self.fixture == nil, try await !moneta.events.on(write.account).send(write) else { return }
+            failure = "Couldn't add the Zoom link."
+        } done: { [unowned self] write, error in
+            if let error {
+                refusals += 1
+                Self.log.error("Saving a change failed: \(error.localizedDescription)")
+                if Events.wouldMailGuests(error), mailing == nil { mailing = write.mailingGuests } else { failure = write.call.failure }
+                redrawLoaded()
+            }
+            refresh()
+        }
     }
 
     private func keepShown() { UserDefaults.standard.set(shown, forKey: Self.shownKey) }
@@ -187,10 +196,11 @@ import os
     }
 
     #if DEBUG
-    static let fixture = UserDefaults.standard.string(forKey: "calendarData").map(fixtureCalendars)
+    static let launchFixture = UserDefaults.standard.string(forKey: "calendarData").map(fixtureCalendars)
     #else
-    static let fixture: LoadedCalendars? = nil
+    static let launchFixture: LoadedCalendars? = nil
     #endif
+    static var fixture: LoadedCalendars? { launchFixture ?? demoMode.calendars }
 
     func events(on day: Date) -> [CalendarEvent] {
         rows(in: Calendar.current(in: drawn.zone).dateInterval(of: .day, for: day)!)
@@ -671,8 +681,9 @@ import os
     func load() async {
         let task = Task {
             if let fixture = Self.fixture {
-                synced = fixture
-                return redrawLoaded()
+                if synced.calendars.isEmpty { synced = fixture }
+                redrawLoaded()
+                return await phoneCalendars.load()
             }
             if synced.calendars.isEmpty { await readCache() }
             guard !Task.isCancelled else { return }

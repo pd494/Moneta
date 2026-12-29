@@ -35,13 +35,7 @@ import Moneta
         todo("step \($0)", $0 == 1 ? "Q3 Board Deck — FINAL (revised) v12 [approved by legal].pdf" : "Step \($0)", ["parentId": "email"].merging($0 % 3 == 0 ? ["completedAt": ago(60)] : [:]) { $1 })
     }
 
-    static let lists: [Category] = [
-        .inbox,
-        .list(id: "work", name: "Work", look: Category.Look(tone: "#5496EE")),
-        .list(id: "home", name: "Home", look: Category.Look(tone: "#42B780")),
-        .list(id: "errands", name: "Errands", look: Category.Look(tone: "#E8AA25")),
-        .list(id: "long", name: "Northwind Industries onboarding", look: Category.Look(tone: "#D9468A")),
-    ]
+    static let lists: [Category] = DemoData.lists + [.list(id: "long", name: "Northwind Industries onboarding", look: Category.Look(tone: "#D9468A"))]
 
     static let todos: [Todo] = [
         todo("report", "Send Q4 numbers to Sam", ["listId": "work", "due": day(-2), "priority": "high", "estimateMinutes": 45]),
@@ -73,13 +67,7 @@ import Moneta
 
     private static func ago(_ seconds: Double) -> Double { Date.now.addingTimeInterval(-seconds).timeIntervalSinceReferenceDate }
 
-    private static func day(_ days: Int, hour: Int? = nil) -> [String: Any] {
-        let calendar = Calendar.current
-        let day = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: .now))!
-        if let hour { return ["at": calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day)!.timeIntervalSinceReferenceDate] }
-        let parts = calendar.dateComponents([.year, .month, .day], from: day)
-        return ["day": String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)]
-    }
+    private static func day(_ days: Int, hour: Int? = nil) -> [String: Any] { DemoData.due(days, hour: hour) }
 
     private static func todo(_ id: String, _ title: String, _ fields: [String: Any]) -> Todo {
         let body = ["id": id, "title": title, "listId": Todo.inbox, "orderKey": ""].merging(fields) { $1 }
