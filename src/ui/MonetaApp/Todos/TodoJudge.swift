@@ -38,7 +38,8 @@ import Moneta
             asking.cancel()
             waiting.cancel()
         }
-        return await answers.first { _ in true } ?? nil
+        for await answer in answers { return answer }
+        return nil
     }
 
     private static func ask(_ prompt: String) async throws -> TodoGuess {
