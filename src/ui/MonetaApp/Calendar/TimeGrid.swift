@@ -74,7 +74,9 @@ struct TimeGrid: View {
     private static let liftedShadow = (opacity: 0.18, radius: 12.0, y: 6.0)
     private static let restingShadow = (opacity: 0.08, radius: 4.0, y: 2.0)
 
-    static func gutter(_ step: Int) -> CGFloat { step == 1 ? 58 : 67 }
+    static let rail: CGFloat = 67
+
+    static func gutter(_ step: Int) -> CGFloat { step == 1 ? rail - inset(step) : rail }
     static func inset(_ step: Int) -> CGFloat { step == 1 ? 6 : 2 }
     static func trail(_ step: Int) -> CGFloat { step == 1 ? 14 : 0 }
 

@@ -87,6 +87,7 @@ struct CalendarScreen: View {
                 guard old != nil, eventStore.opened?.new == true, let start, !Calendar.current.isDate(start, inSameDayAs: selected) else { return }
                 show(start)
             }
+            .onChange(of: panes.returns) { show(.now) }
             .onChange(of: mode) { old, _ in if !old.pages, let day = browsed { selected = day } }
             .onChange(of: eventStore.weekStart) { if !mode.pages, let day = browsed { selected = day } }
             .onChange(of: preferences.saved) { if !mode.pages, let day = browsed { selected = day } }
@@ -102,7 +103,7 @@ struct CalendarScreen: View {
             PaneLayout(page: panes.page, split: panes.split, space: space) {
                 pane(calendar.padding(.top, panes.inset(.calendar, in: space)), .calendar, corner: corner, in: space)
                 pane(TodoList(panes: panes, space: space, mode: $mode), .todos, corner: corner, in: space)
-                TabBar(panes: panes, space: space, newEvent: newEvent, settings: { settings = true })
+                TabBar(panes: panes, space: space, newEvent: newEvent, search: { searching = true })
                     .zIndex(2)
                 if space.beside { SideSeam(panes: panes, space: space, newEvent: newEvent).zIndex(3) }
             }
@@ -274,14 +275,9 @@ struct CalendarScreen: View {
     private var bar: some View {
         let title = mode.pages ? selected : shown
         return HStack(spacing: 8) {
-            if panes.isSplit { ProfileButton { settings = true } }
-            Button { jumping = true } label: {
-                ViewThatFits(in: .horizontal) {
-                    monthTitle(title, .wide)
-                    monthTitle(title, .abbreviated)
-                }
-                .contentShape(.rect)
-            }
+            ProfileButton { settings = true }
+                .frame(width: TimeGrid.rail - TimeGrid.edge - 8, alignment: .leading)
+            Button { jumping = true } label: { monthTitle(title).contentShape(.rect) }
             .buttonStyle(PressStyle())
             .accessibilityHint("Goes to a date")
             .popover(isPresented: $jumping) {
@@ -297,25 +293,29 @@ struct CalendarScreen: View {
                 LinearKeyframe(1, duration: 0.2, timingCurve: .easeOut)
             }
             Spacer(minLength: 0)
-            Button { searching = true } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color.cardInk)
-                    .frame(width: 30, height: 30)
-                    .padding(.vertical, 7)
-                    .contentShape(.rect)
+            if panes.isSplit {
+                Button { searching = true } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Color.cardInk)
+                        .frame(width: 30, height: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("Search")
             }
-            .buttonStyle(PressStyle())
-            .accessibilityLabel("Search")
-            Button("Today") { show(.now) }
-            .font(.allo(14, weight: 600))
-            .foregroundStyle(Color.violetInk)
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .background(Color.violetWash, in: .capsule)
-            .padding(.vertical, 7)
-            .contentShape(.capsule)
-            .buttonStyle(PressStyle())
+            if away {
+                Button("Today") { show(.now) }
+                    .font(.allo(14, weight: 600))
+                    .foregroundStyle(Color.violetInk)
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .background(Color.violetWash, in: .capsule)
+                    .padding(.vertical, 7)
+                    .contentShape(.capsule)
+                    .buttonStyle(PressStyle())
+                    .transition(.opacity)
+            }
             PopupMenu(groups: { views }) {
                 HStack(spacing: 4) {
                     Text(mode.name)
@@ -331,6 +331,12 @@ struct CalendarScreen: View {
                 .contentShape(.capsule)
             }
         }
+        .animation(.fade, value: away)
+    }
+
+    private var away: Bool {
+        guard mode.pages else { return !Calendar.current.isDate(shown, equalTo: .now, toGranularity: .month) }
+        return page(containing: selected, step: mode.step) != page(containing: .now, step: mode.step)
     }
 
     private var views: [[PopupChoice]] {
@@ -340,9 +346,9 @@ struct CalendarScreen: View {
         return [modes, eventStore.loaded.calendars.isEmpty ? [week] : [calendars, week]]
     }
 
-    private func monthTitle(_ date: Date, _ month: Date.FormatStyle.Symbol.Month) -> some View {
+    private func monthTitle(_ date: Date) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(date.formatted(.dateTime.month(month)))
+            Text(date.formatted(.dateTime.month(.abbreviated)))
                 .foregroundStyle(Color.cardInk)
             Text(date.formatted(.dateTime.year()))
                 .foregroundStyle(Color.muted)

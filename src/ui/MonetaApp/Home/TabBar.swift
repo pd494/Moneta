@@ -11,7 +11,7 @@ struct TabBar: View {
     let panes: Panes
     let space: PaneSpace
     let newEvent: () -> Void
-    let settings: () -> Void
+    let search: () -> Void
     @State private var choosing = false
     @State private var day = Calendar.current.component(.day, from: .now)
     @Environment(\.colorScheme) private var scheme
@@ -36,7 +36,7 @@ struct TabBar: View {
                             choice.frame(width: Self.tabs, height: Self.height)
                                 .glassEffect(.regular.interactive(), in: .capsule)
                         }
-                        profile.offset(x: -Self.side)
+                        find.offset(x: -Self.side)
                         add.offset(x: Self.side)
                     }
                 }
@@ -104,12 +104,20 @@ struct TabBar: View {
         .accessibilityLabel("New \(title.lowercased())")
     }
 
-    private var profile: some View {
-        ProfileButton(size: 46, reach: Self.height) {
+    private var find: some View {
+        Button {
             choosing = false
-            settings()
+            search()
+        } label: {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Color.cardInk)
+                .frame(width: Self.height, height: Self.height)
+                .contentShape(.circle)
         }
+        .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel("Search")
     }
 
     private var add: some View {

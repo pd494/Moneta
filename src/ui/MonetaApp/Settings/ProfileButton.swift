@@ -2,21 +2,19 @@ import Moneta
 import SwiftUI
 
 struct ProfileButton: View {
-    var size: CGFloat = 30
-    var reach: CGFloat?
     let open: () -> Void
 
     private var expired: Bool { accountStore.accounts.contains { $0.status == .needsReauth } }
 
     var body: some View {
         Button(action: open) {
-            ProfileFace(size: size)
+            ProfileFace(size: 30)
                 .overlay(alignment: .topTrailing) {
                     if expired {
                         Circle().fill(Color.nowLine).stroke(Color.canvas, lineWidth: 2).frame(width: 10, height: 10)
                     }
                 }
-                .frame(width: reach, height: reach ?? 44)
+                .frame(height: 44)
                 .contentShape(.rect)
         }
         .buttonStyle(PressStyle())

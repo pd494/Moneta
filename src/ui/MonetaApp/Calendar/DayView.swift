@@ -16,6 +16,7 @@ struct DayView: View {
 
     private var strip: some View {
         HStack(spacing: 0) {
+            ZoneLabel(day: selected).frame(width: TimeGrid.rail, alignment: .leading)
             ForEach(week(of: selected), id: \.self) { day in
                 Button {
                     selected = day
@@ -25,7 +26,7 @@ struct DayView: View {
                 .buttonStyle(PressStyle())
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.trailing, TimeGrid.edge)
         .padding(.bottom, 10)
     }
 

@@ -24,6 +24,7 @@ import SwiftUI
     var adding = false
     var naming = false
     var pulling = false
+    private(set) var returns = 0
     @ObservationIgnored private var resting: CGFloat?
     @ObservationIgnored private var small: Place?
     @ObservationIgnored @AppStorage("roomyClosed") private var staysClosed = false
@@ -95,6 +96,11 @@ import SwiftUI
         isSplit.toggle()
         remember()
         Task { withAnimation(.settle) { split = isSplit ? center : 0 } }
+    }
+
+    func pick(_ tab: Tab) {
+        if tab == .calendar, page == tab.rawValue { returns += 1 }
+        go(to: tab)
     }
 
     func go(to tab: Tab) {
