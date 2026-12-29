@@ -25,8 +25,6 @@ struct Category: Identifiable {
         Category(id: id, name: name, icon: .color, tone: Tone(hex: look.tone), list: id)
     }
 
-    static func reminders(look: Look) -> Category { .list(id: Todo.reminders, name: "Apple Reminders", look: look) }
-
     var short: String { name.count > 20 ? name.prefix(18).trimmingCharacters(in: .whitespaces) + "…" : name }
 
     func holds(_ todo: Todo) -> Bool {
@@ -214,18 +212,16 @@ struct CategoryTabs: View {
 
     @ViewBuilder private func actions(_ category: Category) -> some View {
         let all = todoStore.categories
-        if editable(category) { Button("Edit") { editing = category.id } }
+        if category.list != nil { Button("Edit") { editing = category.id } }
         if let index = all.firstIndex(where: { $0.id == category.id }) {
             if index > 0 { Button("Move left") { move(category, to: index - 1) } }
             if index < all.count - 1 { Button("Move right") { move(category, to: index + 1) } }
         }
     }
 
-    private func editable(_ category: Category) -> Bool { category.list != nil }
-
     private func press(_ category: Category) {
         if todoStore.category.id == category.id {
-            if editable(category) { editing = category.id }
+            if category.list != nil { editing = category.id }
         } else {
             withAnimation(quick) { todoStore.selected = category.id }
         }

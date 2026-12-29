@@ -181,7 +181,7 @@ public struct Repeat: Codable, Hashable, Sendable {
             guard occurs, inclusive || period % interval == 0 else { continue }
             let next = occurrence(on: day, like: due, calendar: calendar)
             if overdue && next.date(in: zone) <= now { continue }
-            if let last, String(format: "%04d%02d%02d", parts.year!, parts.month!, parts.day!) > last { break }
+            if let last, parts.text.replacing("-", with: "") > last { break }
             return next
         }
         throw HTTPError(400, "the repeat rule \(rule) has no next day")

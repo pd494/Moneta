@@ -311,7 +311,7 @@ extension Todo {
     }
 
     private var reminders: [Category] {
-        phoneReminders.shown ? [.reminders(look: looks[Todo.reminders] ?? Category.reminderLook)] : []
+        phoneReminders.shown ? [.list(id: Todo.reminders, name: "Apple Reminders", look: looks[Todo.reminders] ?? Category.reminderLook)] : []
     }
 
     func reread() async {

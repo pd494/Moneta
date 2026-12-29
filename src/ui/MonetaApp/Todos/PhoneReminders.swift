@@ -161,9 +161,7 @@ private extension Repeat {
     }
 }
 
-private let until = Date.VerbatimFormatStyle(
-    format: "\(year: .defaultDigits)\(month: .twoDigits)\(day: .twoDigits)T\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)Z",
-    timeZone: .gmt, calendar: Calendar(identifier: .gregorian))
+private let until = Date.ISO8601FormatStyle(dateSeparator: .omitted, timeSeparator: .omitted)
 
 private extension EKRecurrenceRule {
     convenience init?(_ repeats: Repeat) {
@@ -173,7 +171,7 @@ private extension EKRecurrenceRule {
         let days = fields["BYDAY"]?.split(separator: ",").compactMap { day in
             weekdayCodes.firstIndex(of: String(day.suffix(2))).flatMap { EKWeekday(rawValue: $0 + 1) }.map { EKRecurrenceDayOfWeek($0, weekNumber: Int(day.dropLast(2)) ?? 0) }
         }
-        let count = fields["COUNT"].flatMap { Int($0) }.map { max($0, 1) }.map { EKRecurrenceEnd(occurrenceCount: $0) }
+        let count = fields["COUNT"].flatMap { Int($0) }.map { EKRecurrenceEnd(occurrenceCount: max($0, 1)) }
         let last = fields["UNTIL"].flatMap { try? until.parseStrategy.parse($0.count == 8 ? $0 + "T235959Z" : $0) }.map { EKRecurrenceEnd(end: $0) }
         self.init(recurrenceWith: unit.frequency, interval: max(fields["INTERVAL"].flatMap { Int($0) } ?? 1, 1), daysOfTheWeek: days, daysOfTheMonth: numbers("BYMONTHDAY"),
                   monthsOfTheYear: numbers("BYMONTH"), weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: numbers("BYSETPOS"), end: count ?? last)
