@@ -178,6 +178,7 @@ struct TimeGrid: View {
             AllDayPages(turn: turn, page: page(containing: selected, step: step), step: step,
                         pageWidth: viewport.width - gutter + Self.overhang - Self.trail(step), dayWidth: width,
                         lane: lane, open: allDayOpen, toggle: toggle)
+                .padding(.trailing, Self.trail(step))
                 .overlay(alignment: .topLeading) {
                     liftedBar(width: width, height: lane, dates: dates)
                     sketchBar(width: width, height: lane, dates: dates)
