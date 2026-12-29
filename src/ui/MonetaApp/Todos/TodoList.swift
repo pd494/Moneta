@@ -16,7 +16,7 @@ struct TodoList: View {
     private static let scrollStep: CGFloat = 7
 
     let panes: Panes
-    let top: CGFloat
+    let space: PaneSpace
     @Binding var mode: CalendarMode
     @State private var position = ScrollPosition(edge: .top)
     @State private var pace: CGFloat = 0
@@ -40,7 +40,7 @@ struct TodoList: View {
         .task(id: pace) { await scrollAlong() }
         .task(id: provider) { if let provider { await issueStore.load(provider) } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-            keyboard = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.minY ?? .infinity
+            keyboard = note.keyboardTop ?? .infinity
         }
         .onChange(of: todoStore.added) { Task { await reveal() } }
         .hotReload()
@@ -129,9 +129,9 @@ struct TodoList: View {
         }
         .font(.allo(Self.title, weight: 700))
         .lineLimit(1)
-        .scaleEffect(1 - (1 - Self.splitTitle / Self.title) * panes.opened, anchor: .leading)
+        .scaleEffect(1 - (1 - Self.splitTitle / Self.title) * squeeze, anchor: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: Self.header - (Self.header - Self.splitHeader) * panes.opened)
+        .frame(height: Self.header - (Self.header - Self.splitHeader) * squeeze)
         .overlay(alignment: .trailing) {
             HStack(spacing: 0) {
                 if todoStore.category.id == Category.all.id { grouping }
@@ -140,9 +140,11 @@ struct TodoList: View {
             }
         }
         .padding(.horizontal, Self.side)
-        .padding(.vertical, 1 - panes.opened)
-        .padding(.top, panes.inset(.todos, top: top))
+        .padding(.vertical, 1 - squeeze)
+        .padding(.top, panes.inset(.todos, in: space))
     }
+
+    private var squeeze: CGFloat { panes.squeeze(in: space) }
 
     private var grouping: some View {
         PopupMenu(groups: { [[group("By category and date", byDate: true), group("By category only", byDate: false)]] }) { groupingMark }

@@ -9,15 +9,25 @@ import SwiftUI
         var title: String { self == .calendar ? "Calendar" : "To-dos" }
     }
 
+    private struct Place {
+        let page: CGFloat
+        let split: CGFloat
+        let isSplit: Bool
+    }
+
     static let headroom: CGFloat = 8
-    static let lowest: CGFloat = 0.22
+    nonisolated static let lowest: CGFloat = 0.22
 
     var page: CGFloat = 0
     var split: CGFloat = 0
     private(set) var isSplit = false
     var adding = false
     var naming = false
+    var pulling = false
+    private(set) var returns = 0
     @ObservationIgnored private var resting: CGFloat?
+    @ObservationIgnored private var small: Place?
+    @ObservationIgnored @AppStorage("roomyClosed") private var staysClosed = false
 
     var tab: Tab { page < 0.5 ? .calendar : .todos }
     var opened: CGFloat { min(max(split * 10, 0), 1) }
@@ -26,8 +36,10 @@ import SwiftUI
 
     func isAway(_ tab: Tab) -> Bool { split <= 0 && page == tab.other.rawValue }
 
-    func inset(_ tab: Tab, top: CGFloat) -> CGFloat {
-        tab == self.tab ? top : top + (Self.headroom - top) * opened
+    func squeeze(in space: PaneSpace) -> CGFloat { space.beside ? 0 : opened }
+
+    func inset(_ tab: Tab, in space: PaneSpace) -> CGFloat {
+        tab == self.tab ? space.top : space.top + (Self.headroom - space.top) * squeeze(in: space)
     }
 
     func begin() {
@@ -35,9 +47,36 @@ import SwiftUI
         resting = nil
     }
 
-    func release(toward aim: CGFloat, highest: CGFloat) {
+    func release(toward aim: CGFloat, within limits: ClosedRange<CGFloat>) {
         isSplit = aim >= Self.lowest
-        split = isSplit ? min(max(split, Self.lowest), highest) : 0
+        split = isSplit ? min(max(split, limits.lowerBound), limits.upperBound) : 0
+        remember()
+    }
+
+    func fit(_ space: PaneSpace) {
+        let held = resting ?? split
+        (resting, pulling) = (nil, false)
+        guard space.roomy else {
+            guard let small else { return }
+            self.small = nil
+            page = isSplit ? small.page : page
+            (split, isSplit) = (small.split, small.isSplit)
+            return
+        }
+        if small == nil {
+            small = Place(page: page, split: held, isSplit: isSplit)
+            isSplit = !staysClosed
+            if isSplit { page = Tab.calendar.rawValue }
+        }
+        split = isSplit ? space.center : 0
+    }
+
+    func fold(at center: CGFloat) {
+        if isSplit { split = center }
+    }
+
+    private func remember() {
+        if small != nil { staysClosed = !isSplit }
     }
 
     func lift(to height: CGFloat) {
@@ -52,10 +91,16 @@ import SwiftUI
         split = resting
     }
 
-    func toggleSplit() {
+    func toggleSplit(at center: CGFloat) {
         begin()
         isSplit.toggle()
-        Task { withAnimation(.settle) { split = isSplit ? 0.5 : 0 } }
+        remember()
+        Task { withAnimation(.settle) { split = isSplit ? center : 0 } }
+    }
+
+    func pick(_ tab: Tab) {
+        if tab == .calendar, page == tab.rawValue { returns += 1 }
+        go(to: tab)
     }
 
     func go(to tab: Tab) {
@@ -65,54 +110,39 @@ import SwiftUI
     }
 }
 
-enum Seam: Int {
-    case band, next, sheet
-
-    @MainActor static let design = Design("Divider", count: 3)
-    @MainActor static var current: Seam { Seam(rawValue: design.pick) ?? .band }
-
-    var gap: CGFloat { self == .sheet ? 0 : 16 }
-    var tuck: CGFloat { self == .sheet ? 28 : 0 }
-}
-
 struct PaneLayout: Layout {
+    nonisolated static let gap: CGFloat = 16
     private static let shortest: CGFloat = 160
-    private static let closest: CGFloat = 124
 
     var page: CGFloat
     var split: CGFloat
-    let divider: Seam
-    let insets: EdgeInsets
+    let space: PaneSpace
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { AnimatablePair(page, split) }
         set { (page, split) = (newValue.first, newValue.second) }
     }
 
-    private static func foot(_ insets: EdgeInsets) -> CGFloat { max(insets.bottom, 12) }
-
-    static func travel(_ height: CGFloat, insets: EdgeInsets) -> CGFloat {
-        height - foot(insets) - insets.top - TabBar.height - TabBar.grabber
-    }
-
-    static func highest(_ travel: CGFloat) -> CGFloat { 1 - closest / travel }
-
-    static func split(showing shown: CGFloat, of height: CGFloat, divider: Seam, insets: EdgeInsets) -> CGFloat {
-        let travel = Self.travel(height, insets: insets)
-        return min((shown + divider.gap / 2 - foot(insets) - TabBar.height / 2) / travel, highest(travel))
-    }
+    private var opened: CGFloat { min(split * 10, 1) }
+    private var half: CGFloat { Self.gap / 2 * opened }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let raised = split * Self.travel(bounds.height, insets: insets)
-        let rest = bounds.height - Self.foot(insets) - TabBar.height / 2
-        for (view, frame) in zip(subviews, frames(in: bounds.size, bar: rest - raised, raised: raised)) {
+        let raised = space.beside ? 0 : split * space.travel
+        let bar = bounds.height - space.bar - raised
+        for (view, frame) in zip(subviews, frames(in: bounds.size, bar: bar, raised: raised)) {
             view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
         }
-        subviews[2].place(at: CGPoint(x: bounds.midX, y: bounds.minY + rest - raised), anchor: .center, proposal: ProposedViewSize(width: bounds.width, height: nil))
+        let left = space.halfFolded && space.beside ? bounds.width / 2 : space.insets.leading
+        let right = bounds.width - space.insets.trailing
+        subviews[2].place(at: CGPoint(x: bounds.minX + (left + right) / 2, y: bounds.minY + bar), anchor: .center, proposal: ProposedViewSize(width: right - left, height: nil))
+        guard subviews.count > 3 else { return }
+        let rest = (SideSeam.touch / 2 - TabBar.grabber / 2) * (1 - opened)
+        subviews[3].place(at: CGPoint(x: bounds.minX + bounds.width * (1 - split) - rest, y: bounds.midY), anchor: .center,
+                          proposal: ProposedViewSize(width: SideSeam.touch, height: bounds.height))
     }
 
     private func frames(in size: CGSize, bar: CGFloat, raised: CGFloat) -> [CGRect] {
@@ -120,12 +150,22 @@ struct PaneLayout: Layout {
             return [CGRect(origin: CGPoint(x: -page * size.width, y: 0), size: size),
                     CGRect(origin: CGPoint(x: (1 - page) * size.width, y: 0), size: size)]
         }
-        let opened = min(split * 10, 1), half = divider.gap / 2 * opened
+        let (first, second) = space.beside ? columns(in: size) : rows(in: size, bar: bar, raised: raised)
+        return page < 0.5 ? [first, second] : [second, first]
+    }
+
+    private func rows(in size: CGSize, bar: CGFloat, raised: CGFloat) -> (CGRect, CGRect) {
         let hidden = (size.height + half - bar - raised) * (1 - opened)
         let seam = bar + hidden
         let above = max(seam - half, Self.shortest), below = max(size.height - seam - half, Self.shortest)
-        let upper = CGRect(x: 0, y: seam - half - above, width: size.width, height: above + divider.tuck)
-        let lower = CGRect(x: 0, y: seam + half, width: size.width, height: below)
-        return page < 0.5 ? [upper, lower] : [lower, upper]
+        return (CGRect(x: 0, y: seam - half - above, width: size.width, height: above),
+                CGRect(x: 0, y: seam + half, width: size.width, height: below))
+    }
+
+    private func columns(in size: CGSize) -> (CGRect, CGRect) {
+        let seam = size.width * (1 - split)
+        let left = max(seam - half, PaneSpace.narrowest + space.insets.leading), right = max(size.width - seam - half, PaneSpace.narrowest + space.insets.trailing)
+        return (CGRect(x: seam - half - left, y: 0, width: left, height: size.height),
+                CGRect(x: seam + half, y: 0, width: right, height: size.height))
     }
 }

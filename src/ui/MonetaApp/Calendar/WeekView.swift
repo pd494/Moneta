@@ -15,17 +15,26 @@ struct WeekView: View {
 
     private var header: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(TimeZone.current.abbreviation(for: selected) ?? "").foregroundStyle(Color.muted)
-                if let second = preferences.secondZone { Text(second.abbreviation(for: selected) ?? "").foregroundStyle(Color.muted) }
-                if preferences.saved.weekNumbers { Text("W\(eventStore.weekStart.number(of: selected))").foregroundStyle(Color.muted) }
-            }
-                .font(.allo(10, weight: 600))
-                .lineLimit(1)
-                .padding(.leading, TimeGrid.edge)
-                .frame(width: TimeGrid.gutter(step) - TimeGrid.overhang, alignment: .leading)
+            ZoneLabel(day: selected).frame(width: TimeGrid.rail - TimeGrid.overhang, alignment: .leading)
             DayLabels(pages: window(around: page(containing: selected, step: step)), step: step, offset: offset)
         }
+    }
+}
+
+struct ZoneLabel: View {
+    let day: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(TimeZone.current.abbreviation(for: day) ?? "")
+            if let second = preferences.secondZone { Text(second.abbreviation(for: day) ?? "") }
+            if preferences.saved.weekNumbers { Text("W\(eventStore.weekStart.number(of: day))") }
+        }
+        .font(.allo(10, weight: 600))
+        .foregroundStyle(Color.muted)
+        .lineLimit(1)
+        .padding(.leading, TimeGrid.edge)
+        .hotReload()
     }
 }
 

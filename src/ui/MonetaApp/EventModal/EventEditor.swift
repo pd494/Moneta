@@ -120,6 +120,7 @@ struct EventEditor: View {
                 .ignoresSafeArea()
             card
                 .padding(.horizontal, Self.side)
+                .modifier(CardPlace())
                 .padding(.bottom, lift)
                 .offset(x: drag.width, y: max(0, drag.height) + entrance)
                 .opacity(shown || !reduceMotion ? 1 : 0)
@@ -375,9 +376,8 @@ struct EventEditor: View {
     }
 
     private func followKeyboard(_ note: Notification) {
-        guard !finished || reduceMotion, let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        guard !finished || reduceMotion, let height = note.keyboardHeight else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-        let height = max(0, UIScreen.main.bounds.height - end.minY)
         withAnimation(duration > 0 ? .settle : nil) { keyboard = height > 0 ? max(keyboard, height) : 0 }
     }
 

@@ -44,6 +44,7 @@ struct SearchScreen: View {
             .scrollPosition($position)
             .scrollDismissesKeyboard(.interactively)
         }
+        .frame(maxWidth: .readable)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.canvas)
         .accessibilityAddTraits(eventStore.opened == nil ? .isModal : [])

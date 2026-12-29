@@ -68,7 +68,9 @@ struct TimeGrid: View {
     private static let liftedShadow = (opacity: 0.18, radius: 12.0, y: 6.0)
     private static let restingShadow = (opacity: 0.08, radius: 4.0, y: 2.0)
 
-    static func gutter(_ step: Int) -> CGFloat { step == 1 ? 58 : 67 }
+    static let rail: CGFloat = 67
+
+    static func gutter(_ step: Int) -> CGFloat { step == 1 ? rail - inset(step) : rail }
     static func inset(_ step: Int) -> CGFloat { step == 1 ? 6 : 2 }
     static func trail(_ step: Int) -> CGFloat { step == 1 ? 14 : 0 }
 
@@ -148,7 +150,7 @@ struct TimeGrid: View {
         let folds = AllDayRow.laneCount(bars) > AllDayRow.collapsedLanes
         let toggle = { withAnimation(.change) { allDayOpen.toggle() } }
         let lane: CGFloat = single ? 28 : 26
-        let start = single ? gutter + Self.inset(step) - 2 : gutter
+        let start = gutter + Self.inset(step) - 2
         let width = (viewport.width - start - Self.trail(step)) / CGFloat(dates.count)
         let collapsed = folds && !allDayOpen
         return HStack(alignment: .top, spacing: 0) {
