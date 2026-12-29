@@ -86,8 +86,7 @@ struct PlaceRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if !form.location.isEmpty {
                         let place = EventForm.Place(form.location)
-                        CopyText(text: place.name, font: .text(15, weight: 600), accent: ink)
-                        if let detail = place.detail { CopyText(text: detail, font: .text(14, weight: 400), accent: ink) }
+                        CopyText(text: [place.name, place.detail].compactMap(\.self).joined(separator: "\n"), font: .text(14, weight: 400), accent: ink, heading: .text(15, weight: 600))
                     }
                     if form.meet { CopyText(text: meetLink ?? "Google Meet", font: .text(14, weight: 400), accent: ink) }
                     if form.location.isEmpty, !form.meet, let call { CopyText(text: call.absoluteString, font: .text(14, weight: 400), accent: ink) }

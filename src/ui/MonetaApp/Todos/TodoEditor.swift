@@ -112,16 +112,10 @@ struct TodoEditor: View {
             .typed(in: .text(Self.titleSize, weight: 600), tint: accent)
             .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { titleWidth = $0 }
-            .opacity(deleting && !editing ? 0 : 1)
-            Group {
-                if editing {
-                    save
-                } else {
-                    HStack(spacing: 8) {
-                        TitleTrash(name: "to-do", titleWidth: titleWidth, wide: $deleting, delete: delete)
-                        pencil
-                    }
-                }
+            .opacity(deleting ? 0 : 1)
+            HStack(spacing: 8) {
+                TitleTrash(name: "to-do", titleWidth: titleWidth, wide: $deleting, delete: delete)
+                if editing { save } else { pencil }
             }
             .besideTitle(Self.titleSize)
         }
