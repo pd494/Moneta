@@ -26,6 +26,8 @@ struct SlideToDelete: ViewModifier {
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
             .gesture(Pan(axis: .horizontal, toward: open ? nil : .minus, begins: { todoStore.carried == nil && todoStore.sliding == nil }, changed: slide))
             .onChange(of: open) { if !open, !removed { withAnimation(motion) { offset = 0 } } }
+            .onChange(of: todoStore.undoable) { if todoStore.undoable == nil, removed { restore() } }
+            .onAppear(perform: restore)
             .onDisappear { if open { todoStore.slidOpen = nil } }
             .sensoryFeedback(.impact(weight: .medium), trigger: full) { _, _ in todoStore.slidOpen == id }
     }
@@ -77,6 +79,11 @@ struct SlideToDelete: ViewModifier {
         withAnimation(motion) { offset = -width }
         delete()
         todoStore.slidOpen = nil
+    }
+
+    private func restore() {
+        removed = false
+        withAnimation(motion) { offset = 0 }
     }
 
     private func close() {
