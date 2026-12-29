@@ -87,7 +87,7 @@ import os
 
     private func todo(_ todo: Todo, at time: Date?) -> WidgetSnapshot.Todo {
         let category = todoStore.category(of: todo)
-        let emoji: String? = if case .emoji(let emoji) = category.icon { emoji } else { nil }
-        return WidgetSnapshot.Todo(id: todo.id, title: todo.title, category: category.name, emoji: emoji, time: time, due: todo.dueDate(in: .current))
+        let color = category.list.map { _ in todoStore.look(of: category).tone }
+        return WidgetSnapshot.Todo(id: todo.id, title: todo.title, category: category.name, color: color, time: time, due: todo.dueDate(in: .current))
     }
 }

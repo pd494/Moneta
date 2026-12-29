@@ -3,29 +3,16 @@ import SwiftUI
 
 struct Category: Identifiable {
     enum Icon {
-        case mark(Mark), emoji(String)
+        case mark(Mark), color, all, completed
     }
 
     typealias Look = CategoryLook
 
     static let plain = Look(tone: "#6F63D9")
-    static let all = Category(id: "all", name: "All", icon: .emoji("🗂️"), tone: Tone(hex: plain.tone))
-    static let completed = Category(id: "completed", name: "Completed", icon: .emoji("✅"), tone: Tone(hex: "#42B780"))
+    static let all = Category(id: "all", name: "All", icon: .all, tone: Tone(hex: plain.tone))
+    static let completed = Category(id: "completed", name: "Completed", icon: .completed, tone: Tone(hex: "#42B780"))
     static let tones = EventForm.offered(with: nil)
-    static let emoji = ["💼", "🏠", "🛒", "❤️", "🎓", "✈️", "💰", "💡", "🏋️", "📚", "🎨"]
     static let inbox = Category.list(id: Todo.inbox, name: "Inbox", look: plain)
-    private static let guesses = [
-        ("📥", ["inbox"]),
-        ("💼", ["work", "job", "office", "client"]),
-        ("🏠", ["home", "house", "chores"]),
-        ("🛒", ["errands", "shopping", "groceries", "buy"]),
-        ("❤️", ["health", "personal", "me", "life"]),
-        ("🏋️", ["fitness", "gym", "workout"]),
-        ("🎓", ["school", "class", "classes", "study", "homework"]),
-        ("✈️", ["travel", "trip", "trips"]),
-        ("💰", ["money", "bills", "finance"]),
-        ("💡", ["ideas", "someday"]),
-    ]
 
     let id: String
     let name: String
@@ -35,9 +22,7 @@ struct Category: Identifiable {
     var provider: String?
 
     static func list(id: String, name: String, look: Look) -> Category {
-        let words = name.lowercased().split { !$0.isLetter }.map(String.init)
-        let guess = guesses.first { !$0.1.filter(words.contains).isEmpty }?.0 ?? "📌"
-        return Category(id: id, name: name, icon: .emoji(look.emoji ?? guess), tone: Tone(hex: look.tone), list: id)
+        Category(id: id, name: name, icon: .color, tone: Tone(hex: look.tone), list: id)
     }
 
     static func provider(_ provider: String) -> Category {
@@ -63,10 +48,16 @@ struct CategoryIcon: View {
         Group {
             switch category.icon {
             case .mark(let mark): mark.fill(style: FillStyle(eoFill: true)).frame(width: size + 1, height: size + 1)
-            case .emoji(let emoji): Text(emoji).font(.system(size: size)).fixedSize()
+            case .color: dot(category.tone.faint)
+            case .all: dot(.soft)
+            case .completed: Image(systemName: "checkmark.circle.fill").font(.symbol(size, weight: .semibold)).foregroundStyle(Color.soft)
             }
         }
         .accessibilityHidden(true)
+    }
+
+    private func dot(_ color: Color) -> some View {
+        Circle().fill(color).frame(width: (size * 0.75).rounded(), height: (size * 0.75).rounded())
     }
 }
 
@@ -346,7 +337,7 @@ private struct NewCategory: View {
                     .contentShape(.rect)
             }
             .buttonStyle(PressStyle())
-            .accessibilityLabel("Color and emoji")
+            .accessibilityLabel("Color")
             .popover(isPresented: $picking) {
                 LookPicker(look: look) { look = $0 }
                     .padding(12)
@@ -431,31 +422,17 @@ private struct EditCategory: View {
 
 private struct LookPicker: View {
     private static let cell: CGFloat = 44
-    private static let columns = 6
-    static let width = cell * CGFloat(columns)
+    static let width: CGFloat = 264
 
     let look: Category.Look
     let choose: (Category.Look) -> Void
 
-    @State private var typing = false
-
-    private var tone: Tone { Tone(hex: look.tone) }
-    private var grid: [GridItem] { Array(repeating: GridItem(.fixed(Self.cell), spacing: 0), count: Self.columns) }
-    private var other: String? { look.emoji.flatMap { Category.emoji.contains($0) ? nil : $0 } }
-
     var body: some View {
-        VStack(spacing: 4) {
-            LazyVGrid(columns: grid, spacing: 0) {
-                ForEach(EventForm.offered(with: look.tone), id: \.hex) { swatch($0.hex, name: $0.name) }
-            }
-            LazyVGrid(columns: grid, spacing: 0) {
-                ForEach(Category.emoji, id: \.self) { icon($0) }
-                more
-            }
+        HStack(spacing: 0) {
+            ForEach(EventForm.offered(with: look.tone), id: \.hex) { swatch($0.hex, name: $0.name).frame(maxWidth: .infinity) }
         }
         .frame(width: Self.width)
         .sensoryFeedback(.selection, trigger: look.tone)
-        .sensoryFeedback(.selection, trigger: look.emoji)
         .hotReload()
     }
 
@@ -475,87 +452,4 @@ private struct LookPicker: View {
         .accessibilityLabel(name)
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
-
-    private func icon(_ emoji: String) -> some View {
-        Button { choose(Category.Look(tone: look.tone, emoji: emoji)) } label: {
-            Text(emoji).font(.system(size: 22)).modifier(EmojiCell(chosen: look.emoji == emoji, tone: tone, size: Self.cell))
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel(emoji)
-        .accessibilityAddTraits(look.emoji == emoji ? .isSelected : [])
-    }
-
-    private var more: some View {
-        Button { typing = true } label: {
-            Group {
-                if let other {
-                    Text(other).font(.system(size: 22))
-                } else {
-                    Image(systemName: "face.smiling").font(.symbol(19, weight: .medium)).foregroundStyle(Color.muted)
-                }
-            }
-            .modifier(EmojiCell(chosen: other != nil, tone: tone, size: Self.cell))
-        }
-        .buttonStyle(PressStyle())
-        .background { EmojiKeyboard(open: $typing) { choose(Category.Look(tone: look.tone, emoji: $0)) }.frame(width: 1, height: 1).opacity(0.02) }
-        .accessibilityLabel("More emoji")
-    }
-}
-
-private struct EmojiCell: ViewModifier {
-    let chosen: Bool
-    let tone: Tone
-    let size: CGFloat
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
-        content
-            .frame(width: 38, height: 38)
-            .background(chosen ? tone.fill : .clear, in: shape)
-            .overlay { shape.strokeBorder(tone.faint.opacity(chosen ? 1 : 0), lineWidth: 2) }
-            .frame(width: size, height: size)
-            .contentShape(.rect)
-    }
-}
-
-private struct EmojiKeyboard: UIViewRepresentable {
-    @Binding var open: Bool
-    let choose: (String) -> Void
-
-    func makeCoordinator() -> Typist { Typist(self) }
-
-    func makeUIView(context: Context) -> EmojiField {
-        let field = EmojiField()
-        field.delegate = context.coordinator
-        return field
-    }
-
-    func updateUIView(_ field: EmojiField, context: Context) {
-        context.coordinator.keyboard = self
-        if open, !field.isFirstResponder { Task { field.becomeFirstResponder() } }
-    }
-
-    final class Typist: NSObject, UITextFieldDelegate {
-        var keyboard: EmojiKeyboard
-
-        init(_ keyboard: EmojiKeyboard) {
-            self.keyboard = keyboard
-        }
-
-        func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString typed: String) -> Bool {
-            if let emoji = typed.last, emoji.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation || $0.value == 0xFE0F }) {
-                keyboard.choose(String(emoji))
-            }
-            return false
-        }
-
-        func textFieldDidEndEditing(_ field: UITextField) {
-            keyboard.open = false
-        }
-    }
-}
-
-private final class EmojiField: UITextField {
-    override var textInputContextIdentifier: String? { "" }
-    override var textInputMode: UITextInputMode? { UITextInputMode.activeInputModes.first { $0.primaryLanguage == "emoji" } ?? super.textInputMode }
 }
