@@ -149,9 +149,7 @@ struct TodoList: View {
         }
         .padding(.horizontal, Self.side)
         .padding(.vertical, 1)
-        .frame(height: (Self.header + 2) * (1 - panes.opened), alignment: .bottom)
-        .clipped()
-        .opacity(1 - panes.opened)
+        .modifier(Unfold(split: panes.split, height: Self.header + 2))
         .allowsHitTesting(panes.opened < 0.5)
         .accessibilityHidden(panes.opened >= 0.5)
         .padding(.top, panes.inset(.todos, in: space))
@@ -328,5 +326,23 @@ private struct CarryHaptics: ViewModifier {
             .sensoryFeedback(.selection, trigger: todoStore.sliding?.slot) { old, new in old != nil && new != nil }
             .sensoryFeedback(.selection, trigger: todoStore.carried?.start)
             .sensoryFeedback(.selection, trigger: todoStore.carried?.spot) { _, _ in todoStore.carried != nil }
+    }
+}
+
+private struct Unfold: ViewModifier, Animatable {
+    var split: CGFloat
+    let height: CGFloat
+
+    nonisolated var animatableData: CGFloat {
+        get { split }
+        set { split = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let shown = 1 - Panes.opened(split)
+        content
+            .frame(height: height * shown, alignment: .bottom)
+            .clipped()
+            .opacity(shown)
     }
 }

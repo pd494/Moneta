@@ -380,7 +380,7 @@ private struct Away: ViewModifier {
     let hidden: Bool
 
     func body(content: Content) -> some View {
-        content.animation(hidden ? .linear(duration: 0.01).delay(0.5) : nil) { $0.opacity(hidden ? 0 : 1) }
+        content.animation(hidden ? .linear(duration: 0.01).delay(0.8) : nil) { $0.opacity(hidden ? 0 : 1) }
     }
 }
 
