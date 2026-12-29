@@ -68,14 +68,6 @@ struct EventForm: Equatable {
             case .never, .preset, .custom: break
             }
         }
-
-        var hidesDays: Bool {
-            switch self {
-            case .every(let every): every.hidesDays
-            case .preset(let preset): RepeatPreset.weekdaysOfMonth.contains(preset)
-            case .never, .custom: false
-            }
-        }
     }
 
     struct Every: Hashable {
@@ -164,8 +156,6 @@ struct EventForm: Equatable {
             if unit == .week, picked.count > 1 { return picked.count > 3 ? "\(picked.count) days a week" : picked.joined(separator: ", ") }
             return switch unit { case .day: "Daily"; case .week: "Weekly"; case .month: "Monthly"; case .year: "Yearly" }
         }
-
-        var hidesDays: Bool { unit == .month ? weekdayOfMonth != nil : unit == .week && days.count > (count > 1 ? 0 : 3) }
 
         var text: String {
             let every = count == 1 ? "Every \(noun)" : "Every \(count) \(noun)"
@@ -367,13 +357,6 @@ struct EventForm: Equatable {
         if new || visibility != initial.visibility { edit.visibility = visibility }
         if color != initial.color { edit.colorId = color ?? "" }
         return edit
-    }
-
-    func repeatDetail(_ times: EventStore.Sketch, owned: Bool) -> String? {
-        guard let short = repeats.short else { return nil }
-        let full = !owned || repeats.hidesDays
-        let text = full ? repeats.text(start: times.start, in: zone(of: times)) : short
-        return ends == .never && !full ? nil : ends.added(to: text)
     }
 
     mutating func follow(from old: DateComponents, to new: DateComponents, initial: EventForm) {
