@@ -104,7 +104,10 @@ struct EventEditor: View {
     }
 
     private var entry: CalendarListEntry? { eventStore.loaded.calendars.first { $0.id == form.calendar } }
-    private var toneHex: String? { EventForm.hex(form.color) ?? entry?.backgroundColor }
+    private var toneHex: String? {
+        let recolored = form.color != initial.color || form.calendar != initial.calendar
+        return (recolored ? nil : opened.event.color) ?? EventForm.hex(form.color) ?? entry?.backgroundColor
+    }
     private var tone: Tone { Tone(hex: toneHex) }
     private var accent: Color { tone.faint }
 
@@ -120,6 +123,7 @@ struct EventEditor: View {
                 .ignoresSafeArea()
             card
                 .padding(.horizontal, Self.side)
+                .modifier(CardPlace())
                 .padding(.bottom, lift)
                 .offset(x: drag.width, y: max(0, drag.height) + entrance)
                 .opacity(shown || !reduceMotion ? 1 : 0)
@@ -375,9 +379,8 @@ struct EventEditor: View {
     }
 
     private func followKeyboard(_ note: Notification) {
-        guard !finished || reduceMotion, let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        guard !finished || reduceMotion, let height = note.keyboardHeight else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-        let height = max(0, UIScreen.main.bounds.height - end.minY)
         withAnimation(duration > 0 ? .settle : nil) { keyboard = height > 0 ? max(keyboard, height) : 0 }
     }
 

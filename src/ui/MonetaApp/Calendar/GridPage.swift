@@ -46,19 +46,13 @@ struct GridPage: View {
 
     private func column(_ day: Date) -> some View {
         GeometryReader { proxy in
-            let all = Self.slots(on: day, width: proxy.size.width, scaled: scaled).filter { $0.event != eventStore.lifted }
-            if SleepOnGrid.look != .event {
-                ForEach(healthStore.sleep(on: day), id: \.start) { sleep in
-                    let row = HealthEntry.sleep(sleep).row
-                    SleepOnGrid(sleep: sleep, day: day, width: proxy.size.width, scaled: scaled, covers: all)
-                        .onTapGesture { eventStore.open(row) }
-                        .speaks(row)
-                }
-            }
+            let slots = Self.slots(on: day, width: proxy.size.width, scaled: scaled)
+            let all = slots.filter { $0.event != eventStore.lifted }
+            HealthStrips(day: day, width: proxy.size.width, scaled: scaled, covers: slots)
             ForEach(all.filter { !$0.folded }, id: \.event) { slot in
                 let height = max((slot.bottom - slot.top) * scaled - 2 * Self.gap, Self.shortest)
-                EventPill(title: slot.event.label, tone: slot.event.tone, detail: slot.event.detail ?? slot.event.duration, answer: slot.event.answer,
-                          size: CGSize(width: max(0, proxy.size.width * slot.width - 2), height: height))
+                EventBlock(event: slot.event, detail: slot.event.duration,
+                           size: CGSize(width: max(0, proxy.size.width * slot.width - 2), height: height))
                     .fadesWhenOver(slot.event)
                     .background {
                         let ring: CGFloat = slot.stacked ? 1 : 0
@@ -139,19 +133,48 @@ struct GridPage: View {
     static func slots(on day: Date, width: CGFloat, scaled: CGFloat) -> [Slot] {
         guard width > 0 else { return [] }
         let shortest = Double(Self.shortest / scaled)
-        let together = Double(EventPill.titleHeight(CGSize(width: width, height: scaled)) / scaled)
-        let cascade = Double(EventPill.lead(width) / width)
-        let deepest = max(0, 1 - Double(EventPill.narrowest / width))
-        let readable = Double(EventPill.readable / width)
-        let fold = Double(EventPill.foldWidth / width)
-        let sleep = SleepOnGrid.look == .event ? healthStore.sleep(on: day).map { HealthEntry.sleep($0).row } : []
-        let sorted = (eventStore.events(on: day) + healthStore.workouts(on: day) + sleep)
+        let sorted = eventStore.events(on: day)
             .filter { !$0.inAllDayRow }
             .map { event in
                 let top = hours(event.start, in: day), bottom = hours(event.end, in: day)
                 return Slot(event: event, top: top, bottom: preferences.saved.roomyShortEvents ? min(max(bottom, top + 0.5), 24) : bottom)
             }
             .sorted { ($0.top, $1.bottom, $0.event.title, $0.event.id) < ($1.top, $0.bottom, $1.event.title, $1.event.id) }
+        var groups: [[Slot]] = []
+        var end = 0.0
+        for slot in sorted {
+            if groups.isEmpty || slot.top >= end { groups.append([]) }
+            groups[groups.count - 1].append(slot)
+            end = max(end, slot.bottom, slot.top + shortest)
+        }
+        let strips = HealthStrips.pieces(on: day, width: width, scaled: scaled)
+        var placed: [Slot] = []
+        for group in groups {
+            let beside = group.contains { slot in
+                let top: CGFloat = slot.top * scaled, bottom: CGFloat = max(slot.bottom, slot.top + shortest) * scaled
+                return strips.contains { $0.top < bottom && top < $0.bottom }
+            }
+            let lane = beside ? HealthStrips.lane(in: width) : 0
+            let room = max(1, width - lane)
+            let first = placed.count
+            placed += place(group, width: room, scaled: scaled).map { slot in
+                var slot = slot
+                slot.row += first
+                slot.left = Double(lane / width) + slot.left * Double(room / width)
+                slot.width *= Double(room / width)
+                return slot
+            }
+        }
+        return placed
+    }
+
+    private static func place(_ sorted: [Slot], width: CGFloat, scaled: CGFloat) -> [Slot] {
+        let shortest = Double(Self.shortest / scaled)
+        let together = Double(EventPill.titleHeight(CGSize(width: width, height: scaled)) / scaled)
+        let cascade = Double(EventPill.lead(width) / width)
+        let deepest = max(0, 1 - Double(EventPill.narrowest / width))
+        let readable = Double(EventPill.readable / width)
+        let fold = Double(EventPill.foldWidth / width)
         var placed: [Slot] = []
         var row: Range<Int> = 0..<0
         var columns: [Double] = []

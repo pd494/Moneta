@@ -247,6 +247,17 @@ describe("scheduling to-dos", () => {
     expect(callsTo(calls, events("POST"))).toHaveLength(1);
   });
 
+  it("keeps the link of an issue in the notes when it is scheduled, moved and renamed", async () => {
+    const url = "https://github.com/a/b/issues/1";
+    await appTodos({ "t-1": { title: "Trip", source: { provider: "github", ref: "a/b#1", url, title: "Trip", state: "open" } } });
+    const { id } = await agent.result<{ id: string }>("schedule_todo", { id: "t-1", start: "2030-01-07T09:00" });
+    expect(stored.get(id)).toMatchObject({ description: url });
+    stored.set(id, { ...stored.get(id)!, description: "Bring slides" });
+    await agent.result("schedule_todo", { id: "t-1", start: "2030-01-08T14:00" });
+    await agent.result("update_todo", { id: "t-1", title: "Trip to Lisbon" });
+    expect(stored.get(id)).toMatchObject({ summary: "Trip to Lisbon", description: `Bring slides\n${url}` });
+  });
+
   it("takes a to-do off the calendar and keeps it", async () => {
     await appTodos({ "t-1": { title: "Write report" } });
     await agent.result("schedule_todo", { id: "t-1", start: "2030-01-07T09:00" });

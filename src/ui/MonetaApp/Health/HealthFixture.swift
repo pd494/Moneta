@@ -42,11 +42,14 @@ enum HealthFixture {
         Sleep.sessions(from: (-27...0).flatMap { day in
             var start = moment(day - 1, 23 + Double(abs(day * 7) % 5) * 0.3)
             let offset = abs(day) % 4
+            let bed = start - 15 * 60
+            let source = data == "worst" ? "Aleksandra Wiśniewska-Kowalczyk's Apple Watch Ultra" : "Apple Watch"
             let stages = (night.dropFirst(offset) + night.prefix(offset)).map { stage, minutes in
                 defer { start += TimeInterval(minutes * 60) }
-                return SleepSample(stage, start: start, end: start + TimeInterval(minutes * 60), app: "watch", source: data == "worst" ? "Aleksandra Wiśniewska-Kowalczyk's Apple Watch Ultra" : "Apple Watch")
+                return SleepSample(stage, start: start, end: start + TimeInterval(minutes * 60), app: "watch", source: source)
             }
-            return stages + (day == -3 ? [SleepSample(.asleep, start: moment(day, 14), end: moment(day, 14.7), app: "ring", source: "Oura")] : [])
+            let inBed = SleepSample(.inBed, start: bed, end: start + 10 * 60, app: "watch", source: source)
+            return stages + [inBed] + (day == -3 ? [SleepSample(.asleep, start: moment(day, 14), end: moment(day, 14.7), app: "ring", source: "Oura")] : [])
         })
     }
 }

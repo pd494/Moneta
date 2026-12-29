@@ -6,7 +6,6 @@ extension TodoStore {
         let section: String
         var category: Category?
         var todo: Todo?
-        var spaced = false
 
         var id: String { todo?.id ?? "section \(section)" }
     }
@@ -36,11 +35,8 @@ extension TodoStore {
         return sections.flatMap { section in
             let todos = section.todos.filter { todo in todo.issue.map { listed.contains($0.id) } != true }
             let header = headed ? [Entry(section: section.id, category: section.category)] : []
-            let undated = dated ? todos.firstIndex { rank($0) == .distantFuture } : nil
             let shown = headed && isFolded(section.category) ? todos.filter { $0.id == carried?.todo.id } : todos
-            return header + shown.enumerated().map { index, todo in
-                Entry(section: section.id, todo: todo, spaced: index > 0 && index == undated)
-            }
+            return header + shown.map { Entry(section: section.id, todo: $0) }
         }
     }
 
@@ -64,7 +60,7 @@ extension TodoStore {
     }
 
     func spot(at point: CGPoint, for todo: Todo) -> Spot? {
-        guard layout.viewport.contains(point), !isListed(todo) else { return nil }
+        guard layout.viewport.contains(point), !isListed(todo), todos.contains(where: { $0.id == todo.id }) || !issueStore.isBelowTodos(point) else { return nil }
         let others = entries.filter { $0.todo?.id != todo.id }
         var above: Entry?, measured = false
         for entry in others {

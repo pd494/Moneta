@@ -117,7 +117,7 @@ extension Todos {
     func perform(_ effect: TodoWrite.Effect) async throws {
         switch effect {
         case .setIssue(let source, let open): try await setSource(source, open: open)
-        case .markBlocks(let todo, let done): try await timeBlocking.markBlocks(todo, done: done)
+        case .markBlocks(let todo, let done, let ids): try await timeBlocking.markBlocks(todo, done: done, only: ids)
         case .updateBlocks(let todo, let old): try await timeBlocking.updateBlocks(todo, from: old)
         case .unblock(let todos): try await timeBlocking.unblock(todos)
         }

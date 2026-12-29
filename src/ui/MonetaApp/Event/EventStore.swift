@@ -221,6 +221,7 @@ import os
     }
 
     func open(_ event: Event, as row: CalendarEvent) {
+        if let todo = row.todo, block(of: todo)?.id == event.id { return todoStore.opened = todo }
         let times = Sketch(start: row.start, end: row.end, allDay: row.allDay, tone: row.tone, title: row.title)
         sketch = times
         opened = Opened(event: event, times: times)
@@ -348,8 +349,14 @@ import os
         create(edit, in: calendar)
     }
 
+    func openBlocks(of todo: Todo) -> [Event] {
+        loaded.events.filter { event in
+            event.todo == todo.id && rules(of: event).isEmpty && editable(event) && (todo.repeat == nil || !(todoStore.checked[event.id] ?? event.done))
+        }
+    }
+
     private func block(of todo: Todo) -> Event? {
-        let blocks = loaded.events.filter { $0.todo == todo.id && rules(of: $0).isEmpty && editable($0) }
+        let blocks = openBlocks(of: todo)
         return blocks.first { calendar(of: $0).map(isShown) == true } ?? blocks.first
     }
 
@@ -363,20 +370,24 @@ import os
         return Calendar.current.dateComponents(in: drawn.zone, from: block.start.instant(in: drawn.zone))
     }
 
-    func planned(_ todo: Todo) -> Due? {
-        block(of: todo).map { Due($0.start.instant(in: .current), timed: !$0.start.isDay) }
+    func planned(_ todo: Todo) -> (due: Due, minutes: Int?)? {
+        block(of: todo).map { block in
+            let timed = !block.start.isDay
+            return (Due(block.start.instant(in: .current), timed: timed), timed ? Int(length(of: todo) / 60) : nil)
+        }
     }
 
     func unblock(_ todo: Todo) {
         if let block = block(of: todo) { delete(block) { _ in } }
     }
 
-    func block(_ todo: Todo, at start: Date) {
-        let end = start + length(of: todo)
+    func block(_ todo: Todo, at start: Date, length: TimeInterval? = nil) {
+        let end = start + (length ?? self.length(of: todo))
         var edit = EventEdit()
         if let block = block(of: todo) {
             let old = (block.start.instant(in: drawn.zone), block.end.instant(in: drawn.zone), block.start.isDay)
             edit.setTimes(start: start, end: end, allDay: false, from: old, zone: drawn.zone)
+            edit.keepLink(of: todo, over: block)
             if let calendar = calendar(of: block), !isShown(calendar) { toggle(calendar) }
             return land(save(block, .edit(edit), scope: .this))
         }
@@ -519,6 +530,7 @@ import os
         calendarStore.changes.apply(to: &latest)
         for change in writes.changes { latest.apply(change) }
         loaded = latest
+        todoStore.settle(loaded.events)
         if let event = opened?.event { opened?.event = loaded.latest(event) }
         version += 1
         draw()
@@ -714,8 +726,10 @@ import os
                 redraw = false
                 let shown = Set(loaded.calendars.filter(isShown).map(\.id))
                 let stamp = version
-                let finished = preferences.saved.finishedTodos ? [] : Set(todoStore.todos.filter(todoStore.isDone).map(\.id))
-                guard var next = try? await Self.build(loaded, shown, preferences.saved.events, finished, .current, visible), !Task.isCancelled else { return }
+                let hides = !preferences.saved.finishedTodos
+                let finished = hides ? Set(todoStore.todos.filter { $0.repeat == nil && todoStore.isDone($0) }.map(\.id)) : []
+                let repeating = Set(todoStore.todos.filter { $0.repeat != nil }.map(\.id))
+                guard var next = try? await Self.build(loaded, shown, preferences.saved.events, finished, repeating, todoStore.checked, hides, .current, visible), !Task.isCancelled else { return }
                 next.version = stamp
                 drawn = next
                 if let landing = sketch?.landing, stamp >= landing { sketch = nil }
@@ -725,14 +739,15 @@ import os
         }
     }
 
-    @concurrent private static func build(_ loaded: LoadedCalendars, _ shown: Set<String>, _ choices: ShownEvents, _ finished: Set<String>, _ zone: TimeZone, _ visible: DateInterval) async throws -> Drawn {
-        let items = loaded.events(shownIn: shown, with: choices, finished: finished)
+    @concurrent private static func build(_ loaded: LoadedCalendars, _ shown: Set<String>, _ choices: ShownEvents, _ finished: Set<String>, _ repeating: Set<String>, _ checked: [String: Bool], _ hides: Bool, _ zone: TimeZone, _ visible: DateInterval) async throws -> Drawn {
+        func isPast(_ item: Event) -> Bool { (checked[item.id] ?? item.done) && item.todo.map(repeating.contains) == true }
+        let items = loaded.events(shownIn: shown, with: choices, finished: finished).filter { !hides || !isPast($0) }
         try Task.checkCancellation()
         let occurrences = Occurrences(items, zone: zone)
         try Task.checkCancellation()
         _ = occurrences.occurrences(in: visible)
         try Task.checkCancellation()
-        let blocks = Dictionary(items.compactMap { item in item.todo.map { ($0, item.start.instant(in: zone)) } }) { $1 }
+        let blocks = Dictionary(items.filter { !isPast($0) }.compactMap { item in item.todo.map { ($0, item.start.instant(in: zone)) } }) { $1 }
         return Drawn(occurrences: occurrences, rows: items.map { CalendarEvent($0, in: zone) }, blocks: blocks, zone: zone)
     }
 

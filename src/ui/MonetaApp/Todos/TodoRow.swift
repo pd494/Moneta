@@ -32,39 +32,62 @@ struct TodoRow: View {
     }
 }
 
-private struct TodoLine: View {
-    let todo: Todo
+struct RowLine<Mark: View, Trailing: View>: View {
+    let title: String
+    var done = false
+    var quiet = false
+    @ViewBuilder let mark: Mark
+    @ViewBuilder let trailing: Trailing
 
     var body: some View {
-        let done = todoStore.isDone(todo), overdue = todoStore.isOverdue(todo)
         HStack(spacing: 0) {
-            check(done)
+            mark
             HStack(spacing: 10) {
-                Text(todo.title)
+                Text(title)
                     .font(.text(16, weight: 650))
-                    .foregroundStyle(overdue ? Color.muted : .cardInk)
+                    .foregroundStyle(quiet ? Color.muted : .cardInk)
                     .strikethrough(done)
                     .lineLimit(3)
                     .padding(.vertical, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                TodoMarks(todo: todo)
-                TodoTime(todo: todo)
+                trailing
             }
             .opacity(done ? 0.45 : 1)
         }
-        .padding(.trailing, TodoList.side)
         .frame(minHeight: TodoList.row)
         .fixedSize(horizontal: false, vertical: true)
+        .hotReload()
+    }
+}
+
+extension View {
+    func rowMark() -> some View {
+        frame(width: TodoList.box, height: TodoList.box)
+            .padding(.leading, TodoList.side)
+            .padding(.trailing, 12)
+            .frame(maxHeight: .infinity)
+    }
+}
+
+private struct TodoLine: View {
+    let todo: Todo
+
+    var body: some View {
+        let done = todoStore.isDone(todo)
+        RowLine(title: todo.title, done: done, quiet: todoStore.isOverdue(todo)) {
+            check(done)
+        } trailing: {
+            TodoMarks(todo: todo)
+            TodoTime(todo: todo)
+        }
+        .padding(.trailing, TodoList.side)
         .hotReload()
     }
 
     private func check(_ done: Bool) -> some View {
         Checkbox(done: done) { todoStore.toggle(todo) }
             .scaleEffect(TodoList.box / Grid.mark)
-            .frame(width: TodoList.box, height: TodoList.box)
-            .padding(.leading, TodoList.side)
-            .padding(.trailing, 12)
-            .frame(maxHeight: .infinity)
+            .rowMark()
             .contentShape(.rect)
             .highPriorityGesture(TapGesture().onEnded { todoStore.toggle(todo) })
     }
@@ -85,7 +108,7 @@ private struct TodoMarks: View {
     }
 }
 
-private struct TodoTime: View {
+struct TodoTime: View {
     let todo: Todo
 
     var body: some View {

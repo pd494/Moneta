@@ -23,15 +23,21 @@ struct PopupQuestion {
     private(set) var shown: PopupQuestion?
     private(set) var keyboard: CGFloat = 0
     @ObservationIgnored private var window: UIWindow?
+    @ObservationIgnored private var safeArea = UIEdgeInsets.zero
+    @ObservationIgnored private var room = CGSize.zero
+
+    var edges: EdgeInsets { EdgeInsets(top: safeArea.top, leading: safeArea.left, bottom: max(keyboard, safeArea.bottom), trailing: safeArea.right) }
 
     func ask(_ question: PopupQuestion) {
         dismiss()
         guard let scene = UIApplication.shared.connectedScenes.lazy.compactMap({ $0 as? UIWindowScene }).first else { return }
         let window = window ?? PopupWindow(windowScene: scene)
         self.window = window
+        safeArea = scene.keyWindow?.safeAreaInsets ?? .zero
         window.isHidden = false
         window.isUserInteractionEnabled = true
         window.layoutIfNeeded()
+        room = window.bounds.size
         withAnimation(.change) { shown = question }
         UIAccessibility.post(notification: .screenChanged, argument: nil)
     }
@@ -52,8 +58,12 @@ struct PopupQuestion {
     }
 
     func followKeyboard(_ note: Notification) {
-        guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-        withAnimation(.settle) { keyboard = max(0, UIScreen.main.bounds.height - end.minY) }
+        guard let height = note.keyboardHeight else { return }
+        withAnimation(.settle) { keyboard = height }
+    }
+
+    func resized(to size: CGSize) {
+        if size != room { dismiss() }
     }
 }
 

@@ -241,8 +241,8 @@ extension View {
 
     func settingRow() -> some View { padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 54) }
 
-    func settingCard(corner: CGFloat = 22) -> some View {
-        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+    func settingCard() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return clipShape(shape)
             .background {
                 shape.fill(Color.raised)

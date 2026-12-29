@@ -38,6 +38,11 @@ type Block = { account: string; calendar: string; id: string; recurrence?: strin
 
 const setTodo = (id: string, set: TodoSet): Patch => ({ patchId: crypto.randomUUID(), kind: "todo", id, set });
 const isDone = (todo: Todo) => typeof todo.completedAt === "number";
+function notesWithLink(notes = "", link = ""): string | undefined {
+  if (!link || notes.includes(link)) return undefined;
+  return notes ? `${notes}\n${link}` : link;
+}
+
 const wholeBlock = ({ account, calendar, id, recurrence }: Block) => ({ account, calendar, id, scope: recurrence === undefined ? ("this" as const) : ("all" as const) });
 
 function blockEnd(start: LocalTime, estimateMinutes: Todo["estimateMinutes"]): LocalTime {
@@ -269,7 +274,8 @@ export class Todos {
     const [existing] = await this.user.calendar.blocks(todo.id);
     const properties = { monetaTodo: todo.id, monetaBlock: "1" };
     const done = isDone(todo);
-    const block = { title: todo.title, start: input.start, timeZone: input.timeZone };
+    const description = notesWithLink(existing?.description, todo.source?.url);
+    const block = { title: todo.title, start: input.start, timeZone: input.timeZone, ...(description && { description }) };
     if (existing === undefined) return this.user.calendar.create({ ...block, calendar: "primary", end: blockEnd(input.start, todo.estimateMinutes) }, { ...properties, ...(done && { monetaDone: "true" }) });
     const end = Zone.isDay(input.start) || Zone.isDay(existing.start) ? blockEnd(input.start, todo.estimateMinutes) : undefined;
     return this.user.calendar.update({ ...wholeBlock(existing), ...block, end }, { ...properties, monetaDone: done ? "true" : null });
