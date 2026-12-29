@@ -3,6 +3,7 @@ import SwiftUI
 struct Pan: UIGestureRecognizerRepresentable {
     let axis: Axis
     var begins: (CGPoint) -> Bool = { _ in true }
+    var located: (CGPoint) -> Void = { _ in }
     let changed: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> PanDelegate { PanDelegate(axis: axis, begins: begins) }
@@ -19,6 +20,7 @@ struct Pan: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        located(context.converter.localLocation)
         let moved = recognizer.translation(in: nil), speed = recognizer.velocity(in: nil)
         if axis == .horizontal { changed(recognizer.state, moved.x, speed.x) } else { changed(recognizer.state, moved.y, speed.y) }
     }

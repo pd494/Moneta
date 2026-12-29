@@ -10,7 +10,11 @@ struct HealthCard: View {
             if healthStore.opened?.id == entry.id { healthStore.opened = nil }
         } header: {
             HStack(spacing: 14) {
-                Circle().fill(entry.tone.faint).frame(width: 12, height: 12).frame(width: 22)
+                Image(systemName: entry.symbol)
+                    .font(.symbol(17, weight: .semibold))
+                    .foregroundStyle(entry.tone.label)
+                    .frame(width: 22)
+                    .accessibilityHidden(true)
                 Text(entry.title)
                     .font(.text(22, weight: 600))
                     .foregroundStyle(Color.cardInk)
@@ -21,7 +25,7 @@ struct HealthCard: View {
             time
             switch entry {
             case .workout(let workout): WorkoutFigures(workout: workout, distance: entry.distance)
-            case .sleep(let sleep): if sleep.hasStages { SleepStages(sleep: sleep, tone: entry.tone) }
+            case .sleep(let sleep): SleepDetails(sleep: sleep, tone: entry.tone)
             }
             Line(symbol: "heart") {
                 Text("\(entry.source) \u{00B7} only on this iPhone").font(.row).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
@@ -45,16 +49,16 @@ struct HealthCard: View {
                 .foregroundStyle(Color.cardInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                Text("\(EventForm.day(entry.end)) \u{00B7} \(length)").font(.text(13, weight: 600)).foregroundStyle(Color.soft)
+                Text(subtitle).font(.text(13, weight: 600)).foregroundStyle(Color.soft)
             }
             .accessibilityElement(children: .combine)
         }
     }
 
-    private var length: String {
-        let length = Todo.length(HealthEntry.minutes(entry.length))
-        guard case .sleep(let sleep) = entry, !sleep.onlyInBed else { return length }
-        return length + " asleep"
+    private var subtitle: String {
+        let day = EventForm.day(entry.end)
+        guard entry.kind == .workouts else { return day }
+        return "\(day) \u{00B7} \(Todo.length(HealthEntry.minutes(entry.length)))"
     }
 }
 
@@ -70,35 +74,105 @@ private struct WorkoutFigures: View {
     }
 }
 
-private struct SleepStages: View {
-    private static let height: CGFloat = 72
+private struct SleepDetails: View {
+    private static let rows: [SleepSample.Stage] = [.awake, .rem, .core, .deep]
+    private static let row: CGFloat = 18
+    private static let bar: CGFloat = 14
 
     let sleep: Sleep
     let tone: Tone
+    @State private var touched: Date?
+
+    private var length: TimeInterval { sleep.end.timeIntervalSince(sleep.start) }
+    private var under: SleepSample.Stage? { touched.flatMap { time in sleep.spans.last { $0.start <= time && time < $0.end }?.stage.charted } }
 
     var body: some View {
-        let length = sleep.end.timeIntervalSince(sleep.start)
         VStack(alignment: .leading, spacing: 0) {
-            GeometryReader { space in
-                let steps = SleepWave.steps(of: sleep) { space.size.width * $0.timeIntervalSince(sleep.start) / length }
-                SleepWave(steps: steps, vertical: false).fill(tone.faint.opacity(0.3))
+            FigureRow(figures: totals, size: 22)
+                .opacity(touched == nil ? 1 : 0)
+                .overlay(alignment: .leading) {
+                    if let touched {
+                        Text([under?.name, EventForm.clock(touched)].compactMap(\.self).joined(separator: ", "))
+                            .font(.text(19, weight: 600, digits: true))
+                            .foregroundStyle(Color.cardInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .padding(.leading, 42)
+                            .accessibilityHidden(true)
+                    }
+                }
+            if sleep.hasStages {
+                chart
+                FigureRow(figures: stages)
             }
-            .frame(height: Self.height)
-            .clipShape(.rect(cornerRadius: 10, style: .continuous))
-            .padding(.leading, 42)
-            .padding(.trailing, 6)
-            .padding(.vertical, 8)
-            .accessibilityHidden(true)
-            FigureRow(figures: figures)
         }
+        .sensoryFeedback(.selection, trigger: under) { _, stage in stage != nil }
         .hotReload()
     }
 
-    private var figures: [Figure] {
-        let stages: [(String, SleepSample.Stage)] = [("Deep", .deep), ("Core", .core), ("REM", .rem), ("Awake", .awake)]
-        return stages.compactMap { name, stage in
-            let time = sleep.time(in: stage)
-            return time < 60 ? nil : Figure(name: name, value: HealthEntry.short(time))
+    private var chart: some View {
+        let rows = Self.rows.filter { row in sleep.spans.contains { $0.stage.charted == row } }
+        return VStack(spacing: 6) {
+            GeometryReader { space in
+                let width = space.size.width
+                ZStack(alignment: .topLeading) {
+                    ForEach(sleep.spans, id: \.self) { span in
+                        if let row = rows.firstIndex(of: span.stage.charted) {
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(span.stage.charted == .awake ? Color.soft.opacity(0.4) : tone.faint.opacity(span.stage.band))
+                                .frame(width: max(2, x(span.end, in: width) - x(span.start, in: width) - 1), height: Self.bar)
+                                .offset(x: x(span.start, in: width), y: CGFloat(row) * Self.row + (Self.row - Self.bar) / 2)
+                        }
+                    }
+                    if let touched {
+                        Rectangle()
+                            .fill(Color.soft)
+                            .frame(width: 1)
+                            .offset(x: x(touched, in: width))
+                            .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                    }
+                }
+                .frame(width: width, height: space.size.height, alignment: .topLeading)
+                .contentShape(.rect)
+                .gesture(Pan(axis: .horizontal, located: { point in
+                    touched = sleep.start + min(max(Double(point.x / width) * length, 0), length - 1)
+                }) { state, _, _ in
+                    if [.ended, .cancelled, .failed].contains(state) { withAnimation(.fade) { touched = nil } }
+                })
+            }
+            .frame(height: CGFloat(rows.count) * Self.row)
+            HStack {
+                Text(EventForm.clock(sleep.start))
+                Spacer()
+                Text(EventForm.clock(sleep.end))
+            }
+            .font(.text(13, weight: 400, digits: true))
+            .foregroundStyle(Color.muted)
+        }
+        .padding(.leading, 42)
+        .padding(.trailing, 6)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Sleep stages: \(spoken)")
+    }
+
+    private var spoken: String {
+        sleep.spans.sorted { $0.start < $1.start }.map { "\($0.stage.charted.name) at \(EventForm.clock($0.start))" }.joined(separator: ", ")
+    }
+
+    private func x(_ date: Date, in width: CGFloat) -> CGFloat { width * date.timeIntervalSince(sleep.start) / length }
+
+    private var totals: [Figure] {
+        if sleep.onlyInBed { return [Figure(name: "In bed", value: HealthEntry.short(length))] }
+        let inBed = sleep.inBed.map { Figure(name: "In bed", value: HealthEntry.short($0)) }
+        return [Figure(name: "Asleep", value: HealthEntry.short(sleep.asleep)), inBed].compactMap(\.self)
+    }
+
+    private var stages: [Figure] {
+        let times = Self.rows.map { row in (row, sleep.time(in: row) + (row == .core ? sleep.time(in: .asleep) : 0)) }
+        let night = times.reduce(0.0) { $0 + $1.1 }
+        return times.compactMap { stage, time in
+            time < 60 ? nil : Figure(name: "\(stage.name) \((time / night).formatted(.percent.precision(.fractionLength(0))))", value: HealthEntry.short(time))
         }
     }
 }
@@ -109,12 +183,13 @@ private struct Figure {
 
 private struct FigureRow: View {
     let figures: [Figure]
+    var size: CGFloat = 15
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             ForEach(figures, id: \.name) { figure in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(figure.value).font(.text(15, weight: 600, digits: true)).foregroundStyle(Color.cardInk)
+                    Text(figure.value).font(.text(size, weight: 600, digits: true)).foregroundStyle(Color.cardInk)
                     Text(figure.name).font(.text(13, weight: 400)).foregroundStyle(Color.muted)
                 }
                 .lineLimit(1)
