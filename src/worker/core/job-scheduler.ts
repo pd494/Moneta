@@ -2,7 +2,7 @@ import { and, eq, lte, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 import { logError } from "./log";
-import { ChannelId, DeviceToken, SubscriptionId } from "./protocol";
+import { ChannelId, DeviceToken, LiveActivity, SubscriptionId } from "./protocol";
 import { jobs } from "./schema";
 
 const FIRST_RETRY_MS = 30_000;
@@ -14,6 +14,7 @@ const Payloads = {
   renewSubscription: z.object({ subscriptionId: SubscriptionId }),
   dailyCleanup: z.strictObject({}),
   pushDevice: z.object({ token: DeviceToken, type: z.string() }),
+  endLive: LiveActivity,
 } as const;
 export type JobKind = keyof typeof Payloads;
 export type Payloads = { [Kind in JobKind]: z.infer<(typeof Payloads)[Kind]> };
