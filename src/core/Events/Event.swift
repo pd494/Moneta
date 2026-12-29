@@ -147,7 +147,6 @@ public struct Event: Codable, Sendable, Identifiable {
     public let attachments: [Attachment]?
     public let reminders: Reminders?
     public let colorId: String?
-    public internal(set) var eventLabelId: String?
     public let visibility: Visibility?
     public let transparency: Availability?
     public let eventType: Kind?
@@ -231,7 +230,7 @@ public struct Event: Codable, Sendable, Identifiable {
     public var declined: Bool { myAnswer == .declined }
 
     func colored(byCalendar color: String?) -> Event {
-        guard colorId == nil, eventLabelId == nil else { return self }
+        guard colorId == nil else { return self }
         var event = self
         event.color = color
         return event

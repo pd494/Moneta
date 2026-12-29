@@ -19,10 +19,11 @@ private func write(_ call: EventWrite.Call, removed: [Event], added: [Event]) ->
     #expect(Zoom.changes(of: write(.delete("a", calendar: "me", scope: .this, notify: .none), removed: [try event()], added: [])).deleted == ["9"])
 }
 
-@Test func anothersMeetingAndOneDayOfASeriesAreLeftAlone() throws {
+@Test func anothersMeetingAndTheMeetingOfASeriesAreLeftAlone() throws {
     let delete = EventWrite.Call.delete("a", calendar: "me", scope: .this, notify: .none)
     let others = try event("Tea", more: #","organizer":{"email":"jo@example.com","self":false}"#), day = try event("Tea", more: #","recurringEventId":"s""#)
     #expect(Zoom.changes(of: write(delete, removed: [others, day], added: [])).deleted.isEmpty)
+    #expect(Zoom.changes(of: write(delete, removed: [try event("Tea", more: #","recurrence":["RRULE:FREQ=DAILY"]"#)], added: [])).deleted.isEmpty)
 }
 
 @Test func turningZoomOffDeletesTheMeetingAndItsMark() throws {

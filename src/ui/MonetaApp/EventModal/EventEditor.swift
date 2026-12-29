@@ -84,7 +84,7 @@ struct EventEditor: View {
             form.guests.append(EventForm.Guest(email: email, name: email))
         }
         let place = placeQuery.trimmingCharacters(in: .whitespaces)
-        if open == .place, placeQuery != form.location, !place.isEmpty { form.location = MeetingLink.complete(place) }
+        if open == .place, !place.isEmpty { form.location = MeetingLink.keep(from: form.location, in: MeetingLink.complete(place)) }
         if opened.new { form.title = typed.title(of: form.title) }
         return form
     }
@@ -426,7 +426,7 @@ struct EventEditor: View {
         } else {
             keepTyping()
         }
-        if next == .place { placeQuery = form.location }
+        if next == .place { placeQuery = MeetingLink.remove(from: form.location) }
         if next == .repeats { customRepeat = form.repeats.every != nil }
         choicesHeight = 0
         withAnimation(.change) { open = next }

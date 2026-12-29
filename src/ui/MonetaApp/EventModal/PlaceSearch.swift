@@ -16,7 +16,7 @@ struct PlaceSearch<Trailing: View>: View {
 
     var body: some View {
         let typed = query.trimmingCharacters(in: .whitespaces)
-        let places = places
+        let places = places, place = MeetingLink.remove(from: location)
         VStack(alignment: .leading, spacing: 0) {
             Line(symbol: "mappin.and.ellipse", tint: accent) {
                 HStack(spacing: 10) {
@@ -26,15 +26,15 @@ struct PlaceSearch<Trailing: View>: View {
                             let clean = text.trimmingCharacters(in: .whitespaces)
                             if clean.isEmpty { query = ""; close() } else { pick(clean) }
                         }
-                    if !query.isEmpty || !location.isEmpty {
-                        ClearButton(label: query.isEmpty ? "Remove place" : "Clear search") { if query.isEmpty { location = "" } else { query = "" } }
+                    if !query.isEmpty || !place.isEmpty {
+                        ClearButton(label: query.isEmpty ? "Remove place" : "Clear search") { if query.isEmpty { location = MeetingLink.keep(from: location, in: "") } else { query = "" } }
                             .frame(width: 24, height: 24)
                     }
                     trailing
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
-                if !typed.isEmpty && typed != location {
+                if !typed.isEmpty && typed != place {
                     OptionRow(title: "Use \u{201C}\(typed)\u{201D}", ink: accent) {
                         Image(systemName: "return").font(.symbol(14, weight: .bold)).foregroundStyle(accent)
                     } action: { pick(typed) }
@@ -55,14 +55,15 @@ struct PlaceSearch<Trailing: View>: View {
     }
 
     private var places: [String] {
-        guard query.isEmpty || query != location else { return [] }
+        let place = MeetingLink.remove(from: location)
+        guard query.isEmpty || query != place else { return [] }
         let found = query.trimmingCharacters(in: .whitespaces).isEmpty ? recent : suggested
-        var seen: Set<String> = [location]
+        var seen: Set<String> = [place]
         return Array(found.filter { seen.insert($0).inserted }.prefix(limit))
     }
 
     private var recent: [String] {
-        eventStore.loaded.events.compactMap(\.location).filter { !$0.isEmpty && !$0.hasPrefix("http") }.reversed()
+        eventStore.loaded.events.compactMap { $0.location.map(MeetingLink.remove) }.filter { !$0.isEmpty && !$0.hasPrefix("http") }.reversed()
     }
 
     private var suggested: [String] {
@@ -70,8 +71,8 @@ struct PlaceSearch<Trailing: View>: View {
     }
 
     private func pick(_ value: String) {
-        location = MeetingLink.complete(value)
-        query = location
+        location = MeetingLink.keep(from: location, in: MeetingLink.complete(value))
+        query = MeetingLink.remove(from: location)
         close()
     }
 }

@@ -145,14 +145,12 @@ public struct EventCache: Sendable {
         return Dictionary(uniqueKeysWithValues: rows.map { ($0["id"], $0["background"]) })
     }
 
-    static func label(_ id: String, in calendar: String) -> String { "\(calendar) \(id)" }
-
     static func event(from data: Data, in entry: CalendarListEntry, colors: [String: String]) -> Event? {
         do {
             var event = try Event(stored: data)
             event.calendar = entry.id
             event.account = entry.account
-            event.color = [event.eventLabelId.map { label($0, in: entry.id) }, event.colorId].lazy.compactMap { $0.flatMap { colors[$0] } }.first ?? entry.backgroundColor
+            event.color = event.colorId.flatMap { colors[$0] } ?? entry.backgroundColor
             return event
         } catch {
             log.error("Skipped an event in \(entry.id): \(error.localizedDescription)")

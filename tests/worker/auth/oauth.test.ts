@@ -1,4 +1,4 @@
-import { createExecutionContext } from "cloudflare:test";
+import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import {
@@ -20,7 +20,7 @@ import { encodeBase64Url, newPkce, sealState } from "../support/crypto";
 import { GITHUB_EMAILS, ORIGIN, RETURN_URL, TOKEN_ENDPOINT } from "../support/endpoints";
 import { authed, locationOf, me, send } from "../support/http";
 import { fakeProviders, formOf } from "../support/providers";
-import { execIn, makeJobsDue, rowsIn, runDueJobs } from "../support/storage";
+import { execIn, makeJobsDue, rowsIn, runDueJobs, userObject } from "../support/storage";
 
 const CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 const STATE_LIFETIME_MS = 10 * 60 * 1000;
@@ -206,6 +206,22 @@ describe("linking an account", () => {
     const email = `${crypto.randomUUID()}@example.com`;
     const account = await linkAccount(session, kind, { email });
     expect((await me(session)).accounts).toContainEqual({ id: account, kind, email, status: "active" });
+  });
+
+  it("adds a kind that is newer than the account table and keeps the saved sign-ins", async () => {
+    const session = await signIn();
+    await linkAccount(session, "github", { email: "old@example.com" });
+    const read = () => rowsIn(session, "SELECT id, kind, email, status, hex(refresh_ciphertext) AS token, hex(refresh_iv) AS iv, created_at FROM accounts ORDER BY id");
+    const before = await read();
+    const [table] = await rowsIn<{ sql: string }>(session, "SELECT sql FROM sqlite_master WHERE name = 'accounts'");
+    await execIn(session, "ALTER TABLE accounts RENAME TO copied");
+    await execIn(session, (table?.sql ?? "").replace("'zoom', ", ""));
+    await execIn(session, "INSERT INTO accounts SELECT * FROM copied");
+    await execIn(session, "DROP TABLE copied");
+    await runInDurableObject(userObject(session), (user) => user["allowNewAccountKinds"]());
+    expect(await read()).toEqual(before);
+    const account = await linkAccount(session, "zoom", { email: "new@example.com" });
+    expect((await me(session)).accounts).toContainEqual({ id: account, kind: "zoom", email: "new@example.com", status: "active" });
   });
 
   it("reads the GitHub email with the access token from the exchange", async () => {

@@ -155,13 +155,13 @@ struct PlaceRow: View {
     }
 
     private func changePlace(_ change: (inout EventForm) -> Void) {
-        if open == .place { form.location = query.trimmingCharacters(in: .whitespaces) }
+        if open == .place { form.location = MeetingLink.keep(from: form.location, in: MeetingLink.complete(query.trimmingCharacters(in: .whitespaces))) }
         change(&form)
-        if open == .place { query = form.location }
+        if open == .place { query = MeetingLink.remove(from: form.location) }
     }
 
     private func keepAsked() {
-        if asking, let link = form.link { preferences.saved.meetingLink = link.absoluteString }
+        if asking, let link = form.link, MeetingLink.service(of: link) != nil { preferences.saved.meetingLink = link.absoluteString }
         asking = false
     }
 }

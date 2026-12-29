@@ -231,7 +231,7 @@ struct EventForm: Equatable {
         guests = (event.attendees ?? []).map { Guest(email: $0.email, name: $0.displayName ?? $0.email, optional: $0.optional == true) }
         rights = GuestRights(change: event.guestsCanModify ?? false, invite: event.guestsCanInviteOthers ?? true, seeOthers: event.guestsCanSeeOtherGuests ?? true)
         meet = event.videoLink != nil
-        zoom = event.zoomMeeting != nil
+        zoom = event.zoomMeeting != nil && MeetingLink.find(in: location) != nil
         savedReminders = event.reminders?.useDefault == false ? event.reminders?.overrides ?? [] : event.start.isDay ? [] : defaults
         reminders = Self.minutes(savedReminders)
         busy = event.transparency != .free
@@ -243,7 +243,7 @@ struct EventForm: Equatable {
     var link: URL? { MeetingLink.find(in: location) }
 
     var callName: String? {
-        zoom ? "Zoom" : meet ? "Meet" : link.map { MeetingLink.service(of: $0) ?? "Link" }
+        meet && !zoom ? "Meet" : link.map { MeetingLink.service(of: $0) ?? "Link" } ?? (zoom ? "Zoom" : nil)
     }
 
     mutating func removeCall() {
@@ -313,8 +313,8 @@ struct EventForm: Equatable {
         if new || rights.seeOthers != initial.rights.seeOthers { edit.guestsCanSeeOtherGuests = rights.seeOthers }
         edit.removeGuests = initial.guests.map(\.email).filter { !after.contains($0) }
         if meet != initial.meet { edit.meet = meet }
-        let keepsZoom = zoom && !(initial.zoom && link == nil)
-        if keepsZoom != initial.zoom { edit.zoom = keepsZoom }
+        let keepsZoom = zoom && (link == nil || link == initial.link)
+        if keepsZoom != initial.zoom || keepsZoom && link == nil { edit.zoom = keepsZoom }
         if reminders != Self.minutes(savedReminders) {
             edit.reminders = Event.Reminders(useDefault: false, overrides: reminders.flatMap { minutes in
                 let saved = savedReminders.filter { $0.minutes == minutes }

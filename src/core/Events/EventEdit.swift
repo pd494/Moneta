@@ -110,10 +110,7 @@ public struct EventEdit: Codable, Sendable {
         if let allowed = guestsCanModify { fields["guestsCanModify"] = .bool(allowed) }
         if let allowed = guestsCanInviteOthers { fields["guestsCanInviteOthers"] = .bool(allowed) }
         if let allowed = guestsCanSeeOtherGuests { fields["guestsCanSeeOtherGuests"] = .bool(allowed) }
-        if let colorId {
-            fields["colorId"] = colorId.isEmpty ? .null : .string(colorId)
-            if current?.eventLabelId != nil { fields["eventLabelId"] = .null }
-        }
+        if let colorId { fields["colorId"] = colorId.isEmpty ? .null : .string(colorId) }
         if let visibility { fields["visibility"] = .string(visibility.rawValue) }
         if let availability { fields["transparency"] = .string(availability.rawValue) }
 

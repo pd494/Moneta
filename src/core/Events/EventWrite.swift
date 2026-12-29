@@ -52,27 +52,31 @@ public struct EventWrite: Codable, Sendable {
 }
 
 extension Events {
-    public static func lacksZoom(_ error: any Error) -> Bool { (error as? HTTPError)?.reason == Zoom.failed }
-
-    public func send(_ write: EventWrite) async throws {
+    @discardableResult public func send(_ write: EventWrite) async throws -> Bool {
         let zoom = Zoom(backend: service.backend)
         guard let edit = write.edit, edit.zoom == true, let event = write.change.added.first(where: { $0.recurrence != nil }) ?? write.change.added.first else {
             try await perform(write)
-            return await zoom.follow(write)
+            await zoom.follow(write)
+            return true
         }
         let meeting: Zoom.Meeting
         do {
             meeting = try await zoom.create(for: event)
-        } catch let error as HTTPError where error.status < 500 {
+        } catch {
+            try Task.checkCancellation()
             try await perform(write)
-            throw HTTPError(error.status, error.message, reason: Zoom.failed, provider: "Zoom")
+            return false
         }
         do {
             try await perform(write.adding(meeting, at: edit.location ?? event.location ?? ""))
-        } catch let error as HTTPError {
+        } catch let error as HTTPError where error.status < 500 {
+            Zoom.forget(event)
             await zoom.delete(meeting.id)
             throw error
         }
+        Zoom.forget(event)
+        await zoom.follow(write)
+        return true
     }
 
     private func perform(_ write: EventWrite) async throws {

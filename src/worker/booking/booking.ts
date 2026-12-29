@@ -11,7 +11,8 @@ const SETTING = "booking";
 const DAILY_LIMIT = 20;
 const FRESH_MS = 30_000;
 const SETTLING_MS = 120_000;
-const ATTEMPTS_PER_MINUTE = 30;
+const ATTEMPTS_PER_MINUTE = 60;
+const ATTEMPTS_PER_VISITOR = 6;
 const MINUTE_MS = 60_000;
 const LONGEST_STEP = 30;
 const MOST_CALENDARS = 50;
@@ -49,7 +50,7 @@ const step = (minutes: number) => Math.min(minutes, LONGEST_STEP);
 export class Booking {
   private fresh: { at: number; key: string; offer: Promise<BookingOffer | BookingRefusal> } | undefined;
   private recent: (Span & { until: number })[] = [];
-  private attempts: number[] = [];
+  private attempts: { at: number; visitor: string }[] = [];
   private last: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly user: UserDO) {}
@@ -60,20 +61,22 @@ export class Booking {
     const { workingHours, meetingLink, timeZone } = this.user.settings.all();
     const key = JSON.stringify([link, workingHours, meetingLink, timeZone]);
     if (this.fresh?.key !== key || Date.now() - this.fresh.at >= FRESH_MS) this.fresh = { at: Date.now(), key, offer: this.read(link) };
-    return this.fresh.offer;
+    const offer = await this.fresh.offer;
+    if (offer === "unavailable") this.fresh = undefined;
+    return offer;
   }
 
-  book(secret: string, request: BookingRequest): Promise<Booked | BookingRefusal> {
-    const turn = this.last.then(() => this.save(secret, request));
+  book(secret: string, request: BookingRequest, visitor: string): Promise<Booked | BookingRefusal> {
+    const turn = this.last.then(() => this.save(secret, request, visitor));
     this.last = turn.catch(() => undefined);
     return turn;
   }
 
-  private async save(secret: string, request: BookingRequest): Promise<Booked | BookingRefusal> {
+  private async save(secret: string, request: BookingRequest, visitor: string): Promise<Booked | BookingRefusal> {
     const link = this.link(secret);
     if (link === undefined) return "closed";
     if (this.bookedToday() >= DAILY_LIMIT) return "full";
-    if (!this.allowsAttempt()) return "unavailable";
+    if (!this.allowsAttempt(visitor)) return "unavailable";
     const offer = await this.read(link);
     if (typeof offer === "string") return offer;
     const start = Temporal.Instant.from(request.start);
@@ -120,11 +123,12 @@ export class Booking {
     return this.user.settings.all().meetingLink === null ? "meet" : "own";
   }
 
-  private allowsAttempt(): boolean {
+  private allowsAttempt(visitor: string): boolean {
     const now = Date.now();
-    this.attempts = this.attempts.filter((at) => now - at < MINUTE_MS);
-    if (this.attempts.length >= ATTEMPTS_PER_MINUTE) return false;
-    this.attempts.push(now);
+    this.attempts = this.attempts.filter(({ at }) => now - at < MINUTE_MS);
+    const own = this.attempts.filter((attempt) => attempt.visitor === visitor);
+    if (own.length >= ATTEMPTS_PER_VISITOR || this.attempts.length >= ATTEMPTS_PER_MINUTE) return false;
+    this.attempts.push({ at: now, visitor });
     return true;
   }
 
@@ -168,7 +172,7 @@ export class Booking {
 
   private link(secret: string): Link | undefined {
     const link = Link.safeParse(this.user.settings.stored(SETTING)).data;
-    return link?.on && sameText(secret, link.secret) ? link : undefined;
+    return link?.on && sameText(secret.toLowerCase(), link.secret.toLowerCase()) ? link : undefined;
   }
 
   private bookedToday(): number {

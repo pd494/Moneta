@@ -191,13 +191,6 @@ private let guest = #","attendees":[{"email":"me@example.com","self":true,"respo
     #expect(try decode(CalendarListEntry.self, #"{"id":"mine","summary":"Mine","accessRole":"writer"}"#).canEdit(current(#","visibility":"private""#)))
 }
 
-@Test func aNewColorReplacesACustomLabel() throws {
-    var red = EventEdit()
-    red.colorId = "11"
-    #expect(try text(JSON(red.details(current: current(#","eventLabelId":"l1""#)))) == #"{"colorId":"11","eventLabelId":null}"#)
-    #expect(try text(JSON(red.details(current: current()))) == #"{"colorId":"11"}"#)
-}
-
 @Test(arguments: [("me@acme.com", true), ("me@gmail.com", false), ("Work", false)])
 func onlyAWorkAccountBlocksFocusTime(id: String, blocks: Bool) throws {
     #expect(try decode(CalendarListEntry.self, #"{"id":"\#(id)","summary":"Me","accessRole":"owner","primary":true}"#).blocksTime == blocks)

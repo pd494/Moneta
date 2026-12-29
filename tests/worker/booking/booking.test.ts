@@ -14,7 +14,8 @@ let path: string;
 
 const setting = (id: string, value: unknown) => ({ patchId: crypto.randomUUID(), kind: "setting", id, set: { value: JSON.stringify(value) } });
 const open = (link: object = {}) => postPatches(session, [setting("booking", { ...LINK, ...link }), setting("workingHours", EVERY_DAY)]);
-const book = (fields: Record<string, string>) => send(path, { method: "POST", body: new URLSearchParams(fields) });
+const book = (fields: Record<string, string>, visitor: string = crypto.randomUUID()) =>
+  send(path, { method: "POST", body: new URLSearchParams(fields), headers: { "cf-connecting-ip": visitor } });
 
 type Moment = { dateTime: string; timeZone: string };
 type NewEvent = { start: Moment; end: Moment };
@@ -142,6 +143,16 @@ describe("the booking page", () => {
     expect((await book({ ...VISITOR, start, name: "Jo\nLee" })).status).toBe(200);
     expect((await book({ ...VISITOR, start })).status).toBe(409);
     expect((await send(path, { method: "POST", body: "{}" })).status).toBe(400);
+  });
+
+  it("slows down one visitor without stopping the others", async () => {
+    calendar();
+    await open();
+    const [start = ""] = await starts();
+    const never = { ...VISITOR, start: "2020-01-01T00:00:00Z" };
+    for (let attempt = 0; attempt < 6; attempt += 1) expect((await book(never, "one")).status).toBe(409);
+    expect((await book({ ...VISITOR, start }, "one")).status).toBe(503);
+    expect((await book({ ...VISITOR, start }, "two")).status).toBe(200);
   });
 
   it("stops after 20 bookings in a day", async () => {

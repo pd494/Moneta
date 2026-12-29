@@ -172,23 +172,6 @@ public struct CalendarColor: Sendable, Identifiable {
     }
 }
 
-struct CalendarLabels: Decodable {
-    struct Properties: Decodable {
-        let eventLabels: [Label]?
-    }
-
-    struct Label: Decodable {
-        let id: String
-        let backgroundColor: String
-    }
-
-    let labelProperties: Properties?
-
-    var colors: [String: String] {
-        Dictionary((labelProperties?.eventLabels ?? []).map { ($0.id, $0.backgroundColor) }) { $1 }
-    }
-}
-
 package struct Palette: Codable {
     package struct Swatch: Codable {
         package let background: String

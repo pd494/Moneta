@@ -38,3 +38,8 @@ func theEndingOfABookingAddressIsReadable(typed: String, ending: String?) { #exp
     page.end(in: "")
     #expect(page.secret.count == 43)
 }
+
+@Test(arguments: [("Studio B", "Studio B, https://zoom.us/j/1"), ("", "https://zoom.us/j/1"), ("Cafe", "https://zoom.us/j/1, Cafe"), ("https://whereby.com/jo-", "https://whereby.com/jo-")])
+func aNewPlaceKeepsTheLinkUnlessItBringsItsOwn(place: String, both: String) {
+    #expect(MeetingLink.keep(from: "https://zoom.us/j/1, Cafe", in: place) == both)
+}

@@ -23,10 +23,16 @@ public enum MeetingLink {
         return place.replacingCharacters(in: link.range, with: "").trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ",")))
     }
 
+    public static func keep(from old: String, in new: String) -> String {
+        if new == remove(from: old) { return old }
+        guard find(in: new) == nil, let link = find(in: old) else { return new }
+        return add(link.absoluteString, to: new)
+    }
+
     public static func read(_ typed: String) -> String? {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         let full = text.contains("://") ? text : "https://" + text
-        guard let url = URL(string: full), url.scheme == "https", url.host()?.contains(".") == true, find(in: full) == url else { return nil }
+        guard full.count <= 1000, let url = URL(string: full), url.scheme == "https", url.host()?.contains(".") == true, find(in: full) == url else { return nil }
         return full
     }
 
@@ -37,7 +43,7 @@ public enum MeetingLink {
     private static func links(in text: String) -> [(url: URL, range: Range<String.Index>)] {
         text.matches(of: /https:\/\/[^\s<>"')\]]+/).compactMap { match in
             var link = match.output
-            while let last = link.last, last != "/", last.isPunctuation { link.removeLast() }
+            while let last = link.last, last.isPunctuation, !"/-_".contains(last) { link.removeLast() }
             guard let url = URL(string: String(link)), url.host() != nil, url.path().count > 1 else { return nil }
             return (url, link.startIndex..<link.endIndex)
         }

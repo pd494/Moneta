@@ -385,7 +385,7 @@ app.post("/book/:ticket", limit(MAX_BOOKING_BYTES), async (c) => {
   if (ticket === undefined) return refusalPage("closed");
   const request = BookingRequest.safeParse(Object.fromEntries(await c.req.formData().catch(() => []))).data;
   if (request === undefined) return refusalPage("invalid");
-  const booked = await c.env.USER.getByName(ticket.userKey).book(ticket.secret, request);
+  const booked = await c.env.USER.getByName(ticket.userKey).book(ticket.secret, request, c.req.header("cf-connecting-ip") ?? "");
   return typeof booked === "string" ? refusalPage(booked) : bookedPage(booked, request.zone);
 });
 
