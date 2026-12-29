@@ -39,7 +39,7 @@ struct SettingHeading: View {
 }
 
 struct SettingButton<Leading: View>: View {
-    enum Weight { case strong, soft, quiet, destructive }
+    enum Weight { case strong, soft, quiet }
 
     let title: String
     var weight = Weight.soft
@@ -66,7 +66,6 @@ struct SettingButton<Leading: View>: View {
         case .strong: .white
         case .soft: .violetInk
         case .quiet: .cardInk
-        case .destructive: .nowLine
         }
     }
 
@@ -75,7 +74,6 @@ struct SettingButton<Leading: View>: View {
         case .strong: .violet
         case .soft: .violetWash
         case .quiet: .chipFill
-        case .destructive: .nowLine.opacity(0.1)
         }
     }
 }

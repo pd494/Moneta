@@ -91,7 +91,7 @@ private struct SettingEntry: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 14) {
-                Image(systemName: symbol).font(.symbol(18, weight: .semibold)).foregroundStyle(Color.violetInk).frame(width: 28 * textSize.scale).accessibilityHidden(true)
+                Image(systemName: symbol).font(.symbol(symbol == "capsule.fill" ? 14 : 18, weight: .semibold)).foregroundStyle(Color.violetInk).frame(width: 28 * textSize.scale).accessibilityHidden(true)
                 Text(title).font(.text(18, weight: 600)).tracking(-0.2).frame(maxWidth: .infinity, alignment: .leading)
                 if expired { Circle().fill(Color.nowLine).frame(width: 9, height: 9) }
             }

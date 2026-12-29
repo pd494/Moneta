@@ -33,7 +33,7 @@ private struct ThemeTile: View {
             }
             .frame(height: 92)
             .clipShape(shape)
-            .overlay { shape.strokeBorder(on ? Color.violet : Color.hairline, lineWidth: on ? 2.5 : 1) }
+            .overlay { shape.strokeBorder(on ? Color.violet : theme == .dark ? .clear : Color.hairline, lineWidth: on ? 2.5 : 1) }
             Text(theme.name)
                 .font(.text(13, weight: 600))
                 .foregroundStyle(on ? Color.violetInk : Color.muted)

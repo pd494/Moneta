@@ -19,7 +19,12 @@ struct AccountsPage: View {
             }
             SettingCard(footer: accountStore.needsCalendar ? nil : "Your calendars and events stay in Google and Outlook.") {
                 Button { show(.deletion) } label: {
-                    SettingButton(title: "Delete account", weight: .destructive) {}
+                    Text("Delete account")
+                        .font(.rowValue)
+                        .foregroundStyle(Color.nowLine)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .settingRow()
+                        .contentShape(.rect)
                 }
                 .buttonStyle(PressStyle())
             }
