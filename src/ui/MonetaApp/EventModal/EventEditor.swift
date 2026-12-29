@@ -11,7 +11,7 @@ struct EventEditor: View {
     enum Field: Hashable { case title, zone, guests, place, notes, reply, step(String) }
 
     static let panelSettle = Duration.milliseconds(350)
-    private static let keyboardPatience = Duration.milliseconds(600)
+    private static let keyboardPatience = Duration.seconds(1)
     private static let side: CGFloat = 8
     private static let titleSize: CGFloat = 22
     private static let shortest: CGFloat = 420
@@ -147,7 +147,6 @@ struct EventEditor: View {
             focus = .title
             try? await Task.sleep(for: Self.keyboardPatience)
             guard !Task.isCancelled, !keyboardCame, !finished else { return }
-            Keyboard.remember(0)
             withAnimation(.keyboard) { keyboard = 0 }
         }
         .task(id: guestSearch) { await guestTimes.load(guestSearch) }
