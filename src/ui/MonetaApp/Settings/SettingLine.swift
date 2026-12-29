@@ -74,25 +74,16 @@ struct SettingChoiceCard<Choices: View>: View {
 
 struct SettingGroup<Rows: View>: View {
     private let title: String?
-    private let inset: CGFloat
     private let rows: Rows
 
-    init(_ title: String? = nil, inset: CGFloat = 16, @ViewBuilder rows: () -> Rows) {
+    init(_ title: String? = nil, @ViewBuilder rows: () -> Rows) {
         self.title = title
-        self.inset = inset
         self.rows = rows()
     }
 
     var body: some View {
         SettingCard(title) {
-            VStack(alignment: .leading, spacing: 0) {
-                Group(subviews: rows) { rows in
-                    ForEach(rows) { row in
-                        if row.id != rows.first?.id { Hairline(inset: inset) }
-                        row
-                    }
-                }
-            }
+            VStack(alignment: .leading, spacing: 0) { rows }
         }
         .hotReload()
     }
@@ -101,12 +92,10 @@ struct SettingGroup<Rows: View>: View {
 struct SettingLine<Control: View>: View {
     let title: String
     var note: String?
-    var icon: SettingIcon?
     @ViewBuilder let control: Control
 
     var body: some View {
         HStack(spacing: 8) {
-            if let icon { SettingIconView(icon: icon).padding(.trailing, 6) }
             SettingWords(title: title, note: note).layoutPriority(1)
             Spacer(minLength: 8)
             control
@@ -122,7 +111,7 @@ struct SettingWords: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title.breakingEmails).font(.text(16, weight: 600)).foregroundStyle(Color.cardInk).accessibilityLabel(title)
+            Text(title.breakingEmails).font(.rowValue).foregroundStyle(Color.cardInk).accessibilityLabel(title)
             if let note { Text(note.breakingEmails).font(.text(13, weight: 400)).foregroundStyle(Color.muted).accessibilityLabel(note) }
         }
         .multilineTextAlignment(.leading)
@@ -153,6 +142,7 @@ struct SettingArrow: View {
             .font(.symbol(menu ? 10 : 12, weight: .bold))
             .foregroundStyle(Color.soft)
             .frame(minWidth: 12, alignment: .trailing)
+            .padding(.trailing, menu ? -1.5 : -1)
             .accessibilityHidden(true)
             .hotReload()
     }
@@ -172,7 +162,7 @@ struct SettingMenu<Option: Hashable>: View {
                     SettingArrow(menu: true)
                 }
                 .padding(.leading, 24)
-                .frame(minHeight: 54)
+                .frame(minHeight: 50)
                 .contentShape(.rect)
             }
             .padding(.vertical, -8)
@@ -195,7 +185,7 @@ struct SettingPick: View {
             HStack(spacing: 14) {
                 if let dot { Circle().fill(dot).frame(width: 12, height: 12).frame(width: SettingIcon.size) }
                 SettingWords(title: title).lineLimit(textSize.isLarge ? 3 : 2).frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "checkmark").font(.symbol(14, weight: .bold)).foregroundStyle(Color.violetInk).opacity(on ? 1 : 0)
+                Image(systemName: "checkmark").font(.symbol(14, weight: .bold)).foregroundStyle(Color.violetInk).opacity(on ? 1 : 0).padding(.trailing, -1.5)
             }
             .settingRow()
             .contentShape(.rect)
@@ -209,13 +199,12 @@ struct SettingPick: View {
 
 struct SettingLinkLine: View {
     let title: String
-    var icon: SettingIcon?
     var value: String?
     var dot: Color?
     var urgent = false
 
     var body: some View {
-        SettingLine(title: title, icon: icon) {
+        SettingLine(title: title) {
             if let dot { Circle().fill(dot).frame(width: 9, height: 9) }
             if let value { Text(value).font(.row).foregroundStyle(urgent ? Color.nowLine : Color.muted).lineLimit(1).truncationMode(.middle).fixedSize(horizontal: urgent, vertical: false) }
             SettingArrow()
@@ -227,25 +216,23 @@ struct SettingLinkLine: View {
 
 struct SettingLink: View {
     let title: String
-    var icon: SettingIcon?
     var value: String?
     var dot: Color?
     var urgent = false
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) { SettingLinkLine(title: title, icon: icon, value: value, dot: dot, urgent: urgent) }.buttonStyle(RowPress()).hotReload()
+        Button(action: open) { SettingLinkLine(title: title, value: value, dot: dot, urgent: urgent) }.buttonStyle(RowPress()).hotReload()
     }
 }
 
 struct SettingAction: View {
     let title: String
-    var icon: SettingIcon?
     var busy = false
     let run: () -> Void
 
     var body: some View {
-        Button(action: run) { SettingLine(title: title, icon: icon) {}.contentShape(.rect) }.buttonStyle(RowPress()).disabled(busy).hotReload()
+        Button(action: run) { SettingLine(title: title) {}.contentShape(.rect) }.buttonStyle(RowPress()).disabled(busy).hotReload()
     }
 }
 
@@ -256,7 +243,7 @@ extension String {
 extension View {
     func settingSwitch() -> some View { tint(.violet).padding(.trailing, 2) }
 
-    func settingRow() -> some View { padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 54) }
+    func settingRow() -> some View { padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 50) }
 
-    func settingCard() -> some View { modifier(Slab()) }
+    func settingCard() -> some View { cardSurface(RoundedRectangle(cornerRadius: 26, style: .continuous)) }
 }
