@@ -33,12 +33,12 @@ import UIKit
     }
 
     private static func cards(strong: UIColor, light: UIColor) {
-        fill(CGRect(x: -8, y: -12, width: 20, height: 21), light)
-        fill(CGRect(x: -12, y: -9, width: 21, height: 21), strong)
+        fill(CGRect(x: -6.5, y: -13.5, width: 20, height: 21), light)
+        fill(CGRect(x: -10.5, y: -10.5, width: 21, height: 21), strong)
         let check = UIBezierPath()
-        check.move(to: CGPoint(x: -6.7, y: 1.7))
-        check.addLine(to: CGPoint(x: -3.1, y: 5.3))
-        check.addLine(to: CGPoint(x: 3.7, y: -2.1))
+        check.move(to: CGPoint(x: -5.2, y: 0.2))
+        check.addLine(to: CGPoint(x: -1.6, y: 3.8))
+        check.addLine(to: CGPoint(x: 5.2, y: -3.6))
         check.lineWidth = 2.6
         check.lineCapStyle = .round
         check.lineJoinStyle = .round
