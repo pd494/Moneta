@@ -138,7 +138,7 @@ struct CalendarScreen: View {
             SearchScreen(showTodos: showTodos) { searching = false }
                 .transition(.opacity)
         }
-        if let opened = eventStore.opened { EventEditor(opened: opened).id(opened.id) }
+        if let opened = eventStore.opened ?? eventStore.ready { EventEditor(opened: opened).id(opened.id) }
         if let opened = todoStore.opened { TodoEditor(todo: opened).id(opened.id) }
         if let opened = healthStore.opened { HealthCard(entry: opened).id(opened.id) }
         if settings {
