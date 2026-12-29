@@ -101,7 +101,7 @@ import Testing
         RecordServer.put("todo/step", ["title": .string("Step"), "listId": .string("inbox"), "orderKey": .string("2"), "parentId": .string("parent")])
         RecordServer.calendar = [
             "/v1/me": #"{"accounts":[{"id":"a1","kind":"google","email":"a@b.c","status":"active"},{"id":"g","kind":"github","email":"a","status":"active"}]}"#,
-            "/v1/accounts/a1/token": #"{"accessToken":"t","expiresAt":32503680000000}"#,
+            "/v1/accounts/a1/token": #"{"accessToken":"records","expiresAt":32503680000000}"#,
             "/calendar/v3/users/me/settings/timezone": #"{"id":"timezone","value":"America/New_York"}"#,
             "/calendar/v3/users/me/calendarList": #"{"items":[{"id":"home","summary":"Home","accessRole":"owner"}]}"#,
             "/calendar/v3/calendars/home/events": #"{"items":[{"id":"b","start":{"date":"2030-01-07"},"end":{"date":"2030-01-08"},"extendedProperties":{"shared":{"monetaTodo":"planned","monetaBlock":"1"}}}]}"#,
@@ -373,7 +373,7 @@ private final class RecordServer: URLProtocol {
         return (200, "{}")
     }
 
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host() == host || request.url?.host() == "www.googleapis.com" && !calendar.isEmpty }
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host() == host || request.value(forHTTPHeaderField: "Authorization") == "Bearer records" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 

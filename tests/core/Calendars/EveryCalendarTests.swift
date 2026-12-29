@@ -815,7 +815,7 @@ private final class FakeServers: URLProtocol {
 
     static func body(of request: URLRequest) -> String { String(decoding: sentData(of: request), as: UTF8.self) }
 
-    override class func canInit(with request: URLRequest) -> Bool { [backend, "www.googleapis.com", "api.zoom.us", "graph.microsoft.com", "people.googleapis.com", "openidconnect.googleapis.com", "lh3.googleusercontent.com"].contains(request.url?.host()) }
+    override class func canInit(with request: URLRequest) -> Bool { request.value(forHTTPHeaderField: "Authorization") != "Bearer records" && [backend, "www.googleapis.com", "api.zoom.us", "graph.microsoft.com", "people.googleapis.com", "openidconnect.googleapis.com", "lh3.googleusercontent.com"].contains(request.url?.host()) }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 
