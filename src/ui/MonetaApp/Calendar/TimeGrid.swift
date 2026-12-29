@@ -491,7 +491,6 @@ struct TimeGrid: View {
     }
 
     private func create(at point: CGPoint) {
-        stopMoving()
         let (day, hour, _) = spot(point)
         let time = EventDrag.time(on: day, hour: hour, calendar: .current)
         let held = EventDrag.held(at: time, calendar: .current, length: preferences.eventLength)
