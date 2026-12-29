@@ -5,42 +5,31 @@ struct SettingsList: View {
     let signingOut: Bool
     let show: (SettingChoices.Page) -> Void
     let leave: () -> Void
-    @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     var body: some View {
-        let saved = preferences.saved
-        let connected = accountStore.accounts.filter { AccountKind.connections.contains($0.kind) }
-        let names = connected.map(\.kind.name) + (healthStore.shown.isEmpty ? [] : ["Health"])
-        Group {
-            SettingGroup("Calendar") {
+        VStack(alignment: .leading, spacing: 18) {
+            if let account = accountStore.profile { ProfileWords(account: account) }
+            SettingEntries("You") {
+                SettingEntry(symbol: "person.fill", tone: .orange, title: "Accounts", expired: expired(accountStore.calendarAccounts)) { show(.accounts) }
+                SettingEntry(symbol: "link", tone: .pink, title: "Connections", expired: expired(accountStore.accounts.filter { AccountKind.connections.contains($0.kind) })) { show(.connections) }
+            }
+            SettingEntries("Moneta") {
                 if !accountStore.needsCalendar {
-                    SettingFact(symbol: "calendar", title: "Calendars", open: { show(.calendars) }) { ShownColors() }
+                    SettingEntry(symbol: "calendar", tone: .blue, title: "Calendars") { show(.calendars) }
                 }
-                SettingFact(symbol: "plus.rectangle", title: "Events", open: { show(.section(.events)) }) { UsualEvent() }
-                SettingFact(symbol: "bell", title: "Alerts", open: { show(.section(.alerts)) }) { FactText(saved.alerts && !eventAlerts.denied ? "On" : "Off") }
-                SettingFact(symbol: "capsule", title: "Dynamic Island", open: { show(.section(.live)) }) {
-                    FactText(saved.live.kind != .none && liveEvents.allowed ? "On" : "Off")
-                }
+                SettingEntry(symbol: "plus.rectangle.fill", tone: .violet, title: "Events") { show(.section(.events)) }
+                SettingEntry(symbol: "bell.fill", tone: .yellow, title: "Alerts") { show(.section(.alerts)) }
+                SettingEntry(symbol: "capsule.fill", tone: .teal, title: "Dynamic Island") { show(.section(.live)) }
+                SettingEntry(symbol: "clock.fill", tone: .green, title: "Time and week") { show(.section(.time)) }
+                SettingEntry(symbol: "circle.lefthalf.filled", tone: .gray, title: "Appearance") { show(.section(.appearance)) }
             }
-            SettingGroup("App") {
-                SettingFact(symbol: "clock", title: "Time and week", open: { show(.section(.time)) }) { FactText(eventStore.weekStart.name) }
-                SettingFact(symbol: "circle.lefthalf.filled", title: "Appearance", open: { show(.section(.appearance)) }) { FactText(appearance.name) }
-            }
-            SettingGroup("Account") {
-                SettingFact(symbol: "person.2", title: "Accounts", open: { show(.accounts) }) {
-                    if expired(accountStore.calendarAccounts) { signIn } else { AccountFaces() }
-                }
-                SettingFact(symbol: "link", title: "Connections", open: { show(.connections) }) {
-                    if expired(connected) { signIn } else { FactText(names.isEmpty ? "None" : names.joined(separator: ", ")) }
-                }
-                SettingFact(symbol: "rectangle.portrait.and.arrow.right", title: signingOut ? "Signing out…" : "Sign out", open: leave) { EmptyView() }.disabled(signingOut)
+            SettingEntries {
+                SettingEntry(symbol: "rectangle.portrait.and.arrow.right", tone: .red, title: signingOut ? "Signing out…" : "Sign out", opens: false, open: leave).disabled(signingOut)
             }
             version
         }
         .hotReload()
     }
-
-    private var signIn: some View { Text("Sign in").font(.rowValue).foregroundStyle(Color.nowLine) }
 
     private func expired(_ accounts: [Account]) -> Bool { accounts.contains { $0.status == .needsReauth } }
 
@@ -53,81 +42,93 @@ struct SettingsList: View {
     }
 }
 
-private struct SettingFact<Value: View>: View {
-    let symbol: String
-    let title: String
-    let open: () -> Void
-    @ViewBuilder let value: Value
+private extension Tone {
+    static let orange = Tone(hex: "#E8854A")
+    static let pink = Tone(hex: "#E0609A")
+    static let violet = Tone(hex: "#7B6CE0")
+    static let teal = Tone(hex: "#4DB6AC")
+    static let red = Tone(hex: "#E5484D")
+    static let gray = Tone(hex: "#8E8E93")
+}
+
+private struct ProfileWords: View {
+    let account: Account
 
     var body: some View {
-        let layout = textSize.scale > 1.45 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))
-        Button(action: open) {
-            HStack(spacing: 14) {
-                Image(systemName: symbol).font(.symbol(16, weight: .bold)).foregroundStyle(Color.soft).frame(width: 22 * textSize.scale).accessibilityHidden(true)
-                layout {
-                    Text(title).font(.rowValue).foregroundStyle(Color.cardInk).lineLimit(1).layoutPriority(1).frame(maxWidth: .infinity, alignment: .leading)
-                    value
+        let name = contactBook.name(of: account.guest)
+        HStack(spacing: 14) {
+            ProfileFace(size: 54)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name.breakingEmails).font(.text(21, weight: 700)).tracking(-0.3).foregroundStyle(Color.cardInk).lineLimit(2).minimumScaleFactor(0.8)
+                if name != account.email {
+                    Text(account.email.breakingEmails).font(.text(14, weight: 400)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
                 }
             }
-            .padding(8)
-            .frame(minHeight: 52)
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 6)
+        .accessibilityElement()
+        .accessibilityLabel(name == account.email ? name : "\(name), \(account.email)")
+        .hotReload()
+    }
+}
+
+private struct SettingEntries<Rows: View>: View {
+    private let title: String?
+    private let rows: Rows
+
+    init(_ title: String? = nil, @ViewBuilder rows: () -> Rows) {
+        self.title = title
+        self.rows = rows()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let title {
+                Text(title).font(.text(13, weight: 600)).foregroundStyle(Color.muted).padding(.horizontal, 8).accessibilityAddTraits(.isHeader)
+            }
+            VStack(spacing: 0) {
+                Group(subviews: rows) { rows in
+                    ForEach(rows) { row in
+                        if row.id != rows.first?.id { Hairline().padding(.leading, 8 + SettingEntry.icon + SettingEntry.gap).padding(.trailing, 8) }
+                        row
+                    }
+                }
+            }
+        }
+        .hotReload()
+    }
+}
+
+private struct SettingEntry: View {
+    static var icon: CGFloat { 32 * textSize.scale }
+    static let gap: CGFloat = 14
+
+    let symbol: String
+    let tone: Tone
+    let title: String
+    var expired = false
+    var opens = true
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: Self.gap) {
+                Image(systemName: symbol)
+                    .font(.symbol(14, weight: .bold))
+                    .foregroundStyle(tone.label)
+                    .frame(width: Self.icon, height: Self.icon)
+                    .background(tone.fill, in: .circle)
+                    .accessibilityHidden(true)
+                Text(title).font(.text(16, weight: 600)).foregroundStyle(Color.cardInk).frame(maxWidth: .infinity, alignment: .leading)
+                if expired { Circle().fill(Color.nowLine).frame(width: 9, height: 9) }
+                if opens { SettingArrow() }
+            }
+            .settingRow()
             .contentShape(.rect)
         }
         .buttonStyle(RowPress())
-        .hotReload()
-    }
-}
-
-private struct FactText: View {
-    let text: String
-
-    init(_ text: String) { self.text = text }
-
-    var body: some View { Text(text).font(.row).foregroundStyle(Color.muted).lineLimit(1).hotReload() }
-}
-
-private struct ShownColors: View {
-    private static let most = 4
-
-    var body: some View {
-        let shown = eventStore.loaded.calendars.filter(eventStore.isShown)
-        let tones = shown.map { Tone(hex: $0.backgroundColor) }.reduce(into: [Tone]()) { if !$0.contains($1) { $0.append($1) } }
-        HStack(spacing: 4) {
-            ForEach(tones.prefix(Self.most), id: \.self) { tone in
-                Circle().fill(tone.faint).frame(width: 12, height: 12)
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel("\(shown.count) shown")
-        .hotReload()
-    }
-}
-
-private struct UsualEvent: View {
-    var body: some View {
-        let tone = Tone(hex: eventStore.home?.backgroundColor)
-        HStack(spacing: 6) {
-            Capsule().fill(tone.faint).frame(width: Tone.barWidth, height: 18)
-            Text(EventForm.length(.distantPast, .distantPast + preferences.eventLength)).font(.text(14, weight: 600)).foregroundStyle(tone.ink).lineLimit(1)
-        }
-        .padding(.leading, 6)
-        .padding(.trailing, 9)
-        .frame(minHeight: 32)
-        .background(Color(light: tone.fill, dark: tone.faint.opacity(0.28)), in: .rect(cornerRadius: 9, style: .continuous))
-        .hotReload()
-    }
-}
-
-private struct AccountFaces: View {
-    private static let most = 3
-
-    var body: some View {
-        let accounts = accountStore.calendarAccounts
-        HStack(spacing: 4) {
-            ForEach(accounts.prefix(Self.most)) { AccountFace(account: $0, size: 28) }
-        }
-        .accessibilityElement()
-        .accessibilityLabel("\(accounts.count) connected")
+        .accessibilityValue(expired ? "Needs a new sign-in" : "")
         .hotReload()
     }
 }

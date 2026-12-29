@@ -15,7 +15,6 @@ enum SettingSection: String {
 
 struct SettingRows: View {
     private static let customDays = Array(2...6)
-    private static let lengths = [15, 30, 45, 60, 90, 120]
     private static let snoozes = [5, 10, 15, 30]
 
     let section: SettingSection
@@ -75,10 +74,11 @@ struct SettingRows: View {
 
     @ViewBuilder private func events(_ saved: Binding<Preferences.Saved>) -> some View {
         SettingGroup("New events") {
+            Text("Drag the event to set how long new ones are.").font(.text(14, weight: 400)).foregroundStyle(Color.muted).padding(.horizontal, 8)
+            LengthBar(minutes: saved.eventMinutes).padding(.horizontal, 8).padding(.vertical, 12)
             if let home = eventStore.home {
                 SettingLink(title: "Calendar", value: EventStore.label(home), dot: Tone(hex: home.backgroundColor).faint) { show(.home) }
             }
-            SettingMenu(title: "Length", options: Self.lengths, picked: saved.eventMinutes) { EventForm.length(.distantPast, .distantPast + Double($0 * 60)) }
             SettingSwitch(title: "End a little early", note: "5 or 10 minutes to breathe", on: saved.endsEarly)
         }
         SettingGroup("Video calls") {

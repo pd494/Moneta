@@ -27,8 +27,9 @@ struct SettingHeading: View {
 
     var body: some View {
         Text(title)
-            .font(.text(14, weight: 600))
-            .foregroundStyle(Color.muted)
+            .font(.text(17, weight: 700))
+            .tracking(-0.2)
+            .foregroundStyle(Color.cardInk)
             .lineLimit(1)
             .truncationMode(.middle)
             .padding(.horizontal, 8)
@@ -244,5 +245,4 @@ extension View {
     func settingSwitch() -> some View { tint(.violet).padding(.trailing, 2) }
 
     func settingRow() -> some View { padding(8).frame(minHeight: 50) }
-
 }

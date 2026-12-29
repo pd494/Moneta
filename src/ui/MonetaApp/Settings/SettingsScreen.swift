@@ -35,7 +35,7 @@ struct SettingsScreen: View {
     }
 
     private var choices: some View {
-        SettingPage(title: "Settings", account: accountStore.profile) { SettingsList(signingOut: signingOut, show: show, leave: askToLeave) }
+        SettingPage(title: "Settings") { SettingsList(signingOut: signingOut, show: show, leave: askToLeave) }
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Back", systemImage: "chevron.left", action: close) } }
     }
 
