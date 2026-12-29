@@ -113,6 +113,18 @@ import Testing
         #expect(RecordServer.bodies.keys.sorted() == ["todo/" + good.id])
     }
 
+    @Test func aRefusedTitleIsTakenBackOnTheCalendar() async throws {
+        let todos = try await phone()
+        let milk = Todo(title: "Milk")
+        try await todos.add(milk)
+        _ = try await online { try await todos.sync() }
+        try await todos.edit(milk.id) { $0.title = "refuse me" }
+        var shown = try await todos.waitingBlocks
+        #expect(shown.titles == [milk.id: "refuse me"])
+        shown.undo(try await online { try await todos.sync() }.refusedBlocks)
+        #expect(shown == BlockChanges())
+    }
+
     @Test(arguments: [("mt_user.2", ["Milk"]), ("mt_other.1", [])]) func anExpiredSessionKeepsUnsentTodosForTheSamePerson(token: String, kept: [String]) async throws {
         let todos = try await phone()
         try await todos.backend.store("mt_user.1")
