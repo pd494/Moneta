@@ -185,6 +185,7 @@ struct CalendarScreen: View {
                 }
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .capsule)
+                .background(Color.canvas, in: .capsule)
                 .padding(.vertical, 4)
                 .contentShape(.rect)
                 .transition(.opacity)
