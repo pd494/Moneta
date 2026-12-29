@@ -746,7 +746,7 @@ import os
                 let hides = !preferences.saved.finishedTodos
                 let finished = hides ? Set(todoStore.todos.filter { $0.repeat == nil && todoStore.isDone($0) }.map(\.id)) : []
                 let repeating = Set(todoStore.todos.filter { $0.repeat != nil }.map(\.id))
-                guard var next = try? await Self.build(loaded, shown, preferences.saved.events, finished, repeating, todoStore.checked, hides, .current, visible), !Task.isCancelled else { return }
+                guard var next = try? await Self.build(loaded, shown, preferences.saved.events, finished, todoStore.blockChanges, repeating, todoStore.checked, hides, .current, visible), !Task.isCancelled else { return }
                 next.version = stamp
                 drawn = next
                 if let landing = sketch?.landing, stamp >= landing { sketch = nil }
@@ -756,9 +756,9 @@ import os
         }
     }
 
-    @concurrent private static func build(_ loaded: LoadedCalendars, _ shown: Set<String>, _ choices: ShownEvents, _ finished: Set<String>, _ repeating: Set<String>, _ checked: [String: Bool], _ hides: Bool, _ zone: TimeZone, _ visible: DateInterval) async throws -> Drawn {
+    @concurrent private static func build(_ loaded: LoadedCalendars, _ shown: Set<String>, _ choices: ShownEvents, _ finished: Set<String>, _ blocks: BlockChanges, _ repeating: Set<String>, _ checked: [String: Bool], _ hides: Bool, _ zone: TimeZone, _ visible: DateInterval) async throws -> Drawn {
         func isPast(_ item: Event) -> Bool { (checked[item.id] ?? item.done) && item.todo.map(repeating.contains) == true }
-        let items = loaded.events(shownIn: shown, with: choices, finished: finished).filter { !hides || !isPast($0) }
+        let items = loaded.events(shownIn: shown, with: choices, finished: finished, blocks: blocks).filter { !hides || !isPast($0) }
         try Task.checkCancellation()
         let occurrences = Occurrences(items, zone: zone)
         try Task.checkCancellation()
