@@ -181,7 +181,7 @@ struct Tone: Hashable {
         if let made = Self.striped.made[scheme]?[self] { return made }
         let side = Self.stripe
         let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
-        let (back, line) = (UIColor(Color.canvas).resolvedColor(with: traits), UIColor(fill).resolvedColor(with: traits))
+        let (back, line) = (UIColor(fill).resolvedColor(with: traits), UIColor(block).resolvedColor(with: traits))
         let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
             back.setFill()
             context.fill(CGRect(x: 0, y: 0, width: side, height: side))
@@ -202,12 +202,13 @@ struct Tone: Hashable {
         switch answer {
         case .needsAction: shape.fill(Color.canvas).overlay { shape.strokeBorder(faint, lineWidth: Self.outline) }
         case .tentative: Stripes(tone: self, shape: shape)
-        case .accepted, .declined: shape.fill(fill)
+        case .accepted, .declined: shape.fill(block)
         }
     }
 
     var faint: Color { paint.faint }
     var fill: Color { paint.fill }
+    var block: Color { paint.block }
     var ink: Color { paint.ink }
     var label: Color { paint.label }
     var onFaint: Color { paint.onFaint }
@@ -233,18 +234,30 @@ struct Tone: Hashable {
 private final class Paint: Sendable {
     let faint: Color
     let fill: Color
+    let block: Color
     let ink: Color
     let label: Color
     let onFaint: Color
 
+    private static let purple = Color(0x8F5BE0)
+
+    private static func isPurple(_ color: Color) -> Bool {
+        var (hue, saturation) = (CGFloat.zero, CGFloat.zero)
+        UIColor(color).getHue(&hue, saturation: &saturation, brightness: nil, alpha: nil)
+        return saturation > 0.2 && (243...300).contains(hue * 360)
+    }
+
     init(_ hex: UInt32) {
         let faint = Color(hex)
+        let base = Self.isPurple(faint) ? faint.mix(with: Self.purple, by: 0.7) : faint
         func amount(_ name: String, _ builtIn: Double) -> Double { liveDesign.number(name, builtIn, in: 0...1) }
         func mixed(_ light: Color, _ amount: Double, dark: Color, _ darkAmount: Double) -> Color {
-            Color(light: faint.mix(with: light, by: amount), dark: faint.mix(with: dark, by: darkAmount))
+            Color(light: base.mix(with: light, by: amount), dark: base.mix(with: dark, by: darkAmount))
         }
         self.faint = faint
-        fill = mixed(.white, 0.8, dark: .darkCanvas, amount("eventSoftness", 0.76))
+        let shade = amount("eventDepth", 0.58)
+        fill = mixed(.white, 0.8, dark: .darkCanvas, (1 + shade) / 2)
+        block = mixed(.white, 0.64, dark: .darkCanvas, shade)
         ink = mixed(.black, 0.55, dark: .white, amount("eventText", 0.66))
         label = mixed(.black, 0.35, dark: .white, 0.4)
         let color = faint.resolve(in: EnvironmentValues())
