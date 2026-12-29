@@ -65,7 +65,7 @@ import os
     func askForRefresh() {
         guard EventStore.fixture == nil else { return }
         let request = BGAppRefreshTaskRequest(identifier: Self.refreshID)
-        request.earliestBeginDate = .now + Self.refreshDelay
+        request.earliestBeginDate = min(.now + Self.refreshDelay, liveEvents.nextChange ?? .distantFuture)
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {

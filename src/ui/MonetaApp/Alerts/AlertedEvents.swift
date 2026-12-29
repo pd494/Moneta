@@ -10,6 +10,9 @@ struct AlertedEvents: ViewModifier {
                 eventAlerts.plan()
                 liveEvents.plan()
             }
+            .onChange(of: todoStore.finishedCount) { liveEvents.plan() }
+            .onChange(of: todoStore.status) { liveEvents.plan() }
+            .onChange(of: preferences.saved.live) { liveEvents.plan() }
             .onChange(of: phase) {
                 switch phase {
                 case .active: eventAlerts.plan()
