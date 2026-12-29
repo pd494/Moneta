@@ -97,3 +97,25 @@ struct RepeatEnds: View {
         .padding(.vertical, 8)
     }
 }
+
+private struct CountField: View {
+    let name: String
+    @Binding var count: Int
+    @State private var text = ""
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        TextField("", text: $text)
+            .focused($typing)
+            .keyboardType(.numberPad)
+            .multilineTextAlignment(.center)
+            .font(.text(15, weight: 600, digits: true))
+            .frame(minWidth: 24, maxWidth: 44, minHeight: 34, maxHeight: 34)
+            .background(Color.chipFill, in: .capsule)
+            .accessibilityLabel(name)
+            .onChange(of: text) { if let typed = Int(text) { count = typed } }
+            .onChange(of: count, initial: true) { if Int(text) != count { text = String(count) } }
+            .onChange(of: typing) { if !typing { text = String(count) } }
+            .hotReload()
+    }
+}

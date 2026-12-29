@@ -29,7 +29,7 @@ struct TodoChip: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            if let emoji = todo.emoji { Text(emoji).font(.system(size: 11)).fixedSize() }
+            CategoryDot(color: todo.color, size: 8)
             Text(todo.title).foregroundStyle(late ? Color.secondary : Color.primary).privacySensitive()
         }
         .font(.allo(12, weight: 600))
@@ -39,6 +39,18 @@ struct TodoChip: View {
         .background(mode == .fullColor ? Color.chipFill : .primary.opacity(0.12), in: .capsule)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([todo.title, late ? "overdue" : todo.time?.clock, todo.category].compactMap(\.self).joined(separator: ", "))
+    }
+}
+
+struct CategoryDot: View {
+    let color: String?
+    let size: CGFloat
+    @Environment(\.widgetRenderingMode) private var mode
+
+    var body: some View {
+        if let color {
+            Circle().fill(mode == .fullColor ? Tone(hex: color).faint : .primary).frame(width: size, height: size).widgetAccentable()
+        }
     }
 }
 

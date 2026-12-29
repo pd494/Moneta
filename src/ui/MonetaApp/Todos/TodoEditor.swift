@@ -123,7 +123,7 @@ struct TodoEditor: View {
         if open == .length {
             LengthSetter(minutes: $form.minutes, tone: tone)
         } else {
-            RepeatPicker(repeats: $form.repeats, customizing: $customRepeat, start: form.due?.start ?? .now, accent: accent) { toggle(.repeats) }
+            RepeatPicker(repeats: $form.repeats, customizing: $customRepeat, start: form.due?.start ?? .now, accent: accent, picked: { toggle(.repeats) })
         }
     }
 
@@ -133,7 +133,7 @@ struct TodoEditor: View {
     }
 
     private func toggle(_ panel: Panel) {
-        if panel == .repeats, open != .repeats { customRepeat = form.repeats.every != nil }
+        if panel == .repeats, open != .repeats { customRepeat = form.repeats.isCustom() }
         withAnimation(.change) {
             editing = true
             open = open == panel ? nil : panel

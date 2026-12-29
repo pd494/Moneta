@@ -117,7 +117,6 @@ import SwiftUI
 
 struct PaneLayout: Layout {
     nonisolated static let gap: CGFloat = 16
-    nonisolated static let corner: CGFloat = 28
     private static let shortest: CGFloat = 160
 
     var page: CGFloat
@@ -173,5 +172,26 @@ struct PaneLayout: Layout {
         let left = max(seam - half, PaneSpace.narrowest + space.insets.leading), right = max(size.width - seam - half, PaneSpace.narrowest + space.insets.trailing)
         return (CGRect(x: seam - half - left, y: 0, width: left, height: size.height),
                 CGRect(x: seam + half, y: 0, width: right, height: size.height))
+    }
+}
+
+struct PaneShape: Shape {
+    private static let corner: CGFloat = 28
+
+    var split: CGFloat
+    let sheet: Bool
+    let beside: Bool
+
+    var animatableData: CGFloat {
+        get { split }
+        set { split = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let corner = Self.corner * Panes.opened(split)
+        return UnevenRoundedRectangle(topLeadingRadius: sheet ? corner : 0,
+                                      bottomLeadingRadius: sheet == beside ? corner : 0,
+                                      bottomTrailingRadius: sheet ? 0 : corner,
+                                      topTrailingRadius: sheet == beside ? 0 : corner, style: .continuous).path(in: rect)
     }
 }

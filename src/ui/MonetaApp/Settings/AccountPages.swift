@@ -8,19 +8,19 @@ struct AccountsPage: View {
 
     var body: some View {
         Group {
-            SettingGroup(inset: SettingIcon.inset) {
+            SettingGroup {
                 if accountStore.account(.apple) != nil { apple }
                 ForEach(accountStore.calendarAccounts) { account in
                     AccountRow(account: account, open: { show(.account(account)) }) { AccountFace(account: account, size: SettingIcon.size) }
                 }
             }
-            SettingGroup(inset: SettingIcon.inset) {
+            SettingGroup {
                 ForEach(AccountKind.withCalendars, id: \.self, content: add)
             }
             SettingCard(footer: accountStore.needsCalendar ? nil : "Your calendars and events stay in Google and Outlook.") {
                 Button { show(.deletion) } label: {
                     Text("Delete account")
-                        .font(.text(16, weight: 600))
+                        .font(.rowValue)
                         .foregroundStyle(Color.nowLine)
                         .frame(maxWidth: .infinity)
                         .settingRow()
@@ -62,11 +62,24 @@ struct ConnectionsPage: View {
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
-        SettingGroup(inset: SettingIcon.inset) {
+        SettingGroup {
             ForEach(AccountKind.connections, id: \.self, content: provider)
-            if healthStore.available { SettingLink(title: SettingChoices.Page.health.title, icon: .health) { show(.health) } }
+            if healthStore.available { health }
         }
         .hotReload()
+    }
+
+    private var health: some View {
+        Button { show(.health) } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "heart.fill").font(.symbol(20, weight: .bold)).foregroundStyle(Color.nowLine).frame(width: SettingIcon.size).accessibilityHidden(true)
+                SettingWords(title: SettingChoices.Page.health.title).frame(maxWidth: .infinity, alignment: .leading)
+                SettingArrow()
+            }
+            .settingRow()
+            .contentShape(.rect)
+        }
+        .buttonStyle(RowPress())
     }
 
     @ViewBuilder private func provider(_ kind: AccountKind) -> some View {

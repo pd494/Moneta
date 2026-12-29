@@ -11,7 +11,7 @@ const INBOX: Category = { id: DEFAULT_LIST, name: "Inbox", orderKey: "0" };
 const Name = z.string().trim().min(1).pipe(ListBody.shape.name);
 const Style = z.object({
   color: z.enum(COLOR_NAMES).optional(),
-  emoji: z.string().trim().min(1).max(32).optional().describe("One emoji, shown as the category's icon. Default: the app picks one from the name."),
+  emoji: z.string().trim().min(1).max(32).optional().describe("An emoji saved with the category. The iOS app shows only the color."),
 });
 const OneCategory = z.object({ category: z.string().describe("A category id or name.") });
 
