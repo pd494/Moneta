@@ -1,3 +1,4 @@
+import GameController
 import SwiftUI
 
 extension Notification {
@@ -15,10 +16,12 @@ extension Notification {
 @MainActor enum Keyboard {
     private static let key = "keyboardHeights"
 
-    static var expected: CGFloat { (UserDefaults.standard.dictionary(forKey: key)?[window ?? ""] as? Double).map { CGFloat($0) } ?? 0 }
+    static var expected: CGFloat { GCKeyboard.coalesced == nil ? remembered : 0 }
+
+    private static var remembered: CGFloat { (UserDefaults.standard.dictionary(forKey: key)?[window ?? ""] as? Double).map { CGFloat($0) } ?? 0 }
 
     static func remember(_ height: CGFloat) {
-        guard let window, height != expected else { return }
+        guard let window, height != remembered else { return }
         var heights = UserDefaults.standard.dictionary(forKey: key) ?? [:]
         heights[window] = Double(height)
         UserDefaults.standard.set(heights, forKey: key)

@@ -735,8 +735,8 @@ struct TimeGrid: View {
     private func clear() {
         if let drag, drag.row == nil, eventStore.opened == nil {
             eventStore.sketch = nil
-            eventStore.unprepare()
         }
+        eventStore.unprepare()
         stopMoving()
         drag = nil
         eventStore.lifted = nil

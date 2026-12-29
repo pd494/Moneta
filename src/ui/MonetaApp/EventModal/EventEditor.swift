@@ -11,7 +11,7 @@ struct EventEditor: View {
     enum Field: Hashable { case title, zone, guests, place, notes, reply, step(String) }
 
     static let panelSettle = Duration.milliseconds(350)
-    private static let keyboardPatience = Duration.milliseconds(600)
+    private static let keyboardPatience = Duration.seconds(1)
     private static let side: CGFloat = 8
     private static let titleSize: CGFloat = 22
     private static let shortest: CGFloat = 420
@@ -184,7 +184,6 @@ struct EventEditor: View {
             focus = .title
             try? await Task.sleep(for: Self.keyboardPatience)
             guard !Task.isCancelled, !keyboardCame, !finished else { return }
-            Keyboard.remember(0)
             withAnimation(.keyboard) { keyboard = 0 }
         }
         .onChange(of: reopened) { _, again in if again { reopen() } }
@@ -384,6 +383,9 @@ struct EventEditor: View {
 
     @ViewBuilder private var rows: some View {
         if let issue = todo?.issue { IssueLink(issue: issue) }
+        if let steps = Binding($todoForm)?.steps {
+            StepRows(steps: steps, next: $nextStep, open: $stepsOpen, editable: editable, accent: accent, focus: $focus, edit: edit)
+        }
         TimeRow(times: times, zones: (form.zone, form.endZone), open: open, editable: editable, accent: accent, repeats: form.repeatDetail(times.wrappedValue, owned: owned), toggle: toggle)
         todoRows
         CalendarRow(form: $form, entry: entry, open: open, editable: editable, new: opened.new, accent: accent, toggle: toggle)
@@ -401,7 +403,6 @@ struct EventEditor: View {
     @ViewBuilder private var todoRows: some View {
         if let todo, let form = Binding($todoForm) {
             let category = todoStore.category(of: todo, in: form.wrappedValue.list)
-            StepRows(steps: form.steps, next: $nextStep, open: $stepsOpen, editable: editable, accent: accent, focus: $focus, edit: edit)
             if dueElsewhere {
                 DueRow(due: form.due, open: open == .due, editable: editable, accent: accent, prefix: "Due ") { toggle(.due) }
             }
