@@ -139,8 +139,7 @@ public final class Occurrences: Sendable {
             let middle = (range.lowerBound + range.upperBound) / 2
             let wanted = range.sorted { abs($0 - middle) < abs($1 - middle) }
             let task = Task.detached(priority: .userInitiated) { [self] in
-                for chunk in wanted {
-                    if Task.isCancelled { return }
+                for chunk in wanted where !Task.isCancelled {
                     _ = chunked(chunk)
                 }
             }

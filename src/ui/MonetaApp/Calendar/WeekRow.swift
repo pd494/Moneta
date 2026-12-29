@@ -13,7 +13,7 @@ final class WeekRow: UIView {
     private static let divider: CGFloat = 1
 
     private struct Spot: Hashable {
-        let place: CalendarEvent.Place
+        let key: CalendarEvent.Key
         let day: Int?
     }
 
@@ -178,13 +178,13 @@ final class WeekRow: UIView {
         bars = data.bars
         for (mark, date) in zip(marks, data.dates) { mark.show(date, numbered: date == data.dates.first) }
         let events = data.events
-        let spots = spots, wanted = Set(spots)
+        let order = spots, wanted = Set(order)
         for (spot, pill) in pills where !wanted.contains(spot) {
             pills[spot] = nil
             pill.retire()
             spare.append(pill)
         }
-        for (index, spot) in spots.enumerated() {
+        for (index, spot) in order.enumerated() {
             let pill = pills[spot] ?? spare.popLast() ?? MonthPill()
             if pill.superview == nil { insertSubview(pill, belowSubview: line) }
             pills[spot] = pill
@@ -193,7 +193,7 @@ final class WeekRow: UIView {
     }
 
     private var spots: [Spot] {
-        bars.map { Spot(place: $0.event.place, day: nil) } + timed.enumerated().flatMap { day, events in events.map { Spot(place: $0.place, day: day) } }
+        bars.map { Spot(key: $0.event.key, day: nil) } + timed.enumerated().flatMap { day, events in events.map { Spot(key: $0.key, day: day) } }
     }
 }
 

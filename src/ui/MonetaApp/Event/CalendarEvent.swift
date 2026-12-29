@@ -2,7 +2,7 @@ import Moneta
 import SwiftUI
 
 struct CalendarEvent: Hashable, Identifiable {
-    struct Place: Hashable {
+    struct Key: Hashable {
         let id: String
         let calendar: String
         let start: Date?
@@ -25,7 +25,7 @@ struct CalendarEvent: Hashable, Identifiable {
     var finished = false
     var repeats = false
 
-    var place: Place { Place(id: id, calendar: calendar, start: repeats ? start : nil) }
+    var key: Key { Key(id: id, calendar: calendar, start: repeats ? start : nil) }
 
     var declined: Bool { answer == .declined }
 

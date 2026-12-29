@@ -101,7 +101,7 @@ import os
     var lifted: CalendarEvent?
     var sketch: Sketch?
     var sketchFrame: CGRect?
-    @ObservationIgnored private var saved: [String] = []
+    @ObservationIgnored private var savedIDs: [String] = []
     private var version = 0
     private let updates = CalendarRefresh()
     private var loading: Task<Void, Never>?
@@ -207,7 +207,7 @@ import os
 
     func landed(at start: Date) -> CalendarEvent? {
         let starting = rows(in: DateInterval(start: start, duration: 1)).filter { $0.start == start }
-        return saved.lazy.compactMap { id in starting.first { $0.id == id } }.first
+        return savedIDs.lazy.compactMap { id in starting.first { $0.id == id } }.first
     }
 
     func monthWeek(_ week: Int) -> (dates: [Date], timed: [[CalendarEvent]], bars: [AllDayRow.Bar]) {
@@ -584,7 +584,7 @@ import os
             return nil
         }
         todoStore.undoable = nil
-        saved = change.added.map(\.id).reversed()
+        savedIDs = change.added.map(\.id).reversed()
         writes.releaseHeld()
         let id = writes.add(EventWrite(call, change: change), heldFor: text.map { _ in Self.undoTime })
         undoable = text.map { Undoable(id: id, text: $0) }

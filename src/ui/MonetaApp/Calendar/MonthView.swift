@@ -62,7 +62,7 @@ struct DayEvents: View {
                 .foregroundStyle(Color.cardInk)
             ScrollView {
                 VStack(spacing: 4) {
-                    ForEach(events, id: \.place) { event in
+                    ForEach(events, id: \.key) { event in
                         Button { open(event) } label: {
                             EventBlock(event: event, chip: true, size: CGSize(width: Self.width, height: Self.row))
                         }
@@ -234,7 +234,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
     }
 
     private func hideCarried() {
-        guard let carry, carry.source.event?.place != carry.event.place,
+        guard let carry, carry.source.event?.key != carry.event.key,
               let pill = rows.values.lazy.compactMap({ $0.pill(showing: carry.event.id, at: carry.event.start) }).first else { return }
         pill.mask = UIView()
         self.carry?.source = pill

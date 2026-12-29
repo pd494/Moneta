@@ -47,9 +47,9 @@ struct GridPage: View {
     private func column(_ day: Date) -> some View {
         GeometryReader { proxy in
             let slots = Self.slots(on: day, width: proxy.size.width, scaled: scaled)
-            let all = slots.filter { $0.event.place != eventStore.lifted?.place }
+            let all = slots.filter { $0.event.key != eventStore.lifted?.key }
             HealthStrips(day: day, width: proxy.size.width, scaled: scaled, covers: slots)
-            ForEach(all.filter { !$0.folded }, id: \.event.place) { slot in
+            ForEach(all.filter { !$0.folded }, id: \.event.key) { slot in
                 let height = max((slot.bottom - slot.top) * scaled - 2 * Self.gap, Self.shortest)
                 EventBlock(event: slot.event, detail: slot.event.duration,
                            size: CGSize(width: max(0, proxy.size.width * slot.width - 2), height: height))

@@ -35,7 +35,7 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
         for id in sent {
             guard var entry = entries[id] else { continue }
             let change = entry.write.change
-            let overdue = entry.sentAt.map { now.timeIntervalSince($0) >= Self.longestLag } ?? true
+            let overdue = now.timeIntervalSince(entry.sentAt) >= Self.longestLag
             for source in change.sources.subtracting(entry.confirmed) where arrival.settles(source) {
                 if arrival.shows(change, in: source) || overdue && !entry.unseen.insert(source).inserted { entry.confirmed.insert(source) }
             }
