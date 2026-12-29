@@ -1,26 +1,14 @@
 import Moneta
 import SwiftUI
 
-enum IssueLook: Int {
-    case list, cards, tray
-
-    @MainActor static let design = Design("Issues", count: 3)
-    @MainActor static var current: IssueLook { IssueLook(rawValue: design.pick) ?? .list }
-}
-
 struct IssuePicker: View {
     let provider: AccountKind
-    let look: IssueLook
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
         switch issueStore.status(of: provider) {
         case .loaded(let issues) where !issues.isEmpty:
-            switch look {
-            case .list: IssueList(issues: issues)
-            case .cards: IssueCards(issues: issues)
-            case .tray: IssueTray(issues: issues)
-            }
+            IssueList(issues: issues)
         case .failed:
             notice("Couldn't load your \(provider.name) issues.", "Try again") { await issueStore.load(provider) }
         case .signedOut:
@@ -45,7 +33,7 @@ struct IssuePicker: View {
 }
 
 struct IssueHeader: View {
-    var title = "Yours"
+    let title: String
     let count: Int
 
     var body: some View {
@@ -127,14 +115,9 @@ private struct OpensIssue: ViewModifier {
 extension View {
     func opens(_ issue: Issue) -> some View { modifier(OpensIssue(issue: issue)) }
 
-    func carries(_ issue: Issue, when active: Bool = true) -> some View {
+    func carries(_ issue: Issue) -> some View {
         opacity(todoStore.carried?.todo.issue?.id == issue.id ? 0.25 : 1)
-            .onGeometryChange(for: CGRect?.self) { active ? $0.frame(in: .global) : nil } action: { issueStore.frames[issue.id] = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { issueStore.frames[issue.id] = $0 }
             .onDisappear { issueStore.frames[issue.id] = nil }
-    }
-
-    func ownsSwipes() -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { issueStore.strip = $0 }
-            .onDisappear { issueStore.strip = .zero }
     }
 }

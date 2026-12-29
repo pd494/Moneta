@@ -64,7 +64,7 @@ extension TodoStore {
     }
 
     func spot(at point: CGPoint, for todo: Todo) -> Spot? {
-        guard layout.viewport.contains(point), !isListed(todo) else { return nil }
+        guard layout.viewport.contains(point), !isListed(todo), todos.contains(where: { $0.id == todo.id }) || !issueStore.isBelowTodos(point) else { return nil }
         let others = entries.filter { $0.todo?.id != todo.id }
         var above: Entry?, measured = false
         for entry in others {
