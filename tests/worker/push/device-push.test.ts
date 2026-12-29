@@ -184,3 +184,51 @@ describe("sign-out", () => {
     expect(await deviceTokens(phone)).toEqual([]);
   });
 });
+
+describe("live activities", () => {
+  const live = (endsAt: number, change: object = {}) => ({ ...registration(PHONE), id: "review", endsAt, ...change });
+  const send = async (session: string, body: object) => (await authed(session, "/v1/live", "POST", body)).status;
+
+  it("end at the end of the event, and leave the Lock Screen at once", async () => {
+    const session = await signIn();
+    const calls = fakeApns([PHONE]);
+    expect(await send(session, live(Date.now() - SECOND_MS))).toBe(204);
+    await makeJobsDue(session, "endLive");
+    await runDueJobs(session);
+    expect(calls).toHaveLength(1);
+    expect(Object.fromEntries(calls[0]!.headers)).toMatchObject({ "apns-topic": `${BUNDLE_ID}.push-type.liveactivity`, "apns-push-type": "liveactivity", "apns-priority": "10" });
+    const { aps } = jsonOf(calls[0]!) as { aps: Record<string, number> };
+    expect(aps).toEqual({ timestamp: expect.any(Number), event: "end", "dismissal-date": aps["timestamp"]! - 1 });
+    expect(await rowsIn(session, "SELECT id FROM jobs WHERE kind = 'endLive'")).toEqual([]);
+  });
+
+  it("wait for the new end when an event gets longer", async () => {
+    const session = await signIn();
+    const calls = fakeApns([PHONE]);
+    const later = Date.now() + 60 * MINUTE_MS;
+    expect(await send(session, live(Date.now() + MINUTE_MS))).toBe(204);
+    expect(await send(session, live(later))).toBe(204);
+    await makeJobsDue(session, "endLive");
+    await runDueJobs(session);
+    expect(calls).toHaveLength(0);
+    expect(await rowsIn(session, "SELECT run_at FROM jobs WHERE kind = 'endLive'")).toEqual([{ run_at: later }]);
+  });
+
+  it("stop trying an hour after the end", async () => {
+    const session = await signIn();
+    const calls = fakeApns([PHONE]);
+    expect(await send(session, live(Date.now() - 61 * MINUTE_MS))).toBe(204);
+    await makeJobsDue(session, "endLive");
+    await runDueJobs(session);
+    expect(calls).toHaveLength(0);
+    expect(await rowsIn(session, "SELECT id FROM jobs WHERE kind = 'endLive'")).toEqual([]);
+  });
+
+  it("are refused for another app, a bad token or an end too far ahead", async () => {
+    const session = await signIn();
+    const soon = Date.now() + MINUTE_MS;
+    expect(await send(session, live(soon, { bundleId: "com.attacker.app" }))).toBe(400);
+    expect(await send(session, live(soon, { token: "zz" }))).toBe(400);
+    expect(await send(session, live(Date.now() + 30 * 24 * 60 * MINUTE_MS))).toBe(409);
+  });
+});

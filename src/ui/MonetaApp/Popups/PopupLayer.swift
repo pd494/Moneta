@@ -3,18 +3,13 @@ import SwiftUI
 struct PopupLayer: View {
     private static let side: CGFloat = 8
     private static let rise: CGFloat = 320
-    private static let gap: CGFloat = 6
 
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
-            switch popups.shown {
-            case .question(let question): asked(question)
-            case .menu(let groups, let anchor): menu(groups, from: anchor)
-            case nil: EmptyView()
-            }
+            if let question = popups.shown { asked(question) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
@@ -24,41 +19,15 @@ struct PopupLayer: View {
     }
 
     @ViewBuilder private func asked(_ question: PopupQuestion) -> some View {
-        let low = Popups.design.pick == 0
-        backdrop(Color.scrim)
-        QuestionCard(question: question, low: low)
-            .padding(.horizontal, low ? Self.side : 36)
-            .padding(.bottom, popups.keyboard > 0 ? popups.keyboard + Self.side : low ? 6 : 0)
-            .frame(maxHeight: .infinity, alignment: low ? .bottom : .center)
-            .transition(motion(low ? .offset(y: Self.rise) : .scale(scale: 0.95)))
-    }
-
-    @ViewBuilder private func menu(_ groups: [[PopupChoice]], from anchor: CGRect) -> some View {
-        let screen = UIScreen.main.bounds.size
-        let trailing = anchor.midX > screen.width / 2
-        let above = anchor.midY > (screen.height - popups.keyboard) * 0.55
-        let edges = popups.edges
-        let corner = CGPoint(x: trailing ? anchor.maxX : anchor.minX, y: above ? anchor.minY - Self.gap : anchor.maxY + Self.gap)
-        backdrop(Color.clear)
-        MenuCard(groups: groups)
-            .padding(trailing ? .trailing : .leading, max(Self.side, trailing ? screen.width - corner.x : corner.x))
-            .alignmentGuide(.top) { card in
-                let top = above ? corner.y - card.height : corner.y
-                return -max(edges.top, min(top, screen.height - edges.bottom - Self.side - card.height))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: trailing ? .topTrailing : .topLeading)
-            .transition(motion(.scale(scale: 0.95, anchor: UnitPoint(x: corner.x / screen.width, y: corner.y / screen.height))))
-    }
-
-    private func motion(_ move: AnyTransition) -> AnyTransition {
-        reduceMotion ? .opacity : move.combined(with: .opacity)
-    }
-
-    private func backdrop(_ color: Color) -> some View {
-        color
+        Color.scrim
             .contentShape(.rect)
             .onTapGesture { popups.dismiss() }
             .accessibilityHidden(true)
             .transition(.opacity)
+        QuestionCard(question: question)
+            .padding(.horizontal, Self.side)
+            .padding(.bottom, popups.keyboard > 0 ? popups.keyboard + Self.side : 6)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .transition(reduceMotion ? .opacity : .offset(y: Self.rise).combined(with: .opacity))
     }
 }

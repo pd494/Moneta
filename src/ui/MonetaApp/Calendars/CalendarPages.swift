@@ -13,7 +13,7 @@ struct AllDayAlerts: View {
             SettingChoiceCard(footer: "For events that last all day.") {
                 ForEach(Self.usual, id: \.self) { minutes in
                     let on = chosen.contains(minutes)
-                    Choice(title: Self.name(minutes), last: minutes == Self.usual.last, on: on, accent: .violetInk) {
+                    Choice(title: Self.name(minutes), on: on, accent: .violetInk) {
                         preferences.saved.allDayAlerts[calendar.id] = on ? chosen.filter { $0 != minutes } : chosen + [minutes]
                     }
                 }

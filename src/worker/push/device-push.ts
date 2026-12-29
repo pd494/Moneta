@@ -1,11 +1,11 @@
-import { eq, ne } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { signedJwt } from "../core/crypto";
 import type { Payloads } from "../core/job-scheduler";
 import { logError } from "../core/log";
 import { fetchWithTimeout } from "../core/outbound";
-import type { Device, DeviceToken, SessionId } from "../core/protocol";
-import { devices } from "../core/schema";
+import type { Device, DeviceToken, LiveActivity, SessionId } from "../core/protocol";
+import { devices, jobs } from "../core/schema";
 import type { UserDO } from "../core/user-durable-object";
 
 const PUSH_INTERVAL_MS = 15_000;
@@ -13,7 +13,11 @@ const MAX_DEVICES = 10;
 const MS_PER_SECOND = 1000;
 const APNS_TOKEN_LIFETIME_MS = 50 * 60 * 1000;
 const APNS_BASES = { production: "https://api.push.apple.com", sandbox: "https://api.sandbox.push.apple.com" } as const satisfies Record<Device["environment"], string>;
-const APNS_HEADERS = { "apns-push-type": "background", "apns-priority": "5", "content-type": "application/json" };
+const APNS_HEADERS = { "apns-push-type": "background", "apns-priority": "5" };
+const LIVE_HEADERS = { "apns-push-type": "liveactivity", "apns-priority": "10" };
+const MAX_LIVE_ACTIVITIES = 100;
+const LONGEST_LIVE_WAIT_MS = 5 * 24 * 60 * 60 * MS_PER_SECOND;
+const LIVE_RETRY_MS = 60 * 60 * MS_PER_SECOND;
 const ApnsRefusal = z.object({ reason: z.string() });
 
 export class Push {
@@ -58,11 +62,34 @@ export class Push {
     return null;
   }
 
-  private async send(device: typeof devices.$inferSelect, type: string): Promise<Response> {
-    return fetchWithTimeout(`${APNS_BASES[device.environment]}/3/device/${device.token}`, {
+  async endLiveOnTime(activity: LiveActivity): Promise<boolean> {
+    const others = await this.user.db.$count(jobs, and(eq(jobs.kind, "endLive"), ne(jobs.id, `endLive:${activity.id}`)));
+    if (others >= MAX_LIVE_ACTIVITIES || activity.endsAt > Date.now() + LONGEST_LIVE_WAIT_MS) return false;
+    await this.user.jobs.schedule("endLive", activity.id, activity.endsAt, activity);
+    return true;
+  }
+
+  async endLive({ token, environment, bundleId, endsAt }: Payloads["endLive"]): Promise<number | null> {
+    const now = Date.now();
+    if (now < endsAt) return endsAt;
+    if (now >= endsAt + LIVE_RETRY_MS) return null;
+    const seconds = Math.floor(now / MS_PER_SECOND);
+    const aps = { timestamp: seconds, event: "end", "dismissal-date": seconds - 1 };
+    const response = await this.post({ token, environment }, { "apns-topic": `${bundleId}.push-type.liveactivity`, ...LIVE_HEADERS }, { aps });
+    if (response.status === 429 || response.status >= 500) throw new Error(`apns answered ${response.status}`);
+    if (!response.ok && response.status !== 410) logError("apns refused to end a live activity", { status: response.status }, await response.text());
+    return null;
+  }
+
+  private send(device: typeof devices.$inferSelect, type: string): Promise<Response> {
+    return this.post(device, { "apns-topic": device.bundleId, ...APNS_HEADERS }, { aps: { "content-available": 1 }, type });
+  }
+
+  private async post({ token, environment }: { token: string; environment: Device["environment"] }, headers: Record<string, string>, body: object): Promise<Response> {
+    return fetchWithTimeout(`${APNS_BASES[environment]}/3/device/${token}`, {
       method: "POST",
-      headers: { authorization: `bearer ${await this.providerToken()}`, "apns-topic": device.bundleId, ...APNS_HEADERS },
-      body: JSON.stringify({ aps: { "content-available": 1 }, type }),
+      headers: { authorization: `bearer ${await this.providerToken()}`, "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
     });
   }
 

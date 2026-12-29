@@ -20,30 +20,27 @@ struct PopupQuestion {
 }
 
 @MainActor @Observable final class Popups {
-    enum Popup {
-        case question(PopupQuestion)
-        case menu([[PopupChoice]], from: CGRect)
-    }
-
-    static let design = Design("Pop-up", count: 2)
-    static let menus = Design("Menu", count: 2)
-
-    private(set) var shown: Popup?
+    private(set) var shown: PopupQuestion?
     private(set) var keyboard: CGFloat = 0
     @ObservationIgnored private var window: UIWindow?
-    @ObservationIgnored private var safeArea = UIEdgeInsets.zero
 
-    var edges: (top: CGFloat, bottom: CGFloat) { (safeArea.top, max(keyboard, safeArea.bottom)) }
-
-    func ask(_ question: PopupQuestion) { show(.question(question)) }
-
-    func open(_ groups: [[PopupChoice]], from anchor: CGRect) { show(.menu(groups, from: anchor)) }
-
-    func dismiss() {
-        if case .question(let question) = shown { close(then: question.cancelled) } else { close() }
+    func ask(_ question: PopupQuestion) {
+        dismiss()
+        guard let scene = UIApplication.shared.connectedScenes.lazy.compactMap({ $0 as? UIWindowScene }).first else { return }
+        let window = window ?? PopupWindow(windowScene: scene)
+        self.window = window
+        window.isHidden = false
+        window.isUserInteractionEnabled = true
+        window.layoutIfNeeded()
+        withAnimation(.change) { shown = question }
+        UIAccessibility.post(notification: .screenChanged, argument: nil)
     }
 
-    func close(then run: () -> Void = {}) {
+    func dismiss() {
+        if let shown { close(then: shown.cancelled) }
+    }
+
+    func close(then run: () -> Void) {
         guard shown != nil else { return }
         window?.isUserInteractionEnabled = false
         withAnimation(.fade) { shown = nil } completion: { [self] in
@@ -57,19 +54,6 @@ struct PopupQuestion {
     func followKeyboard(_ note: Notification) {
         guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
         withAnimation(.settle) { keyboard = max(0, UIScreen.main.bounds.height - end.minY) }
-    }
-
-    private func show(_ popup: Popup) {
-        dismiss()
-        guard let scene = UIApplication.shared.connectedScenes.lazy.compactMap({ $0 as? UIWindowScene }).first else { return }
-        let window = window ?? PopupWindow(windowScene: scene)
-        self.window = window
-        safeArea = scene.keyWindow?.safeAreaInsets ?? .zero
-        window.isHidden = false
-        window.isUserInteractionEnabled = true
-        window.layoutIfNeeded()
-        withAnimation(.change) { shown = popup }
-        UIAccessibility.post(notification: .screenChanged, argument: nil)
     }
 }
 

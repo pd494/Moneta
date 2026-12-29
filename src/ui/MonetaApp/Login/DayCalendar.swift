@@ -122,7 +122,7 @@ struct DayCalendar: View {
             clock
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.violetWash)
-                .strokeBorder(Color.violet.opacity(0.6), lineWidth: 1.5)
+                .strokeBorder(Color.violetInk.opacity(0.6), lineWidth: 1.5)
                 .slot(hover ?? 0, length, in: frame)
                 .opacity(hover == nil ? 0 : 1)
                 .animation(.change, value: hover)

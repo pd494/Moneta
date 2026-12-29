@@ -79,7 +79,7 @@ struct FindTimeList: View {
         VStack(alignment: .leading, spacing: 0) {
             SectionTitle(EventForm.relativeDay(day.start)).padding(.horizontal, 6)
             ForEach(day.times, id: \.self) { time in
-                Choice(title: "\(EventForm.clock(time.start)) \u{2013} \(EventForm.clock(time.end))", last: time == day.times.last,
+                Choice(title: "\(EventForm.clock(time.start)) \u{2013} \(EventForm.clock(time.end))",
                        on: time.start == times.start && time.end == times.end, accent: accent) { pick(time) }
             }
         }

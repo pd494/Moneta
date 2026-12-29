@@ -119,7 +119,7 @@ struct CategoryRow: View {
             if open {
                 VStack(spacing: 0) {
                     ForEach(options) { option in
-                        Choice(title: option.name, dot: option.tone.faint, last: option.id == options.last?.id, on: option.id == category.id, accent: accent) { pick(todoStore.home(option)) }
+                        Choice(title: option.name, dot: option.tone.faint, on: option.id == category.id, accent: accent) { pick(todoStore.home(option)) }
                     }
                 }
                 .padding(.top, -8)
@@ -273,11 +273,10 @@ struct StepRows: View {
 struct TodoActions: View {
     @Binding var form: TodoForm
     let tone: Tone
+    let editing: Bool
     let toggle: (TodoEditor.Panel) -> Void
     let edit: (() -> Void) -> Void
-    let delete: () -> Void
-    let askDelete: () -> Void
-    @State private var deleting = false
+    let duplicate: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -287,11 +286,13 @@ struct TodoActions: View {
                 chips()
                 chips(length: false)
             }
-            .opacity(deleting ? 0 : 1)
-            .allowsHitTesting(!deleting)
-            Spacer(minLength: 46)
+            Spacer(minLength: 0)
+            if !editing {
+                Button(action: duplicate) { Image(systemName: "plus.square.on.square").pill(Color.muted, fill: Color.chipFill) }
+                    .buttonStyle(PressStyle())
+                    .accessibilityLabel("Duplicate")
+            }
         }
-        .overlay(alignment: .trailing) { HoldToDelete(wide: $deleting, name: "to-do", delete: delete, ask: askDelete) }
         .animation(.change, value: form)
         .sensoryFeedback(.selection, trigger: form.priority)
         .padding(.horizontal, 6)

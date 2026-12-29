@@ -45,11 +45,6 @@ func window(around page: Int) -> ClosedRange<Int> {
 }
 
 struct TimeGrid: View {
-    enum Hold: Int { case creates, moves }
-
-    static let design = Design("Hold", count: 2)
-    private static var hold: Hold { Hold(rawValue: design.pick)! }
-
     static let edge: CGFloat = 16
     static let overhang: CGFloat = 4
     static let line: CGFloat = 1
@@ -62,7 +57,6 @@ struct TimeGrid: View {
     private static let grip: CGFloat = 22
     private static let edgeZone: CGFloat = 28
     private static let edgeDwell = Duration.milliseconds(600)
-    private static let createDwell = Duration.milliseconds(600)
     private static let tapDelay = 0.3
     private static let edgeRepeat = Duration.milliseconds(900)
     private static let climbZone: CGFloat = 64
@@ -92,7 +86,6 @@ struct TimeGrid: View {
     @State private var drag: GridDrag?
     @State private var paging: (direction: Int, task: Task<Void, Never>)?
     @State private var climbing: Task<Void, Never>?
-    @State private var dwelling: Task<Void, Never>?
     @State private var turns = 0
     @State private var settles = 0
     @State private var pops = 0
@@ -385,7 +378,7 @@ struct TimeGrid: View {
         let above = edge == .start
         return Circle()
             .fill(Color.card)
-            .stroke(drag?.tone.faint ?? .violet, lineWidth: 2)
+            .stroke(drag?.tone.faint ?? .violetInk, lineWidth: 2)
             .frame(width: Self.handle, height: Self.handle)
             .frame(width: Self.handleTouch, height: Self.handleTouch, alignment: above ? .bottom : .top)
             .contentShape(.rect)
@@ -492,22 +485,12 @@ struct TimeGrid: View {
         drag = GridDrag(row: hit.event, rule: EventDrag(start: hit.event.start, end: hit.event.end, handle: .move, at: time),
                         origin: point, left: hit.left, width: hit.width)
         eventStore.lifted = hit.event
-        switch Self.hold {
-        case .creates:
-            drag?.lifted = false
-            drag?.creates = true
-            pops += 1
-        case .moves:
-            dwelling = Task {
-                do { try await Task.sleep(for: Self.createDwell) } catch { return }
-                guard !Task.isCancelled else { return }
-                withAnimation(.pop) { create(at: point) }
-            }
-        }
+        drag?.lifted = false
+        drag?.creates = true
+        pops += 1
     }
 
     private func create(at point: CGPoint) {
-        stopMoving()
         let (day, hour, _) = spot(point)
         let time = EventDrag.time(on: day, hour: hour, calendar: .current)
         let held = EventDrag.held(at: time, calendar: .current, length: preferences.eventLength)
@@ -538,7 +521,6 @@ struct TimeGrid: View {
             create(at: moving.origin)
             return trackGrid(point)
         }
-        if moving.strayed { dwelling?.cancel() }
         let (day, hour, _) = spot(point)
         if let row = moving.row, moving.rule.handle == .move {
             guard row.allDay || moving.picked || point.y >= offset else { return raise(moving, to: day) }
@@ -746,8 +728,6 @@ struct TimeGrid: View {
         paging = nil
         climbing?.cancel()
         climbing = nil
-        dwelling?.cancel()
-        dwelling = nil
     }
 
     private func clear() {

@@ -11,20 +11,20 @@ public struct LiveEvent: Codable, Hashable, Sendable, Identifiable {
     public let color: String?
     public let place: String?
     public let call: URL?
-    public let isTodo: Bool
+    public let todo: String?
 
     public var id: String { [spot.account ?? "", spot.calendar, spot.event, "\(Int(spot.start.timeIntervalSince1970))"].joined(separator: "|") }
     public var start: Date { spot.start }
-    public var priority: Double { Date.distantFuture.timeIntervalSince(end) }
+    public var priority: Double { start.timeIntervalSinceReferenceDate }
 
-    public init(spot: EventSpot, title: String, end: Date, color: String? = nil, place: String? = nil, call: URL? = nil, isTodo: Bool = false) {
+    public init(spot: EventSpot, title: String, end: Date, color: String? = nil, place: String? = nil, call: URL? = nil, todo: String? = nil) {
         self.spot = spot
         self.title = Self.fitting(title)
         self.end = end
         self.color = color
         self.place = place.map(Self.fitting)
         self.call = call.flatMap { $0.absoluteString.utf8.count <= Self.mostLink ? $0 : nil }
-        self.isTodo = isTodo
+        self.todo = todo
     }
 
     private static func fitting(_ text: String) -> String {
