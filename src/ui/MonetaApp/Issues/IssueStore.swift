@@ -96,11 +96,7 @@ import os
 }
 
 extension Issue {
-    var detail: String { described(id) }
-
-    var shortDetail: String { described(provider == .github ? String(id.dropFirst(place.count)) : id) }
-
-    private func described(_ id: String) -> String { state == "open" ? id : "\(id) · \(state)" }
+    var detail: String { state == "open" ? id : "\(id) · \(state)" }
 }
 
 extension IssueGrouping {

@@ -83,6 +83,23 @@ import Testing
         #expect(todo.title == "Theirs" && todo.notes == "Mine")
     }
 
+    @Test func anIssueKeepsItsLinkThroughEditsMovesAndSyncs() async throws {
+        let todos = try await phone(), todo = try linkedTodo()
+        try await todos.add(todo)
+        try await todos.edit(todo.id) { $0.title = "Fix sync first"; $0.notes = "Ask Sam" }
+        _ = try await online { try await todos.sync() }
+        let list = try await todos.addList(name: "Work")
+        try await todos.move(todo.id, to: list.id)
+        try await todos.backend.store("mt_user")
+        _ = try await online { try await todos.sync() }
+        let other = try await phone(LocalDatabase())
+        _ = try await online { try await other.sync() }
+        let synced = try #require(try await other.everything().todos.first)
+        #expect(synced.title == "Fix sync first" && synced.listId == list.id)
+        #expect(synced.issue?.url == todo.issue?.url)
+        #expect(synced.issue?.id == "example/app#82")
+    }
+
     @Test func aRefusedChangeIsDroppedAndTheOthersAreSent() async throws {
         let todos = try await phone()
         let bad = Todo(title: "refuse me"), good = Todo(title: "Good")

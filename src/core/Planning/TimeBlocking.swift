@@ -5,9 +5,16 @@ extension Todo {
 }
 
 extension EventEdit {
-    public mutating func block(_ todo: Todo) {
+    public mutating func block(_ todo: Todo, over existing: Event? = nil) {
         title = todo.title
         properties = ["monetaTodo": todo.id, "monetaBlock": "1", "monetaDone": todo.completedAt == nil ? "" : "true"]
+        keepLink(of: todo, over: existing)
+    }
+
+    public mutating func keepLink(of todo: Todo, over existing: Event?) {
+        guard let link = todo.issue?.url.absoluteString else { return }
+        let notes = description ?? existing?.description ?? ""
+        if !notes.contains(link) { description = notes.isEmpty ? link : "\(notes)\n\(link)" }
     }
 }
 
@@ -22,7 +29,7 @@ package struct TimeBlocking: Sendable {
     package func block(_ todo: Todo, in calendar: String?, _ edit: EventEdit) async throws -> Event {
         let existing = try await blocks(of: [todo]).first
         var edit = edit
-        edit.block(todo)
+        edit.block(todo, over: existing)
         if edit.allDay == true {
             edit.end = edit.start
         } else if existing?.start.isDay ?? true {
@@ -71,6 +78,7 @@ package struct TimeBlocking: Sendable {
         for block in try await blocks(of: [todo]) {
             var edit = EventEdit()
             edit.title = todo.title
+            edit.keepLink(of: todo, over: block)
             if todo.estimateMinutes != old.estimateMinutes, !block.start.isDay { edit.length = todo.blockMinutes }
             _ = try await events.on(block.account).patch(block, in: block.calendar!, edit)
         }
