@@ -125,7 +125,7 @@ struct CalendarScreen: View {
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             .frame(maxWidth: .infinity)
             .background(Color.canvas)
-            .clipShape(PaneShape(split: panes.split, sheet: sheet, beside: space.beside))
+            .modifier(PaneClip(split: panes.split, sheet: sheet, beside: space.beside))
             .zIndex(sheet ? 1 : 0)
             .modifier(Away(hidden: panes.isAway(tab)))
     }
@@ -369,7 +369,7 @@ private struct Away: ViewModifier {
     let hidden: Bool
 
     func body(content: Content) -> some View {
-        content.animation(hidden ? .linear(duration: 0.01).delay(0.5) : nil) { $0.opacity(hidden ? 0 : 1) }
+        content.animation(hidden ? .linear(duration: 0.01).delay(0.8) : nil) { $0.opacity(hidden ? 0 : 1) }
     }
 }
 
