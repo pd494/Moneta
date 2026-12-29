@@ -5,8 +5,6 @@ struct SettingsList: View {
     let signingOut: Bool
     let show: (SettingChoices.Page) -> Void
     let leave: () -> Void
-    @State private var reviewingWeek = false
-    @State private var sharingTimes = false
 
     var body: some View {
         Group {
@@ -24,14 +22,6 @@ struct SettingsList: View {
                 SettingEntry(symbol: "capsule.fill", title: "Dynamic Island") { show(.section(.live)) }
                 SettingEntry(symbol: "clock.fill", title: "Time and week") { show(.section(.time)) }
                 SettingEntry(symbol: "circle.lefthalf.filled", title: "Appearance") { show(.section(.appearance)) }
-            }
-            if !accountStore.needsCalendar {
-                SettingGroup {
-                    SettingEntry(symbol: "chart.bar.fill", title: "Your week") { reviewingWeek = true }
-                    SettingEntry(symbol: "square.and.arrow.up.fill", title: "Share free times") { sharingTimes = true }
-                }
-                .sheet(isPresented: $reviewingWeek) { YourWeek(day: .now) }
-                .sheet(isPresented: $sharingTimes) { FreeTimes() }
             }
             VStack(spacing: 16) {
                 SettingEntry(symbol: "rectangle.portrait.and.arrow.right.fill", title: signingOut ? "Signing out…" : "Sign out", open: leave).disabled(signingOut)
