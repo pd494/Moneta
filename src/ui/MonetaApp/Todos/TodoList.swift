@@ -35,7 +35,6 @@ struct TodoList: View {
             list(entries)
         }
         .animation(.fade, value: panes.adding)
-        .offers(IssueLook.design, when: panes.shows(.todos) && waiting != nil)
         .modifier(CarryHaptics())
         .onChange(of: todoStore.category.id) { position = ScrollPosition(edge: .top) }
         .task(id: pace) { await scrollAlong() }
@@ -59,13 +58,12 @@ struct TodoList: View {
                     empty
                 }
             }
-            .modifier(PaneSwipe(panes: panes, from: .todos, mode: $mode) { todoStore.sliding == nil && !issueStore.strip.contains($0) })
+            .modifier(PaneSwipe(panes: panes, from: .todos, mode: $mode) { _ in todoStore.sliding == nil })
     }
 
     private func rows(_ entries: [TodoStore.Entry]) -> some View {
-        let headed = todoStore.headed, provider = provider, issues = IssueLook.current
+        let headed = todoStore.headed, provider = provider
         return LazyVStack(spacing: 0) {
-            if let provider, issues != .list { IssuePicker(provider: provider, look: issues) }
             ForEach(entries) { entry in
                 Group {
                     if let todo = entry.todo { TodoRow(todo: todo, open: open) } else if let category = entry.category {
@@ -76,7 +74,7 @@ struct TodoList: View {
                 .zIndex(todoStore.sliding?.id == entry.section ? 1 : 0)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.measured(entry.id, $0) }
             }
-            if let provider, issues == .list { IssuePicker(provider: provider, look: issues) }
+            if let provider { IssuePicker(provider: provider) }
             FinishedTodos(todos: todoStore.past, first: entries.isEmpty || !headed, open: open)
         }
         .scrollTargetLayout()
@@ -137,7 +135,7 @@ struct TodoList: View {
         .overlay(alignment: .trailing) {
             HStack(spacing: 0) {
                 if todoStore.category.id == Category.all.id { grouping }
-                if let provider, waiting != nil, IssueLook.current == .list { issueGrouping(provider) }
+                if let provider, waiting != nil { issueGrouping(provider) }
                 plus
             }
         }
