@@ -408,8 +408,7 @@ struct EventEditor: View {
             if dueElsewhere {
                 DueRow(due: form.due, open: open == .due, editable: editable, accent: accent, prefix: "Due ") { toggle(.due) }
             }
-            CategoryRow(list: form.list, category: category, options: categories(for: todo), trailing: 48, open: open == .category, editable: editable, accent: accent) { toggle(.category) }
-                .overlay(alignment: .topTrailing) { todoChips(form).padding(.top, 7).padding(.trailing, 6) }
+            CategoryRow(list: form.list, category: category, options: categories(for: todo), open: open == .category, editable: editable, accent: accent) { toggle(.category) }
         }
     }
 
@@ -419,16 +418,6 @@ struct EventEditor: View {
         guard let due = initialTodo?.due, !opened.event.inSeries else { return false }
         let start = opened.times.start
         return due != Due(start, timed: !opened.times.allDay) && (due.timed || !Calendar.current.isDate(due.start, inSameDayAs: start))
-    }
-
-    private func todoChips(_ todo: Binding<TodoForm>) -> some View {
-        let priority = todo.wrappedValue.priority
-        return HStack(spacing: 10) {
-            TodoOption(symbol: priority == nil ? "flag" : "flag.fill", name: "Priority", tone: priority == nil ? nil : tone, value: priority?.name ?? "None") {
-                edit { todo.wrappedValue.priority = Priority.next(after: priority) }
-            }
-        }
-        .sensoryFeedback(.selection, trigger: priority)
     }
 
     @ViewBuilder private var guestRow: some View {

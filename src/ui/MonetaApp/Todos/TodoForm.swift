@@ -95,20 +95,12 @@ extension Due {
     }
 }
 
-extension Priority {
-    static let order: [Priority?] = [nil, .low, .medium, .high]
-
-    var name: String { rawValue.capitalized }
-
-    static func next(after priority: Priority?) -> Priority? { order[(order.firstIndex(of: priority)! + 1) % order.count] }
-}
-
 extension TodoSentence {
     @MainActor var understood: Understood {
         let repeats = todo.repeat == nil ? nil : todo.cadence.text(start: todo.due?.start ?? .now)
         let home = todoStore.category(of: todo)
         let category = home.id == todoStore.category.id || home.id == Todo.inbox ? nil : home.name
-        let parts = [todo.due?.text, todo.estimateMinutes.map(Todo.length), repeats, todo.priority.map { "\($0.name) priority" }, category]
+        let parts = [todo.due?.text, todo.estimateMinutes.map(Todo.length), repeats, category]
         return Understood(text: text, phrases: phrases, spoken: parts.compactMap(\.self).joined(separator: ", "))
     }
 
