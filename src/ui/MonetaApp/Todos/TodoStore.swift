@@ -6,6 +6,7 @@ import os
 
 extension Todo {
     var blockLength: TimeInterval { TimeInterval(blockMinutes * 60) }
+    var deletion: String { issue == nil ? "Delete" : "Remove" }
 }
 
 @MainActor @Observable final class TodoStore {
@@ -326,6 +327,7 @@ extension Todo {
     func todo(of issue: Issue) -> Todo? { todos.first { $0.issue?.id == issue.id } }
 
     func add(_ todo: Todo) {
+        undoable = nil
         if let issue = todo.issue, todos.contains(where: { $0.issue?.id == issue.id }) { return }
         if category.list == nil, category.provider == nil || category.provider != todo.provider { selected = Category.all.id }
         withAnimation(.settle) {
@@ -455,6 +457,8 @@ extension Todo {
 
     func hold(_ deletion: Deletion) {
         undoable = nil
+        leaving.subtract(deletion.family)
+        if deletion.todo.repeat != nil { for id in deletion.family { finished[id] = nil } }
         saving += 1
         changes += 1
         held = deletion

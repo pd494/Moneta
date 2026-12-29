@@ -126,6 +126,7 @@ extension TodoStore {
     }
 
     func delete(_ todo: Todo) {
+        guard todos.contains(where: { $0.id == todo.id }) else { return }
         let before = todos, family = family(of: todo)
         withAnimation(.settle) { todos.removeAll { family.contains($0.id) } }
         blockChanges.delete(family)

@@ -10,6 +10,7 @@ struct SlideToDelete: ViewModifier {
     @State private var offset: CGFloat = 0
     @State private var start: CGFloat = 0
     @State private var width: CGFloat = 1
+    @State private var removed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var open: Bool { todoStore.slidOpen == id }
@@ -24,9 +25,9 @@ struct SlideToDelete: ViewModifier {
             .onTapGesture { if open { close() } }
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
             .gesture(Pan(axis: .horizontal, toward: open ? nil : .minus, begins: { todoStore.carried == nil && todoStore.sliding == nil }, changed: slide))
-            .onChange(of: open) { if !open { withAnimation(motion) { offset = 0 } } }
+            .onChange(of: open) { if !open, !removed { withAnimation(motion) { offset = 0 } } }
+            .onDisappear { if open { todoStore.slidOpen = nil } }
             .sensoryFeedback(.impact(weight: .medium), trigger: full) { _, _ in todoStore.slidOpen == id }
-            .accessibilityAction(named: verb, delete)
     }
 
     private var trash: some View {
@@ -71,10 +72,15 @@ struct SlideToDelete: ViewModifier {
     }
 
     private func remove() {
+        guard !removed else { return }
+        removed = true
         withAnimation(motion) { offset = -width }
         delete()
         todoStore.slidOpen = nil
     }
 
-    private func close() { todoStore.slidOpen = nil }
+    private func close() {
+        withAnimation(motion) { offset = 0 }
+        todoStore.slidOpen = nil
+    }
 }

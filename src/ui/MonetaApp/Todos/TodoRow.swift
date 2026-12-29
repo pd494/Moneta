@@ -16,6 +16,7 @@ struct TodoRow: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { open(todo) }
             .accessibilityAction(named: done ? "Mark as not done" : "Mark as done") { todoStore.checkOff(todo) }
+            .accessibilityAction(named: todo.deletion) { todoStore.delete(todo) }
             .accessibilityActions {
                 ForEach(todoStore.lists.filter { $0.list != todo.listId && todoStore.accepts(todo, in: $0.id) }) { list in
                     Button("Move to \(list.name)") { todoStore.move(todo, to: list.id) }

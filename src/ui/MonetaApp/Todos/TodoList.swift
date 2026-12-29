@@ -80,7 +80,7 @@ struct TodoList: View {
                         Group {
                             if entry.finished { FinishedTodo(todo: todo, open: open) } else { TodoRow(todo: todo, open: open) }
                         }
-                        .modifier(SlideToDelete(id: entry.id, verb: todo.issue == nil ? "Delete" : "Remove") { todoStore.delete(todo) })
+                        .modifier(SlideToDelete(id: entry.id, verb: todo.deletion) { todoStore.delete(todo) })
                     } else if let category = entry.category {
                         TodoHeader(category: category, count: entry.finished ? todoStore.past.count : todoStore.open(in: category), first: entry.id == entries.first?.id)
                     }
@@ -211,9 +211,9 @@ struct TodoList: View {
     private func carry(_ state: UIGestureRecognizer.State, to point: CGPoint) {
         switch state {
         case .began:
+            todoStore.slidOpen = nil
             guard let todo = todoStore.todo(at: point) ?? issueStore.todo(at: point), !todoStore.isDone(todo) else { return lift(at: point) }
             panes.adding = false
-            todoStore.slidOpen = nil
             eventStore.sketch = nil
             if todoStore.dropped != nil { (eventStore.lifted, todoStore.dropped) = (nil, nil) }
             todoStore.finger = point
