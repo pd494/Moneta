@@ -105,7 +105,7 @@ extension Todo {
     }
     private var finished: [String: Bool] = [:]
     private(set) var checked: [String: Bool] = [:]
-    @ObservationIgnored private var rolled: [String: (from: Todo, blocks: [String])] = [:]
+    @ObservationIgnored private var rolled: [String: (from: Todo, blocks: [String], turn: Event?)] = [:]
     private(set) var hasUnsent = false
     @ObservationIgnored private var unshared: [String] = []
     @ObservationIgnored private var unsharedSettings: [String: String] = [:]
@@ -338,9 +338,11 @@ extension Todo {
         }
         let before = rolled.removeValue(forKey: todo.id)
         let blocks = todo.repeat == nil ? [] : done ? eventStore.openBlocks(of: todo).map(\.id) : before?.blocks ?? []
+        let turn = todo.repeat == nil ? nil : done ? eventStore.turn(of: todo) : before?.turn
         for block in blocks { checked[block] = done }
+        if let turn { eventStore.mark(turn, done: done) }
         if done, let next = try? todo.repeat?.next(after: todo.due, in: .current) {
-            rolled[todo.id] = (todo, blocks)
+            rolled[todo.id] = (todo, blocks, turn)
             roll(todo, to: next)
         }
         save(failure: "Couldn't save the to-do.") {
@@ -356,6 +358,7 @@ extension Todo {
             guard toggles[todo.id] == toggle else { return }
             finished[todo.id] = nil
             for block in blocks { checked[block] = !done }
+            if let turn { eventStore.mark(turn, done: !done) }
             rolled[todo.id] = done ? nil : before
             if todo.repeat != nil, let index = todos.firstIndex(where: { $0.id == todo.id }) { todos[index].due = todo.due }
         }
@@ -386,13 +389,36 @@ extension Todo {
         return saved
     }
 
-    func check(_ event: CalendarEvent) {
-        guard let todo = event.todo else { return }
-        guard todo.repeat != nil, event.done else { return toggle(todo) }
-        guard let rolled = rolled[todo.id], rolled.blocks.contains(event.id), let index = todos.firstIndex(where: { $0.id == todo.id }) else { return eventStore.open(event) }
-        finished[todo.id] = true
-        todos[index].due = rolled.from.due
-        toggle(rolled.from)
+    func todo(_ id: String?) -> Todo? { todos.first { $0.id == id } }
+
+    func open(_ todo: Todo) {
+        guard let block = eventStore.block(of: todo) else { return opened = todo }
+        eventStore.open(block, as: CalendarEvent(block, in: eventStore.drawn.zone))
+    }
+
+    func isDone(_ event: Event) -> Bool {
+        guard let todo = self.todo(event.todo) else { return false }
+        return todo.repeat == nil ? isDone(todo) : checked[event.id] ?? event.done
+    }
+
+    func check(_ row: CalendarEvent) {
+        if let todo = row.todo, todo.repeat == nil { return toggle(todo) }
+        if let event = eventStore.event(row) { check(event) }
+    }
+
+    func check(_ event: Event) {
+        guard let index = todos.firstIndex(where: { $0.id == event.todo }) else { return }
+        let todo = todos[index]
+        guard todo.repeat != nil else { return toggle(todo) }
+        let done = isDone(event)
+        if done, let rolled = rolled[todo.id], rolled.blocks.contains(event.id) || rolled.turn?.id == event.id {
+            finished[todo.id] = true
+            todos[index].due = rolled.from.due
+            return toggle(rolled.from)
+        }
+        if !done, !event.inSeries || eventStore.turn(of: todo)?.id == event.id { return toggle(todo) }
+        checked[event.id] = nil
+        eventStore.mark(event, done: !done)
     }
 
     func settle(_ events: [Event]) {

@@ -16,12 +16,12 @@ struct TodoForm: Equatable {
     var repeats: EventForm.Repeat
     var steps: [Step]
 
-    init(_ todo: Todo, steps: [Todo], planned: (due: Due, minutes: Int?)? = nil) {
+    init(_ todo: Todo, steps: [Todo]) {
         title = todo.title
         notes = todo.notes ?? ""
         list = todo.listId
-        due = todo.due ?? planned?.due
-        minutes = todo.due == nil ? planned?.minutes ?? todo.estimateMinutes : todo.estimateMinutes
+        due = todo.due
+        minutes = todo.estimateMinutes
         priority = todo.priority
         repeats = todo.cadence
         self.steps = steps.map { Step(id: $0.id, title: $0.title) }
@@ -32,12 +32,20 @@ struct TodoForm: Equatable {
         todo.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if notes != initial.notes { todo.notes = notes }
         if list != initial.list { todo.move(to: list) }
-        let movesBlock = old.due == nil && initial.due != nil && due?.timed == true && repeats == initial.repeats
-        if due != initial.due || repeats != initial.repeats, !movesBlock { todo.due = due }
+        if due != initial.due || repeats != initial.repeats { todo.due = due }
         if minutes != initial.minutes { todo.estimateMinutes = minutes }
         todo.priority = priority
         if repeats != initial.repeats || repeats.followsDate && due != initial.due { todo.repeat = rule }
         return todo
+    }
+
+    func finished(adding next: Step) -> TodoForm {
+        var form = self
+        form.steps = (steps + [next]).compactMap { step in
+            let title = step.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            return title.isEmpty ? nil : Step(id: step.id, title: title)
+        }
+        return form
     }
 
     mutating func startRepeating() {
@@ -91,6 +99,8 @@ extension Priority {
     static let order: [Priority?] = [nil, .low, .medium, .high]
 
     var name: String { rawValue.capitalized }
+
+    static func next(after priority: Priority?) -> Priority? { order[(order.firstIndex(of: priority)! + 1) % order.count] }
 }
 
 extension TodoSentence {
