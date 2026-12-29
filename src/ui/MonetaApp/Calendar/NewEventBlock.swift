@@ -1,5 +1,28 @@
 import SwiftUI
 
+struct DraggedBlock: View, Animatable {
+    let title: String
+    let tone: Tone
+    let detail: String
+    let width: CGFloat
+    var height: CGFloat
+    var top: CGFloat
+    let saved: Bool
+
+    nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(height, top) }
+        set { (height, top) = (newValue.first, newValue.second) }
+    }
+
+    var body: some View {
+        NewEventBlock(title: title, tone: tone, detail: detail, size: CGSize(width: width, height: height), saved: saved)
+            .contentShape(.rect)
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { eventStore.sketchFrame = $0 }
+            .offset(y: top)
+            .hotReload()
+    }
+}
+
 struct NewEventBlock: View {
     let title: String
     let tone: Tone
