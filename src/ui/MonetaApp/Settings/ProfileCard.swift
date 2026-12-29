@@ -9,8 +9,8 @@ struct ProfileCard: View {
         HStack(spacing: 14) {
             ProfileFace(size: 56)
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.text(20, weight: 700)).foregroundStyle(Color.cardInk)
-                if name != account.email { Text(account.email).font(.text(14, weight: 400)).foregroundStyle(Color.muted) }
+                Text(name.breakingEmails).font(.text(20, weight: 700)).foregroundStyle(Color.cardInk).accessibilityLabel(name)
+                if name != account.email { Text(account.email.breakingEmails).font(.text(14, weight: 400)).foregroundStyle(Color.muted).accessibilityLabel(account.email) }
             }
             .lineLimit(textSize.isLarge ? 2 : 1)
             .truncationMode(.middle)

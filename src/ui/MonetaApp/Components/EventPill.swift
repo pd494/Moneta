@@ -71,6 +71,7 @@ struct EventPill: View {
     private static let shortWord: CGFloat = 3
 
     private static let tight: CGFloat = 28
+    private static let roomyWidth: CGFloat = 130
 
     private static func cut(_ text: String, to room: CGFloat, font: UIFont) -> String {
         var text = text
@@ -130,7 +131,7 @@ struct EventPill: View {
 
     static func text(_ size: CGSize, chip: Bool = false) -> (points: CGFloat, top: CGFloat, lines: Int) {
         let height = size.height
-        let points: CGFloat = size.width < 80 ? narrowPoints : chip || height < 24 ? 12 : 14
+        let points: CGFloat = size.width < 80 ? narrowPoints : chip || height < 24 || size.width < roomyWidth ? 12 : 14
         let line = points * 1.25
         let top = max(0, min((height - barHeight(height)) / 2 - 2, (height - line) / 2))
         return (points, top, Int((height - top) / line))
@@ -238,11 +239,20 @@ private final class Paint: Sendable {
     let label: Color
     let onFaint: Color
 
+    private static let purple = Color(0x8F5BE0)
+
+    private static func isPurple(_ color: Color) -> Bool {
+        var (hue, saturation) = (CGFloat.zero, CGFloat.zero)
+        UIColor(color).getHue(&hue, saturation: &saturation, brightness: nil, alpha: nil)
+        return saturation > 0.2 && (243...300).contains(hue * 360)
+    }
+
     init(_ hex: UInt32) {
         let faint = Color(hex)
+        let base = Self.isPurple(faint) ? faint.mix(with: Self.purple, by: 0.7) : faint
         func amount(_ name: String, _ builtIn: Double) -> Double { liveDesign.number(name, builtIn, in: 0...1) }
         func mixed(_ light: Color, _ amount: Double, dark: Color, _ darkAmount: Double) -> Color {
-            Color(light: faint.mix(with: light, by: amount), dark: faint.mix(with: dark, by: darkAmount))
+            Color(light: base.mix(with: light, by: amount), dark: base.mix(with: dark, by: darkAmount))
         }
         self.faint = faint
         let shade = amount("eventDepth", 0.58)

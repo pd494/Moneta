@@ -6,11 +6,9 @@ final class NewPill: UIView {
     init(tone: Tone) {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
-        backgroundColor = UIColor(tone.faint)
-        layer.cornerRadius = 6
+        backgroundColor = UIColor(tone.block)
+        layer.cornerRadius = MonthPill.radius
         layer.cornerCurve = .continuous
-        layer.shadowColor = UIColor(tone.faint).cgColor
-        shadow(opacity: 0.45, radius: 14, y: 10)
         addBar(tone)
         addLabel(tone)
     }
@@ -27,28 +25,21 @@ final class NewPill: UIView {
             settle.duration = 0.5
             layer.add(settle, forKey: "settle")
         }
-        shadow(opacity: 0.33, radius: 9, y: 6)
-    }
-
-    private func shadow(opacity: Float, radius: CGFloat, y: CGFloat) {
-        layer.shadowOpacity = opacity
-        layer.shadowRadius = radius
-        layer.shadowOffset = CGSize(width: 0, height: y)
     }
 
     private func addBar(_ tone: Tone) {
-        let bar = UIView(frame: CGRect(x: 3, y: 3, width: 2.5, height: WeekRow.bar - 6))
-        bar.backgroundColor = UIColor(tone.onFaint).withAlphaComponent(0.7)
-        bar.layer.cornerRadius = 1.25
+        let bar = UIView(frame: CGRect(x: MonthPill.barEdge, y: 3, width: Tone.barWidth, height: WeekRow.bar - 6))
+        bar.backgroundColor = UIColor(tone.faint)
+        bar.layer.cornerRadius = Tone.barWidth / 2
         bar.autoresizingMask = [.flexibleHeight]
         addSubview(bar)
     }
 
     private func addLabel(_ tone: Tone) {
-        let label = UILabel(frame: CGRect(x: 9, y: 0, width: 200, height: WeekRow.bar))
+        let label = UILabel(frame: CGRect(x: MonthPill.lead, y: 0, width: 200, height: WeekRow.bar))
         label.text = "New event"
-        label.font = .allo(11, weight: 650)
-        label.textColor = UIColor(tone.onFaint)
+        label.font = MonthPill.title
+        label.textColor = UIColor(tone.ink)
         label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         let clip = UIView(frame: bounds)
         clip.clipsToBounds = true

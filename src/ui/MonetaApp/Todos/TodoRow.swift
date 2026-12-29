@@ -154,7 +154,7 @@ struct TodoHeader: View {
         .padding(.horizontal, TodoList.side)
         .frame(height: Self.height)
         .background {
-            if held { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.raised).shadow(color: .black.opacity(0.14), radius: 6, y: 2).padding(.horizontal, 6) }
+            if held { Color.canvas }
         }
         .padding(.top, divided ? 10 : 0)
         .overlay(alignment: .top) { if divided { Hairline().padding(.top, 5) } }
