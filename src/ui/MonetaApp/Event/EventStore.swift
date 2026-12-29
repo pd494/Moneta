@@ -104,9 +104,9 @@ import os
     private var loading: Task<Void, Never>?
     @ObservationIgnored private var filling: Task<Void, Never>?
     @ObservationIgnored private var refill = false
-    @ObservationIgnored private lazy var writes = CalendarWrites(Self.fixture == nil ? database : LocalDatabase()) { write in
+    @ObservationIgnored private lazy var writes = CalendarWrites(Self.fixture == nil ? database : LocalDatabase()) { [unowned self] write in
         guard Self.fixture == nil, try await !moneta.events.on(write.account).send(write) else { return }
-        eventStore.failure = "Saved without a Zoom link. Check Zoom in Settings."
+        failure = "Saved without a Zoom link. Check Zoom in Settings."
     } done: { [unowned self] write, error in
         if let error {
             Self.log.error("Saving a change failed: \(error.localizedDescription)")
