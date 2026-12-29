@@ -4,6 +4,7 @@ struct TabBar: View {
     nonisolated static let height: CGFloat = 62
     nonisolated static let clearance: CGFloat = 110
     nonisolated static let grabber: CGFloat = 16
+    nonisolated static let rise = height / 2 + 8.5
     private static let tabs: CGFloat = 188
     private static let gap: CGFloat = 8
     private static let grab = EdgeInsets(top: 0, leading: 0, bottom: 15, trailing: 0)
@@ -133,7 +134,7 @@ private struct Lift: ViewModifier, Animatable {
     }
 
     func body(content: Content) -> some View {
-        content.offset(y: -(TabBar.height / 2 + 8.5) * (1 - Panes.opened(split)))
+        content.offset(y: -TabBar.rise * (1 - Panes.opened(split)))
     }
 }
 
