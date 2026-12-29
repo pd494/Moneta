@@ -198,9 +198,9 @@ extension SleepSample.Stage {
 
     var starGap: CGFloat? {
         switch self {
-        case .deep: 7
-        case .core, .asleep: 18
-        case .rem: 36
+        case .deep: 4.5
+        case .core, .asleep: 22
+        case .rem: 44
         case .awake, .inBed: nil
         }
     }
