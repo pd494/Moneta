@@ -10,6 +10,7 @@ import SwiftUI
         let title: String
         let due: Date?
         let timed: Bool
+        var repeats = false
     }
 
     private static let key = "phoneReminders"
@@ -18,10 +19,13 @@ import SwiftUI
     private(set) var on = UserDefaults.standard.bool(forKey: key)
     private(set) var denied = false
     private(set) var items: [Item] = []
-    private(set) var done: Set<String> = []
+    private var checking: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private let access = EKEventStore()
     @ObservationIgnored private var watching: Task<Void, Never>?
-    @ObservationIgnored private var taps: [String: Int] = [:]
+
+    var open: Int { items.count { checking[$0.id] == nil } }
+
+    func isDone(_ item: Item) -> Bool { checking[item.id] != nil }
 
     func show(_ on: Bool) {
         turn(on)
@@ -39,7 +43,8 @@ import SwiftUI
         guard !on else { return }
         watching?.cancel()
         watching = nil
-        items = []
+        checking.values.forEach { $0.cancel() }
+        (items, checking) = ([], [:])
     }
 
     func load() async {
@@ -49,6 +54,7 @@ import SwiftUI
                 Item(id: "1", title: "Water the plants", due: .now, timed: false),
                 Item(id: "2", title: "Pick up the parcel", due: .now + 86400, timed: false),
                 Item(id: "3", title: "Ask the landlord about the kitchen window and the new keys", due: nil, timed: false),
+                Item(id: "4", title: "Take vitamins", due: .now, timed: false, repeats: true),
             ]
         }
         let allowed = (try? await access.requestFullAccessToReminders()) == true
@@ -61,19 +67,22 @@ import SwiftUI
     }
 
     func toggle(_ item: Item) {
-        let tap = taps[item.id, default: 0] + 1
-        taps[item.id] = tap
-        withAnimation(.change) { done.formSymmetricDifference([item.id]) }
-        guard done.contains(item.id) else { return }
-        Task {
-            try? await Task.sleep(for: Self.leave)
-            guard taps[item.id] == tap else { return }
-            let saved = EventStore.fixture != nil || complete(item.id)
-            withAnimation(.settle) {
-                done.remove(item.id)
-                if saved { items.removeAll { $0.id == item.id } }
+        guard !item.repeats else { return }
+        if let task = checking[item.id] {
+            task.cancel()
+            return withAnimation(.change) { checking[item.id] = nil }
+        }
+        withAnimation(.change) {
+            checking[item.id] = Task {
+                try? await Task.sleep(for: Self.leave)
+                guard !Task.isCancelled else { return }
+                let saved = EventStore.fixture != nil || complete(item.id)
+                withAnimation(.settle) {
+                    checking[item.id] = nil
+                    if saved { items.removeAll { $0.id == item.id } }
+                }
+                if !saved { eventStore.failure = "Couldn't check off the reminder." }
             }
-            if !saved { eventStore.failure = "Couldn't check off the reminder." }
         }
     }
 
@@ -109,20 +118,25 @@ import SwiftUI
 private extension PhoneReminders.Item {
     init(_ reminder: EKReminder) {
         let due = reminder.dueDateComponents
-        self.init(id: reminder.calendarItemIdentifier, title: reminder.title ?? "", due: due.flatMap { Calendar.current.date(from: $0) }, timed: due?.hour != nil)
+        self.init(id: reminder.calendarItemIdentifier, title: reminder.title ?? "", due: due.flatMap { Calendar.current.date(from: $0) }, timed: due?.hour != nil, repeats: reminder.hasRecurrenceRules)
     }
 }
 
 struct ReminderRows: View {
     var body: some View {
         ForEach(phoneReminders.items) { item in
-            let done = phoneReminders.done.contains(item.id)
+            let done = phoneReminders.isDone(item)
             RowLine(title: item.title, done: done) {
-                Checkbox(done: done) { phoneReminders.toggle(item) }
-                    .scaleEffect(TodoList.box / Grid.mark)
-                    .rowMark()
-                    .contentShape(.rect)
-                    .highPriorityGesture(TapGesture().onEnded { phoneReminders.toggle(item) })
+                if item.repeats {
+                    Image(systemName: "arrow.trianglehead.2.clockwise").font(.symbol(13, weight: .semibold)).foregroundStyle(Color.soft).rowMark()
+                        .accessibilityLabel("Repeats")
+                } else {
+                    Checkbox(done: done) { phoneReminders.toggle(item) }
+                        .scaleEffect(TodoList.box / Grid.mark)
+                        .rowMark()
+                        .contentShape(.rect)
+                        .highPriorityGesture(TapGesture().onEnded { phoneReminders.toggle(item) })
+                }
             } trailing: {
                 if let due = item.due {
                     Text(item.timed && Calendar.current.isDateInToday(due) ? EventForm.clock(due) : Due.name(due))
@@ -135,7 +149,7 @@ struct ReminderRows: View {
             .padding(.trailing, TodoList.side)
             .accessibilityElement(children: .combine)
             .accessibilityValue(done ? "Done" : "")
-            .accessibilityAddTraits(.isButton)
+            .accessibilityAddTraits(item.repeats ? [] : .isButton)
             .accessibilityAction { phoneReminders.toggle(item) }
         }
         .hotReload()

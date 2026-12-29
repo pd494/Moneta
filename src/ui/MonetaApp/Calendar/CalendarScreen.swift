@@ -364,7 +364,7 @@ struct CalendarScreen: View {
         let week = PopupChoice(title: "Your week", symbol: "chart.bar") { reviewingWeek = true }
         let free = PopupChoice(title: "Share free times", symbol: "clock.badge.checkmark") { sharingTimes = true }
         let plan = PopupChoice(title: "Plan to-dos", symbol: "checklist") { planning = true }
-        return [modes, eventStore.loaded.calendars.isEmpty ? [week] : [calendars, week, plan, free]]
+        return [modes, eventStore.loaded.calendars.isEmpty ? [week] : eventStore.home == nil ? [calendars, week, free] : [calendars, week, plan, free]]
     }
 
     private func monthTitle(_ date: Date) -> some View {
