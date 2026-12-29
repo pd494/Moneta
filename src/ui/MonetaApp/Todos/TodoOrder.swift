@@ -32,8 +32,12 @@ extension TodoStore {
     var entries: [Entry] {
         if sliding != nil { return slid.map { Entry(section: $0.id, category: $0) } }
         let moved = carried.flatMap { carried in carried.spot.map { arranged(carried.todo, at: $0) } }
-        let sections = sections(of: moved ?? todos)
-        let headed = headed
+        return entries(of: moved ?? todos, in: category)
+    }
+
+    func entries(of todos: [Todo], in view: Category) -> [Entry] {
+        let sections = sections(of: todos, in: view)
+        let headed = headed(in: view, with: sections)
         return sections.flatMap { section in
             let todos = section.todos
             let header = headed ? [Entry(section: section.id, category: section.category)] : []
@@ -49,6 +53,10 @@ extension TodoStore {
 
     func todo(at point: CGPoint) -> Todo? {
         entries.lazy.filter { !$0.finished }.compactMap(\.todo).first { self.layout.frame(of: $0.id)?.contains(point) == true }
+    }
+
+    func todo(rowAt point: CGPoint) -> Todo? {
+        entries.lazy.compactMap(\.todo).first { self.layout.frame(of: $0.id)?.contains(point) == true }
     }
 
     func spot(at point: CGPoint, for todo: Todo) -> Spot? {

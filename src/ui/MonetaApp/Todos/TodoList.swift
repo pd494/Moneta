@@ -40,6 +40,8 @@ struct TodoList: View {
                 .clipped()
                 .accessibilityHidden(!panes.adding)
             list(entries)
+                .modifier(CategorySwipe(panes: panes, page: preview))
+                .modifier(PaneSwipe(panes: panes, from: .todos, mode: $mode) { todoStore.neighbor(-1) == nil && todoStore.sliding == nil && todoStore.slidOpen == nil && phoneReminders.held == nil })
         }
         .animation(.fade, value: panes.adding)
         .modifier(CarryHaptics())
@@ -56,22 +58,32 @@ struct TodoList: View {
     }
 
     private func list(_ entries: [TodoStore.Entry]) -> some View {
-        ScrollView { rows(entries) }
+        ScrollView { rows(entries, in: todoStore.category, live: true) }
             .scrollPosition($position)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { todoStore.layout.viewport = $0 }
             .scrollDisabled(todoStore.carried != nil || todoStore.sliding != nil || phoneReminders.held != nil)
             .scrollDismissesKeyboard(.interactively)
             .onScrollPhaseChange { _, phase in if phase == .interacting { todoStore.slidOpen = nil } }
             .id(todoStore.category.id)
-            .overlay {
-                if entries.isEmpty, !reminding || phoneReminders.items.isEmpty {
-                    empty
-                }
-            }
-            .modifier(PaneSwipe(panes: panes, from: .todos, mode: $mode) { todoStore.sliding == nil && todoStore.slidOpen == nil && phoneReminders.held == nil })
+            .overlay { placeholder(entries, in: todoStore.category) }
     }
 
-    private func rows(_ entries: [TodoStore.Entry]) -> some View {
+    private func preview(_ category: Category) -> some View {
+        let entries = todoStore.entries(of: todoStore.todos, in: category)
+        return ScrollView { rows(entries, in: category, live: false) }
+            .scrollDisabled(true)
+            .overlay { placeholder(entries, in: category) }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func placeholder(_ entries: [TodoStore.Entry], in category: Category) -> some View {
+        if entries.isEmpty, category.id != Category.reminders.id || phoneReminders.items.isEmpty {
+            empty(category)
+        }
+    }
+
+    private func rows(_ entries: [TodoStore.Entry], in category: Category, live: Bool) -> some View {
         LazyVStack(spacing: 0) {
             ForEach(entries) { entry in
                 Group {
@@ -85,13 +97,14 @@ struct TodoList: View {
                     }
                 }
                 .zIndex(todoStore.sliding?.id == entry.section ? 1 : 0)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.measured(entry.id, $0) }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { if live { todoStore.measured(entry.id, $0) } }
             }
-            if reminding { ReminderRows() }
+            if category.id == Category.reminders.id { ReminderRows(live: live) }
         }
         .scrollTargetLayout()
         .coordinateSpace(.named(TodoStore.Layout.space))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { content in
+            guard live else { return }
             todoStore.layout.content = content
             todoStore.followSlide(animation: quick)
         }
@@ -100,14 +113,12 @@ struct TodoList: View {
         .padding(.bottom, covered)
     }
 
-    private var reminding: Bool { todoStore.category.id == Category.reminders.id }
-
-    @ViewBuilder private var empty: some View {
+    @ViewBuilder private func empty(_ category: Category) -> some View {
         switch todoStore.status {
         case .loading:
             EmptyView()
         case .loaded:
-            Text(hint)
+            Text(hint(category))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 40)
                 .font(.row)
@@ -121,10 +132,9 @@ struct TodoList: View {
         }
     }
 
-    private var hint: String {
-        let category = todoStore.category
+    private func hint(_ category: Category) -> String {
         if category.id == Category.completed.id { return "Nothing completed yet." }
-        if reminding { return phoneReminders.denied ? "Moneta can't see your reminders. Allow it in Settings." : "No open reminders." }
+        if category.id == Category.reminders.id { return phoneReminders.denied ? "Moneta can't see your reminders. Allow it in Settings." : "No open reminders." }
         return category.list == nil ? "No to-dos yet." : "Hold a to-do and drop it on \(category.name), or add one above."
     }
 

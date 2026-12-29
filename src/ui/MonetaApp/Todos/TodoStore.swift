@@ -152,6 +152,12 @@ extension Todo {
 
     var category: Category { selected == Category.all.id ? .all : categories.first { $0.id == selected } ?? .all }
 
+    func neighbor(_ step: Int) -> Category? {
+        let all = categories
+        guard let index = all.firstIndex(where: { $0.id == category.id }), all.indices.contains(index + step) else { return nil }
+        return all[index + step]
+    }
+
     func open(in category: Category) -> Int { todos.count { $0.parentId == nil && !isDone($0) && category.holds($0) } }
 
     var openTodos: [Todo] {

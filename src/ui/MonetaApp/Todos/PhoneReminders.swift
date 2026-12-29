@@ -164,6 +164,8 @@ private extension PhoneReminders.Item {
 }
 
 struct ReminderRows: View {
+    let live: Bool
+
     var body: some View {
         ForEach(phoneReminders.items) { item in
             let done = phoneReminders.isDone(item)
@@ -193,7 +195,7 @@ struct ReminderRows: View {
             .accessibilityAddTraits(item.repeats ? [] : .isButton)
             .accessibilityAction { phoneReminders.toggle(item) }
             .background(phoneReminders.held?.id == item.id ? Color.raised : .clear)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { phoneReminders.measured(item.id, $0) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if live { phoneReminders.measured(item.id, $0) } }
             .offset(y: phoneReminders.held?.id == item.id ? phoneReminders.held?.shift ?? 0 : 0)
             .zIndex(phoneReminders.held?.id == item.id ? 1 : 0)
         }
