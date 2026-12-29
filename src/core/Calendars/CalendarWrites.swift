@@ -35,10 +35,11 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
             guard var entry = entries[id] else { continue }
             let change = entry.write.change
             for source in change.sources.subtracting(entry.confirmed) where arrival.settles(source) {
-                if arrival.mentions(change) || !entry.unseen.insert(source).inserted { entry.confirmed.insert(source) }
+                if arrival.shows(change, in: source) || !entry.unseen.insert(source).inserted { entry.confirmed.insert(source) }
             }
             entries[id] = entry
             if change.sources.isSubset(of: entry.confirmed) {
+                for (earlier, old) in ordered where earlier < id && sent.contains(earlier) && old.write.change.isReplaced(by: change) { remove(earlier) }
                 remove(id)
                 finished = true
             }
@@ -73,10 +74,13 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
 }
 
 extension Events.Arrival {
-    fileprivate func mentions(_ change: LoadedCalendars.Change) -> Bool {
+    fileprivate func shows(_ change: LoadedCalendars.Change, in source: LoadedCalendars.Source) -> Bool {
         guard case .changes(let events, let deleted, _, _) = self else { return true }
         let ids = deleted.union(events.map(\.id))
-        return (change.removed + change.added).contains { ids.contains($0.id) || ids.contains($0.recurringEventId ?? "") }
+        let added = change.added.filter { $0.source == source }
+        let changed = added.isEmpty ? change.removed.filter { $0.source == source } : added
+        let whole = changed.filter { $0.recurringEventId == nil }
+        return (whole.isEmpty ? changed : whole).allSatisfy { ids.contains($0.id) || ids.contains($0.recurringEventId ?? "") }
     }
 
     fileprivate func settles(_ source: LoadedCalendars.Source) -> Bool {
