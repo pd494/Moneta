@@ -1,3 +1,4 @@
+import Moneta
 import SwiftUI
 
 struct SettingCard<Content: View>: View {
@@ -12,11 +13,52 @@ struct SettingCard<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let title { SectionTitle(title).padding(.horizontal, 16) }
+        VStack(alignment: .leading, spacing: 10) {
+            if let title { SettingHeading(title) }
             content.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).settingCard()
             if let footer { Caption(footer) }
         }
+        .hotReload()
+    }
+}
+
+struct SettingHeading: View {
+    private let title: String
+    private let account: Account?
+
+    init(_ title: String, account: Account? = nil) {
+        self.title = title
+        self.account = account
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let account { AccountFace(account: account, size: 24) }
+            Text(title).font(.text(17, weight: 700)).foregroundStyle(Color.cardInk).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
+        }
+        .padding(.horizontal, 6)
+        .hotReload()
+    }
+}
+
+struct SettingAdd: View {
+    static let mark: CGFloat = 28
+
+    var symbol = "plus"
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundStyle(Color.violetInk)
+                .frame(width: Self.mark, height: Self.mark)
+                .background(Color.paleViolet, in: .rect(cornerRadius: 9, style: .continuous))
+                .accessibilityHidden(true)
+            SettingWords(title: title).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .settingRow()
+        .contentShape(.rect)
         .hotReload()
     }
 }
@@ -179,11 +221,14 @@ extension View {
 
     func settingRow() -> some View { padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 54) }
 
-    func settingCard(corner: CGFloat = 22) -> some View {
+    func settingCard(corner: CGFloat = 22, lifted: Bool = true) -> some View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
-        return background(Color.raised, in: shape)
-            .clipShape(shape)
-            .overlay { shape.strokeBorder(Color.cardInk.opacity(0.05), lineWidth: 1).allowsHitTesting(false) }
-            .rim(shape)
+        return clipShape(shape)
+            .background {
+                shape.fill(lifted ? Color.raised : Color.cardInk.opacity(0.05))
+                    .shadow(color: .black.opacity(lifted ? 0.05 : 0), radius: 1, y: 1)
+                    .shadow(color: .black.opacity(lifted ? 0.06 : 0), radius: 10, y: 5)
+            }
+            .overlay { if lifted { Color.clear.rim(shape) } }
     }
 }

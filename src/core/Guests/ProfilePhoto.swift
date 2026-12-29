@@ -13,6 +13,7 @@ extension Contacts {
         case .google:
             let owner = try? await owner(of: account.id, photoSize: size)
             if let photo = owner?.photo { return try await download(photo) }
+            if owner?.onlyInitials == true { return nil }
             guard let picture = try await googlePicture(of: account.id, size: size) else { return nil }
             return try await download(picture)
         case .microsoft:

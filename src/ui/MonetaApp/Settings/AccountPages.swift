@@ -16,7 +16,7 @@ struct AccountsPage: View {
                     AccountRow(account: account, open: { show(.account(account)) }) { AccountFace(account: account, size: Self.face) }
                 }
             }
-            SettingGroup(inset: 30 + CalendarCheck.size) {
+            SettingGroup(inset: 30 + SettingAdd.mark) {
                 ForEach(AccountKind.withCalendars, id: \.self, content: add)
             }
             SettingCard(footer: accountStore.needsCalendar ? nil : "Your calendars and events stay in Google and Outlook.") {
@@ -50,17 +50,7 @@ struct AccountsPage: View {
 
     private func add(_ kind: AccountKind) -> some View {
         Button { Task { await accountStore.link(kind, with: browser) } } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "plus")
-                    .font(.system(size: 13, weight: .heavy))
-                    .foregroundStyle(Color.violetInk)
-                    .frame(width: CalendarCheck.size, height: CalendarCheck.size)
-                    .background(Color.paleViolet, in: .rect(cornerRadius: CalendarCheck.corner, style: .continuous))
-                SettingWords(title: accountStore.linking == kind ? "Adding account…" : "Add \(kind.name) account")
-                Spacer(minLength: 0)
-            }
-            .settingRow()
-            .contentShape(.rect)
+            SettingAdd(title: accountStore.linking == kind ? "Adding account…" : "Add \(kind.name) account")
         }
         .buttonStyle(RowPress())
         .disabled(accountStore.linking != nil)

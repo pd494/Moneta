@@ -45,6 +45,11 @@ func window(around page: Int) -> ClosedRange<Int> {
 }
 
 struct TimeGrid: View {
+    enum Hold: Int { case creates, moves }
+
+    static let design = Design("Hold", count: 2)
+    private static var hold: Hold { Hold(rawValue: design.pick)! }
+
     static let edge: CGFloat = 16
     static let overhang: CGFloat = 4
     static let line: CGFloat = 1
@@ -53,10 +58,12 @@ struct TimeGrid: View {
     private static let opening = 7.5
     private static let label: CGFloat = 14
     private static let space = "grid"
-    private static let sweepSlop: CGFloat = 4
+    fileprivate static let sweepSlop: CGFloat = 4
     private static let grip: CGFloat = 22
     private static let edgeZone: CGFloat = 28
     private static let edgeDwell = Duration.milliseconds(600)
+    private static let createDwell = Duration.milliseconds(600)
+    private static let tapDelay = 0.3
     private static let edgeRepeat = Duration.milliseconds(900)
     private static let climbZone: CGFloat = 64
     private static let climbFastest: CGFloat = 10
@@ -85,6 +92,7 @@ struct TimeGrid: View {
     @State private var drag: GridDrag?
     @State private var paging: (direction: Int, task: Task<Void, Never>)?
     @State private var climbing: Task<Void, Never>?
+    @State private var dwelling: Task<Void, Never>?
     @State private var turns = 0
     @State private var settles = 0
     @State private var pops = 0
@@ -239,7 +247,7 @@ struct TimeGrid: View {
         .onGeometryChange(for: CGSize.self, of: \.size) { viewport = $0 }
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { onScreen = $0 }
         .onChange(of: todoStore.finger) { carry() }
-        .simultaneousGesture(TapGesture().onEnded { Task { if drag?.selected == true { clear() } } })
+        .simultaneousGesture(TapGesture().onEnded { Task { if let drag, drag.selected, drag.letGo.timeIntervalSinceNow < -Self.tapDelay { clear() } } })
         .highPriorityGesture(
             MagnifyGesture()
                 .onChanged { value in
@@ -304,15 +312,15 @@ struct TimeGrid: View {
                 .onChanged { value in pick(.move, from: value.startLocation, to: value.location) }
                 .onEnded { _ in release() })
             .onTapGesture { reopen() }
-            .overlay(alignment: .topTrailing) { if drag.selected && first { handle(.start) } }
-            .overlay(alignment: .bottomLeading) { if drag.selected && last { handle(.end) } }
+            .speaks(event)
+            .overlay(alignment: .topTrailing) { if drag.grabbable && first { handle(.start) } }
+            .overlay(alignment: .bottomLeading) { if drag.grabbable && last { handle(.end) } }
             .offset(x: gutter + CGFloat(day) * column + Self.inset(step) + inner * drag.left,
                     y: top * scaled + GridPage.gap)
             .animation(.pop, value: drag.start)
             .animation(.pop, value: drag.end)
             .animation(.pop, value: drag.lifted)
             .transition(.asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: .identity))
-            .accessibilityLabel(event.label)
     }
 
     @ViewBuilder private var sketchLayer: some View {
@@ -385,6 +393,7 @@ struct TimeGrid: View {
             .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
                 .onChanged { value in pick(edge, from: value.startLocation, to: value.location) }
                 .onEnded { _ in release() })
+            .accessibilityElement()
             .accessibilityLabel(edge == .start ? "Change start time" : "Change end time")
     }
 
@@ -468,24 +477,44 @@ struct TimeGrid: View {
     }
 
     private func gridHold(at point: CGPoint) {
-        guard drag == nil, eventStore.opened == nil else { return }
         let (day, hour, fraction) = spot(point)
         let time = EventDrag.time(on: day, hour: hour, calendar: .current)
+        if let drag, drag.selected {
+            let end = max(drag.end, drag.start + Double(GridPage.shortest / scaled) * 3600)
+            if time < drag.start || time > end || fraction < drag.left || fraction > drag.left + drag.width { clear() }
+        }
+        guard drag == nil, eventStore.opened == nil else { return }
         let hit = GridPage.slots(on: day, width: inner, scaled: scaled).last { slot in
             !slot.folded && !slot.event.fromHealth && slot.left <= fraction && fraction <= slot.left + slot.width
                 && slot.top <= hour && hour <= max(slot.bottom, slot.top + Double(GridPage.shortest / scaled))
         }
-        guard let hit else {
-            let held = EventDrag.held(at: time, calendar: .current, length: preferences.eventLength)
-            drag = GridDrag(rule: EventDrag(start: held.start, end: held.end, handle: .end, at: time), origin: point)
-            eventStore.sketch = EventStore.Sketch(start: held.start, end: held.end, allDay: false, tone: eventStore.homeTone)
-            pops += 1
-            return
-        }
-        guard eventStore.editable(hit.event) else { return }
+        guard let hit, eventStore.editable(hit.event) else { return create(at: point) }
         drag = GridDrag(row: hit.event, rule: EventDrag(start: hit.event.start, end: hit.event.end, handle: .move, at: time),
                         origin: point, left: hit.left, width: hit.width)
         eventStore.lifted = hit.event
+        switch Self.hold {
+        case .creates:
+            drag?.lifted = false
+            drag?.creates = true
+            pops += 1
+        case .moves:
+            dwelling = Task {
+                do { try await Task.sleep(for: Self.createDwell) } catch { return }
+                guard !Task.isCancelled else { return }
+                withAnimation(.pop) { create(at: point) }
+            }
+        }
+    }
+
+    private func create(at point: CGPoint) {
+        stopMoving()
+        let (day, hour, _) = spot(point)
+        let time = EventDrag.time(on: day, hour: hour, calendar: .current)
+        let held = EventDrag.held(at: time, calendar: .current, length: preferences.eventLength)
+        drag = GridDrag(rule: EventDrag(start: held.start, end: held.end, handle: .end, at: time), origin: point)
+        eventStore.lifted = nil
+        eventStore.sketch = EventStore.Sketch(start: held.start, end: held.end, allDay: false, tone: eventStore.homeTone)
+        pops += 1
     }
 
     private func pick(_ handle: EventDrag.Handle, from start: CGPoint, to point: CGPoint) {
@@ -502,8 +531,14 @@ struct TimeGrid: View {
     }
 
     private func trackGrid(_ point: CGPoint) {
-        guard var moving = drag, moving.landing == nil else { return }
+        guard var moving = drag, moving.landing == nil, !moving.selected else { return }
         moving.point = point
+        if moving.creates {
+            guard moving.strayed else { return }
+            create(at: moving.origin)
+            return trackGrid(point)
+        }
+        if moving.strayed { dwelling?.cancel() }
         let (day, hour, _) = spot(point)
         if let row = moving.row, moving.rule.handle == .move {
             guard row.allDay || moving.picked || point.y >= offset else { return raise(moving, to: day) }
@@ -573,6 +608,7 @@ struct TimeGrid: View {
     }
 
     private func allDayHold(at point: CGPoint, bars: [AllDayRow.Bar], width: CGFloat, lane: CGFloat, collapsed: Bool, dates: [Date]) {
+        if drag?.selected == true { clear() }
         guard drag == nil, eventStore.opened == nil else { return }
         let day = min(max(Int((point.x / width).rounded(.down)), 0), dates.count - 1)
         let row = Int((point.y / (lane + 2)).rounded(.down))
@@ -591,7 +627,7 @@ struct TimeGrid: View {
     }
 
     private func trackBar(_ point: CGPoint, width: CGFloat, start: CGFloat) {
-        guard var moving = drag, let row = moving.row, moving.landing == nil else { return }
+        guard var moving = drag, let row = moving.row, moving.landing == nil, !moving.selected else { return }
         let below = barFrame.minY + point.y - onScreen.minY
         if row.allDay, below > 0 { return trackGrid(CGPoint(x: barFrame.minX + point.x - onScreen.minX, y: below + offset)) }
         climb(nil)
@@ -658,7 +694,9 @@ struct TimeGrid: View {
         guard dropped.start != dropped.rule.start || dropped.end != dropped.rule.end else {
             if dropped.bar { return clear() }
             dropped.lifted = false
+            dropped.creates = false
             dropped.selected = true
+            dropped.letGo = .now
             drag = dropped
             return
         }
@@ -708,6 +746,8 @@ struct TimeGrid: View {
         paging = nil
         climbing?.cancel()
         climbing = nil
+        dwelling?.cancel()
+        dwelling = nil
     }
 
     private func clear() {
@@ -738,7 +778,12 @@ private struct GridDrag {
     var lifted = true
     var selected = false
     var picked = false
+    var creates = false
+    var letGo = Date.distantPast
     var landing: Int?
+
+    var grabbable: Bool { selected || creates }
+    @MainActor var strayed: Bool { hypot(point.x - origin.x, point.y - origin.y) > TimeGrid.sweepSlop }
 
     @MainActor var tone: Tone { row?.tone ?? eventStore.homeTone }
 

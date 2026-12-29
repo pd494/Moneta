@@ -26,6 +26,7 @@ struct PopupQuestion {
     }
 
     static let design = Design("Pop-up", count: 2)
+    static let menus = Design("Menu", count: 2)
 
     private(set) var shown: Popup?
     private(set) var keyboard: CGFloat = 0
