@@ -12,6 +12,8 @@
 	<string>Moneta shows the calendars on this iPhone next to your own. It never changes them.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Moneta shows your contacts and their photos when you invite people to an event.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Moneta shows your reminders next to your to-dos and checks them off.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Moneta shows your workouts and sleep on your calendar. They stay on this iPhone.</string>
 	<key>NSHealthUpdateUsageDescription</key>

@@ -39,14 +39,15 @@ struct CalendarsView: View {
                 }
             }
             SettingGroup {
+                SettingSwitch(title: "Apple Reminders", note: "Next to your to-do categories", on: Binding { phoneReminders.on } set: { phoneReminders.show($0) })
                 SettingSwitch(title: "Apple calendars", note: "From this iPhone, to look at only", on: Binding { phoneCalendars.on } set: { phoneCalendars.show($0) })
-                if phoneCalendars.on, phoneCalendars.denied {
+                if phoneCalendars.on && phoneCalendars.denied || phoneReminders.on && phoneReminders.denied {
                     SettingLink(title: "Moneta can't see them", value: "Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
                 }
             }
         }
         .animation(.change, value: listed.map(\.id) + arriving.map(\.id))
-        .animation(.change, value: phoneCalendars.denied)
+        .animation(.change, value: phoneCalendars.denied || phoneReminders.denied)
         .hotReload()
     }
 
