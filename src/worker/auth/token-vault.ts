@@ -1,8 +1,8 @@
-import { and, eq, gt, lte } from "drizzle-orm";
+import { and, eq, gt, lte, notInArray } from "drizzle-orm";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { open, seal, sha256, toHex } from "../core/crypto";
 import { logError } from "../core/log";
-import { AccountId, type Grant, type Refusal, type Token } from "../core/protocol";
+import { ACCOUNT_KINDS, AccountId, type Grant, type Refusal, type Token } from "../core/protocol";
 import { accounts, pendingAccounts } from "../core/schema";
 import type { UserDO } from "../core/user-durable-object";
 import { AppleId } from "./apple-id";
@@ -47,6 +47,16 @@ export class Vault {
 
   discardExpiredPending(now: number): void {
     this.user.db.delete(pendingAccounts).where(lte(pendingAccounts.createdAt, now - CODE_LIFETIME_MS)).run();
+  }
+
+  async forgetRetiredKinds(): Promise<void> {
+    const { db, storage } = this.user;
+    const retired = db.select({ id: accounts.id }).from(accounts).where(notInArray(accounts.kind, [...ACCOUNT_KINDS])).all();
+    db.delete(pendingAccounts).where(notInArray(pendingAccounts.kind, [...ACCOUNT_KINDS])).run();
+    if (retired.length === 0) return;
+    const restorePoint = await storage.getCurrentBookmark();
+    db.delete(accounts).where(notInArray(accounts.kind, [...ACCOUNT_KINDS])).run();
+    console.log(JSON.stringify({ level: "info", event: "retired_accounts_removed", removed: retired.length, restorePoint }));
   }
 
   list() {

@@ -7,6 +7,7 @@ import os
         let write: Write
         var call: Task<Void, Never>?
         var sent = false
+        var sentAt = Date.distantPast
         var held = false
         var failures = 0
         var failingSince: Date?
@@ -116,6 +117,7 @@ import os
             guard !Task.isCancelled else { return }
             entries[id]?.call = nil
             entries[id]?.sent = true
+            entries[id]?.sentAt = .now
             save("UPDATE \(table) SET sent = TRUE WHERE id = ?") { [id] }
             done(write, nil)
             resume()

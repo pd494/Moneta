@@ -2,7 +2,6 @@ import { z } from "zod";
 import { DEFAULT_LIST, LocalTime, TodoBody, type Due, type Patch } from "../core/protocol";
 import type { UserDO } from "../core/user-durable-object";
 import { Zone } from "../core/zone";
-import { canClose } from "./issues";
 import { McpTools, newId, type Tool } from "./mcp-tools";
 import { appendedKeys, byOrder, placedKeys } from "./order-keys";
 
@@ -38,11 +37,6 @@ type Block = { account: string; calendar: string; id: string; recurrence?: strin
 
 const setTodo = (id: string, set: TodoSet): Patch => ({ patchId: crypto.randomUUID(), kind: "todo", id, set });
 const isDone = (todo: Todo) => typeof todo.completedAt === "number";
-function notesWithLink(notes = "", link = ""): string | undefined {
-  if (!link || notes.includes(link)) return undefined;
-  return notes ? `${notes}\n${link}` : link;
-}
-
 const wholeBlock = ({ account, calendar, id, recurrence }: Block) => ({ account, calendar, id, scope: recurrence === undefined ? ("this" as const) : ("all" as const) });
 
 function blockEnd(start: LocalTime, estimateMinutes: Todo["estimateMinutes"]): LocalTime {
@@ -92,8 +86,7 @@ export class Todos {
       title: "Add to-do",
       description: "Adds a to-do at the top of a category. Default category: Inbox, or the one of the parent.",
       input: Fields.extend({
-        title: Title.optional().describe("Needed unless there is an issue, which gives its title."),
-        issue: z.string().optional().describe("The ref of an issue from list_issues, such as owner/repository#12 or ENG-12. An issue is added once."),
+        title: Title,
         steps: z.array(Title).max(50).default([]).describe("The titles of its sub-to-dos, in order."),
       }),
       annotations: { destructiveHint: false },
@@ -110,7 +103,7 @@ export class Todos {
     McpTools.tool({
       name: "complete_todo",
       title: "Complete to-do",
-      description: "Marks a to-do done, or open again with completed false. A repeating to-do moves to its next due date instead. A linked GitHub or Linear issue closes or opens with it. A pull request does not change.",
+      description: "Marks a to-do done, or open again with completed false. A repeating to-do moves to its next due date instead.",
       input: Id.extend({ completed: z.boolean().default(true), timeZone: z.string().optional() }),
       annotations: { destructiveHint: true },
       run: (input) => this.complete(input),
@@ -134,7 +127,7 @@ export class Todos {
     McpTools.tool({
       name: "duplicate_todo",
       title: "Duplicate to-do",
-      description: "Copies a to-do and its sub-to-dos as open to-dos, without the time block and the linked issue.",
+      description: "Copies a to-do and its sub-to-dos as open to-dos, without the time block.",
       input: Id.extend({ timeZone: z.string().optional() }),
       annotations: { destructiveHint: false },
       run: (input) => this.duplicate(input),
@@ -170,14 +163,9 @@ export class Todos {
     return { timeZone: zone.id, categories: this.user.categories.shown(), todos };
   }
 
-  private async add(input: z.output<typeof Fields> & { issue?: string | undefined; steps: string[] }) {
+  private async add(input: z.output<typeof Fields> & { title: string; steps: string[] }) {
     const zone = await this.user.calendar.zone(input.timeZone);
-    const source = input.issue === undefined ? undefined : await this.user.issues.find(input.issue);
     const all = this.all();
-    const existing = source && all.find((todo) => todo.source?.ref === source.ref);
-    if (existing) return this.shown(existing, zone);
-    const title = input.title ?? source?.title;
-    if (title === undefined) throw new Error("a to-do needs a title or an issue");
     const id = newId();
     const { listId, parentId } = this.placeOf(input);
     const set = this.fieldsOf(input, zone);
@@ -185,7 +173,7 @@ export class Todos {
     const steps = input.steps.map((title) => ({ id: newId(), title }));
     const keys = appendedKeys([id, ...steps.map((step) => step.id)], all);
     this.user.records.write([
-      setTodo(id, { ...set, title, ...(source && { source }), ...repeated, listId, ...(parentId && { parentId }) }),
+      setTodo(id, { ...set, title: input.title, ...repeated, listId, ...(parentId && { parentId }) }),
       ...steps.map((step) => setTodo(step.id, { title: step.title, listId, parentId: id })),
       ...this.keyPatches(keys),
     ]);
@@ -248,13 +236,11 @@ export class Todos {
     const zone = await this.user.calendar.zone(input.timeZone);
     const todo = this.find(input.id);
     const repeat = input.completed ? todo.repeat : null;
-    const linked = !repeat && todo.source && isDone(todo) !== input.completed && canClose(todo.source) ? todo.source : undefined;
     const due = repeat && this.nextDue(repeat.rule, todo.due, zone, false);
     for (const block of await this.user.calendar.blocks(todo.id)) {
       if (block.done !== input.completed) await this.user.calendar.update(wholeBlock(block), { monetaDone: input.completed ? "true" : null });
     }
-    const source = linked && (await this.user.issues.follow(linked, !input.completed));
-    const change = due ? { due } : { completedAt: input.completed ? Date.now() : null, ...(source && { source }) };
+    const change = due ? { due } : { completedAt: input.completed ? Date.now() : null };
     const reopened = repeat ? this.subtodos(todo.id, this.all()).filter(isDone) : [];
     this.user.records.write([setTodo(todo.id, change), ...reopened.map((child) => setTodo(child.id, { completedAt: null }))]);
     return this.shown(this.find(todo.id), zone);
@@ -274,8 +260,7 @@ export class Todos {
     const [existing] = await this.user.calendar.blocks(todo.id);
     const properties = { monetaTodo: todo.id, monetaBlock: "1" };
     const done = isDone(todo);
-    const description = notesWithLink(existing?.description, todo.source?.url);
-    const block = { title: todo.title, start: input.start, timeZone: input.timeZone, ...(description && { description }) };
+    const block = { title: todo.title, start: input.start, timeZone: input.timeZone };
     if (existing === undefined) return this.user.calendar.create({ ...block, calendar: "primary", end: blockEnd(input.start, todo.estimateMinutes) }, { ...properties, ...(done && { monetaDone: "true" }) });
     const end = Zone.isDay(input.start) || Zone.isDay(existing.start) ? blockEnd(input.start, todo.estimateMinutes) : undefined;
     return this.user.calendar.update({ ...wholeBlock(existing), ...block, end }, { ...properties, monetaDone: done ? "true" : null });
@@ -374,7 +359,6 @@ export class Todos {
       estimateMinutes: todo.estimateMinutes,
       priority: todo.priority,
       repeat: todo.repeat?.rule,
-      issue: todo.source,
       completed: isDone(todo),
     };
   }

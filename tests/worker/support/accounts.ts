@@ -1,5 +1,5 @@
 import { expect } from "vitest";
-import { GITHUB_EMAILS, LINEAR_VIEWER, RETURN_URL, TOKEN_ENDPOINT, ZOOM_USER, type AccountKind } from "./endpoints";
+import { RETURN_URL, TOKEN_ENDPOINT, ZOOM_USER, type AccountKind } from "./endpoints";
 import { newPkce, unsignedJwt } from "./crypto";
 import { authed, locationOf, send } from "./http";
 import { withProviders, type ProviderReplies } from "./providers";
@@ -18,10 +18,6 @@ export function identityClaims(kind: AccountKind, { subject, email }: Grant): Re
 
 function accountReader(kind: AccountKind, email: string): ProviderReplies {
   switch (kind) {
-    case "github":
-      return { [GITHUB_EMAILS]: () => Response.json([{ email, primary: true, verified: true }]) };
-    case "linear":
-      return { [LINEAR_VIEWER]: () => Response.json({ data: { viewer: { email } } }) };
     case "zoom":
       return { [ZOOM_USER]: () => Response.json({ email }) };
     case "google":

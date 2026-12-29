@@ -17,8 +17,8 @@ import {
 } from "../support/accounts";
 import worker from "../../../src/worker/core/worker";
 import { encodeBase64Url, newPkce, sealState } from "../support/crypto";
-import { GITHUB_EMAILS, ORIGIN, RETURN_URL, TOKEN_ENDPOINT } from "../support/endpoints";
-import { authed, locationOf, me, send } from "../support/http";
+import { ORIGIN, RETURN_URL, TOKEN_ENDPOINT } from "../support/endpoints";
+import { authed, locationOf, me, mint, send } from "../support/http";
 import { fakeProviders, formOf } from "../support/providers";
 import { execIn, makeJobsDue, rowsIn, runDueJobs, userObject } from "../support/storage";
 
@@ -48,13 +48,13 @@ describe("starting an authorization", () => {
     expect((await startGoogleSignIn(returnUrl)).status).toBe(400);
   });
 
-  it("rejects a missing return URL, an unknown intent, an unknown provider and sign-in with GitHub or Linear", async () => {
+  it("rejects a missing return URL, an unknown intent, an unknown provider, a removed one and sign-in with Zoom", async () => {
     const start = (provider: string, params: Record<string, string>) => send(`/v1/oauth/${provider}/start?${new URLSearchParams(params)}`);
     expect((await start("google", { intent: "signin", challenge: CHALLENGE })).status).toBe(400);
     expect((await start("google", { intent: "delete", return: RETURN_URL })).status).toBe(400);
     expect((await send(signInStart("dropbox", CHALLENGE))).status).toBe(404);
-    expect((await send(signInStart("github", CHALLENGE))).status).toBe(400);
-    expect((await send(signInStart("linear", CHALLENGE))).status).toBe(400);
+    expect((await send(signInStart("github", CHALLENGE))).status).toBe(404);
+    expect((await send(signInStart("zoom", CHALLENGE))).status).toBe(400);
   });
 
   it.each([
@@ -201,7 +201,7 @@ describe("sign-in callbacks", () => {
 });
 
 describe("linking an account", () => {
-  it.each(["github", "linear", "zoom", "google", "microsoft"] as const)("adds a confirmed %s account", async (kind) => {
+  it.each(["zoom", "google", "microsoft"] as const)("adds a confirmed %s account", async (kind) => {
     const session = await signIn();
     const email = `${crypto.randomUUID()}@example.com`;
     const account = await linkAccount(session, kind, { email });
@@ -210,7 +210,7 @@ describe("linking an account", () => {
 
   it("adds a kind that is newer than the account table and keeps the saved sign-ins", async () => {
     const session = await signIn();
-    await linkAccount(session, "github", { email: "old@example.com" });
+    await linkAccount(session, "microsoft", { email: "old@example.com" });
     const read = () => rowsIn(session, "SELECT id, kind, email, status, hex(refresh_ciphertext) AS token, hex(refresh_iv) AS iv, created_at FROM accounts ORDER BY id");
     const before = await read();
     const [table] = await rowsIn<{ sql: string }>(session, "SELECT sql FROM sqlite_master WHERE name = 'accounts'");
@@ -224,63 +224,68 @@ describe("linking an account", () => {
     expect((await me(session)).accounts).toContainEqual({ id: account, kind: "zoom", email: "new@example.com", status: "active" });
   });
 
-  it("reads the GitHub email with the access token from the exchange", async () => {
-    const session = await signIn();
-    const state = await authorizationState(await linkStart(session, "github"));
-    const calls = fakeProviders(codeExchange("github", grantFor()));
-    await callback("github", { code: "c", state });
-    const emailsCall = calls.find((call) => call.key === GITHUB_EMAILS);
-    expect(emailsCall?.headers.get("authorization")).toBe("Bearer code-access");
-  });
-
   it("refuses a wrong, reused or expired confirmation code with 403", async () => {
     const session = await signIn();
-    const { account, code } = await holdAccount(session, "github");
-    const other = await holdAccount(session, "github");
+    const { account, code } = await holdAccount(session, "zoom");
+    const other = await holdAccount(session, "zoom");
     expect((await confirmAccount(session, account, other.code)).status).toBe(403);
     expect((await confirmAccount(session, account, code)).status).toBe(204);
     expect((await confirmAccount(session, account, code)).status).toBe(403);
 
-    const late = await holdAccount(session, "linear");
+    const late = await holdAccount(session, "microsoft");
     await execIn(session, "UPDATE pending_accounts SET created_at = ?", Date.now() - CODE_LIFETIME_MS - 1);
     expect((await confirmAccount(session, late.account, late.code)).status).toBe(403);
-    expect((await me(session)).accounts.map((summary) => summary.kind)).toEqual(["google", "github"]);
+    expect((await me(session)).accounts.map((summary) => summary.kind)).toEqual(["google", "zoom"]);
   });
 
   it("refuses a confirmation code of another user", async () => {
     const [alice, bob] = [await signIn(), await signIn()];
-    const held = await holdAccount(alice, "github");
+    const held = await holdAccount(alice, "zoom");
     expect((await confirmAccount(bob, held.account, held.code)).status).toBe(403);
   });
 });
 
 describe("link tickets", () => {
   it("are refused without a session or a valid return URL", async () => {
-    expect((await send("/v1/oauth/github/link-ticket", { method: "POST", body: JSON.stringify({ return: RETURN_URL }) })).status).toBe(401);
-    expect((await authed(await signIn(), "/v1/oauth/github/link-ticket", "POST", { return: "https://evil.example/" })).status).toBe(400);
+    expect((await send("/v1/oauth/zoom/link-ticket", { method: "POST", body: JSON.stringify({ return: RETURN_URL }) })).status).toBe(401);
+    expect((await authed(await signIn(), "/v1/oauth/zoom/link-ticket", "POST", { return: "https://evil.example/" })).status).toBe(400);
   });
 
   it("start a link authorization once", async () => {
-    const start = await linkStart(await signIn(), "github");
+    const start = await linkStart(await signIn(), "zoom");
     expect((await send(start, { method: "HEAD" })).status).toBe(404);
     const authorizeUrl = locationOf(await send(start));
-    expect(`${authorizeUrl.origin}${authorizeUrl.pathname}`).toBe("https://github.com/login/oauth/authorize");
-    expect(authorizeUrl.searchParams.get("scope")).toBe("repo read:user user:email");
+    expect(`${authorizeUrl.origin}${authorizeUrl.pathname}`).toBe("https://zoom.us/oauth/authorize");
     expect((await send(start)).status).toBe(401);
   });
 
   it("are refused for another provider or when malformed", async () => {
-    const start = await linkStart(await signIn(), "github");
-    expect((await send(start.replace("/github/", "/linear/"))).status).toBe(401);
-    expect((await send(`/v1/oauth/github/start?${new URLSearchParams({ intent: "link", return: RETURN_URL, ticket: "nope" })}`)).status).toBe(400);
+    const start = await linkStart(await signIn(), "zoom");
+    expect((await send(start.replace("/zoom/", "/microsoft/"))).status).toBe(401);
+    expect((await send(`/v1/oauth/zoom/start?${new URLSearchParams({ intent: "link", return: RETURN_URL, ticket: "nope" })}`)).status).toBe(400);
+  });
+});
+
+describe("accounts of a removed kind", () => {
+  it("are deleted by the daily cleanup and the other sign-ins stay", async () => {
+    const session = await signIn();
+    const old = await linkAccount(session, "zoom");
+    await execIn(session, "ALTER TABLE accounts RENAME TO copied");
+    await execIn(session, "CREATE TABLE accounts AS SELECT * FROM copied");
+    await execIn(session, "UPDATE accounts SET kind = 'github' WHERE id = ?", old);
+    const kept = await rowsIn(session, "SELECT id, hex(refresh_ciphertext) AS token FROM copied WHERE id != ?", old);
+    expect((await mint(session, old)).status).toBe(502);
+    await makeJobsDue(session, "dailyCleanup");
+    await runDueJobs(session);
+    expect(await rowsIn(session, "SELECT id, hex(refresh_ciphertext) AS token FROM accounts")).toEqual(kept);
   });
 });
 
 describe("pending accounts", () => {
   it("are deleted by the daily cleanup once their code expires", async () => {
     const session = await signIn();
-    await holdAccount(session, "github", { email: "gil-old@example.test" });
-    await holdAccount(session, "github", { email: "gil-new@example.test" });
+    await holdAccount(session, "zoom", { email: "gil-old@example.test" });
+    await holdAccount(session, "zoom", { email: "gil-new@example.test" });
     await execIn(session, "UPDATE pending_accounts SET created_at = 1 WHERE email = 'gil-old@example.test'");
     await makeJobsDue(session, "dailyCleanup");
     await runDueJobs(session);

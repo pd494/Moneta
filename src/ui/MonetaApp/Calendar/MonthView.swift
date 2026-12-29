@@ -62,7 +62,7 @@ struct DayEvents: View {
                 .foregroundStyle(Color.cardInk)
             ScrollView {
                 VStack(spacing: 4) {
-                    ForEach(events, id: \.self) { event in
+                    ForEach(events, id: \.key) { event in
                         Button { open(event) } label: {
                             EventBlock(event: event, chip: true, size: CGSize(width: Self.width, height: Self.row))
                         }
@@ -103,7 +103,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
 
     private struct Carry {
         let event: CalendarEvent
-        let source: MonthPill
+        var source: MonthPill
         let ghost: UIView
         let home: CGRect
         let grab: CGPoint
@@ -230,6 +230,14 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
             rows[week] = row
             row.show(week: week, top: months.top(of: week), height: months.height, width: column)
         }
+        hideCarried()
+    }
+
+    private func hideCarried() {
+        guard let carry, carry.source.event?.key != carry.event.key,
+              let pill = rows.values.lazy.compactMap({ $0.pill(showing: carry.event.id, at: carry.event.start) }).first else { return }
+        pill.mask = UIView()
+        self.carry?.source = pill
     }
 
     private func fit() {
@@ -468,7 +476,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         for row in rows.values { row.restyle() }
         setNeedsLayout()
         layoutIfNeeded()
-        guard let pill = rows.values.lazy.compactMap({ $0.pill(showing: carry.event.id, at: target) }).first else { return finish() }
+        guard let moved = eventStore.landed(at: target), let pill = rows.values.lazy.compactMap({ $0.pill(showing: moved.id, at: target) }).first else { return finish() }
         pill.mask = UIView()
         UIView.animate(springDuration: 0.3, bounce: 0) {
             carry.ghost.frame = pill.convert(pill.bounds, to: self)

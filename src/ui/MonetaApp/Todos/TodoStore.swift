@@ -153,6 +153,11 @@ extension Todo {
 
     func open(in category: Category) -> Int { todos.count { $0.parentId == nil && !isDone($0) && category.holds($0) } }
 
+    var openTodos: [Todo] {
+        let ids = Set(todos.map(\.id))
+        return todos.filter { !isDone($0) && $0.parentId.map(ids.contains) != true }
+    }
+
     var inbox: Category { lists.first { $0.id == Todo.inbox } ?? .inbox }
 
     func category(of todo: Todo) -> Category {
@@ -215,6 +220,12 @@ extension Todo {
         }
         syncing = task
         await task.value
+    }
+
+    func readSaved() async {
+        guard status != .loaded else { return }
+        if EventStore.fixture == nil, (try? await moneta.todos.saved) == true { try? await show() }
+        if status != .loaded { await load() }
     }
 
     private func sync() async {
@@ -307,18 +318,11 @@ extension Todo {
     func finishSending(within limit: Duration) async {
         undoable = nil
         guard EventStore.fixture == nil else { return }
-        let (sending, end) = AsyncStream.makeStream(of: Void.self)
-        Task {
+        await work(atMost: limit) { [self] in
             await last?.value
             await load()
             await syncing?.value
-            end.finish()
         }
-        Task {
-            try? await Task.sleep(for: limit)
-            end.finish()
-        }
-        for await _ in sending {}
         hasUnsent = (try? await moneta.todos.hasUnsent) ?? false
     }
 

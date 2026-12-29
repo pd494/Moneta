@@ -208,7 +208,7 @@ describe("requests for users that do not exist", () => {
   it.each([
     ["a signed-in request", (userKey: string) => send("/v1/me", { headers: bearer(`mt_${userKey}.${someSecret}`) })],
     ["a socket upgrade", (userKey: string) => send("/v1/socket", { headers: { upgrade: "websocket", ...bearer(`mt_${userKey}.${someSecret}`) } })],
-    ["a link ticket", (userKey: string) => send(`/v1/oauth/github/start?${new URLSearchParams({ intent: "link", ticket: `${userKey}.${someSecret}`, return: "http://127.0.0.1:9999/cb" })}`)],
+    ["a link ticket", (userKey: string) => send(`/v1/oauth/zoom/start?${new URLSearchParams({ intent: "link", ticket: `${userKey}.${someSecret}`, return: "http://127.0.0.1:9999/cb" })}`)],
     ["a sign-in code", (userKey: string) => openSession({ code: `${userKey}.${someSecret}`, verifier: someSecret })],
   ])("refuses %s with 401 and creates no storage and no alarm", async (_name, request) => {
     const userKey = strangerKey();

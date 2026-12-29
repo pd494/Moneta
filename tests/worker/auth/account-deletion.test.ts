@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { authorizationState, codeExchange, finishAuthorization, grantFor, holdAccount, linkAccount, linkStart, signIn } from "../support/accounts";
 import { accessReply, channelOpened, channelsOpened, channelWatch, CREATE_SUBSCRIPTION, noContent, openChannel, openSubscription, STOP_CHANNEL, subscription, subscriptionId, watch } from "../support/calendars";
-import { GITHUB_GRANT, GOOGLE_REVOKE, LINEAR_REVOKE, TOKEN_ENDPOINT } from "../support/endpoints";
+import { GOOGLE_REVOKE, TOKEN_ENDPOINT, ZOOM_REVOKE } from "../support/endpoints";
 import { authed, me, mint, postPatches, send, todo, userKeyOf } from "../support/http";
 import { callsTo, fakeProviders, formOf, gate, jsonOf, type ProviderReplies } from "../support/providers";
 import { connectGreeted } from "../support/socket";
@@ -24,8 +24,7 @@ function providers(overrides: ProviderReplies = {}) {
     [STOP_CHANNEL]: noContent,
     [subscription("DELETE", subscriptionId("cal-1"))]: noContent,
     [GOOGLE_REVOKE]: ok,
-    [LINEAR_REVOKE]: ok,
-    [GITHUB_GRANT]: noContent,
+    [ZOOM_REVOKE]: ok,
     ...overrides,
   });
 }
@@ -45,9 +44,8 @@ describe("DELETE /v1/me", () => {
     const { subject, session, userKey, calls } = await watchedUser();
     const second = await linkAccount(session, "google", { refreshToken: "second-google" });
     const microsoft = await linkAccount(session, "microsoft");
-    await linkAccount(session, "github", { refreshToken: "github-refresh" });
-    await linkAccount(session, "linear", { refreshToken: "linear-refresh" });
-    const exchanges = providers({ [TOKEN_ENDPOINT.github]: () => Response.json({ access_token: "github-access", expires_in: 3600 }) });
+    await linkAccount(session, "zoom", { refreshToken: "zoom-refresh" });
+    const exchanges = providers({ [TOKEN_ENDPOINT.zoom]: () => Response.json({ access_token: "zoom-access", expires_in: 3600 }) });
     await watch(session, second, []);
     await watch(session, microsoft, ["cal-1"]);
 
@@ -60,10 +58,9 @@ describe("DELETE /v1/me", () => {
     expect(callsTo(exchanges, STOP_CHANNEL).map((call) => jsonOf<{ id: string }>(call).id).sort()).toEqual(opened.sort());
     expect(callsTo(exchanges, subscription("DELETE", subscriptionId("cal-1")))).toHaveLength(1);
     expect(callsTo(exchanges, GOOGLE_REVOKE).map((call) => formOf(call).get("token")).sort()).toEqual([`refresh-${subject}`, "second-google"].sort());
-    expect(callsTo(exchanges, LINEAR_REVOKE).map((call) => Object.fromEntries(formOf(call)))).toEqual([{ token: "linear-refresh", token_type_hint: "refresh_token" }]);
-    const [githubGrant] = callsTo(exchanges, GITHUB_GRANT);
-    expect(jsonOf(githubGrant)).toEqual({ access_token: "github-access" });
-    expect(githubGrant?.headers.get("authorization")).toBe(`Basic ${btoa("dev-github-client:dev-github-secret")}`);
+    const [zoomGrant] = callsTo(exchanges, ZOOM_REVOKE);
+    expect(formOf(zoomGrant!).get("token")).toBe("zoom-access");
+    expect(zoomGrant?.headers.get("authorization")).toBe(`Basic ${btoa("dev-zoom-client:dev-zoom-secret")}`);
     expect(await storedIn(userKey)).toEqual(NOTHING_STORED);
   });
 
@@ -107,7 +104,7 @@ describe("DELETE /v1/me", () => {
 
   it("starts empty when the same person signs in again", async () => {
     const { subject, session, account } = await watchedUser();
-    await linkAccount(session, "linear");
+    await linkAccount(session, "microsoft");
     await postPatches(session, [todo("p-1", { title: "old" })]);
     await deleteUser(session);
 
@@ -149,11 +146,11 @@ describe("deleting a user while a provider fails", () => {
 describe("work that outlives its user", () => {
   it("does not store anything when a mint finishes after the deletion", async () => {
     const { session, account, userKey } = await watchedUser(accessReply("google", SHORT_LIVED_SECONDS));
-    const linear = await linkAccount(session, "linear");
+    const zoom = await linkAccount(session, "zoom");
     const release = gate();
-    const calls = providers({ [TOKEN_ENDPOINT.linear]: () => release.opened.then(() => Response.json({ access_token: "late", refresh_token: "late-refresh", expires_in: 3600 })) });
-    const late = mint(session, linear).catch(() => undefined);
-    await vi.waitFor(() => expect(callsTo(calls, TOKEN_ENDPOINT.linear)).toHaveLength(1));
+    const calls = providers({ [TOKEN_ENDPOINT.zoom]: () => release.opened.then(() => Response.json({ access_token: "late", refresh_token: "late-refresh", expires_in: 3600 })) });
+    const late = mint(session, zoom).catch(() => undefined);
+    await vi.waitFor(() => expect(callsTo(calls, TOKEN_ENDPOINT.zoom)).toHaveLength(1));
 
     expect((await deleteUser(session)).status).toBe(204);
     release.open();
@@ -181,12 +178,12 @@ describe("work that outlives its user", () => {
   it("refuses a late webhook and a late link callback", async () => {
     const { session, userKey, calls } = await watchedUser();
     const channel = channelOpened(calls, "primary");
-    const state = await authorizationState(await linkStart(session, "github"));
+    const state = await authorizationState(await linkStart(session, "zoom"));
     await deleteUser(session);
 
     const headers = { "x-goog-channel-id": channel.id, "x-goog-channel-token": channel.token, "x-goog-resource-state": "exists" };
     expect((await send("/v1/hooks/google", { method: "POST", headers })).status).toBe(404);
-    expect(Object.fromEntries(await finishAuthorization("github", state, codeExchange("github", grantFor())))).toEqual({ error: "account_deleted" });
+    expect(Object.fromEntries(await finishAuthorization("zoom", state, codeExchange("zoom", grantFor())))).toEqual({ error: "account_deleted" });
     expect(await storedIn(userKey)).toEqual(NOTHING_STORED);
   });
 });

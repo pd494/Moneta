@@ -97,11 +97,13 @@ import os
     var askingGuests: GuestQuestion?
     var failure: String?
     var mailing: EventWrite?
+    @ObservationIgnored private(set) var refusals = 0
     var undoable: Undoable?
     @ObservationIgnored var undoing: (() -> Void)?
     var lifted: CalendarEvent?
     var sketch: Sketch?
     var sketchFrame: CGRect?
+    @ObservationIgnored private var savedIDs: [String] = []
     private var version = 0
     private let updates = CalendarRefresh()
     private var loading: Task<Void, Never>?
@@ -112,6 +114,7 @@ import os
         failure = "Saved without a Zoom link. Check Zoom in Settings."
     } done: { [unowned self] write, error in
         if let error {
+            refusals += 1
             Self.log.error("Saving a change failed: \(error.localizedDescription)")
             if Events.wouldMailGuests(error), mailing == nil { mailing = write.mailingGuests } else { failure = write.call.failure }
             redrawLoaded()
@@ -203,6 +206,11 @@ import os
             if row.allDay, row.end == row.start { row.end = calendar.date(byAdding: .day, value: 1, to: row.start)! }
             return row
         }
+    }
+
+    func landed(at start: Date) -> CalendarEvent? {
+        let starting = rows(in: DateInterval(start: start, duration: 1)).filter { $0.start == start }
+        return savedIDs.lazy.compactMap { id in starting.first { $0.id == id } }.first
     }
 
     func monthWeek(_ week: Int) -> (dates: [Date], timed: [[CalendarEvent]], bars: [AllDayRow.Bar]) {
@@ -361,6 +369,16 @@ import os
         guard let calendar = edit.calendar ?? draft.calendar else { return }
         if isOutlook(calendar) { (edit.guestsCanModify, edit.guestsCanInviteOthers) = (nil, nil) }
         create(edit, in: calendar)
+    }
+
+    func add(_ edit: EventEdit, in calendar: CalendarListEntry) -> String? {
+        let id = Self.newID
+        var edit = edit
+        edit.id = id
+        edit.visibility = calendar.accessRole == .writerWithoutPrivateAccess ? .default : .private
+        edit.startZone = drawn.zone
+        let added = commit(.create(edit, calendar: calendar.id)) { [edit] in try $0.creating(edit, in: calendar.id, zone: $1) }
+        return added.map { _ in id }
     }
 
     func openBlocks(of todo: Todo) -> [Event] {
@@ -581,6 +599,7 @@ import os
             return nil
         }
         todoStore.undoable = nil
+        savedIDs = change.added.map(\.id).reversed()
         writes.releaseHeld()
         let id = writes.add(EventWrite(call, change: change), heldFor: text.map { _ in Self.undoTime })
         undoable = text.map { Undoable(id: id, text: $0) }
@@ -629,11 +648,18 @@ import os
         }
     }
 
+    func readSaved() async {
+        guard synced.calendars.isEmpty else { return }
+        guard let fixture = Self.fixture else { return await readCache() }
+        synced = fixture
+        redrawLoaded()
+    }
+
     private func readCache() async {
         try? FileManager.default.removeItem(at: .cachesDirectory.appending(path: "events.json"))
         do {
             let cached = try await cache.read()
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, synced.calendars.isEmpty else { return }
             synced = cached
             redrawLoaded()
         } catch {

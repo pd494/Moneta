@@ -158,7 +158,7 @@ describe("reordering to-dos", () => {
 });
 
 describe("duplicating to-dos", () => {
-  it("copies the to-do and its steps as open ones, without the issue", async () => {
+  it("copies the to-do and its steps as open ones, without the link to an old issue", async () => {
     const source = { provider: "github", ref: "a/b#1", url: "https://github.com/a/b/issues/1", title: "Trip", state: "open" };
     await appTodos({ "t-1": { title: "Trip", notes: "Lisbon", priority: "high", completedAt: 1, source }, "t-2": { title: "Pack", parentId: "t-1", completedAt: 1 } });
     const copy = await agent.result<{ id: string }>("duplicate_todo", { id: "t-1" });
@@ -245,17 +245,6 @@ describe("scheduling to-dos", () => {
     const moved = await agent.result<{ id: string; start: string; end: string }>("schedule_todo", { id: "t-1", start: "2030-01-08T14:00" });
     expect(moved).toMatchObject({ id: "block-1", start: "2030-01-08T14:00", end: "2030-01-08T14:45" });
     expect(callsTo(calls, events("POST"))).toHaveLength(1);
-  });
-
-  it("keeps the link of an issue in the notes when it is scheduled, moved and renamed", async () => {
-    const url = "https://github.com/a/b/issues/1";
-    await appTodos({ "t-1": { title: "Trip", source: { provider: "github", ref: "a/b#1", url, title: "Trip", state: "open" } } });
-    const { id } = await agent.result<{ id: string }>("schedule_todo", { id: "t-1", start: "2030-01-07T09:00" });
-    expect(stored.get(id)).toMatchObject({ description: url });
-    stored.set(id, { ...stored.get(id)!, description: "Bring slides" });
-    await agent.result("schedule_todo", { id: "t-1", start: "2030-01-08T14:00" });
-    await agent.result("update_todo", { id: "t-1", title: "Trip to Lisbon" });
-    expect(stored.get(id)).toMatchObject({ summary: "Trip to Lisbon", description: `Bring slides\n${url}` });
   });
 
   it("takes a to-do off the calendar and keeps it", async () => {
