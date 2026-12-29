@@ -27,9 +27,10 @@ public struct Calendars: Sendable {
 
     @discardableResult public func edit(_ id: String, _ edit: CalendarEdit) async throws -> CalendarListEntry {
         let color = CalendarColor.named(edit.color)
+        let custom = color == nil ? edit.color : nil
         return try await self.edit(
             id, name: edit.name, description: edit.description, timeZone: edit.timeZone?.identifier, colorID: color?.id,
-            backgroundColor: color == nil ? edit.color : nil, reminders: edit.reminders, notifications: edit.emails.map { emails in CalendarNotification.Kind.allCases.filter(emails.contains) })
+            backgroundColor: custom, foregroundColor: custom.map { _ in "#ffffff" }, reminders: edit.reminders, notifications: edit.emails.map { emails in CalendarNotification.Kind.allCases.filter(emails.contains) })
     }
 
     package func edit(

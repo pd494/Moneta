@@ -326,6 +326,7 @@ struct TimeGrid: View {
             let left = gutter + CGFloat(day) * column
             let lifted = resizing != nil || drag != nil && drag?.row == nil
             NewEventBlock(title: sketch.title, tone: sketch.tone,
+                          detail: CalendarEvent(id: "", title: "", start: sketch.start, end: sketch.end, tone: sketch.tone).duration,
                           size: CGSize(width: max(0, inner - 2), height: max((bottom - top) * scaled - 2 * GridPage.gap, GridPage.shortest)),
                           lifted: lifted, saved: sketch.landing != nil, settles: settles)
                 .contentShape(.rect)

@@ -11,7 +11,7 @@ struct Category: Identifiable {
     static let plain = Look(tone: "#6F63D9")
     static let all = Category(id: "all", name: "All", icon: .emoji("🗂️"), tone: Tone(hex: plain.tone))
     static let completed = Category(id: "completed", name: "Completed", icon: .emoji("✅"), tone: Tone(hex: "#42B780"))
-    static let tones = EventForm.colors.map { (hex: String(format: "#%06X", $0.hex), name: $0.name) }
+    static let tones = EventForm.offered(with: nil)
     static let emoji = ["💼", "🏠", "🛒", "❤️", "🎓", "✈️", "💰", "💡", "🏋️", "📚", "🎨"]
     static let inbox = Category.list(id: Todo.inbox, name: "Inbox", look: plain)
     private static let guesses = [
@@ -200,7 +200,7 @@ struct CategoryTabs: View {
         let target = todoStore.carried?.category == category.id
         let moving = held?.id == category.id
         let lifted = moving && held?.lifted == true
-        let lit = selected || target || moving
+        let lit = selected || target
         return HStack(spacing: 6) {
             CategoryIcon(category: category, size: 13)
                 .foregroundStyle(lit ? category.tone.faint : Color.soft)
@@ -214,7 +214,7 @@ struct CategoryTabs: View {
         .padding(.horizontal, 12)
         .frame(height: Self.height)
         .background {
-            if moving { Capsule().fill(category.tone.fill).shadow(color: .black.opacity(lifted ? 0.16 : 0), radius: 4, y: 2) }
+            if moving { Capsule().fill(Color.canvas) }
             if selected { Capsule().fill(category.tone.fill).matchedGeometryEffect(id: "selected", in: pill) }
             if target { Capsule().fill(category.tone.block) }
         }
@@ -445,7 +445,7 @@ private struct LookPicker: View {
     var body: some View {
         VStack(spacing: 4) {
             LazyVGrid(columns: grid, spacing: 0) {
-                ForEach(Category.tones, id: \.hex) { swatch($0.hex, name: $0.name) }
+                ForEach(EventForm.offered(with: look.tone), id: \.hex) { swatch($0.hex, name: $0.name) }
             }
             LazyVGrid(columns: grid, spacing: 0) {
                 ForEach(Category.emoji, id: \.self) { icon($0) }

@@ -236,16 +236,16 @@ private final class DayMark: PixelView {
 }
 
 final class MonthPill: PixelView {
-    private static let radius: CGFloat = 4
+    static let radius: CGFloat = 4
     private static let fade = 0.25
     private static let side: CGFloat = 4
-    private static let barEdge: CGFloat = 3
+    static let barEdge: CGFloat = 3
     private static let barGap: CGFloat = 3
     static let lead = barEdge + Tone.barWidth + barGap
     private static let top: CGFloat = 2
     private static let bottom: CGFloat = 3
     private static let titleLines = 2
-    private static let title = UIFont.allo(11, weight: 700)
+    static let title = UIFont.allo(11, weight: 700)
     private static let time = UIFont.allo(11, weight: 500, digits: true)
 
     static func height(of event: CalendarEvent, width: CGFloat) -> CGFloat {

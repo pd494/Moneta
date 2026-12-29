@@ -74,7 +74,7 @@ extension View {
 
 extension CalendarEvent {
     init(_ event: Event, in zone: TimeZone) {
-        let color = event.color ?? EventForm.hex(event.colorId)
+        let color = EventForm.hex(event.colorId) ?? event.color
         self.init(id: event.id, title: event.summary ?? "", start: event.start.instant(in: zone), end: event.end.instant(in: zone), allDay: event.start.isDay,
                   tone: Tone(hex: color), answer: event.myAnswer ?? .accepted, calendar: event.calendar ?? "", todoID: event.todo, finished: event.done)
     }

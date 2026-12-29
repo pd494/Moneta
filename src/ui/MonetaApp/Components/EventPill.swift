@@ -238,11 +238,20 @@ private final class Paint: Sendable {
     let label: Color
     let onFaint: Color
 
+    private static let purple = Color(0x8F5BE0)
+
+    private static func isPurple(_ color: Color) -> Bool {
+        var (hue, saturation) = (CGFloat.zero, CGFloat.zero)
+        UIColor(color).getHue(&hue, saturation: &saturation, brightness: nil, alpha: nil)
+        return saturation > 0.2 && (243...300).contains(hue * 360)
+    }
+
     init(_ hex: UInt32) {
         let faint = Color(hex)
+        let base = Self.isPurple(faint) ? faint.mix(with: Self.purple, by: 0.7) : faint
         func amount(_ name: String, _ builtIn: Double) -> Double { liveDesign.number(name, builtIn, in: 0...1) }
         func mixed(_ light: Color, _ amount: Double, dark: Color, _ darkAmount: Double) -> Color {
-            Color(light: faint.mix(with: light, by: amount), dark: faint.mix(with: dark, by: darkAmount))
+            Color(light: base.mix(with: light, by: amount), dark: base.mix(with: dark, by: darkAmount))
         }
         self.faint = faint
         let shade = amount("eventDepth", 0.58)
