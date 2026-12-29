@@ -71,7 +71,7 @@ extension TodoStore {
 
     func spot(at point: CGPoint, for carried: Carried) -> Spot? {
         guard layout.viewport.contains(point) else { return nil }
-        let todo = carried.todo, aim = aim(for: carried), others = aim.others
+        let todo = carried.todo, aim = aiming(for: carried), others = aim.others
         var above: Entry?, measured = false
         for entry in others {
             if let frame = layout.frame(of: entry.id) {
@@ -90,7 +90,7 @@ extension TodoStore {
         return spot == aim.home ? nil : spot
     }
 
-    private func aim(for carried: Carried) -> Aim {
+    private func aiming(for carried: Carried) -> Aim {
         if var aim = aimed, aim.drag == carried.id, aim.revision == revision {
             if aim.spot != carried.spot {
                 (aim.spot, aim.others) = (carried.spot, others(than: carried.todo))
