@@ -19,11 +19,15 @@ import os
             let index = CSSearchableIndex(name: Self.name)
             if !eventStore.loaded.calendars.isEmpty, await eventStore.finishDrawing() {
                 let found = SiriData.indexed.compactMap { eventStore.event($0) }.compactMap { SpokenEvent($0) }
-                try await Self.save(found, over: &events, in: index) { [$0.title, "\($0.startDate)", "\($0.endDate)", "\($0.isAllDay)", $0.location?.text ?? "", $0.calendar.title, "\($0.note, default: "")", "\($0.recurrence, default: "")"] }
+                let old = events
+                events = nil
+                events = try await Self.save(found, over: old, in: index) { [$0.title, "\($0.startDate)", "\($0.endDate)", "\($0.isAllDay)", $0.location?.text ?? "", $0.calendar.title, "\($0.note, default: "")", "\($0.recurrence, default: "")"] }
             }
             if todoStore.status == .loaded {
                 let found = todoStore.openTodos.map { SpokenTodo($0) }
-                try await Self.save(found, over: &todos, in: index) { [$0.title, "\($0.dueDate, default: "")", $0.list.name, "\($0.isFlagged, default: "")", "\($0.note, default: "")", "\($0.recurrence, default: "")"] }
+                let old = todos
+                todos = nil
+                todos = try await Self.save(found, over: old, in: index) { [$0.title, "\($0.dueDate, default: "")", $0.list.name, "\($0.isFlagged, default: "")", "\($0.note, default: "")", "\($0.recurrence, default: "")"] }
             }
         }
     }
@@ -43,15 +47,12 @@ import os
     }
 
     @available(iOS 27, *)
-    private static func save<Entity: IndexedEntity>(_ entities: [Entity], over known: inout [String: [String]]?, in index: CSSearchableIndex, facts: (Entity) -> [String]) async throws where Entity.ID == String {
+    private static func save<Entity: IndexedEntity>(_ entities: [Entity], over known: [String: [String]]?, in index: CSSearchableIndex, facts: (Entity) -> [String]) async throws -> [String: [String]] where Entity.ID == String {
         let latest = Dictionary(entities.map { ($0.id, facts($0)) }) { $1 }
-        guard latest != known else { return }
-        let old = known ?? [:]
         if known == nil { try await index.deleteAppEntities(ofType: Entity.self) }
-        known = nil
-        let gone = old.keys.filter { latest[$0] == nil }
+        let old = known ?? [:], gone = old.keys.filter { latest[$0] == nil }, changed = entities.filter { old[$0.id] != latest[$0.id] }
         if !gone.isEmpty { try await index.deleteAppEntities(identifiedBy: gone, ofType: Entity.self) }
-        try await index.indexAppEntities(entities.filter { old[$0.id] != latest[$0.id] })
-        known = latest
+        if !changed.isEmpty { try await index.indexAppEntities(changed) }
+        return latest
     }
 }
