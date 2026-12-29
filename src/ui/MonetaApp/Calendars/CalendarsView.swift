@@ -1,24 +1,6 @@
 import Moneta
 import SwiftUI
 
-struct CalendarsSheet: View {
-    var body: some View {
-        NavigationStack { CalendarsView() }
-            .tint(Color.cardInk)
-            .overlay(alignment: .bottom) { failure }
-            .animation(.pop, value: eventStore.failure)
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            .hotReload()
-    }
-
-    @ViewBuilder private var failure: some View {
-        if let message = eventStore.failure {
-            Toast(text: message, shown: .seconds(3), trigger: message) { eventStore.failure = nil }.padding(.bottom, 12)
-        }
-    }
-}
-
 struct CalendarsView: View {
     @State private var address = ""
     @Environment(\.openURL) private var openURL
