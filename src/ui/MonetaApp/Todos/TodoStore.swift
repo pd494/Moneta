@@ -336,6 +336,7 @@ extension Todo {
             if saved.id != todo.id { outdated = true }
         } undo: { [self] in
             todos.removeAll { $0.id == todo.id }
+            eventStore.unblock(todo)
         }
     }
 

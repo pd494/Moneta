@@ -38,7 +38,10 @@ struct BlankTodo: View {
             .padding(.horizontal, TodoList.side)
             .frame(minHeight: TodoList.row)
             if !title.isEmpty, read?.todo.due?.timed != true, eventStore.home != nil {
-                Button { scheduled.toggle() } label: {
+                Button {
+                    scheduled.toggle()
+                    if scheduled { TodoJudge.prepare() }
+                } label: {
                     Text("Auto schedule").pill(scheduled ? .violetInk : .chipInk, fill: scheduled ? nil : .chipFill)
                         .frame(minHeight: 44)
                         .contentShape(.rect)

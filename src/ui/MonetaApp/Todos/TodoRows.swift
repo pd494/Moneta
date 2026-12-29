@@ -69,6 +69,7 @@ struct DueRow: View {
                 .padding(.leading, 42)
                 .padding(.trailing, 8)
                 .padding(.bottom, 10)
+                .onAppear(perform: TodoJudge.prepare)
             }
         }
         .sensoryFeedback(.selection, trigger: due)
