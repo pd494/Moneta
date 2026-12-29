@@ -98,7 +98,7 @@ struct GridPage: View {
             .contentShape(.rect)
             .offset(x: width * fold.left, y: fold.top * scaled + Self.gap)
             .accessibilityElement()
-            .accessibilityLabel("\(fold.count) more events")
+            .accessibilityLabel("\(fold.count) more event\(fold.count == 1 ? "" : "s")")
             .accessibilityAddTraits(.isButton)
     }
 
