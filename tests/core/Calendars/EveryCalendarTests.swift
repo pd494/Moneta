@@ -659,6 +659,28 @@ private let work = try! decode(CalendarListEntry.self, #"{"id":"work","summary":
         #expect(Set(FakeServers.sent) == ["earlier", "today"])
     }
 
+    @Test func finishingARepeatingTodoLeavesItsSeriesOpen() async throws {
+        let shared = #""extendedProperties":{"shared":{"monetaTodo":"t1","monetaBlock":"1"}}"#
+        let time = #""start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}"#
+        FakeServers.reply = { request in
+            if request.httpMethod == "PATCH" {
+                let id = request.url!.lastPathComponent
+                FakeServers.lock.withLock { FakeServers.sent.append(id) }
+                return (200, #"{"id":"\#(id)",\#(time)}"#)
+            }
+            return switch request.url!.path() {
+            case "/calendar/v3/users/me/calendarList": (200, #"{"items":[{"id":"work","summary":"Work","accessRole":"owner"}]}"#)
+            case "/calendar/v3/calendars/work/events": (200, #"{"items":[{"id":"weekly","recurrence":["RRULE:FREQ=WEEKLY"],\#(shared),\#(time)},{"id":"once",\#(shared),\#(time)}]}"#)
+            default: FakeServers.backendReply(request)
+            }
+        }
+        var todo = Todo(title: "Water the plants")
+        todo.id = "t1"
+        todo.repeat = Repeat(rule: "FREQ=WEEKLY")
+        try await moneta.todos.timeBlocking.markBlocks(todo, done: true)
+        #expect(FakeServers.sent == ["once"])
+    }
+
     @Test func aBlockChangeSavedByAnEarlierVersionStillReads() throws {
         let saved = try JSONEncoder().encode(TodoWrite.Effect.markBlocks(Todo(title: "Milk"), done: true))
         #expect(!String(decoding: saved, as: UTF8.self).contains("only"))

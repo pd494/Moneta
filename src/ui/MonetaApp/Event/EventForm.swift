@@ -301,6 +301,7 @@ struct EventForm: Equatable {
         default: repeats.rule(start: times.start, in: zone(of: times)).map { [$0] } ?? []
         }
         if repeats != initial.repeats && (new || lines != current) { edit.recurrence = lines }
+        if current.isEmpty, !lines.isEmpty, ends != initial.ends { edit.recurrence = lines }
         if repeats != .never, edit.recurrence != nil || ends != initial.ends { edit.ends = ends }
         if new || calendar != initial.calendar { edit.calendar = calendar }
         let before = Dictionary(initial.guests.map { ($0.email, $0.optional) }) { first, _ in first }, after = Set(guests.map(\.email))

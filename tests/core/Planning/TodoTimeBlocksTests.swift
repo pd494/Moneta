@@ -43,6 +43,29 @@ func aScheduledIssueKeepsItsLinkInTheNotes(notes: String?, written: String?) thr
     #expect(edit.description == nil)
 }
 
+@Test func aScheduledTodoBringsItsNotes() throws {
+    var todo = Todo(title: "Water the plants")
+    todo.notes = "Two cups each"
+    var edit = EventEdit()
+    edit.block(todo)
+    #expect(edit.description == "Two cups each")
+    let existing = try decode(Event.self, #"{"id":"b","start":{"date":"2030-01-07"},"end":{"date":"2030-01-08"},"description":"Only the fern"}"#)
+    var moved = EventEdit()
+    moved.block(todo, over: existing)
+    #expect(moved.description == nil)
+    #expect(existing.notes(of: todo) == "Only the fern")
+}
+
+@Test func theCardShowsTheNotesWithoutTheIssueLink() throws {
+    var todo = try linkedTodo()
+    let link = "https://github.com/example/app/issues/82"
+    let noted = try decode(Event.self, #"{"id":"b","start":{"date":"2030-01-07"},"end":{"date":"2030-01-08"},"description":"Bring slides\n\#(link)"}"#)
+    let bare = try decode(Event.self, #"{"id":"b","start":{"date":"2030-01-07"},"end":{"date":"2030-01-08"},"description":"\#(link)"}"#)
+    #expect(noted.notes(of: todo) == "Bring slides")
+    todo.notes = "From the to-do"
+    #expect(bare.notes(of: todo) == "From the to-do")
+}
+
 func linkedTodo() throws -> Todo {
     let json = #"{"number":82,"title":"Fix sync","state":"open","html_url":"https://github.com/example/app/issues/82","repository_url":"https://api.github.com/repos/example/app"}"#
     return Todo(try JSONDecoder().decode(GitHubIssue.self, from: Data(json.utf8)).issue)

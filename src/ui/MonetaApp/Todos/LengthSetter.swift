@@ -8,6 +8,7 @@ struct LengthSetter: View {
 
     @Binding var minutes: Int?
     let tone: Tone
+    var removable = true
 
     var body: some View {
         VStack(spacing: 18) {
@@ -42,7 +43,7 @@ struct LengthSetter: View {
                 }
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
-            if minutes != nil {
+            if removable, minutes != nil {
                 Button { withAnimation(.change) { minutes = nil } } label: { Image(systemName: "xmark").pill(Color.muted, fill: Color.chipFill) }
                     .accessibilityLabel("Remove the length")
                     .transition(.opacity)

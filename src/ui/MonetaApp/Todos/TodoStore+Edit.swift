@@ -69,16 +69,18 @@ extension TodoStore {
         }
     }
 
-    func duplicate(_ todo: Todo) {
+    @discardableResult func duplicate(_ todo: Todo, titled title: String? = nil) -> Todo {
         let steps = steps(of: todo)
         var copy = Todo(title: todo.title, listId: todo.listId)
         copy.take(todo, over: copy)
+        if let title { copy.title = title }
         add(copy)
         for step in steps {
             var fresh = Todo(title: step.title, listId: todo.listId)
             fresh.parentId = copy.id
             add(fresh)
         }
+        return copy
     }
 
     func read(_ text: String, plain: [String]) async -> TodoSentence? {

@@ -79,7 +79,7 @@ struct IssueButton: View {
 
     var body: some View {
         let todo = todoStore.todo(of: issue)
-        Button { if let todo { todoStore.opened = todo } else { todoStore.add(Todo(issue)) } } label: {
+        Button { if let todo { todoStore.open(todo) } else { todoStore.add(Todo(issue)) } } label: {
             Group {
                 if let todo, todo.due != nil || eventStore.drawn.blocks[todo.id] != nil {
                     TodoTime(todo: todo)

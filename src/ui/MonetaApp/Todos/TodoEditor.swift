@@ -25,30 +25,20 @@ struct TodoEditor: View {
 
     init(todo: Todo) {
         self.todo = todo
-        let form = TodoForm(todo, steps: todoStore.steps(of: todo), planned: eventStore.planned(todo))
+        let form = TodoForm(todo, steps: todoStore.steps(of: todo))
         _initial = State(initialValue: form)
         _form = State(initialValue: form)
     }
 
     private var changed: Bool { finishedForm != initial }
     private var current: Todo { todoStore.todos.first { $0.id == todo.id } ?? todo }
-    private var planned: Bool { todo.due == nil && initial.due != nil }
     private var done: Bool { todoStore.isDone(current) }
     private var category: Category { todoStore.category(of: todo, in: form.list) }
     private var options: [Category] { todoStore.lists.map { todoStore.category(of: todo, in: $0.id) } }
     private var tone: Tone { category.tone }
     private var accent: Color { tone.faint }
 
-    private var finishedForm: TodoForm {
-        var form = form
-        form.steps.append(nextStep)
-        form.steps = form.steps.compactMap { step in
-            let title = step.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !title.isEmpty else { return nil }
-            return TodoForm.Step(id: step.id, title: title)
-        }
-        return form
-    }
+    private var finishedForm: TodoForm { form.finished(adding: nextStep) }
 
     private var target: String? {
         switch focus {
@@ -79,7 +69,7 @@ struct TodoEditor: View {
     @ViewBuilder private var rows: some View {
         if let issue = todo.issue { IssueLink(issue: issue) }
         StepRows(steps: $form.steps, next: $nextStep, open: $stepsOpen, editable: editing, accent: accent, focus: $focus, edit: edit)
-        DueRow(due: $form.due, minutes: planned ? form.minutes ?? todo.blockMinutes : nil, block: planned ? nil : eventStore.drawn.blocks[todo.id], open: open == .due, editable: editing, accent: accent, toggle: { toggle(.due) })
+        DueRow(due: $form.due, open: open == .due, editable: editing, accent: accent, toggle: { toggle(.due) })
         if options.count > 1 {
             CategoryRow(list: $form.list, category: category, options: options, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })
         }
@@ -88,14 +78,7 @@ struct TodoEditor: View {
 
     private var title: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Checkbox(done: done) { todoStore.toggle(current) }
-                .scaleEffect(22 / Grid.mark)
-                .frame(width: 22, height: 22)
-                .besideTitle(Self.titleSize)
-                .accessibilityElement()
-                .accessibilityLabel(done ? "Mark as not done" : "Mark as done")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { todoStore.toggle(current) }
+            TitleCheckbox(done: done) { todoStore.toggle(current) }.besideTitle(Self.titleSize)
             Group {
                 if editing {
                     TextField("", text: $form.title, prompt: Text(titleHint).font(.text(Self.titleSize, weight: 400)).foregroundStyle(Color.muted), axis: .vertical)
@@ -172,16 +155,7 @@ struct TodoEditor: View {
                 focus = .title
                 return
             }
-            let changes = form.todo(from: todo, initial: initial)
-            todoStore.change(todo, to: changes, steps: form.steps)
-            let moved = form.due != initial.due, resized = form.minutes != initial.minutes
-            if let due = form.due, due.timed {
-                if moved && eventStore.planned(todo) != nil || planned && resized {
-                    eventStore.block(changes, at: due.start, length: resized ? changes.blockLength : nil)
-                }
-            } else if planned, moved {
-                eventStore.unblock(todo)
-            }
+            todoStore.change(todo, to: form.todo(from: todo, initial: initial), steps: form.steps)
         }
         closing = true
     }
