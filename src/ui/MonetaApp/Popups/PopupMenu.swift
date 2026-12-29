@@ -3,21 +3,13 @@ import SwiftUI
 struct PopupMenu<Label: View>: View {
     let groups: () -> [[PopupChoice]]
     @ViewBuilder let label: Label
-    @State private var frame = CGRect.zero
 
     var body: some View {
-        Group {
-            if Popups.menus.pick == 0 {
-                Menu { GlassChoices(groups: groups()) } label: { label }
-                    .menuStyle(.button)
-                    .menuOrder(.fixed)
-            } else {
-                Button { popups.open(groups(), from: frame) } label: { label }
-                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame = $0 }
-            }
-        }
-        .buttonStyle(PressStyle())
-        .hotReload()
+        Menu { GlassChoices(groups: groups()) } label: { label }
+            .menuStyle(.button)
+            .menuOrder(.fixed)
+            .buttonStyle(PressStyle())
+            .hotReload()
     }
 }
 
@@ -42,52 +34,5 @@ private struct GlassChoices: View {
                 if let symbol = choice.symbol { SwiftUI.Label(choice.title, systemImage: symbol) } else { Text(choice.title) }
             }
         }
-    }
-}
-
-struct MenuCard: View {
-    private static let inset: CGFloat = 6
-    private static let corner: CGFloat = 14
-
-    let groups: [[PopupChoice]]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(groups.enumerated()), id: \.offset) { place, choices in
-                if place > 0 { Hairline().padding(.vertical, Self.inset).padding(.horizontal, -Self.inset) }
-                ForEach(choices) { row($0) }
-            }
-        }
-        .padding(Self.inset)
-        .frame(minWidth: 168)
-        .fixedSize()
-        .background {
-            shape
-                .fill(Color.raised)
-                .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
-                .shadow(color: .black.opacity(0.12), radius: 16, y: 6)
-        }
-        .rim(shape)
-        .accessibilityElement(children: .contain)
-        .hotReload()
-    }
-
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Self.corner + Self.inset, style: .continuous) }
-
-    private func row(_ choice: PopupChoice) -> some View {
-        Button { popups.close(then: choice.run) } label: {
-            HStack(spacing: 24) {
-                Text(choice.title).font(.text(15, weight: choice.on ? 600 : 400))
-                Spacer(minLength: 0)
-                if let symbol = choice.on ? "checkmark" : choice.symbol { Image(systemName: symbol).font(.symbol(14, weight: choice.on ? .semibold : .regular)).frame(width: 20) }
-            }
-            .foregroundStyle(choice.destructive ? Color.nowLine : .cardInk)
-            .lineLimit(1)
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(.rect)
-        }
-        .buttonStyle(RowPress(corner: Self.corner))
-        .accessibilityAddTraits(choice.on ? .isSelected : [])
     }
 }

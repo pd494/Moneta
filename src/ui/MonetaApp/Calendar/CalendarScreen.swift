@@ -61,7 +61,6 @@ struct CalendarScreen: View {
             .offers(SleepOnGrid.design, when: onGrid && healthStore.shown.contains(.sleep))
             .offers(TimeGrid.design, when: onGrid)
             .offers(Seam.design, when: panes.isSplit)
-            .offers(Popups.menus, when: !panes.isSplit && panes.tab == .calendar)
             .offers(ProfileButton.place, when: !panes.isSplit && panes.tab == .calendar && TabBar.Corner.current != .profile)
             .offers(TabBar.Corner.design, when: !panes.isSplit)
             .task(id: phase) { if phase == .active { await eventStore.load() } }

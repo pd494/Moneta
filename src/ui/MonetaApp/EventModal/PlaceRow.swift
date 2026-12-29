@@ -13,7 +13,6 @@ struct PlaceRow: View {
     var focus: FocusState<EventEditor.Field?>.Binding
     let toggle: (EventEditor.Panel) -> Void
     let edit: (() -> Void) -> Void
-    @State private var frame = CGRect.zero
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -40,19 +39,18 @@ struct PlaceRow: View {
                 address
                     .contentShape(.rect)
                     .multilineTextAlignment(.leading)
-                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame = $0 }
                     .onTapGesture { toggle(.place) }
-                    .onLongPressGesture { if !form.location.isEmpty { popups.open([[copy]], from: frame) } }
+                    .contextMenu { if !form.location.isEmpty { Button("Copy address", systemImage: "doc.on.doc", action: copy) } }
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
-                    .accessibilityAction(named: "Copy address", copy.run)
+                    .accessibilityAction(named: "Copy address", copy)
                 meet
             }
         }
     }
 
-    private var copy: PopupChoice {
-        PopupChoice(title: "Copy address", symbol: "doc.on.doc") { UIPasteboard.general.string = form.location }
+    private func copy() {
+        UIPasteboard.general.string = form.location
     }
 
     private var address: some View {
