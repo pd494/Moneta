@@ -4,16 +4,19 @@ struct SlideToDelete: ViewModifier {
     private static let opened: CGFloat = 92
     private static let flick: CGFloat = 0.15
 
+    static func claims(_ point: CGPoint, in row: CGRect) -> Bool { point.x > row.maxX - row.width / 3 }
+
     let id: String
     let verb: String
     let delete: () -> Void
     @State private var offset: CGFloat = 0
     @State private var start: CGFloat = 0
-    @State private var width: CGFloat = 1
+    @State private var frame = CGRect.zero
     @State private var removed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var open: Bool { todoStore.slidOpen == id }
+    private var width: CGFloat { max(frame.width, 1) }
     private var full: Bool { -offset > width / 2 }
 
     func body(content: Content) -> some View {
@@ -23,8 +26,8 @@ struct SlideToDelete: ViewModifier {
             .background(alignment: .trailing) { if offset < 0 { trash } }
             .contentShape(.rect)
             .onTapGesture { if open { close() } }
-            .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
-            .gesture(Pan(axis: .horizontal, toward: open ? nil : .minus, begins: { todoStore.carried == nil && todoStore.sliding == nil }, changed: slide))
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame = $0 }
+            .gesture(Pan(axis: .horizontal, toward: open ? nil : .minus, begins: { todoStore.carried == nil && todoStore.sliding == nil }, starts: { open || Self.claims($0, in: frame) }, changed: slide))
             .onChange(of: open) { if !open, !removed { withAnimation(motion) { offset = 0 } } }
             .onChange(of: todoStore.undoable) { if todoStore.undoable == nil, removed { restore() } }
             .onAppear(perform: restore)

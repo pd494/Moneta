@@ -100,6 +100,7 @@ struct CategoryTabs: View {
                         }
                 }
                 .padding(.leading, TodoList.side)
+                .animation(quick, value: todoStore.category.id)
             }
             .scrollIndicators(.hidden)
             .scrollDisabled(held?.lifted == true)
