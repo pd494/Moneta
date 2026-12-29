@@ -13,6 +13,7 @@ import Foundation
     contactBook.clear()
     accountStore.clear()
     widgetFeed.clear()
+    siriIndex.clear()
     popups.dismiss()
     for key in [SearchScreen.recentKey, ZonePicker.recentKey] { UserDefaults.standard.removeObject(forKey: key) }
 }

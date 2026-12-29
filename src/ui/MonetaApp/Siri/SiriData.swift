@@ -2,7 +2,7 @@ import Foundation
 import Moneta
 
 enum SiriError: Error, CustomLocalizedStringResourceConvertible {
-    case signedOut, noCalendar, unsaved, unloaded, noCall, gone, guests
+    case signedOut, noCalendar, unsaved, unloaded, noCall, gone, goneEvent, readOnly, wrongScope, guests, noPlaces, noRepeat
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -13,6 +13,11 @@ enum SiriError: Error, CustomLocalizedStringResourceConvertible {
         case .guests: "This involves guests, so make the change in Moneta. You can choose there who gets an email."
         case .noCall: "You have no calls left today."
         case .gone: "That to-do isn't in Moneta anymore."
+        case .goneEvent: "That event isn't in Moneta anymore."
+        case .readOnly: "That event is on a calendar you can't change."
+        case .wrongScope: "That change doesn't work for only this part of a repeating event. Change it in Moneta."
+        case .noPlaces: "Moneta can't remind you at a place yet."
+        case .noRepeat: "Moneta can't repeat it that way from Siri. Set the repeat in the app."
         }
     }
 }
@@ -22,7 +27,10 @@ enum SiriError: Error, CustomLocalizedStringResourceConvertible {
     static let sending = Duration.seconds(5)
 
     static func read() async throws {
-        if EventStore.fixture == nil, await moneta.backend.signedOut { throw SiriError.signedOut }
+        if EventStore.fixture == nil, await moneta.backend.signedOut {
+            siriIndex.clear()
+            throw SiriError.signedOut
+        }
         await eventStore.readSaved()
         await todoStore.readSaved()
         _ = await eventStore.finishDrawing()
@@ -56,11 +64,17 @@ enum SiriError: Error, CustomLocalizedStringResourceConvertible {
 
     static func sendEvents() async throws {
         let refusals = eventStore.refusals, asking = eventStore.mailing != nil
+        defer { siriIndex.update() }
         await eventStore.finishSending(within: sending)
         guard eventStore.refusals > refusals else { return }
         guard !asking, eventStore.mailing != nil else { throw SiriError.unsaved }
         eventStore.mailing = nil
         throw SiriError.guests
+    }
+
+    static func sendTodos() async {
+        await todoStore.finishSending(within: sending)
+        siriIndex.update()
     }
 
     static func checkOff(_ id: String) async throws {
@@ -70,6 +84,25 @@ enum SiriError: Error, CustomLocalizedStringResourceConvertible {
         let moved = todoStore.todos.first { $0.id == id }.map { $0.due != open.due } ?? true
         guard finished || moved else { throw SiriError.unsaved }
         widgetFeed.finish(id)
+    }
+
+    static var indexed: [CalendarEvent] {
+        eventStore.rows(in: DateInterval(start: .now - 30 * 86400, duration: 120 * 86400)).filter { !$0.declined && !$0.fromHealth }
+    }
+
+    static func event(_ id: String) -> Event? {
+        EventSpot(text: id).flatMap { eventStore.loaded.event($0, zone: eventStore.drawn.zone) }
+    }
+
+    static func repeating(_ spoken: Calendar.RecurrenceRule) throws -> Repeat {
+        guard spoken.end == .never, let repeating = Repeat(spoken) else { throw SiriError.noRepeat }
+        return repeating
+    }
+
+    static func times(_ start: Date, _ end: Date?, allDay: Bool) -> (start: Date, end: Date) {
+        guard allDay else { return (start, end.map { max($0, start) } ?? start + preferences.eventLength) }
+        let day = Calendar.current(in: eventStore.drawn.zone).dateInterval(of: .day, for: start)!
+        return (day.start, max(end ?? day.end, day.end))
     }
 
     static func events(from start: Date, to end: Date) -> [CalendarEvent] {

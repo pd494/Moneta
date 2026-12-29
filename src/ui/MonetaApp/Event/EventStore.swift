@@ -468,6 +468,22 @@ import os
         perform(.delete, on: event, scopes: loaded.scopes(for: event, edit: nil, zone: drawn.zone), done: done)
     }
 
+    func change(_ event: Event, _ edit: EventEdit?, across scope: Scope) throws(SiriError) -> String {
+        guard editable(event) else { throw .readOnly }
+        var edit = edit
+        edit?.displayZone = drawn.zone
+        let scopes = loaded.scopes(for: event, edit: edit, zone: drawn.zone)
+        let series = event.recurringEventId ?? event.id
+        let wanted = event.recurringEventId == nil ? .this : scope == .following && !scopes.contains(.following) ? .all : scope
+        guard scopes.contains(wanted) else { throw .wrongScope }
+        let tail = wanted == .following && edit != nil ? Self.newID : nil
+        edit?.id = tail
+        let action = edit.map(Action.edit) ?? .delete
+        guard guestNews(of: action, on: event, scope: wanted) == nil else { throw .guests }
+        guard save(event, action, scope: wanted) != nil else { throw .unsaved }
+        return tail ?? series
+    }
+
     func canAnswer(_ event: Event) -> Bool {
         calendar(of: event)?.accessRole == .owner && event.invited
     }
@@ -519,7 +535,7 @@ import os
         guard let calendar = event.calendar else { return nil }
         switch action {
         case .edit(var edit):
-            if scope == .following { edit.id = Self.newID }
+            if scope == .following { edit.id = edit.id ?? Self.newID }
             if let notify { edit.notify = notify }
             return commit(.edit(event.id, calendar: calendar, scope: scope, edit), undo: undo) {
                 try $0.editing(event, scope: scope, edit, zone: $1)

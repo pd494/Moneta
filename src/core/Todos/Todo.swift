@@ -125,6 +125,13 @@ public struct Repeat: Codable, Hashable, Sendable {
         self.rule = rule
     }
 
+    var fields: [String: String] {
+        Dictionary(rule.split(separator: ";").compactMap { part in
+            let pair = part.split(separator: "=", maxSplits: 1)
+            return pair.count == 2 ? (String(pair[0]), String(pair[1])) : nil
+        }) { $1 }
+    }
+
     public init?(argument unit: String) {
         var text = "every \(unit)"
         guard let found = Self.take(from: &text), text.isEmpty else { return nil }
@@ -133,11 +140,7 @@ public struct Repeat: Codable, Hashable, Sendable {
 
     public func next(after due: Due?, in zone: TimeZone, now: Date = .now, inclusive: Bool = false) throws -> Due {
         let calendar = Calendar.gregorian(zone)
-        var fields: [String: String] = [:]
-        for part in rule.split(separator: ";") {
-            let pair = part.split(separator: "=", maxSplits: 1)
-            if pair.count == 2 { fields[String(pair[0])] = String(pair[1]) }
-        }
+        let fields = fields
         let anchor = due?.date(in: zone) ?? now
         let origin = calendar.dateComponents([.weekday, .day, .month, .year], from: anchor)
         let weekdays = fields["BYDAY"]?.components(separatedBy: ",")
