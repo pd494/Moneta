@@ -5,19 +5,19 @@ struct HealthSettings: View {
 
     var body: some View {
         Group {
-            SettingCard(footer: "Read from Apple Health. It stays on this iPhone, and only you see it.") {
+            SettingCard(footer: "From Apple Health. Stays on this iPhone.") {
                 VStack(alignment: .leading, spacing: 0) {
-                    row(.workouts, "Workouts", note: "Runs, rides, the gym and more")
-                    row(.sleep, "Sleep", note: "When you slept and for how long")
+                    row(.workouts, "Workouts")
+                    row(.sleep, "Sleep")
                 }
             }
             if healthStore.checked, !healthStore.shown.isEmpty, healthStore.entries.isEmpty {
-                SettingCard(footer: "If you expected something, check in the Health app that Moneta can read it: tap your picture, then Apps.") {
+                SettingCard(footer: "In Health, tap your picture, then Apps, and allow Moneta.") {
                     SettingLink(title: "Nothing here yet", value: "Open Health") { openURL(URL(string: "x-apple-health://")!) }
                 }
             }
             SettingCard("Fitbit and Google Health") {
-                Text("In the Google Health app, go to Connections, Apps and services, and add Apple Health. Your workouts and sleep then show up here too.")
+                Text("In the Google Health app, open Connections, then Apps and services, and add Apple Health.")
                     .font(.row)
                     .foregroundStyle(Color.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -29,7 +29,7 @@ struct HealthSettings: View {
         .hotReload()
     }
 
-    private func row(_ kind: HealthEntry.Kind, _ title: String, note: String) -> some View {
-        SettingSwitch(title: title, note: note, on: Binding { healthStore.shown.contains(kind) } set: { healthStore.show(kind, $0) })
+    private func row(_ kind: HealthEntry.Kind, _ title: String) -> some View {
+        SettingSwitch(title: title, on: Binding { healthStore.shown.contains(kind) } set: { healthStore.show(kind, $0) })
     }
 }

@@ -15,7 +15,6 @@ enum SettingSection: String {
 
 struct SettingRows: View {
     private static let customDays = Array(2...6)
-    private static let lengths = [15, 30, 45, 60, 90, 120]
     private static let snoozes = [5, 10, 15, 30]
 
     let section: SettingSection
@@ -75,14 +74,11 @@ struct SettingRows: View {
 
     @ViewBuilder private func events(_ saved: Binding<Preferences.Saved>) -> some View {
         SettingGroup("New events") {
+            SettingLink(title: "Default duration", value: LengthSetter.text(saved.wrappedValue.eventMinutes)) { show(.duration) }
             if let home = eventStore.home {
-                SettingLink(title: "Calendar", value: EventStore.label(home), dot: Tone(hex: home.backgroundColor).faint) { show(.home) }
+                SettingLink(title: "Default calendar", value: EventStore.label(home), dot: Tone(hex: home.backgroundColor).faint) { show(.home) }
             }
-            SettingMenu(title: "Length", options: Self.lengths, picked: saved.eventMinutes) { EventForm.length(.distantPast, .distantPast + Double($0 * 60)) }
-            SettingSwitch(title: "End a little early", note: "5 or 10 minutes to breathe", on: saved.endsEarly)
-        }
-        SettingGroup("Video calls") {
-            SettingField(title: "Your meeting link", prompt: "Zoom, Teams or any other", saved: saved.wrappedValue.meetingLink ?? "", keyboard: .URL, read: { $0.isEmpty ? "" : MeetingLink.read($0) }) {
+            SettingField(title: "Your meeting link", prompt: "Zoom or Teams link", saved: saved.wrappedValue.meetingLink ?? "", keyboard: .URL, read: { $0.isEmpty ? "" : MeetingLink.read($0) }) {
                 saved.meetingLink.wrappedValue = $0.isEmpty ? nil : $0
             }
             SettingSwitch(title: accountStore.makesZoomLinks ? "Add a Zoom link" : saved.wrappedValue.meetingLink == nil ? "Add Google Meet" : "Add your link", note: "When there are guests", on: saved.addsMeet)
@@ -107,7 +103,7 @@ struct SettingRows: View {
             SettingSwitch(title: "Event alerts", on: saved.alerts)
             if saved.alerts.wrappedValue {
                 SettingSwitch(title: "Sound", on: saved.alertSound)
-                SettingSwitch(title: "Only yes and maybe", note: "Skip invitations you haven't answered", on: saved.alertsAnsweredOnly)
+                SettingSwitch(title: "Skip unanswered invitations", on: saved.alertsAnsweredOnly)
                 SettingMenu(title: "Snooze", options: Self.snoozes, picked: saved.snoozeMinutes) { "\($0) min" }
             }
         }
@@ -131,15 +127,17 @@ private struct WorkingDays: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(eventStore.weekStart.week, id: \.self) { day in
+            let week = eventStore.weekStart.week
+            ForEach(week, id: \.self) { day in
                 let on = days.contains(day.rawValue)
+                if day != week.first { Spacer(minLength: 0) }
                 Button { toggle(day.rawValue) } label: {
                     Text(day.letter)
                         .font(.text(15, weight: on ? 600 : 400))
                         .foregroundStyle(on ? Color.violetInk : Color.muted)
                         .frame(width: 38, height: 38)
                         .background(on ? Color.violetWash : .clear, in: .circle)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .frame(minHeight: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(PressStyle())

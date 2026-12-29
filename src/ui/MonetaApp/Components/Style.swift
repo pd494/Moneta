@@ -62,7 +62,6 @@ extension Color {
     static var card: Color { live(light: 0xFFFFFF, dark: 0x17171B) }
     static var raised: Color { live(light: 0xFFFFFF, dark: 0x25252B) }
     static var canvas: Color { live(light: Color(0xFCFAFA), dark: darkCanvas) }
-    static var ground: Color { live(light: Color(0xECEAF1), dark: darkCanvas) }
     static var scrim: Color { live(light: .black.opacity(0.14), dark: .black.opacity(0.5)) }
     static var gridLine: Color { live(light: 0xEEEEEE, dark: 0x222227) }
     static var hairline: Color { live(light: Color(0xEEEEEE), dark: .white.opacity(0.085)) }
@@ -76,10 +75,6 @@ extension Color {
 }
 
 extension View {
-    func cardSurface(_ shape: some InsettableShape) -> some View {
-        clipShape(shape).background { shape.fill(Color.raised).shadow(color: Color(light: .black.opacity(0.1), dark: .black.opacity(0.5)), radius: 16, y: 8) }.rim(shape)
-    }
-
     func rim(_ shape: some InsettableShape) -> some View {
         overlay {
             shape

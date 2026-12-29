@@ -174,8 +174,13 @@ struct CalendarColors: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(EventForm.offered(with: chosen), id: \.hex) { swatch($0.hex, $0.name, on: $0.hex.caseInsensitiveCompare(chosen ?? "") == .orderedSame) }
+            let colors = EventForm.offered(with: chosen)
+            ForEach(colors, id: \.hex) { color in
+                if color.hex != colors.first?.hex { Spacer(minLength: 0) }
+                swatch(color.hex, color.name, on: color.hex.caseInsensitiveCompare(chosen ?? "") == .orderedSame)
+            }
         }
+        .padding(.horizontal, 6)
         .sensoryFeedback(.selection, trigger: chosen)
         .hotReload()
     }
@@ -183,8 +188,8 @@ struct CalendarColors: View {
     private func swatch(_ hex: String, _ name: String, on: Bool) -> some View {
         Button { if !on { pick(hex) } } label: {
             ColorDot(tone: Tone(hex: hex), size: 28, checked: on)
-                .frame(maxWidth: .infinity, minHeight: 42)
-                .contentShape(.rect)
+                .frame(minHeight: 42)
+                .contentShape(Rectangle().inset(by: -8))
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(name)

@@ -30,7 +30,7 @@ struct LiveSettings: View {
             if live {
                 SettingGroup {
                     SettingSwitch(title: "Name beside the time", on: $choices.showsTitle)
-                    SettingSwitch(title: "Tap to join", note: "Opens the call instead of the event", on: $choices.tapJoins)
+                    SettingSwitch(title: "Tap to join", note: "Opens the call, not the event", on: $choices.tapJoins)
                 }
             }
         }

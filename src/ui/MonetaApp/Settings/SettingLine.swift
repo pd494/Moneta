@@ -13,10 +13,10 @@ struct SettingCard<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             if let title { SettingHeading(title: title) }
-            content.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).settingCard()
-            if let footer { Caption(footer) }
+            content.frame(maxWidth: .infinity, alignment: .leading)
+            if let footer { Caption(footer).padding(.bottom, 6) }
         }
         .hotReload()
     }
@@ -27,32 +27,29 @@ struct SettingHeading: View {
 
     var body: some View {
         Text(title)
-            .font(.text(14, weight: 600))
-            .foregroundStyle(Color.muted)
+            .font(.text(17, weight: 700))
+            .tracking(-0.2)
+            .foregroundStyle(Color.cardInk)
             .lineLimit(1)
             .truncationMode(.middle)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 8)
             .accessibilityAddTraits(.isHeader)
             .hotReload()
     }
 }
 
 struct SettingAdd: View {
-    var symbol = "plus"
     let title: String
 
     var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: symbol)
-                .font(.symbol(15, weight: .semibold))
-                .foregroundStyle(Color.violetInk)
-                .frame(width: SettingIcon.size, height: SettingIcon.size)
-                .accessibilityHidden(true)
-            SettingWords(title: title).frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .settingRow()
-        .contentShape(.rect)
-        .hotReload()
+        Text(title)
+            .font(.rowValue)
+            .foregroundStyle(Color.violetInk)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .settingRow()
+            .contentShape(.rect)
+            .hotReload()
     }
 }
 
@@ -68,7 +65,7 @@ struct SettingChoiceCard<Choices: View>: View {
     }
 
     var body: some View {
-        SettingCard(title, footer: footer) { VStack(alignment: .leading, spacing: 0) { choices }.padding(.horizontal, 10) }.hotReload()
+        SettingCard(title, footer: footer) { VStack(alignment: .leading, spacing: 0) { choices }.padding(.horizontal, 2) }.hotReload()
     }
 }
 
@@ -158,7 +155,7 @@ struct SettingMenu<Option: Hashable>: View {
         SettingLine(title: title) {
             PopupMenu(groups: { [options.map { option in PopupChoice(title: name(option), on: option == picked) { picked = option } }] }) {
                 HStack(spacing: 8) {
-                    Text(name(picked)).font(.row).foregroundStyle(Color.muted).lineLimit(textSize.isLarge ? 2 : 1).multilineTextAlignment(.trailing)
+                    Text(name(picked)).font(.row).foregroundStyle(Color.muted).lineLimit(textSize.isLarge ? 2 : 1).multilineTextAlignment(.trailing).fixedSize(horizontal: !textSize.isLarge, vertical: false)
                     SettingArrow(menu: true)
                 }
                 .padding(.leading, 24)
@@ -243,7 +240,5 @@ extension String {
 extension View {
     func settingSwitch() -> some View { tint(.violet).padding(.trailing, 2) }
 
-    func settingRow() -> some View { padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 50) }
-
-    func settingCard() -> some View { cardSurface(RoundedRectangle(cornerRadius: 26, style: .continuous)) }
+    func settingRow() -> some View { padding(8).frame(minHeight: 50) }
 }

@@ -43,7 +43,7 @@ struct BookingSettings: View {
         }
         VStack(spacing: 12) {
             ShareButtons(title: "Share link", text: address?.absoluteString)
-            Caption("Checks all your Google calendars. Bookings land on your main calendar as private events, and no one is emailed.")
+            Caption("Bookings go on your main calendar as private events. No one is emailed.")
         }
         SettingGroup {
             SettingAction(title: "New link", run: askToReplace)
