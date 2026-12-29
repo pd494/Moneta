@@ -103,7 +103,7 @@ extension TodoStore {
             todo.parentId = old.id
             return todo
         }
-        withAnimation(.settle) {
+        withAnimation(.change) {
             todos.removeAll { removed.contains($0.id) }
             for index in todos.indices {
                 if todos[index].id == old.id { todos[index].take(new, over: old) }
@@ -128,7 +128,7 @@ extension TodoStore {
     func delete(_ todo: Todo) {
         guard todos.contains(where: { $0.id == todo.id }) else { return }
         let before = todos, family = family(of: todo)
-        withAnimation(.settle) { todos.removeAll { family.contains($0.id) } }
+        withAnimation(.change) { todos.removeAll { family.contains($0.id) } }
         blockChanges.delete(family)
         hold(Deletion(todo: todo, family: family, before: before))
     }

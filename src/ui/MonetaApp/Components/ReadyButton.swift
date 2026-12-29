@@ -11,6 +11,7 @@ struct ReadyButton: View {
             Text(title)
                 .pill(ready ? tone.onFaint : Color.muted, fill: ready ? tone.faint : .clear)
                 .overlay { Capsule().strokeBorder(Color.rowOff, lineWidth: ready ? 0 : 1.5) }
+                .contentShape(.rect.inset(by: -5))
         }
         .buttonStyle(PressStyle())
         .disabled(!ready)

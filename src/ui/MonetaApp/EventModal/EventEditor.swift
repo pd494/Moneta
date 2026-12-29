@@ -11,7 +11,6 @@ struct EventEditor: View {
     enum Field: Hashable { case title, zone, guests, place, notes, reply, step(String) }
 
     static let panelSettle = Duration.milliseconds(350)
-    private static let cardFirst = Duration.milliseconds(80)
     private static let keyboardPatience = Duration.seconds(1)
     private static let side: CGFloat = 8
     private static let titleSize: CGFloat = 22
@@ -182,8 +181,6 @@ struct EventEditor: View {
         .onChange(of: waiting) { _, waiting in if !waiting { reopen() } }
         .task(id: waiting) {
             guard opened.new, !waiting else { return }
-            try? await Task.sleep(for: Self.cardFirst)
-            guard !Task.isCancelled, !finished else { return }
             if focus == nil { focus = .title }
             try? await Task.sleep(for: Self.keyboardPatience)
             guard !Task.isCancelled, !keyboardCame, !finished else { return }
@@ -388,7 +385,7 @@ struct EventEditor: View {
         if let steps = Binding($todoForm)?.steps {
             StepRows(steps: steps, next: $nextStep, open: $stepsOpen, editable: editable, accent: accent, focus: $focus, edit: edit)
         }
-        TimeRow(times: times, zones: (form.zone, form.endZone), open: open, editable: editable, accent: accent, repeats: form.repeatDetail(times.wrappedValue, owned: owned), toggle: toggle)
+        TimeRow(times: times, zones: (form.zone, form.endZone), open: open, editable: editable, accent: accent, toggle: toggle)
         todoRows
         CalendarRow(form: $form, entry: entry, open: open, editable: editable, new: opened.new, accent: accent, toggle: toggle)
             .geometryGroup()
