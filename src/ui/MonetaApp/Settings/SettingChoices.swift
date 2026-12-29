@@ -32,13 +32,14 @@ struct SettingChoices: View {
 
     let page: Page
     let show: (Page) -> Void
+    let leaveEverywhere: () -> Void
     let done: () -> Void
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
         Group {
             switch page {
-            case .accounts: AccountsPage(show: show)
+            case .accounts: AccountsPage(show: show, leaveEverywhere: leaveEverywhere)
             case .connections: ConnectionsPage(show: show)
             case .health: HealthSettings()
             case .account(let account): self.account(account)
@@ -76,6 +77,10 @@ struct SettingChoices: View {
             HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: {
                 popups.ask(PopupQuestion(title: "Remove this account?", choices: [PopupChoice(title: "Remove", destructive: true) { remove(account) }]))
             })
+        } else {
+            SettingCard(footer: "You sign in with this account. To disconnect it, delete your Moneta account.") {
+                SettingLink(title: "Delete account") { show(.deletion) }
+            }
         }
     }
 

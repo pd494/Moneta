@@ -4,6 +4,7 @@ import SwiftUI
 
 struct AccountsPage: View {
     let show: (SettingChoices.Page) -> Void
+    let leaveEverywhere: () -> Void
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
@@ -16,6 +17,9 @@ struct AccountsPage: View {
             }
             VStack(spacing: 0) {
                 ForEach(AccountKind.withCalendars, id: \.self, content: add)
+            }
+            SettingCard(footer: "Signs out every device and disconnects AI apps.") {
+                SettingAction(title: "Sign out everywhere", run: leaveEverywhere)
             }
             SettingCard(footer: accountStore.needsCalendar ? nil : "Your calendars and events stay in Google and Outlook.") {
                 Button { show(.deletion) } label: {

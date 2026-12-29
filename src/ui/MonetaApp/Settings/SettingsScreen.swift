@@ -8,6 +8,7 @@ struct SettingsScreen: View {
     @State private var pages: [SettingChoices.Page] = []
     @State private var drag: CGFloat = 0
     @State private var signingOut = false
+    @State private var everywhere = false
 
     var body: some View {
         NavigationStack(path: $pages) {
@@ -16,7 +17,7 @@ struct SettingsScreen: View {
                     if page == .calendars {
                         CalendarsView()
                     } else {
-                        SettingPage(title: page.title) { SettingChoices(page: page, show: show) { pages.removeLast() } }
+                        SettingPage(title: page.title) { SettingChoices(page: page, show: show, leaveEverywhere: askToLeaveEverywhere) { pages.removeLast() } }
                             .scrollDismissesKeyboard(.interactively)
                     }
                 }
@@ -59,7 +60,15 @@ struct SettingsScreen: View {
     }
 
     private func askToLeave() {
+        everywhere = false
         popups.ask(PopupQuestion(title: "Sign out of Moneta?", choices: [PopupChoice(title: "Sign out", destructive: true, run: leave)]))
+    }
+
+    private func askToLeaveEverywhere() {
+        popups.ask(PopupQuestion(
+            title: "Sign out everywhere?",
+            message: "Signs out every device and disconnects AI apps.",
+            choices: [PopupChoice(title: "Sign out everywhere", destructive: true) { everywhere = true; leave() }]))
     }
 
     private func warnOfLoss() {
@@ -71,7 +80,11 @@ struct SettingsScreen: View {
     }
 
     private func endSession() async {
-        if (try? await moneta.backend.signOut()) == nil { eventStore.failure = "Couldn't sign out. Try again." }
+        do {
+            if everywhere { try await moneta.backend.signOutEverywhere() } else { try moneta.backend.signOut() }
+        } catch {
+            eventStore.failure = "Couldn't sign out. Try again."
+        }
         signingOut = false
     }
 }
