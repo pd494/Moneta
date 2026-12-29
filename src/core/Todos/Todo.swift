@@ -282,6 +282,7 @@ public struct Todo: Codable, Sendable, Identifiable {
     package var source: IssueSource?
 
     public static let inbox = "inbox"
+    public static let reminders = "reminders"
 
     public func dueDate(in zone: TimeZone) -> Date? { due?.date(in: zone) }
 

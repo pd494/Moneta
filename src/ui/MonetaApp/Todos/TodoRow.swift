@@ -98,7 +98,12 @@ private struct TodoMarks: View {
     let todo: Todo
 
     var body: some View {
-        if let cadence = todo.cadence.short { RepeatMark(size: 11, label: "Repeats, \(cadence)") }
+        if let cadence = todo.cadence.short {
+            Image(systemName: "arrow.trianglehead.2.clockwise")
+                .accessibilityLabel("Repeats, \(cadence)")
+                .font(.symbol(11, weight: .semibold))
+                .foregroundStyle(Color.soft)
+        }
     }
 }
 
@@ -109,10 +114,10 @@ private struct TodoTime: View {
         let block = eventStore.drawn.blocks[todo.id]
         Group {
             if let block {
-                Text(Due.short(block, timed: true))
+                Text(short(block, timed: true))
                     .accessibilityLabel("On your calendar \(Due.name(block)), \(EventForm.clock(block))")
             } else if let due = todo.due {
-                Text(Due.short(due.start, timed: due.timed))
+                Text(short(due.start, timed: due.timed))
             }
         }
         .font(.text(13, weight: 500))
@@ -120,6 +125,10 @@ private struct TodoTime: View {
         .lineLimit(1)
         .fixedSize()
         .hotReload()
+    }
+
+    private func short(_ date: Date, timed: Bool) -> String {
+        timed && Calendar.current.isDateInToday(date) ? EventForm.clock(date) : Due.name(date)
     }
 }
 

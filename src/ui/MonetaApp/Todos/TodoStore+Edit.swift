@@ -1,4 +1,3 @@
-import EventKit
 import Moneta
 import SwiftUI
 
@@ -73,12 +72,11 @@ extension TodoStore {
     }
 
     func add(_ title: String, plain: [String], autoSchedule: Bool) {
-        let written = Todo(title: title, listId: home(category)), reminds = category.id == Category.reminders.id
+        let written = Todo(title: title, listId: home(category))
         reading = Task { [reading] in
-            let sentence = await read(title, plain: plain), todo = sentence?.todo ?? written
+            let todo = await read(title, plain: plain)?.todo ?? written
             await reading?.value
             guard !Task.isCancelled else { return }
-            if reminds, sentence?.namesList != true { return phoneReminders.add(todo.repeat.map { EKRecurrenceRule($0) == nil } == true ? written : todo) }
             add(todo)
             if autoSchedule, todo.due?.timed != true { Task { await eventStore.schedule(todo) } }
         }

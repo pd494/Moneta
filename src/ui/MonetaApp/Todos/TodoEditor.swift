@@ -32,9 +32,8 @@ struct TodoEditor: View {
 
     private var changed: Bool { finishedForm != initial }
     private var current: Todo { todoStore.todos.first { $0.id == todo.id } ?? todo }
-    private var reminds: Bool { todo.listId == Category.reminders.id }
-    private var done: Bool { reminds ? phoneReminders.isDone(todo.id) : todoStore.isDone(current) }
-    private var category: Category { reminds ? .reminders(look: todoStore.look(of: .reminders)) : todoStore.category(of: todo, in: form.list) }
+    private var done: Bool { todoStore.isDone(current) }
+    private var category: Category { todoStore.category(of: todo, in: form.list) }
     private var options: [Category] { todoStore.lists.map { todoStore.category(of: todo, in: $0.id) } }
     private var tone: Tone { category.tone }
     private var accent: Color { tone.faint }
@@ -57,7 +56,7 @@ struct TodoEditor: View {
         } rows: {
             rows
         } actions: {
-            if !reminds { TodoActions(form: $form, tone: tone, editing: editing, toggle: toggle, edit: edit, duplicate: duplicate) }
+            TodoActions(form: $form, tone: tone, editing: editing, toggle: toggle, edit: edit, duplicate: duplicate)
         } page: { footer in
             SlidingPage(title: pageTitle, footer: footer, moreBelow: $pageBelow, height: $pageHeight, back: back) { choices }
         }
@@ -68,9 +67,9 @@ struct TodoEditor: View {
     }
 
     @ViewBuilder private var rows: some View {
-        if !reminds { StepRows(steps: $form.steps, next: $nextStep, open: $stepsOpen, editable: editing, accent: accent, focus: $focus, edit: edit) }
-        DueRow(due: $form.due, open: open == .due, editable: editing, accent: accent, schedule: !reminds && eventStore.schedulable(current) ? { schedule() } : nil, toggle: { toggle(.due) })
-        if !reminds, options.count > 1 {
+        StepRows(steps: $form.steps, next: $nextStep, open: $stepsOpen, editable: editing, accent: accent, focus: $focus, edit: edit)
+        DueRow(due: $form.due, open: open == .due, editable: editing, accent: accent, schedule: eventStore.schedulable(current) ? { schedule() } : nil, toggle: { toggle(.due) })
+        if options.count > 1 {
             CategoryRow(list: $form.list, category: category, options: options, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })
         }
         NoteRow(notes: $form.notes, owned: true, editable: editing, accent: tone.ink, focus: $focus, edit: edit)
@@ -78,14 +77,7 @@ struct TodoEditor: View {
 
     private var title: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Group {
-                if reminds, phoneReminders.repeats(todo.id) {
-                    RepeatMark().frame(width: 22, height: 22)
-                } else {
-                    TitleCheckbox(done: done) { if reminds { phoneReminders.toggle(todo.id) } else { todoStore.toggle(current) } }
-                }
-            }
-            .besideTitle(Self.titleSize)
+            TitleCheckbox(done: done) { todoStore.toggle(current) }.besideTitle(Self.titleSize)
             Group {
                 if editing {
                     TextField("", text: $form.title, prompt: Text(titleHint).font(.text(Self.titleSize, weight: 400)).foregroundStyle(Color.muted), axis: .vertical)
@@ -162,8 +154,7 @@ struct TodoEditor: View {
                 focus = .title
                 return
             }
-            let new = form.todo(from: todo, initial: initial)
-            if reminds { phoneReminders.change(todo, to: new) } else { todoStore.change(todo, to: new, steps: form.steps) }
+            todoStore.change(todo, to: form.todo(from: todo, initial: initial), steps: form.steps)
         }
         closing = true
     }
@@ -179,7 +170,7 @@ struct TodoEditor: View {
     }
 
     private func delete() {
-        if reminds { phoneReminders.delete(todo.id) } else { todoStore.delete(todo) }
+        todoStore.delete(todo)
         closing = true
     }
 }

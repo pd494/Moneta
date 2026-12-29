@@ -41,7 +41,7 @@ struct TodoList: View {
                 .accessibilityHidden(!panes.adding)
             list(entries)
                 .modifier(CategorySwipe(panes: panes, page: preview))
-                .modifier(PaneSwipe(panes: panes, from: .todos, mode: $mode) { todoStore.neighbor(-1) == nil && todoStore.sliding == nil && todoStore.slidOpen == nil && phoneReminders.held == nil })
+                .modifier(PaneSwipe(panes: panes, from: .todos, mode: $mode) { todoStore.neighbor(-1) == nil && todoStore.sliding == nil && todoStore.slidOpen == nil })
         }
         .animation(.fade, value: panes.adding)
         .modifier(CarryHaptics())
@@ -61,7 +61,7 @@ struct TodoList: View {
         ScrollView { rows(entries, in: todoStore.category, live: true) }
             .scrollPosition($position)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { todoStore.layout.viewport = $0 }
-            .scrollDisabled(todoStore.carried != nil || todoStore.sliding != nil || phoneReminders.held != nil)
+            .scrollDisabled(todoStore.carried != nil || todoStore.sliding != nil)
             .scrollDismissesKeyboard(.interactively)
             .onScrollPhaseChange { _, phase in if phase == .interacting { todoStore.slidOpen = nil } }
             .id(todoStore.category.id)
@@ -78,7 +78,7 @@ struct TodoList: View {
     }
 
     @ViewBuilder private func placeholder(_ entries: [TodoStore.Entry], in category: Category) -> some View {
-        if entries.isEmpty, category.id != Category.reminders.id || phoneReminders.items.isEmpty {
+        if entries.isEmpty {
             empty(category)
         }
     }
@@ -99,7 +99,6 @@ struct TodoList: View {
                 .zIndex(todoStore.sliding?.id == entry.section ? 1 : 0)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { if live { todoStore.measured(entry.id, $0) } }
             }
-            if category.id == Category.reminders.id { ReminderRows(live: live, open: open) }
         }
         .scrollTargetLayout()
         .coordinateSpace(.named(TodoStore.Layout.space))
@@ -134,7 +133,7 @@ struct TodoList: View {
 
     private func hint(_ category: Category) -> String {
         if category.id == Category.completed.id { return "Nothing completed yet." }
-        if category.id == Category.reminders.id { return phoneReminders.denied ? "Moneta can't see your reminders. Allow it in Settings." : "No open reminders." }
+        if category.id == Todo.reminders, phoneReminders.denied { return "Moneta can't see your reminders. Allow it in Settings." }
         return category.list == nil ? "No to-dos yet." : "Hold a to-do and drop it on \(category.name), or add one above."
     }
 
@@ -196,10 +195,9 @@ struct TodoList: View {
     }
 
     private func carry(_ state: UIGestureRecognizer.State, to point: CGPoint) {
-        if state == .began { todoStore.slidOpen = nil }
-        if todoStore.category.id == Category.reminders.id { return phoneReminders.drag(state, to: point) }
         switch state {
         case .began:
+            todoStore.slidOpen = nil
             guard let todo = todoStore.todo(at: point), !todoStore.isDone(todo) else { return lift(at: point) }
             panes.adding = false
             eventStore.sketch = nil
@@ -320,7 +318,6 @@ private struct CarryHaptics: ViewModifier {
             .sensoryFeedback(.impact(weight: .medium), trigger: todoStore.sliding?.id) { _, id in id != nil }
             .sensoryFeedback(.selection, trigger: todoStore.sliding?.slot) { old, new in old != nil && new != nil }
             .sensoryFeedback(.selection, trigger: todoStore.carried?.start)
-            .sensoryFeedback(.impact(weight: .medium), trigger: phoneReminders.held?.id) { _, id in id != nil }
             .sensoryFeedback(.selection, trigger: todoStore.carried?.spot) { _, _ in todoStore.carried != nil }
     }
 }

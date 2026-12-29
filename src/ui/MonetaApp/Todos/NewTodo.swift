@@ -37,7 +37,7 @@ struct BlankTodo: View {
             }
             .padding(.horizontal, TodoList.side)
             .frame(minHeight: TodoList.row)
-            if !title.isEmpty, read?.todo.due?.timed != true, eventStore.home != nil, todoStore.category.id != Category.reminders.id {
+            if !title.isEmpty, read?.todo.due?.timed != true, eventStore.home != nil {
                 Button {
                     autoSchedule.toggle()
                     if autoSchedule { TodoJudge.prepare() }

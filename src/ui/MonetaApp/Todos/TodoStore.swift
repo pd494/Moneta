@@ -105,12 +105,12 @@ extension Todo {
         didSet { UserDefaults.standard.set(Array(folded), forKey: Self.foldedKey) }
     }
     var sliding: Slide?
-    var added: String?
+    private(set) var added: String?
     private(set) var finishes = 0
     private(set) var leaving: Set<String> = []
     var slidOpen: String?
     private var undos = 0
-    private var held: (undo: () -> Void, send: () -> Void)?
+    private var held: Deletion?
     private var shifted: (todo: String, from: [Todo])?
     var undoable: Undoable? {
         didSet { if undoable == nil { sendHeld() } }
@@ -145,10 +145,12 @@ extension Todo {
     @ObservationIgnored private var addingShared: Task<Void, Never>?
 
     var categories: [Category] {
-        let usual = [.all] + lists + (phoneReminders.on ? [.reminders(look: look(of: .reminders))] : []) + [.completed]
+        let usual = [.all] + lists + [.completed]
         let named = Dictionary(usual.map { ($0.id, $0) }) { first, _ in first }
-        return CategoryOrder.arrange(usual.map(\.id), lists: lists.map(\.id), like: placed).compactMap { named[$0] }
+        return CategoryOrder.arrange(usual.map(\.id), lists: sharedLists, like: placed).compactMap { named[$0] }
     }
+
+    private var sharedLists: [String] { lists.map(\.id).filter { $0 != Todo.reminders } }
 
     var stacked: [Category] { categories.filter { $0.id != Category.all.id } }
 
@@ -187,11 +189,17 @@ extension Todo {
 
     var nextLook: Category.Look { Self.look(at: lists.count) }
 
-    func look(of category: Category) -> Category.Look { looks[category.id] ?? (category.id == Category.reminders.id ? Category.reminderLook : Self.look(for: category.id, at: lists.count)) }
+    func look(of category: Category) -> Category.Look { looks[category.id] ?? Self.look(for: category.id, at: lists.count) }
 
     private static func look(at index: Int) -> Category.Look { Category.Look(tone: Category.tones[index % Category.tones.count].hex) }
 
-    private static func look(for id: String, at index: Int) -> Category.Look { id == Todo.inbox ? Category.plain : look(at: index) }
+    private static func look(for id: String, at index: Int) -> Category.Look {
+        switch id {
+        case Todo.inbox: Category.plain
+        case Todo.reminders: Category.reminderLook
+        default: look(at: index)
+        }
+    }
 
     func home(_ category: Category) -> String { category.list ?? Todo.inbox }
 
@@ -215,6 +223,10 @@ extension Todo {
         #if DEBUG
         if EventStore.fixture != nil {
             if status != .loaded { (lists, todos, status) = (TodoFixture.chosen.lists, TodoFixture.chosen.todos, .loaded) }
+            if phoneReminders.on != lists.contains(where: { $0.id == Todo.reminders }) {
+                lists = lists.filter { $0.id != Todo.reminders } + reminders
+                todos = todos.filter { $0.listId != Todo.reminders } + (phoneReminders.on ? TodoFixture.reminders : [])
+            }
             return
         }
         #endif
@@ -242,6 +254,9 @@ extension Todo {
         let started = session
         do {
             if status == .loading, try await moneta.todos.saved { try await show() }
+            if try await phoneReminders.sync() { outdated = true }
+            guard session == started else { return }
+            if outdated, status == .loaded { try await show() }
             let synced = try await moneta.todos.sync()
             guard session == started else { return }
             for error in synced.refused { Self.log.error("A to-do change was refused: \(error.localizedDescription)") }
@@ -272,7 +287,7 @@ extension Todo {
             let look = list.look ?? looks[list.id] ?? Self.look(for: list.id, at: index)
             if looks[list.id] != look { looks[list.id] = look }
             return .list(id: list.id, name: list.name, look: look)
-        }
+        } + reminders
         if let byDate = settings[Self.byDateKey] { groupsByDate = byDate == "true" }
         if let order = settings[Self.orderKey] { placed = order.split(separator: ",").map(String.init) }
         preferences.follow(settings)
@@ -284,11 +299,20 @@ extension Todo {
         if !placed.isEmpty { mine[Self.orderKey] = placed.joined(separator: ",") }
         unsharedSettings = mine.filter { settings[$0.key] == nil }
         blockChanges.add(waiting)
-        todos = loaded.todos.reversed()
+        todos = loaded.todos.reversed().filter { $0.listId != Todo.reminders || phoneReminders.shown }
         finished = [:]
         outdated = false
         status = .loaded
         unshared = loaded.lists.filter { $0.look == nil && looks[$0.id] != Category.plain }.map(\.id)
+    }
+
+    private var reminders: [Category] {
+        phoneReminders.on ? [.reminders(look: looks[Todo.reminders] ?? Category.reminderLook)] : []
+    }
+
+    func reread() async {
+        outdated = true
+        await load()
     }
 
     private func shareLooks() {
@@ -479,7 +503,7 @@ extension Todo {
     func checkOff(_ todo: Todo) {
         toggle(todo)
         undoable = nil
-        if isDone(todo) { offerUndo(of: todo.id, "To-do done") }
+        if isDone(todo) { offerUndo(of: todo, "To-do done") }
     }
 
     func hold(_ deletion: Deletion) {
@@ -488,48 +512,38 @@ extension Todo {
         if deletion.todo.repeat != nil { for id in deletion.family { finished[id] = nil } }
         saving += 1
         changes += 1
-        let started = session
-        hold("To-do deleted", of: deletion.todo.id) { [self] in
-            undoDeletion(deletion)
-            saving -= 1
-            if saving == 0 { Task { await load() } }
-        } send: { [self] in
-            guard session == started else { return }
-            saving -= 1
-            send(deletion)
-        }
-    }
-
-    func hold(_ text: String, of todo: String = "", undo: @escaping () -> Void, send: @escaping () -> Void) {
-        undoable = nil
-        held = (undo, send)
-        offerUndo(of: todo, text)
-        let offered = undoable
+        held = deletion
+        offerUndo(of: deletion.todo, "To-do deleted")
+        let undo = undoable
         Task {
             try? await Task.sleep(for: Self.holding)
-            if undoable == offered { undoable = nil }
+            if undoable == undo { undoable = nil }
         }
     }
 
-    func offerUndo(of todo: String, _ text: String, from before: [Todo]? = nil) {
-        shifted = before.map { (todo, $0) }
+    func offerUndo(of todo: Todo, _ text: String, from before: [Todo]? = nil) {
+        shifted = before.map { (todo.id, $0) }
         eventStore.undoable = nil
         undos += 1
-        undoable = Undoable(todo: todo, count: undos, text: text)
+        undoable = Undoable(todo: todo.id, count: undos, text: text)
     }
 
     private func sendHeld() {
-        let waiting = held
+        guard let deletion = held else { return }
         held = nil
-        waiting?.send()
+        saving -= 1
+        send(deletion)
     }
 
     func undo() {
         guard let id = undoable?.todo else { return }
-        if let waiting = held {
+        if let deletion = held {
             held = nil
             undoable = nil
-            return waiting.undo()
+            undoDeletion(deletion)
+            saving -= 1
+            if saving == 0 { Task { await load() } }
+            return
         }
         undoable = nil
         if let shifted, shifted.todo == id { return putBack(id, from: shifted.from) }
@@ -607,9 +621,9 @@ extension Todo {
     }
 
     func style(_ category: Category, as look: Category.Look) {
-        if category.id == Category.reminders.id { return looks[category.id] = look }
         let old = self.look(of: category)
         show(look, for: category.id)
+        if category.id == Todo.reminders { return }
         sendLook(look, of: category.id, replacing: old)
     }
 
@@ -635,11 +649,11 @@ extension Todo {
     }
 
     func reorder(_ id: String, to index: Int, among shown: [Category]) {
-        let before = lists.map(\.id), old = placed, current = categories.map(\.id)
+        let before = sharedLists, old = placed, current = categories.map(\.id)
         let order = CategoryOrder.move(id, to: index, among: shown.map(\.id), in: current)
         guard order != current else { return }
         arrange(order)
-        let moved = lists.map(\.id)
+        let moved = sharedLists
         let previous = moved.firstIndex(of: id).flatMap { $0 > 0 ? moved[$0 - 1] : nil }
         unsharedSettings[Self.orderKey] = nil
         save(failure: "Couldn't move the category.") {
@@ -705,6 +719,7 @@ extension Todo {
         carried = nil
         sliding = nil
         leaving = []
+        held = nil
         undoable = nil
         slidOpen = nil
         dropped = nil

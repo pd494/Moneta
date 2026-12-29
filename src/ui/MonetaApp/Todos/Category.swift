@@ -12,7 +12,6 @@ struct Category: Identifiable {
     static let all = Category(id: "all", name: "All", icon: .all, tone: Tone(hex: plain.tone))
     static let completed = Category(id: "completed", name: "Completed", icon: .completed, tone: Tone(hex: "#42B780"))
     static let reminderLook = Look(tone: "#42B780")
-    static let reminders = Category.reminders(look: reminderLook)
     static let tones = EventForm.offered(with: nil)
     static let inbox = Category.list(id: Todo.inbox, name: "Inbox", look: plain)
 
@@ -21,15 +20,12 @@ struct Category: Identifiable {
     let icon: Icon
     let tone: Tone
     var list: String?
-    var provider: String?
 
     static func list(id: String, name: String, look: Look) -> Category {
         Category(id: id, name: name, icon: .color, tone: Tone(hex: look.tone), list: id)
     }
 
-    static func reminders(look: Look) -> Category {
-        Category(id: "reminders", name: "Apple Reminders", icon: .color, tone: Tone(hex: look.tone), provider: "reminders")
-    }
+    static func reminders(look: Look) -> Category { .list(id: Todo.reminders, name: "Apple Reminders", look: look) }
 
     var short: String { name.count > 20 ? name.prefix(18).trimmingCharacters(in: .whitespaces) + "…" : name }
 
@@ -184,11 +180,7 @@ struct CategoryTabs: View {
     }
 
     private func open(in category: Category) -> Int {
-        switch category.id {
-        case Category.all.id: 0
-        case Category.reminders.id: phoneReminders.open
-        default: todoStore.open(in: category)
-        }
+        category.id == Category.all.id ? 0 : todoStore.open(in: category)
     }
 
     private func face(_ category: Category, selected: Bool, count: Int) -> some View {
@@ -229,7 +221,7 @@ struct CategoryTabs: View {
         }
     }
 
-    private func editable(_ category: Category) -> Bool { category.list != nil || category.id == Category.reminders.id }
+    private func editable(_ category: Category) -> Bool { category.list != nil }
 
     private func press(_ category: Category) {
         if todoStore.category.id == category.id {
@@ -388,9 +380,9 @@ private struct EditCategory: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if category.list != nil { nameField }
+            if category.id != Todo.reminders { nameField }
             LookPicker(look: todoStore.look(of: category)) { todoStore.style(category, as: $0) }
-            if category.list != nil, category.id != Todo.inbox { removal }
+            if ![Todo.inbox, Todo.reminders].contains(category.id) { removal }
         }
         .frame(width: LookPicker.width)
         .padding(12)

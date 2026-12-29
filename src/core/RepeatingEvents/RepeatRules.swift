@@ -1,6 +1,6 @@
 import Foundation
 
-package public let weekdayCodes = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]
+public let weekdayCodes = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]
 private let supportedKeys: Set = ["FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST", "BYDAY", "BYMONTHDAY"]
 private let utc = Calendar.gregorian(.gmt)
 

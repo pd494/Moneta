@@ -26,7 +26,7 @@ struct SlideToDelete: ViewModifier {
             .contentShape(.rect)
             .onTapGesture { if open { close() } }
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
-            .gesture(Pan(axis: .horizontal, toward: open ? nil : .minus, begins: { todoStore.carried == nil && todoStore.sliding == nil && phoneReminders.held == nil }, starts: { point, _ in open || Self.claims(point, in: todoStore.layout.viewport) }, changed: slide))
+            .gesture(Pan(axis: .horizontal, toward: open ? nil : .minus, begins: { todoStore.carried == nil && todoStore.sliding == nil }, starts: { point, _ in open || Self.claims(point, in: todoStore.layout.viewport) }, changed: slide))
             .onChange(of: open) { if !open, !removed { withAnimation(motion) { offset = 0 } } }
             .onChange(of: todoStore.undoable) { if todoStore.undoable == nil, removed { restore() } }
             .onAppear(perform: restore)
