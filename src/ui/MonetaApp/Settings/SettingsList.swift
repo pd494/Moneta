@@ -23,8 +23,14 @@ struct SettingsList: View {
                 SettingEntry(symbol: "clock.fill", title: "Time and week") { show(.section(.time)) }
                 SettingEntry(symbol: "circle.lefthalf.filled", title: "Appearance") { show(.section(.appearance)) }
             }
-            VStack(spacing: 16) {
-                SettingEntry(symbol: "rectangle.portrait.and.arrow.right.fill", title: signingOut ? "Signing out…" : "Sign out", open: leave).disabled(signingOut)
+            VStack(spacing: 10) {
+                Button(action: leave) {
+                    SettingButton(title: signingOut ? "Signing out…" : "Sign out", weight: .quiet) {
+                        Image(systemName: "rectangle.portrait.and.arrow.right.fill").font(.symbol(15, weight: .semibold))
+                    }
+                }
+                .buttonStyle(PressStyle())
+                .disabled(signingOut)
                 version
             }
         }
@@ -85,7 +91,7 @@ private struct SettingEntry: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 14) {
-                Image(systemName: symbol).font(.symbol(18, weight: .semibold)).frame(width: 28 * textSize.scale).accessibilityHidden(true)
+                Image(systemName: symbol).font(.symbol(18, weight: .semibold)).foregroundStyle(Color.violetInk).frame(width: 28 * textSize.scale).accessibilityHidden(true)
                 Text(title).font(.text(18, weight: 600)).tracking(-0.2).frame(maxWidth: .infinity, alignment: .leading)
                 if expired { Circle().fill(Color.nowLine).frame(width: 9, height: 9) }
             }

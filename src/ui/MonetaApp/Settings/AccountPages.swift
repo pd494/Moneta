@@ -14,19 +14,14 @@ struct AccountsPage: View {
                     AccountRow(account: account, open: { show(.account(account)) }) { AccountFace(account: account, size: SettingIcon.size) }
                 }
             }
-            SettingGroup {
+            VStack(spacing: 0) {
                 ForEach(AccountKind.withCalendars, id: \.self, content: add)
             }
             SettingCard(footer: accountStore.needsCalendar ? nil : "Your calendars and events stay in Google and Outlook.") {
                 Button { show(.deletion) } label: {
-                    Text("Delete account")
-                        .font(.rowValue)
-                        .foregroundStyle(Color.nowLine)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .settingRow()
-                        .contentShape(.rect)
+                    SettingButton(title: "Delete account", weight: .destructive) {}
                 }
-                .buttonStyle(RowPress())
+                .buttonStyle(PressStyle())
             }
         }
         .hotReload()
@@ -48,9 +43,11 @@ struct AccountsPage: View {
 
     private func add(_ kind: AccountKind) -> some View {
         Button { Task { await accountStore.link(kind, with: browser) } } label: {
-            SettingAdd(title: accountStore.linking == kind ? "Adding account…" : "Add \(kind.name) account")
+            SettingButton(title: accountStore.linking == kind ? "Adding account…" : "Add \(kind.name) account") {
+                if kind == .google { Text("G").font(.text(18, weight: 800)) } else { Image(systemName: "envelope.fill").font(.symbol(15, weight: .semibold)) }
+            }
         }
-        .buttonStyle(RowPress())
+        .buttonStyle(PressStyle())
         .disabled(accountStore.linking != nil)
     }
 }
@@ -90,7 +87,7 @@ struct ConnectionsPage: View {
                 HStack(spacing: 14) {
                     ConnectionMark(size: Self.mark * textSize.scale).frame(width: SettingIcon.size)
                     SettingWords(title: kind.name, note: "A new link for each event").frame(maxWidth: .infinity, alignment: .leading)
-                    Text(accountStore.linking == kind ? "Connecting…" : "Connect").pill(.violetInk)
+                    Text(accountStore.linking == kind ? "Connecting…" : "Connect").pill(.white, fill: .violet)
                 }
                 .settingRow()
                 .contentShape(.rect)
