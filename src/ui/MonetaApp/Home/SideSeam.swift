@@ -2,7 +2,7 @@ import SwiftUI
 
 struct SideSeam: View {
     static let touch: CGFloat = 44
-    private static let strip: CGFloat = 36
+    private static let grab = EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4)
     private static let grip: CGFloat = 120
 
     let panes: Panes
@@ -11,11 +11,9 @@ struct SideSeam: View {
 
     var body: some View {
         Color.clear
-            .frame(width: Self.strip)
-            .contentShape(.rect)
-            .allowsHitTesting(panes.isSplit)
+            .allowsHitTesting(false)
             .overlay { handle }
-            .modifier(SplitPull(panes: panes, space: space, axis: .horizontal))
+            .modifier(SplitPull(panes: panes, space: space, axis: .horizontal, grab: Self.grab))
             .hotReload()
     }
 

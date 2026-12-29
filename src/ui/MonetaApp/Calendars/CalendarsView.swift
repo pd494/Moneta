@@ -33,20 +33,21 @@ struct CalendarsView: View {
                     arriving: home == homes.first ? arriving : [])
             }
             if calendarStore.canAdd {
-                SettingGroup(inset: SettingIcon.inset) {
+                SettingGroup {
                     NavigationLink { NewCalendar() } label: { SettingAdd(title: "New calendar") }.buttonStyle(RowPress())
                     NavigationLink { AddCalendar(address: $address) } label: { SettingAdd(symbol: "link", title: "Add a calendar") }.buttonStyle(RowPress())
                 }
             }
             SettingGroup {
+                SettingSwitch(title: "Apple Reminders", note: "Next to your to-do categories", on: Binding { phoneReminders.on } set: { phoneReminders.show($0) })
                 SettingSwitch(title: "Apple calendars", note: "From this iPhone, to look at only", on: Binding { phoneCalendars.on } set: { phoneCalendars.show($0) })
-                if phoneCalendars.on, phoneCalendars.denied {
+                if phoneCalendars.on && phoneCalendars.denied || phoneReminders.on && phoneReminders.denied {
                     SettingLink(title: "Moneta can't see them", value: "Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
                 }
             }
         }
         .animation(.change, value: listed.map(\.id) + arriving.map(\.id))
-        .animation(.change, value: phoneCalendars.denied)
+        .animation(.change, value: phoneCalendars.denied || phoneReminders.denied)
         .hotReload()
     }
 
@@ -75,7 +76,7 @@ struct CalendarStack: View {
     var arriving: [CalendarListEntry] = []
 
     var body: some View {
-        SettingGroup(title, inset: SettingIcon.inset) {
+        SettingGroup(title) {
             ForEach(calendars) { CalendarLine(calendar: $0) }
             ForEach(arriving) { CalendarName(calendar: $0, on: true).settingRow().opacity(0.5) }
         }

@@ -68,7 +68,7 @@ struct InviteAnswer: View {
             writing = true
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "text.bubble").font(.symbol(13, weight: .bold))
+                Image(systemName: "text.bubble").font(.symbol(12, weight: .bold))
                 if !note.isEmpty {
                     Text(note)
                         .font(.text(14, weight: 400))

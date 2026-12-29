@@ -69,16 +69,18 @@ extension TodoStore {
         }
     }
 
-    func duplicate(_ todo: Todo) {
+    @discardableResult func duplicate(_ todo: Todo, titled title: String? = nil) -> Todo {
         let steps = steps(of: todo)
         var copy = Todo(title: todo.title, listId: todo.listId)
         copy.take(todo, over: copy)
+        if let title { copy.title = title }
         add(copy)
         for step in steps {
             var fresh = Todo(title: step.title, listId: todo.listId)
             fresh.parentId = copy.id
             add(fresh)
         }
+        return copy
     }
 
     func read(_ text: String, plain: [String]) async -> TodoSentence? {
@@ -110,6 +112,9 @@ extension TodoStore {
             }
             todos.insert(contentsOf: added.reversed(), at: 0)
         }
+        blockChanges.delete(removed)
+        if new.title != old.title { blockChanges.rename(old.id, to: new.title) }
+        for step in renamed { blockChanges.rename(step.id, to: step.title) }
         save(failure: "Couldn't save the to-do.") {
             try await moneta.todos.edit(old.id) { $0.take(new, over: old) }
             for id in removed { try await moneta.todos.delete(id) }
@@ -123,6 +128,7 @@ extension TodoStore {
     func delete(_ todo: Todo) {
         let before = todos, family = family(of: todo)
         withAnimation(.settle) { todos.removeAll { family.contains($0.id) } }
+        blockChanges.delete(family)
         save(failure: "Couldn't delete the to-do.") {
             try await moneta.todos.delete(todo.id)
         } undo: { [self] in
@@ -134,6 +140,7 @@ extension TodoStore {
         var restored = todos.filter { !ids.contains($0.id) }
         for (index, todo) in before.enumerated() where ids.contains(todo.id) { restored.insert(todo, at: min(index, restored.count)) }
         todos = restored
+        blockChanges.restore(ids)
     }
 
     func family(of todo: Todo) -> Set<String> {

@@ -9,7 +9,7 @@ struct EventBlock: View {
     var body: some View {
         let todo = event.todo, done = event.done
         let (points, top, _) = EventPill.text(size, chip: chip)
-        let centered = chip || size.height < 24
+        let centered = chip || size.height < EventPill.short
         EventPill(title: event.label, tone: event.tone, detail: detail, answer: event.answer, chip: chip, done: todo.map { _ in done }, size: size)
             .overlay(alignment: .topLeading) {
                 if todo != nil, size.width >= 80 {

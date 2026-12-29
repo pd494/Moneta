@@ -6,8 +6,7 @@ struct TabBar: View {
     nonisolated static let grabber: CGFloat = 16
     private static let tabs: CGFloat = 188
     private static let gap: CGFloat = 8
-    private static let above: CGFloat = 30
-    private static let below: CGFloat = 16
+    private static let grab = EdgeInsets(top: 0, leading: 0, bottom: 15, trailing: 0)
     private static let side = (tabs + height) / 2 + gap
 
     let panes: Panes
@@ -19,13 +18,9 @@ struct TabBar: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var resting: CGFloat { max(0, 1 - 2 * panes.opened) }
-    private var splitting: CGFloat { max(0, 2 * panes.opened - 1) }
-
     var body: some View {
         ZStack {
-            if panes.opened > 0, !space.beside { seam.opacity(splitting).allowsHitTesting(panes.isSplit) }
-            if !space.beside { handle.offset(y: -(Self.height / 2 + 8.5) * (1 - panes.opened)) }
+            if !space.beside { handle.modifier(Lift(split: panes.split)) }
             Group {
                 GlassTabs(panes: panes, day: day, enabled: !panes.pulling && !choosing)
                     .id(liveDesign.version)
@@ -43,15 +38,15 @@ struct TabBar: View {
                     }
                 }
             }
-            .opacity(resting)
+            .modifier(Fade(split: panes.split))
             .allowsHitTesting(!panes.isSplit)
             .accessibilityHidden(panes.isSplit)
         }
         .frame(maxWidth: .infinity)
         .frame(height: Self.height)
         .animation(reduceMotion ? nil : .change, value: choosing)
-        .modifier(SplitPull(panes: panes, space: space, axis: .vertical))
-        .onChange(of: choosing) { _, choosing in if choosing { eventStore.prepare() } else if eventStore.opened == nil { eventStore.unprepare() } }
+        .modifier(SplitPull(panes: panes, space: space, axis: .vertical, grab: Self.grab))
+        .onChange(of: choosing) { _, choosing in if choosing { eventStore.prepare() } else { eventStore.unprepare() } }
         .onChange(of: panes.pulling) { if panes.pulling { choosing = false } }
         .sensoryFeedback(.selection, trigger: panes.tab)
         .sensoryFeedback(.impact(weight: .light), trigger: panes.isSplit)
@@ -61,13 +56,6 @@ struct TabBar: View {
             }
         }
         .hotReload()
-    }
-
-    private var seam: some View {
-        Color.clear
-            .frame(height: Self.above + Self.below)
-            .contentShape(.rect)
-            .offset(y: (Self.below - Self.above) / 2)
     }
 
     private var handle: some View {
@@ -133,5 +121,31 @@ struct TabBar: View {
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel(choosing ? "Cancel" : "New")
+    }
+}
+
+private struct Lift: ViewModifier, Animatable {
+    var split: CGFloat
+
+    nonisolated var animatableData: CGFloat {
+        get { split }
+        set { split = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.offset(y: -(TabBar.height / 2 + 8.5) * (1 - Panes.opened(split)))
+    }
+}
+
+private struct Fade: ViewModifier, Animatable {
+    var split: CGFloat
+
+    nonisolated var animatableData: CGFloat {
+        get { split }
+        set { split = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.opacity(max(0, 1 - 4 * Panes.opened(split)))
     }
 }

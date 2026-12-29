@@ -10,11 +10,7 @@ struct HealthCard: View {
             if healthStore.opened?.id == entry.id { healthStore.opened = nil }
         } header: {
             HStack(spacing: 14) {
-                Image(systemName: entry.symbol)
-                    .font(.symbol(17, weight: .semibold))
-                    .foregroundStyle(entry.tone.label)
-                    .frame(width: 22)
-                    .accessibilityHidden(true)
+                HealthBadge(entry: entry, size: 22).accessibilityHidden(true)
                 Text(entry.title)
                     .font(.text(22, weight: 600))
                     .foregroundStyle(Color.cardInk)
@@ -28,7 +24,7 @@ struct HealthCard: View {
             case .sleep(let sleep): SleepDetails(sleep: sleep, tone: entry.tone)
             }
             Line(symbol: "heart") {
-                Text("\(entry.source) \u{00B7} only on this iPhone").font(.row).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                Text(entry.source).font(.row).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             }
         } actions: {
         } page: { _ in

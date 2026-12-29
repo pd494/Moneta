@@ -87,6 +87,7 @@ struct CalendarScreen: View {
             .onChange(of: preferences.saved) { if !mode.pages, let day = browsed { selected = day } }
             .onChange(of: todoStore.finishedCount) { if !preferences.saved.finishedTodos { eventStore.redrawAll() } }
             .onChange(of: todoStore.checked) { eventStore.redrawAll() }
+            .onChange(of: todoStore.blockChanges) { eventStore.redrawAll() }
     }
 
     private var layout: some View {
@@ -94,10 +95,9 @@ struct CalendarScreen: View {
             let insets = proxy.safeAreaInsets
             let size = CGSize(width: proxy.size.width + insets.leading + insets.trailing, height: proxy.size.height + insets.top + insets.bottom)
             let space = PaneSpace(size: size, insets: insets, roomy: roomy, halfFolded: proxy.isHalfFolded)
-            let corner = PaneLayout.corner * panes.opened
             PaneLayout(page: panes.page, split: panes.split, space: space) {
-                pane(calendar.padding(.top, panes.inset(.calendar, in: space)).overlay(alignment: .bottom) { if mode == .agenda { fade } }.overlay(alignment: .bottomLeading) { today(in: space) }, .calendar, corner: corner, in: space)
-                pane(TodoList(panes: panes, space: space, mode: $mode).overlay(alignment: .bottom) { fade }, .todos, corner: corner, in: space)
+                pane(calendar.padding(.top, panes.inset(.calendar, in: space)).overlay(alignment: .bottom) { if mode == .agenda { fade } }.overlay(alignment: .bottomLeading) { today(in: space) }, .calendar, in: space)
+                pane(TodoList(panes: panes, space: space, mode: $mode).overlay(alignment: .bottom) { fade }, .todos, in: space)
                 TabBar(panes: panes, space: space, newEvent: newEvent, search: { searching = true })
                     .zIndex(2)
                 if space.beside { SideSeam(panes: panes, space: space, newEvent: newEvent).zIndex(3) }
@@ -119,7 +119,7 @@ struct CalendarScreen: View {
         }
     }
 
-    private func pane(_ content: some View, _ tab: Panes.Tab, corner: CGFloat, in space: PaneSpace) -> some View {
+    private func pane(_ content: some View, _ tab: Panes.Tab, in space: PaneSpace) -> some View {
         let sheet = tab != panes.tab
         let apart = 1 - (space.beside ? panes.opened : 0)
         return content
@@ -128,7 +128,7 @@ struct CalendarScreen: View {
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             .frame(maxWidth: .infinity)
             .background(Color.canvas)
-            .clipShape(rounded(corner, sheet: sheet, in: space))
+            .clipShape(PaneShape(split: panes.split, sheet: sheet, beside: space.beside))
             .zIndex(sheet ? 1 : 0)
             .modifier(Away(hidden: panes.isAway(tab)))
     }
@@ -138,7 +138,7 @@ struct CalendarScreen: View {
             SearchScreen(showTodos: showTodos) { searching = false }
                 .transition(.opacity)
         }
-        if let opened = eventStore.opened ?? eventStore.ready { EventEditor(opened: opened).id(opened.id) }
+        OpenedEvent()
         if let opened = todoStore.opened { TodoEditor(todo: opened).id(opened.id) }
         if let opened = healthStore.opened { HealthCard(entry: opened).id(opened.id) }
         if settings {
@@ -208,10 +208,13 @@ struct CalendarScreen: View {
         ZStack(alignment: .bottom) {
             if let undoable = eventStore.undoable {
                 Toast(text: undoable.text, shown: .seconds(5), trigger: undoable, undo: eventStore.undo) { eventStore.undoable = nil }
+            } else if let undoable = todoStore.undoable {
+                Toast(text: "To-do done", shown: .seconds(4), trigger: undoable, undo: todoStore.undo) { todoStore.undoable = nil }
             } else if let message = eventStore.failure {
                 Toast(text: message, shown: .seconds(3), trigger: message) { eventStore.failure = nil }
             }
         }
+        .animation(.pop, value: todoStore.undoable)
         .padding(.bottom, TabBar.height + 20)
     }
 
@@ -282,13 +285,6 @@ struct CalendarScreen: View {
             return
         }
         selected = calendar.startOfDay(for: start)
-    }
-
-    private func rounded(_ corner: CGFloat, sheet: Bool, in space: PaneSpace) -> UnevenRoundedRectangle {
-        UnevenRoundedRectangle(topLeadingRadius: sheet ? corner : 0,
-                               bottomLeadingRadius: sheet == space.beside ? corner : 0,
-                               bottomTrailingRadius: sheet ? 0 : corner,
-                               topTrailingRadius: sheet == space.beside ? 0 : corner, style: .continuous)
     }
 
     private var header: some View {
@@ -381,9 +377,7 @@ private struct Away: ViewModifier {
     let hidden: Bool
 
     func body(content: Content) -> some View {
-        content
-            .opacity(hidden ? 0 : 1)
-            .animation(hidden ? .linear(duration: 0.01).delay(0.5) : nil, value: hidden)
+        content.animation(hidden ? .linear(duration: 0.01).delay(0.5) : nil) { $0.opacity(hidden ? 0 : 1) }
     }
 }
 
@@ -423,4 +417,11 @@ private struct Haptics: ViewModifier {
     nonisolated private func appears(_ old: String?, _ new: String?) -> Bool { old == nil && new != nil }
 
     nonisolated private func replaces(_ old: String?, _ new: String?) -> Bool { new != nil }
+}
+
+// On its own, so a card that waits hidden isn't redrawn with every step of a drag.
+private struct OpenedEvent: View {
+    var body: some View {
+        if let opened = eventStore.opened ?? eventStore.ready { EventEditor(opened: opened).id(opened.id) }
+    }
 }

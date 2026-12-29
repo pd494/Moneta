@@ -12,7 +12,7 @@ struct ChoicesPage: View {
     @Binding var times: EventStore.Sketch
     let ownZone: TimeZone
     let footer: CGFloat
-    let accent: Color
+    let tone: Tone
     var focus: FocusState<EventEditor.Field?>.Binding
     let keepTyping: () -> Void
     let back: () -> Void
@@ -40,11 +40,20 @@ struct ChoicesPage: View {
         .hotReload()
     }
 
+    private var accent: Color { tone.faint }
+
+    private var minutes: Binding<Int?> {
+        Binding { Int(times.end.timeIntervalSince(times.start) / 60) } set: { minutes in
+            if let minutes { times.end = times.start + Double(minutes * 60) }
+        }
+    }
+
     private var title: String {
         switch panel {
         case .alerts: "Remind me"
         case .zone: "Time zone"
         case .endZone: "End time zone"
+        case .length: "Length"
         default: customRepeat ? "Custom repeat" : "Repeat"
         }
     }
@@ -80,20 +89,15 @@ struct ChoicesPage: View {
     @ViewBuilder private var choices: some View {
         switch panel {
         case .alerts: alerts
+        case .length: LengthSetter(minutes: minutes, tone: tone, removable: false)
         case .zone, .endZone: ZonePicker(query: zoneQuery, search: zones, picked: panel == .endZone ? form.endZone : form.zone, own: ownZone, accent: accent, pick: pick)
         default: repeats
         }
     }
 
     private var repeats: some View {
-        let zone = form.zone(of: times)
-        return VStack(spacing: 0) {
-            RepeatPicker(repeats: $form.repeats, customizing: $customRepeat, start: start, zone: zone, weekdaysOfMonth: true, accent: accent, picked: picked)
-            if form.repeats != .never {
-                Hairline().padding(.horizontal, 6)
-                RepeatEnds(ends: $form.ends, open: $choosingEnd, start: start, zone: zone, accent: accent, keepTyping: keepTyping)
-            }
-        }
+        RepeatPicker(repeats: $form.repeats, ends: $form.ends, customizing: $customRepeat, choosingEnd: $choosingEnd, start: start, zone: form.zone(of: times),
+                     accent: accent, keepTyping: keepTyping, picked: picked)
     }
 
     private var endRows: Int {
