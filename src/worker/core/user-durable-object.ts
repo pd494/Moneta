@@ -248,12 +248,20 @@ export class UserDO extends DurableObject<Env> {
     const [saved] = sql.exec<{ sql: string }>("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'accounts'").toArray();
     if (saved === undefined || ACCOUNT_KINDS.every((kind) => saved.sql.includes(`'${kind}'`))) return;
     const columns = "id, kind, email, status, refresh_ciphertext, refresh_iv, created_at";
-    this.storage.transactionSync(() => {
-      sql.exec("ALTER TABLE accounts RENAME TO former_accounts");
-      sql.exec(ACCOUNTS);
-      sql.exec(`INSERT INTO accounts (${columns}) SELECT ${columns} FROM former_accounts`);
-      sql.exec("DROP TABLE former_accounts");
-    });
+    const count = (table: string) => sql.exec<{ total: number }>(`SELECT count(*) AS total FROM ${table}`).one().total;
+    try {
+      this.storage.transactionSync(() => {
+        sql.exec("ALTER TABLE accounts RENAME TO former_accounts");
+        sql.exec(ACCOUNTS);
+        sql.exec(`INSERT INTO accounts (${columns}) SELECT ${columns} FROM former_accounts`);
+        const [before, after] = [count("former_accounts"), count("accounts")];
+        if (before !== after) throw new Error(`Copied ${after} of ${before} accounts`);
+        sql.exec("DROP TABLE former_accounts");
+        console.log(JSON.stringify({ level: "info", event: "accounts_rebuilt", before, after }));
+      });
+    } catch (error) {
+      logError("accounts_rebuild_failed", {}, error);
+    }
   }
 
   private async register(userKey: UserKey, identity: string): Promise<void> {
