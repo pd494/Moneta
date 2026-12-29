@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 
 @testable import Moneta
@@ -83,21 +84,54 @@ import Testing
         #expect(todo.title == "Theirs" && todo.notes == "Mine")
     }
 
-    @Test func anIssueKeepsItsLinkThroughEditsMovesAndSyncs() async throws {
-        let todos = try await phone(), todo = try linkedTodo()
-        try await todos.add(todo)
-        try await todos.edit(todo.id) { $0.title = "Fix sync first"; $0.notes = "Ask Sam" }
+    func imported(_ title: String, _ fields: [String: JSON] = [:]) -> [String: JSON] {
+        let link: JSON = ["provider": .string("github"), "ref": .string("example/app#82"), "url": .string("https://github.com/example/app/issues/82"), "title": .string("Fix sync"), "state": .string("open")]
+        return ["title": .string(title), "listId": .string("inbox"), "orderKey": .string("1"), "source": link].merging(fields) { $1 }
+    }
+
+    @Test func aTodoThatOnlyMirrorsAnIssueGoesAwayAndTheOthersBecomePlainOnes() async throws {
+        let link = "https://github.com/example/app/issues/82"
+        RecordServer.put("todo/mirror", imported("Fix sync"))
+        RecordServer.put("todo/planned", imported("Fix sync"))
+        RecordServer.put("todo/dated", imported("Fix sync", ["due": ["day": .string("2030-01-07")]]))
+        RecordServer.put("todo/noted", imported("Fix sync", ["notes": .string("Ask Sam")]))
+        RecordServer.put("todo/renamed", imported("Fix sync first"))
+        RecordServer.put("todo/done", imported("Fix sync", ["completedAt": .number(1)]))
+        RecordServer.put("todo/parent", imported("Fix sync"))
+        RecordServer.put("todo/step", ["title": .string("Step"), "listId": .string("inbox"), "orderKey": .string("2"), "parentId": .string("parent")])
+        RecordServer.calendar = [
+            "/v1/me": #"{"accounts":[{"id":"a1","kind":"google","email":"a@b.c","status":"active"},{"id":"g","kind":"github","email":"a","status":"active"}]}"#,
+            "/v1/accounts/a1/token": #"{"accessToken":"t","expiresAt":32503680000000}"#,
+            "/calendar/v3/users/me/settings/timezone": #"{"id":"timezone","value":"America/New_York"}"#,
+            "/calendar/v3/users/me/calendarList": #"{"items":[{"id":"home","summary":"Home","accessRole":"owner"}]}"#,
+            "/calendar/v3/calendars/home/events": #"{"items":[{"id":"b","start":{"date":"2030-01-07"},"end":{"date":"2030-01-08"},"extendedProperties":{"shared":{"monetaTodo":"planned","monetaBlock":"1"}}}]}"#,
+        ]
+        let todos = try await phone()
         _ = try await online { try await todos.sync() }
-        let list = try await todos.addList(name: "Work")
-        try await todos.move(todo.id, to: list.id)
-        try await todos.backend.store("mt_user")
+        let kept = try await todos.everything().todos
+        #expect(Set(kept.map(\.id)) == ["planned", "dated", "noted", "renamed", "done", "parent", "step"])
+        #expect(kept.allSatisfy { $0.source == nil })
+        #expect(RecordServer.bodies["todo/mirror"] == nil)
+        #expect(RecordServer.bodies["todo/planned"]?["notes"] == .string(link))
+        #expect(RecordServer.bodies["todo/noted"]?["notes"] == .string("Ask Sam\n\(link)"))
+        #expect(RecordServer.bodies["todo/noted"]?["source"] == .null)
+    }
+
+    @Test func aMirrorStaysWhileTheCalendarsCannotBeChecked() async throws {
+        RecordServer.put("todo/mirror", imported("Fix sync"))
+        let todos = try await phone()
         _ = try await online { try await todos.sync() }
-        let other = try await phone(LocalDatabase())
-        _ = try await online { try await other.sync() }
-        let synced = try #require(try await other.everything().todos.first)
-        #expect(synced.title == "Fix sync first" && synced.listId == list.id)
-        #expect(synced.issue?.url == todo.issue?.url)
-        #expect(synced.issue?.id == "example/app#82")
+        #expect(try await titles(todos) == ["Fix sync"])
+    }
+
+    @Test func aWaitingIssueUpdateIsDroppedAndTheRestOfTheChangeStays() async throws {
+        let write = #"{"patches":[{"patchId":"p","kind":"todo","id":"a","set":{"completedAt":1}}],"effects":[{"setIssue":{"_0":{"provider":"github","ref":"a/b#1","url":"https://github.com/a/b/issues/1","title":"A","state":"closed"},"open":false}},{"unblock":{"_0":[]}}]}"#
+        let kept = try await database.queue.write { db in
+            try db.execute(sql: "INSERT INTO todoWrite (data) VALUES (?)", arguments: [Data(write.utf8)])
+            try TodoCache.dropIssues(db)
+            return try JSONDecoder().decode(TodoWrite.self, from: Data.fetchOne(db, sql: "SELECT data FROM todoWrite")!)
+        }
+        #expect(kept.patches.count == 1 && kept.effects.count == 1)
     }
 
     @Test func aRefusedChangeIsDroppedAndTheOthersAreSent() async throws {
@@ -302,9 +336,10 @@ private final class RecordServer: URLProtocol {
     nonisolated(unsafe) static var requests: [String] = []
     nonisolated(unsafe) static var down = false
     nonisolated(unsafe) static var calendarStatus = 404
+    nonisolated(unsafe) static var calendar: [String: String] = [:]
 
     static func reset() {
-        (bodies, seqs, patchIDs, requests, down, calendarStatus) = ([:], [:], [], [], false, 404)
+        (bodies, seqs, patchIDs, requests, down, calendarStatus, calendar) = ([:], [:], [], [], false, 404, [:])
     }
 
     static func put(_ key: String, _ body: [String: JSON]?) {
@@ -313,7 +348,7 @@ private final class RecordServer: URLProtocol {
     }
 
     static func answer(_ request: URLRequest) throws -> (Int, String) {
-        guard request.url!.path().hasPrefix("/v1/records") else { return (calendarStatus, "") }
+        guard request.url!.path().hasPrefix("/v1/records") else { return calendar[request.url!.path()].map { (200, $0) } ?? (calendarStatus, "") }
         if down { return (503, "") }
         guard request.httpMethod == "POST" else {
             let since = Int(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "since" }?.value ?? "") ?? 0
@@ -338,7 +373,7 @@ private final class RecordServer: URLProtocol {
         return (200, "{}")
     }
 
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host() == host }
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host() == host || request.url?.host() == "www.googleapis.com" && !calendar.isEmpty }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 

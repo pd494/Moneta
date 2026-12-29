@@ -30,9 +30,7 @@ import Moneta
         todo("limit", String(repeating: "Prepare the quarterly review with Aleksandra Wiśniewska-Kowalczyk ", count: 7), ["listId": "tag", "due": day(800)]),
         todo("same", "Call Jo", ["listId": "fox"]),
         todo("same too", "Call Jo", ["listId": "fox"]),
-        todo("issue", "Senior Product Design Engineer, Platform Infrastructure: crash when the sidebar is resized twice", ["due": day(2), "source": [
-            "provider": "linear", "ref": "MON-1284", "url": "https://linear.app/acme/issue/MON-1284", "title": "Crash", "state": "open",
-        ]]),
+        todo("wrapped", "Senior Product Design Engineer, Platform Infrastructure: crash when the sidebar is resized twice", ["due": day(2)]),
     ] + (1...12).map {
         todo("step \($0)", $0 == 1 ? "Q3 Board Deck — FINAL (revised) v12 [approved by legal].pdf" : "Step \($0)", ["parentId": "email"].merging($0 % 3 == 0 ? ["completedAt": ago(60)] : [:]) { $1 })
     }

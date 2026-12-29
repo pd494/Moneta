@@ -34,6 +34,33 @@ extension Todos {
     public func sync() async throws -> Synced {
         guard let cache else { return Synced() }
         var synced = Synced()
+        try await sendPatches(in: cache, refusing: &synced)
+        synced.changed = try await pull(into: cache)
+        do {
+            if try await releaseIssues() {
+                try await sendPatches(in: cache, refusing: &synced)
+                synced.changed = true
+            }
+        } catch {
+            log.info("Keeping the to-dos made from issues for now: \(error.localizedDescription)")
+        }
+        if !synced.refused.isEmpty { synced.changed = true }
+        for (id, write) in try await cache.unsent() where write.patches.isEmpty {
+            do {
+                try await performEffects(of: write, id, in: cache, refusing: &synced)
+            } catch {
+                log.info("Keeping a time block for later: \(error.localizedDescription)")
+                break
+            }
+        }
+        return synced
+    }
+
+    public func clear() throws {
+        try cache?.clear()
+    }
+
+    private func sendPatches(in cache: TodoCache, refusing synced: inout Synced) async throws {
         while let (id, write) = try await cache.unsent().first(where: { !$0.write.patches.isEmpty }) {
             do {
                 try await sendPatches(of: write, id, in: cache)
@@ -43,20 +70,6 @@ extension Todos {
                 synced.refusedBlocks.add(BlockChanges(waiting: write.effects))
             }
         }
-        synced.changed = try await pull(into: cache) || !synced.refused.isEmpty
-        for (id, write) in try await cache.unsent() where write.patches.isEmpty {
-            do {
-                try await performEffects(of: write, id, in: cache, refusing: &synced)
-            } catch {
-                log.info("Keeping a time block or issue update for later: \(error.localizedDescription)")
-                break
-            }
-        }
-        return synced
-    }
-
-    public func clear() throws {
-        try cache?.clear()
     }
 
     private func sendPatches(of write: TodoWrite, _ id: Int, in cache: TodoCache) async throws {
@@ -121,17 +134,9 @@ extension Todos {
 
     func perform(_ effect: TodoWrite.Effect) async throws {
         switch effect {
-        case .setIssue(let source, let open): try await setSource(source, open: open)
         case .markBlocks(let todo, let done, let ids): try await timeBlocking.markBlocks(todo, done: done, only: ids)
         case .updateBlocks(let todo, let old): try await timeBlocking.updateBlocks(todo, from: old)
         case .unblock(let todos): try await timeBlocking.unblock(todos)
         }
-    }
-
-    private func setSource(_ source: IssueSource, open: Bool) async throws {
-        guard let reference = Issue.Reference(argument: source.url) else { throw HTTPError(400, "cannot read the issue link \(source.url)") }
-        do {
-            _ = try await issues.issue(reference, open: open)
-        } catch where Events.gone(error) {}
     }
 }

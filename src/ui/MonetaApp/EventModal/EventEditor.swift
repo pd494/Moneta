@@ -385,7 +385,6 @@ struct EventEditor: View {
     }
 
     @ViewBuilder private var rows: some View {
-        if let issue = todo?.issue { IssueLink(issue: issue) }
         if let steps = Binding($todoForm)?.steps {
             StepRows(steps: steps, next: $nextStep, open: $stepsOpen, editable: editable, accent: accent, focus: $focus, edit: edit)
         }
@@ -546,7 +545,6 @@ struct EventEditor: View {
         }
         var edit = finishedForm.edit(from: initial, rules: rules, times: times.wrappedValue, initialTimes: opened.times, new: opened.new)
         closing = times.wrappedValue
-        if let todo, edit.description != nil { edit.keepLink(of: todo, over: opened.event) }
         if let original = todoStore.todo(opened.copied?.todo) { edit.block(todoStore.duplicate(original, titled: edit.title)) }
         guard opened.new else {
             return eventStore.change(opened.event, edit) { version in

@@ -7,7 +7,7 @@ import Moneta
 struct Root: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "moneta",
-        subcommands: [Auth.self, Accounts.self, Calendars.self, Colors.self, Settings.self, FreeBusyCommand.self, Events.self, Contacts.self, FindTime.self, Issues.self, Todos.self, Lists.self, Agenda.self, InsightsCommand.self, CaptureCommand.self]
+        subcommands: [Auth.self, Accounts.self, Calendars.self, Colors.self, Settings.self, FreeBusyCommand.self, Events.self, Contacts.self, FindTime.self, Todos.self, Lists.self, Agenda.self, InsightsCommand.self, CaptureCommand.self]
     )
 }
 
@@ -49,8 +49,6 @@ extension Scope: ExpressibleByArgument {}
 extension Notify: ExpressibleByArgument {}
 extension AgendaView: ExpressibleByArgument {}
 extension AccountKind: ExpressibleByArgument {}
-extension Issue.Filter: ExpressibleByArgument {}
-extension Issue.Reference: ExpressibleByArgument {}
 extension AclRule.Scope: ExpressibleByArgument {}
 extension Reminder: ExpressibleByArgument {}
 extension Weekday: ExpressibleByArgument {}

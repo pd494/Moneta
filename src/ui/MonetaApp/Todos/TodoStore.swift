@@ -129,8 +129,7 @@ extension Todo {
     @ObservationIgnored var reading: Task<Void, Never>?
 
     var categories: [Category] {
-        let linked = accountStore.accounts.map(\.kind).filter(IssueStore.providers.contains).map(\.rawValue)
-        let usual = [.all] + lists + Set(todos.compactMap(\.provider) + linked).sorted().map(Category.provider) + (phoneReminders.on ? [.reminders] : []) + [.completed]
+        let usual = [.all] + lists + (phoneReminders.on ? [.reminders] : []) + [.completed]
         let named = Dictionary(usual.map { ($0.id, $0) }) { first, _ in first }
         return CategoryOrder.arrange(usual.map(\.id), lists: lists.map(\.id), like: placed).compactMap { named[$0] }
     }
@@ -144,7 +143,7 @@ extension Todo {
     var inbox: Category { lists.first { $0.id == Todo.inbox } ?? .inbox }
 
     func category(of todo: Todo) -> Category {
-        lists.first { $0.holds(todo) } ?? todo.provider.map(Category.provider) ?? inbox
+        lists.first { $0.holds(todo) } ?? inbox
     }
 
     func category(of todo: Todo, in list: String) -> Category {
@@ -309,11 +308,8 @@ extension Todo {
         hasUnsent = (try? await moneta.todos.hasUnsent) ?? false
     }
 
-    func todo(of issue: Issue) -> Todo? { todos.first { $0.issue?.id == issue.id } }
-
     func add(_ todo: Todo) {
-        if let issue = todo.issue, todos.contains(where: { $0.issue?.id == issue.id }) { return }
-        if category.list == nil, category.provider == nil || category.provider != todo.provider { selected = Category.all.id }
+        if category.list == nil { selected = Category.all.id }
         withAnimation(.settle) {
             folded.remove(category(of: todo).id)
             todos.insert(todo, at: 0)

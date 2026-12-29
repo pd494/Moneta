@@ -18,7 +18,6 @@ struct TimeBlockTests {
     let google: Google
     let la = "America/Los_Angeles"
     let ny = "America/New_York"
-    let repo = "pd494/moneta-e2e"
     var moneta: Moneta { google.moneta }
 
     init() async throws {
@@ -267,18 +266,6 @@ struct TimeBlockTests {
             let next = try await block(undo, done) { $0.start = at("2036-05-07 09:00", la) }
             #expect(next.id == event.id)
             #expect(try await properties(event.id) == ["monetaTodo": todo.id, "monetaBlock": "1"])
-        }
-    }
-
-    @Test func aMissingGitHubIssueAnswers404AndStillLetsItsTodoBeDone() async throws {
-        try await scoped { undo in
-            var todo = Todo(title: "Moneta e2e missing issue")
-            todo.source = IssueSource(
-                provider: "github", ref: "\(repo)#999999999", url: "https://github.com/\(repo)/issues/999999999", title: todo.title, state: "open")
-            todo = try await keep(undo, todo)
-            let done = try await moneta.todos.complete(todo.id, in: .current)
-            #expect(done.completedAt != nil)
-            #expect(try await moneta.todos.todo(todo.id).completedAt != nil)
         }
     }
 }

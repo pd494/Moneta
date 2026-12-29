@@ -7,10 +7,10 @@ enum CardFixture {
     private static let several = data == "accounts"
 
     static var accounts: [Account] {
-        if data == "none" { return decoded([["id": "apple", "kind": "apple", "email": "", "status": "active"]] + IssueFixture.accounts) }
+        if data == "none" { return decoded([["id": "apple", "kind": "apple", "email": "", "status": "active"]]) }
         let accounts = [("me", "me@example.com", "active"), ("job", "aleksandra.wisniewska@northwind-industries.example.com", "active"), ("school", "sam@school.example.com", "needsReauth")]
         let json = accounts.prefix(several ? 3 : 1).map { ["id": $0, "kind": $0 == "school" ? "microsoft" : "google", "email": $1, "status": $2] }
-        return decoded(json + IssueFixture.accounts)
+        return decoded(json)
     }
 
     private static func decoded(_ accounts: [[String: String]]) -> [Account] {

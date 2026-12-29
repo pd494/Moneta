@@ -3,7 +3,7 @@ import SwiftUI
 
 struct Category: Identifiable {
     enum Icon {
-        case mark(Mark), color, all, completed
+        case color, all, completed
     }
 
     typealias Look = CategoryLook
@@ -26,17 +26,10 @@ struct Category: Identifiable {
         Category(id: id, name: name, icon: .color, tone: Tone(hex: look.tone), list: id)
     }
 
-    static func provider(_ provider: String) -> Category {
-        provider == "linear"
-            ? Category(id: provider, name: "Linear", icon: .mark(.linear), tone: Tone(hex: "#5E6AD2"), provider: provider)
-            : Category(id: provider, name: "GitHub", icon: .mark(.pullRequest), tone: Tone(hex: "#8250DF"), provider: provider)
-    }
-
     var short: String { name.count > 20 ? name.prefix(18).trimmingCharacters(in: .whitespaces) + "…" : name }
 
     func holds(_ todo: Todo) -> Bool {
-        if let list { return todo.listId == list && (list != Todo.inbox || todo.provider == nil) }
-        if let provider { return todo.provider == provider }
+        if let list { return todo.listId == list }
         return id == Self.all.id
     }
 }
@@ -48,7 +41,6 @@ struct CategoryIcon: View {
     var body: some View {
         Group {
             switch category.icon {
-            case .mark(let mark): mark.fill(style: FillStyle(eoFill: true)).frame(width: size + 1, height: size + 1)
             case .color: dot(category.tone.faint)
             case .all: dot(.soft)
             case .completed: Image(systemName: "checkmark.circle.fill").font(.symbol(size, weight: .semibold)).foregroundStyle(Color.soft)
