@@ -30,7 +30,7 @@ function inTwoChunks(text: string): ReadableStream<Uint8Array> {
 describe("request body limits", () => {
   it.each([
     ["/v1/devices", true],
-    ["/v1/oauth/github/link-ticket", true],
+    ["/v1/oauth/zoom/link-ticket", true],
     [`/v1/accounts/${SOME_ACCOUNT}/watch`, true],
     [`/v1/accounts/${SOME_ACCOUNT}/confirm`, true],
     ["/v1/accounts/not-an-id/watch", true],
@@ -62,7 +62,7 @@ describe("request body limits", () => {
 });
 
 describe("body reads", () => {
-  it.each(["/v1/records/patches", "/v1/devices", "/v1/oauth/github/link-ticket", `/v1/accounts/${SOME_ACCOUNT}/watch`])(
+  it.each(["/v1/records/patches", "/v1/devices", "/v1/oauth/zoom/link-ticket", `/v1/accounts/${SOME_ACCOUNT}/watch`])(
     "checks the session before it reads the body on %s",
     async (path) => {
       expect((await post(path, padded(PATCH_LIMIT))).status).toBe(401);

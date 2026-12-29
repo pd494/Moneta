@@ -34,7 +34,7 @@ describe("creating categories", () => {
     expect(await names()).toEqual(["Inbox", "Work"]);
   });
 
-  it.each(["work", "Inbox", "Completed", "GitHub"])("refuses the taken name %s", async (name) => {
+  it.each(["work", "Inbox", "Completed"])("refuses the taken name %s", async (name) => {
     await agent.result("create_category", { name: "Work" });
     expect((await agent.call("create_category", { name })).isError).toBe(true);
     expect(await names()).toEqual(["Inbox", "Work"]);

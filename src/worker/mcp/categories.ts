@@ -5,7 +5,7 @@ import { COLOR_NAMES, colorOfHex, COLORS } from "./colors";
 import { McpTools, newId, type Tool } from "./mcp-tools";
 import { appendedKeys, byOrder, placedKeys } from "./order-keys";
 
-const BUILT_IN_NAMES = ["all", "completed", "inbox", "github", "linear"];
+const BUILT_IN_NAMES = ["all", "completed", "inbox"];
 const INBOX: Category = { id: DEFAULT_LIST, name: "Inbox", orderKey: "0" };
 
 const Name = z.string().trim().min(1).pipe(ListBody.shape.name);
