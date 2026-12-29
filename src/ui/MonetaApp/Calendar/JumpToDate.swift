@@ -20,7 +20,6 @@ struct JumpToDate: View {
             .onChange(of: day) { jump(day) }
             .environment(\.calendar, calendar)
             .presentationCompactAdaptation(.popover)
-            .presentationBackground(Color.card)
             .hotReload()
     }
 }

@@ -137,6 +137,7 @@ struct TodoList: View {
         .overlay(alignment: .trailing) {
             HStack(spacing: 0) {
                 if todoStore.category.id == Category.all.id { grouping }
+                if let provider, waiting != nil, IssueLook.current == .list { issueGrouping(provider) }
                 plus
             }
         }
@@ -148,15 +149,28 @@ struct TodoList: View {
     private var squeeze: CGFloat { panes.squeeze(in: space) }
 
     private var grouping: some View {
-        PopupMenu(groups: { [[group("By category and date", byDate: true), group("By category only", byDate: false)]] }) {
-            Image(systemName: "line.3.horizontal.decrease")
-                .font(.symbol(14, weight: .semibold))
-                .foregroundStyle(Color.soft)
-                .frame(width: 44, height: 44, alignment: .trailing)
-                .contentShape(.rect)
-        }
+        PopupMenu(groups: { [[group("By category and date", byDate: true), group("By category only", byDate: false)]] }) { groupingMark }
         .accessibilityLabel("Group to-dos")
         .accessibilityValue(todoStore.byDate ? "By category and date" : "By category only")
+    }
+
+    private var groupingMark: some View {
+        Image(systemName: "line.3.horizontal.decrease")
+            .font(.symbol(14, weight: .semibold))
+            .foregroundStyle(Color.soft)
+            .frame(width: 44, height: 44, alignment: .trailing)
+            .contentShape(.rect)
+    }
+
+    private func issueGrouping(_ provider: AccountKind) -> some View {
+        let picked = issueStore.grouping(for: provider)
+        return PopupMenu(groups: {
+            [IssueGrouping.choices(for: provider).map { choice in
+                PopupChoice(title: choice.title(for: provider), on: choice == picked) { withAnimation(.change) { issueStore.grouping = choice } }
+            }]
+        }) { groupingMark }
+            .accessibilityLabel("Group \(provider.name)")
+            .accessibilityValue(picked.title(for: provider))
     }
 
     private func group(_ title: String, byDate: Bool) -> PopupChoice {

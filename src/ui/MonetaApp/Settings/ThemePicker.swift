@@ -5,7 +5,7 @@ struct ThemePicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle("Theme").padding(.horizontal, 16)
+            SettingHeading("Theme")
             HStack(spacing: 12) { ForEach(Appearance.allCases, id: \.self, content: tile) }
         }
         .sensoryFeedback(.selection, trigger: picked)
@@ -16,7 +16,9 @@ struct ThemePicker: View {
         let on = theme == picked
         return Button { picked = theme } label: {
             VStack(spacing: 10) {
-                preview(theme)
+                ThemeSketch(theme: theme)
+                    .frame(height: 88)
+                    .settingCard(corner: 18)
                     .padding(3)
                     .overlay { RoundedRectangle(cornerRadius: 21, style: .continuous).strokeBorder(Color.violetInk, lineWidth: 2.5).opacity(on ? 1 : 0) }
                 Text(theme.name).font(.text(14, weight: 600)).foregroundStyle(on ? Color.violetInk : Color.muted)
@@ -27,17 +29,19 @@ struct ThemePicker: View {
         .accessibilityAddTraits(on ? .isSelected : [])
         .animation(.easeOut(duration: 0.15), value: on)
     }
+}
 
-    private func preview(_ theme: Appearance) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        return ZStack {
+struct ThemeSketch: View {
+    let theme: Appearance
+
+    var body: some View {
+        ZStack {
             if theme != .dark { sketch(.light) }
             if theme == .dark { sketch(.dark) }
             if theme == .system { sketch(.dark).clipShape(LowerCorner()) }
         }
-        .frame(height: 88)
-        .clipShape(shape)
-        .overlay { shape.strokeBorder(Color.cardInk.opacity(0.08), lineWidth: 1) }
+        .accessibilityHidden(true)
+        .hotReload()
     }
 
     private func sketch(_ scheme: ColorScheme) -> some View {
@@ -48,7 +52,7 @@ struct ThemePicker: View {
         }
         .padding(.leading, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(Color.card)
+        .background(Color.raised)
         .environment(\.colorScheme, scheme)
     }
 

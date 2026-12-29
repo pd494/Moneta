@@ -49,6 +49,8 @@ extension WebAuthenticationSession {
 
     var calendarAccounts: [Account] { accounts.filter(\.kind.hasCalendars) }
 
+    var profile: Account? { calendarAccounts.first { contactBook.portraits[$0.id] != nil } ?? calendarAccounts.first }
+
     var needsCalendar: Bool { !accounts.isEmpty && calendarAccounts.isEmpty }
 
     var signsIn: Account? { account(.apple) ?? calendarAccounts.first }
@@ -104,6 +106,7 @@ extension WebAuthenticationSession {
             if EventStore.fixture == nil { try await moneta.backend.unlink(account.id) }
             guard session == started else { return }
             accounts.removeAll { $0.id == account.id }
+            contactBook.forget(account)
             if account.kind.hasCalendars { eventStore.accountsChanged() } else { issueStore.forget(account) }
         } catch {
             Self.log.error("Unlinking \(account.kind.rawValue) failed: \(error.localizedDescription)")

@@ -25,7 +25,7 @@ struct SettingsScreen: View {
         .overlay(alignment: .leading) {
             if pages.isEmpty { Color.clear.frame(width: Self.edge).contentShape(.rect).gesture(pull).accessibilityHidden(true) }
         }
-        .background { Color.canvas.shadow(color: .black.opacity(0.12), radius: 16).ignoresSafeArea() }
+        .background { Color.ground.shadow(color: .black.opacity(0.12), radius: 16).ignoresSafeArea() }
         .offset(x: drag)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, close)
@@ -35,9 +35,14 @@ struct SettingsScreen: View {
     }
 
     private var choices: some View {
-        SettingPage(title: "Settings") { SettingsList(signingOut: signingOut, show: show, leave: askToLeave) }
+        SettingPage(title: "Settings", sky: covered ? .paleViolet : .ground, floor: covered ? .card : .ground) {
+            SettingsList(signingOut: signingOut, show: show, leave: askToLeave)
+        }
+        .overlay(alignment: .bottomLeading) { DesignSwitch(only: SettingsList.design).padding(.leading, 12) }
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Back", systemImage: "chevron.left", action: close) } }
     }
+
+    private var covered: Bool { SettingsList.design.pick == 1 }
 
     private var pull: some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
