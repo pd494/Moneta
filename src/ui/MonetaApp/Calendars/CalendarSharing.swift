@@ -133,6 +133,6 @@ private struct RoleMenu<Label: View>: View {
     private var groups: [[PopupChoice]] {
         let roles = choices.map { choice in PopupChoice(title: choice.title, on: choice == role) { if choice != role { pick(choice) } } }
         guard let remove else { return [roles] }
-        return [roles, [PopupChoice(title: "Remove", destructive: true, run: remove)]]
+        return [roles, [PopupChoice(title: "Remove", symbol: "trash", destructive: true, run: remove)]]
     }
 }

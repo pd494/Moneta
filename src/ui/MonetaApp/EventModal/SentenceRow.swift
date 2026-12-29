@@ -131,7 +131,7 @@ struct SentenceRow: View {
             HStack(spacing: 8) {
                 ForEach(people, id: \.email) { person in
                     Button { withAnimation(.change) { form.guests.append(person) } } label: {
-                        Text("Add \(person.name)").pill(Color.chipInk, fill: Color.chipFill)
+                        Label("Add \(person.name)", systemImage: "person.badge.plus").pill(Color.chipInk, fill: Color.chipFill)
                     }
                     .buttonStyle(PressStyle())
                     .accessibilityHint(person.email)

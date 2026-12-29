@@ -35,7 +35,9 @@ struct PlaceSearch<Trailing: View>: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 if !typed.isEmpty && typed != place {
-                    OptionRow(title: "Use \u{201C}\(typed)\u{201D}", ink: accent) { Color.clear.frame(height: 1) } action: { pick(typed) }
+                    OptionRow(title: "Use \u{201C}\(typed)\u{201D}", ink: accent) {
+                        Image(systemName: "return").font(.symbol(12, weight: .bold)).foregroundStyle(accent)
+                    } action: { pick(typed) }
                 }
                 ForEach(places, id: \.self) { location in
                     let place = EventForm.Place(location)

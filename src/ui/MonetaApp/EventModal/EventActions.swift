@@ -21,7 +21,7 @@ struct EventActions: View {
                 .layoutPriority(1)
                 menu
             } else {
-                Text("View only").pill(Color.muted, fill: .clear).padding(.leading, -10)
+                Label("View only", systemImage: "eye").pill(Color.muted, fill: .clear).padding(.leading, -10)
             }
             Spacer(minLength: 0)
             busy
