@@ -23,6 +23,7 @@ import {
   GoogleHook,
   GraphHook,
   LinkTicketRequest,
+  LiveActivity,
   McpProps,
   MintRequest,
   OAUTH_KINDS,
@@ -74,6 +75,9 @@ const MAX_JSON_BYTES = MB;
 const MAX_PATCH_BODY_BYTES = 4 * MB;
 const PROVIDER = `:provider{${OAUTH_KINDS.join("|")}}`;
 
+const checkBundle = (c: Context<App>, bundleId: string) => {
+  if (!c.env.APNS_BUNDLE_IDS.split(",").includes(bundleId)) throw refuse(400, "bundleId is not allowed");
+};
 const refuse = (status: ContentfulStatusCode, error: string) => new HTTPException(status, { message: error });
 const limit = (maxSize: number) => bodyLimit({ maxSize, onError: () => { throw refuse(413, "payload too large"); } });
 const MCP_BROWSER_COOKIE = "__Host-moneta-mcp";
@@ -237,9 +241,16 @@ app.delete("/v1/accounts/:id", authed, async (c) => {
 
 app.post("/v1/devices", authed, limit(MAX_JSON_BYTES), async (c) => {
   const device = await body(c, Device);
-  if (!c.env.APNS_BUNDLE_IDS.split(",").includes(device.bundleId)) throw refuse(400, "bundleId is not allowed");
+  checkBundle(c, device.bundleId);
   if (!(await c.var.session.registerDevice(device))) throw refuse(409, "device limit reached");
   return c.json({ device });
+});
+
+app.post("/v1/live", authed, limit(MAX_JSON_BYTES), async (c) => {
+  const activity = await body(c, LiveActivity);
+  checkBundle(c, activity.bundleId);
+  if (!(await c.var.session.endLiveOnTime(activity))) throw refuse(409, "too many live activities, or too far ahead");
+  return c.body(null, 204);
 });
 
 app.delete("/v1/devices/:token", authed, async (c) => {

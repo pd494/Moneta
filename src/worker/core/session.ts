@@ -1,7 +1,7 @@
 import { RpcTarget } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { sha256 } from "./crypto";
-import { formatTicket, type AccountId, type OAuthKind, type Device, type DeviceToken, type Patch, type Refusal, type SessionId } from "./protocol";
+import { formatTicket, type AccountId, type OAuthKind, type Device, type DeviceToken, type LiveActivity, type Patch, type Refusal, type SessionId } from "./protocol";
 import { sessions } from "./schema";
 import type { UserDO } from "./user-durable-object";
 
@@ -75,6 +75,10 @@ export class Session extends RpcTarget {
 
   registerDevice(device: Device): Promise<boolean> {
     return this.user.push.register(device, this.id);
+  }
+
+  endLiveOnTime(activity: LiveActivity): Promise<boolean> {
+    return this.user.push.endLiveOnTime(activity);
   }
 
   removeDevice(token: DeviceToken): void {

@@ -5,9 +5,9 @@ import os
 final class Pushes: NSObject, UIApplicationDelegate {
     private static let log = Logger(subsystem: "app.moneta", category: "pushes")
     #if DEBUG
-    private static let sandbox = true
+    static let sandbox = true
     #else
-    private static let sandbox = false
+    static let sandbox = false
     #endif
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
