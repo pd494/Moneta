@@ -84,12 +84,12 @@ struct ConnectionsPage: View {
 
     @ViewBuilder private func provider(_ kind: AccountKind) -> some View {
         if let account = accountStore.account(kind) {
-            AccountRow(account: account, open: { show(.account(account)) }) { ConnectionMark(kind: kind, size: Self.mark * textSize.scale).frame(width: SettingIcon.size) }
+            AccountRow(account: account, open: { show(.account(account)) }) { ConnectionMark(size: Self.mark * textSize.scale).frame(width: SettingIcon.size) }
         } else {
             Button { Task { await accountStore.link(kind, with: browser) } } label: {
                 HStack(spacing: 14) {
-                    ConnectionMark(kind: kind, size: Self.mark * textSize.scale).frame(width: SettingIcon.size)
-                    SettingWords(title: kind.name, note: kind == .zoom ? "A new link for each event" : "Issues as to-dos").frame(maxWidth: .infinity, alignment: .leading)
+                    ConnectionMark(size: Self.mark * textSize.scale).frame(width: SettingIcon.size)
+                    SettingWords(title: kind.name, note: "A new link for each event").frame(maxWidth: .infinity, alignment: .leading)
                     Text(accountStore.linking == kind ? "Connecting…" : "Connect").pill(.violetInk)
                 }
                 .settingRow()
@@ -102,23 +102,18 @@ struct ConnectionsPage: View {
 }
 
 extension AccountKind {
-    @MainActor static let connections = IssueStore.providers + [zoom]
+    @MainActor static let connections = [zoom]
 }
 
 struct ConnectionMark: View {
-    let kind: AccountKind
     let size: CGFloat
 
     var body: some View {
-        if kind == .zoom {
-            Image(systemName: "video.fill")
-                .font(.system(size: size * 0.7, weight: .semibold))
-                .foregroundStyle(Color(light: 0x0B5CFF, dark: 0x5C93FF))
-                .frame(width: size, height: size)
-                .accessibilityHidden(true)
-        } else {
-            SourceMark(source: kind == .github ? .issue : .linear, size: size)
-        }
+        Image(systemName: "video.fill")
+            .font(.system(size: size * 0.7, weight: .semibold))
+            .foregroundStyle(Color(light: 0x0B5CFF, dark: 0x5C93FF))
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 

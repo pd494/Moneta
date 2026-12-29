@@ -9,7 +9,7 @@ struct LengthSetter: View {
     @Binding var minutes: Int?
     let tone: Tone
     var removable = true
-    var most = longest
+    var most = LengthSetter.longest
 
     var body: some View {
         VStack(spacing: 18) {

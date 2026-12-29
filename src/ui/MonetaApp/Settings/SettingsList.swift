@@ -11,28 +11,22 @@ struct SettingsList: View {
             VStack(spacing: 8) {
                 if let account = accountStore.profile { ProfileBlock(account: account) { show(.account(account)) } }
                 SettingGroup {
-                    SettingEntry(title: "Accounts", expired: expired(accountStore.calendarAccounts)) { show(.accounts) }
-                    SettingEntry(title: "Connections", expired: expired(accountStore.accounts.filter { AccountKind.connections.contains($0.kind) })) { show(.connections) }
+                    SettingEntry(symbol: "person.2.fill", title: "Accounts", expired: expired(accountStore.calendarAccounts)) { show(.accounts) }
+                    SettingEntry(symbol: "puzzlepiece.extension.fill", title: "Connections", expired: expired(accountStore.accounts.filter { AccountKind.connections.contains($0.kind) })) { show(.connections) }
                 }
             }
             SettingGroup {
-                if !accountStore.needsCalendar { SettingEntry(title: "Calendars") { show(.calendars) } }
-                SettingEntry(title: "Events") { show(.section(.events)) }
-                SettingEntry(title: "Alerts") { show(.section(.alerts)) }
-                SettingEntry(title: "Dynamic Island") { show(.section(.live)) }
-                SettingEntry(title: "Time and week") { show(.section(.time)) }
-                SettingEntry(title: "Appearance") { show(.section(.appearance)) }
+                if !accountStore.needsCalendar { SettingEntry(symbol: "calendar", title: "Calendars") { show(.calendars) } }
+                SettingEntry(symbol: "plus.square.fill", title: "Events") { show(.section(.events)) }
+                SettingEntry(symbol: "bell.fill", title: "Alerts") { show(.section(.alerts)) }
+                SettingEntry(symbol: "platter.filled.top.iphone", title: "Dynamic Island") { show(.section(.live)) }
+                SettingEntry(symbol: "clock.fill", title: "Time and week") { show(.section(.time)) }
+                SettingEntry(symbol: "circle.lefthalf.filled", title: "Appearance") { show(.section(.appearance)) }
             }
-            Button(action: leave) {
-                HStack(spacing: 12) {
-                    Text(signingOut ? "Signing out…" : "Sign out").font(.text(20, weight: 600)).tracking(-0.3).foregroundStyle(Color.cardInk).frame(maxWidth: .infinity, alignment: .leading)
-                    version
-                }
-                .settingRow()
-                .contentShape(.rect)
+            VStack(spacing: 16) {
+                SettingEntry(symbol: "rectangle.portrait.and.arrow.right.fill", title: signingOut ? "Signing out…" : "Sign out", open: leave).disabled(signingOut)
+                version
             }
-            .buttonStyle(RowPress())
-            .disabled(signingOut)
         }
         .hotReload()
     }
@@ -44,6 +38,7 @@ struct SettingsList: View {
         return Text("Moneta \(app["CFBundleShortVersionString"] as? String ?? "") (\(app["CFBundleVersion"] as? String ?? ""))")
             .font(.text(12, weight: 400, digits: true))
             .foregroundStyle(Color.muted)
+            .frame(maxWidth: .infinity)
     }
 }
 
@@ -83,16 +78,19 @@ private struct ProfileBlock: View {
 }
 
 private struct SettingEntry: View {
+    let symbol: String
     let title: String
     var expired = false
     let open: () -> Void
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 12) {
-                Text(title).font(.text(20, weight: 600)).tracking(-0.3).foregroundStyle(Color.cardInk).frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 14) {
+                Image(systemName: symbol).font(.symbol(18, weight: .semibold)).frame(width: 28 * textSize.scale).accessibilityHidden(true)
+                Text(title).font(.text(18, weight: 600)).tracking(-0.2).frame(maxWidth: .infinity, alignment: .leading)
                 if expired { Circle().fill(Color.nowLine).frame(width: 9, height: 9) }
             }
+            .foregroundStyle(Color.cardInk)
             .padding(8)
             .frame(minHeight: 52)
             .contentShape(.rect)
