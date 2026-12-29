@@ -53,9 +53,9 @@ extension DayEntry {
             ],
             eventsEnd: .distantFuture,
             todos: [
-                WidgetSnapshot.Todo(id: "flights", title: "Book flights", emoji: "✈️", time: at(16)),
-                WidgetSnapshot.Todo(id: "milk", title: "Buy oat milk", emoji: "🛒"),
-                WidgetSnapshot.Todo(id: "mom", title: "Call mom", emoji: "❤️"),
+                WidgetSnapshot.Todo(id: "flights", title: "Book flights", color: "#5496EE", time: at(16)),
+                WidgetSnapshot.Todo(id: "milk", title: "Buy oat milk", color: "#E8AA25"),
+                WidgetSnapshot.Todo(id: "mom", title: "Call mom", color: "#D9468A"),
             ]))
     }
 }

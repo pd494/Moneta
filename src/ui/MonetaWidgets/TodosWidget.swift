@@ -100,7 +100,7 @@ struct TodosView: View {
             HStack {
                 Text(label(todo, day)).font(.allo(13, weight: 600)).foregroundStyle(late ? Color.secondary : Color.violetInk).widgetAccentable()
                 Spacer(minLength: 4)
-                if let emoji = todo.emoji { Text(emoji).font(.system(size: 17)) }
+                CategoryDot(color: todo.color, size: 12)
             }
             .frame(height: 20)
             Text(todo.title)

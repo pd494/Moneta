@@ -7,11 +7,11 @@ private struct FixtureTimeline: TimelineProvider {
     private static let long = "Quarterly business review with Northwind Industries Holdings leadership team (Q4 FY26)"
 
     private static let wordy = entry(9, 5, events: [event(long, 9, 10, "#E8AA25"), event("👩🏽‍💻🎂🎉 Jo's birthday 🥳", 10, 11, "#D9468A")],
-                             todos: [todo(long, "💼"), todo("🥛🍞🧀", "🛒")])
-    private static let crowded = entry(8, 0, events: (9...18).map { event("Meeting \($0)", $0, $0 + 1, "#5496EE") } + [holiday], todos: (1...14).map { todo("To-do \($0)", "🏠") })
+                             todos: [todo(long, "#5496EE"), todo("🥛🍞🧀", "#E8AA25")])
+    private static let crowded = entry(8, 0, events: (9...18).map { event("Meeting \($0)", $0, $0 + 1, "#5496EE") } + [holiday], todos: (1...14).map { todo("To-do \($0)", "#42B780") })
     private static let allDay = entry(12, 0, events: [holiday], todos: [todo("Renew passport", nil)])
     private static let evening = entry(20, 0, events: [event("Standup", 33, 34, "#42B780")],
-                               todos: [WidgetSnapshot.Todo(id: "late", title: "Send Q4 numbers to Sam", emoji: "💼", due: at(-48))])
+                               todos: [WidgetSnapshot.Todo(id: "late", title: "Send Q4 numbers to Sam", color: "#5496EE", due: at(-48))])
     private static let finished = entry(20, 1, events: [], todos: [], lastDone: at(0))
     private static let signedOut = DayEntry(date: at(12, 1), snapshot: nil)
 
@@ -33,8 +33,8 @@ private struct FixtureTimeline: TimelineProvider {
         WidgetSnapshot.Event(id: title, title: title, start: at(start), end: at(end), color: color)
     }
 
-    private static func todo(_ title: String, _ emoji: String?) -> WidgetSnapshot.Todo {
-        WidgetSnapshot.Todo(id: title, title: title, emoji: emoji)
+    private static func todo(_ title: String, _ color: String?) -> WidgetSnapshot.Todo {
+        WidgetSnapshot.Todo(id: title, title: title, color: color)
     }
 
     private static func entry(_ hour: Int, _ minute: Int, events: [WidgetSnapshot.Event], todos: [WidgetSnapshot.Todo], lastDone: Date? = nil) -> DayEntry {
