@@ -94,7 +94,7 @@ struct CalendarSharing: View {
                     Face(guest: rule.guest, size: Self.face)
                 }
                 SettingWords(title: rule.name, note: rule.role.title).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.up.chevron.down").font(.symbol(10, weight: .bold)).foregroundStyle(Color.soft)
+                SettingArrow(menu: true)
             }
             .settingRow()
             .contentShape(.rect)
