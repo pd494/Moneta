@@ -9,6 +9,7 @@ struct EventPill: View {
     var answer = Event.Response.accepted
     var chip = false
     var done: Bool?
+    var steady = false
     let size: CGSize
 
     var body: some View {
@@ -56,14 +57,14 @@ struct EventPill: View {
         let line = size.width - Grid.edge - Grid.bar - Grid.trail - (done == nil ? 0 : Grid.mark + Self.boxGap)
         let rows = Self.rows(title, in: line, font: uiFont)
         let beside = Self.rows(title, in: line - Self.length(detail), font: uiFont)
-        let length = beside.count <= min(rows.count, max(1, lines)) && beside.allSatisfy { !$0.overflows } ? detail : ""
+        let length = beside.count <= min(steady ? rows.count : .max, max(1, lines)) && beside.allSatisfy { !$0.overflows } ? detail : ""
         return HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(title).font(font).lineLimit(rows.allSatisfy { !$0.overflows } ? lines : 1)
             if !length.isEmpty { tone.length(length) }
         }
     }
 
-    static let short: CGFloat = 24
+    static let short: CGFloat = 20
     private static let boxGap: CGFloat = 6
     private static let narrowEdge: CGFloat = 2.5
     static let narrowBar: CGFloat = 3.75
