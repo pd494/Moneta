@@ -171,3 +171,14 @@ func theFastPathMatchesTheRepeatRules(zone: TimeZone) throws {
         }
     }
 }
+
+@Test func eventsAtTheSameTimeKeepTheirOrderWhenOneIsSavedAgain() throws {
+    let events = try ["a", "b", "c"].map { id in
+        try decode(Event.self, #"{"id":"\#(id)","start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"}}"#)
+    }
+    let day = DateInterval(start: at("2027-01-05", newYork), duration: 86_400)
+    for order in [[0, 1, 2], [1, 2, 0], [2, 0, 1]] {
+        let occurrences = Occurrences(order.map { events[$0] }, zone: newYork)
+        #expect(occurrences.occurrences(in: day).map { occurrences.event($0).id } == ["a", "b", "c"])
+    }
+}

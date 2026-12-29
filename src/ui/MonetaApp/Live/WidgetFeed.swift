@@ -12,6 +12,7 @@ import os
 
     private var saved = WidgetSnapshot.saved()
     private var following = false
+    private var named: [String]?
 
     func follow() async {
         following = true
@@ -32,6 +33,7 @@ import os
 
     func clear() {
         following = false
+        nameTodos([])
         guard saved != nil else { return }
         saved = nil
         WidgetSnapshot.clear()
@@ -46,11 +48,18 @@ import os
     private func write(_ next: WidgetSnapshot) {
         do {
             try next.save()
+            nameTodos(next.todos.map(\.title))
             saved = next
             WidgetCenter.shared.reloadAllTimelines()
         } catch {
             Self.log.error("Saving the widget snapshot failed: \(error.localizedDescription)")
         }
+    }
+
+    private func nameTodos(_ titles: [String]) {
+        guard titles != named else { return }
+        named = titles
+        MonetaShortcuts.updateAppShortcutParameters()
     }
 
     private func latest() -> WidgetSnapshot? {
@@ -69,9 +78,7 @@ import os
         if hasTodos {
             let times = hasEvents ? drawn.blocks : Dictionary(next.todos.compactMap { todo in todo.time.map { (todo.id, $0) } }) { $1 }
             let done = todoStore.todos.filter(todoStore.isDone)
-            let ids = Set(todoStore.todos.map(\.id))
-            let open = todoStore.todos.filter { !todoStore.isDone($0) && $0.parentId.map(ids.contains) != true }
-            next.todos = open.map { todo($0, at: times[$0.id]) }
+            next.todos = todoStore.openTodos.map { todo($0, at: times[$0.id]) }
             next.knowsTodos = true
             next.lastDone = done.map { Calendar.current.startOfDay(for: $0.completedAt ?? .now) }.max()
         }

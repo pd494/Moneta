@@ -20,6 +20,15 @@ struct AllDayRow: View {
         (bars.map(\.lane).max() ?? -1) + 1
     }
 
+    static func folds(_ bars: [Bar]) -> Bool { laneCount(bars) > collapsedLanes }
+
+    static func height(_ bars: [Bar], lane: CGFloat, gap: CGFloat = 2, collapsed: Bool, less: Bool) -> CGFloat {
+        let count = laneCount(bars)
+        let lanes = collapsed ? min(collapsedLanes, count) : count
+        let more = less || collapsed && count > collapsedLanes
+        return max(0, CGFloat(lanes) * (lane + gap) - gap + (more ? lane + gap : 0))
+    }
+
     static func pack<T: Comparable>(_ start: T, _ end: T, into ends: inout [T]) -> Int {
         let lane = ends.firstIndex { $0 <= start } ?? ends.count
         if lane == ends.count { ends.append(end) } else { ends[lane] = end }
@@ -42,7 +51,7 @@ struct AllDayRow: View {
         let lanes = collapsed ? min(Self.collapsedLanes, Self.laneCount(bars)) : Self.laneCount(bars)
         let top = CGFloat(lanes) * (height + gap)
         ZStack(alignment: .topLeading) {
-            ForEach(bars.filter { (!collapsed || $0.lane < Self.collapsedLanes) && $0.event != eventStore.lifted }, id: \.event) { bar in
+            ForEach(bars.filter { (!collapsed || $0.lane < Self.collapsedLanes) && $0.event.key != eventStore.lifted?.key }, id: \.event.key) { bar in
                 EventBlock(event: bar.event, chip: true,
                            size: CGSize(width: width * CGFloat(bar.last - bar.first + 1) - 2 * gap, height: height))
                     .fadesWhenOver(bar.event)
@@ -63,7 +72,7 @@ struct AllDayRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .frame(height: max(0, top - gap + (less || hidden.contains { $0 > 0 } ? height + gap : 0)), alignment: .top)
+        .frame(height: Self.height(bars, lane: height, gap: gap, collapsed: collapsed, less: less), alignment: .top)
         .clipped()
         .hotReload()
     }
