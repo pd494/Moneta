@@ -17,6 +17,8 @@ import SwiftUI
 
     static let headroom: CGFloat = 8
     nonisolated static let lowest: CGFloat = 0.22
+    private nonisolated static let gone: CGFloat = 0.04
+    private nonisolated static let whole: CGFloat = 0.12
 
     var page: CGFloat = 0
     var split: CGFloat = 0
@@ -31,7 +33,9 @@ import SwiftUI
     @ObservationIgnored @AppStorage("roomyClosed") private var staysClosed = false
 
     var tab: Tab { page < 0.5 ? .calendar : .todos }
-    var opened: CGFloat { min(max(split * 10, 0), 1) }
+    var opened: CGFloat { Self.opened(split) }
+
+    nonisolated static func opened(_ split: CGFloat) -> CGFloat { min(max((split - gone) / (whole - gone), 0), 1) }
 
     func shows(_ tab: Tab) -> Bool { opened > 0.5 || self.tab == tab }
 
@@ -125,7 +129,7 @@ struct PaneLayout: Layout {
         set { (page, split) = (newValue.first, newValue.second) }
     }
 
-    private var opened: CGFloat { min(split * 10, 1) }
+    private var opened: CGFloat { Panes.opened(split) }
     private var half: CGFloat { Self.gap / 2 * opened }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
