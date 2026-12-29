@@ -27,7 +27,7 @@ struct CalendarRow: View {
             Button { toggle(.calendar) } label: {
                 Line(symbol: "calendar", tint: open == .calendar ? accent : .soft) {
                     HStack(spacing: 8) {
-                        RowText(entry.map(EventStore.label) ?? "Calendar", on: entry != nil).padding(.trailing, 40)
+                        RowText(entry.map { EventStore.label($0) } ?? "Calendar", on: entry != nil).padding(.trailing, 40)
                         if editable { Chevron(open: open == .calendar, accent: accent) }
                     }
                 }

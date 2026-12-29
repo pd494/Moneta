@@ -53,7 +53,7 @@ struct TodoList: View {
             .scrollDismissesKeyboard(.interactively)
             .id(todoStore.category.id)
             .overlay {
-                if entries.isEmpty, todoStore.past.isEmpty, waiting == nil {
+                if entries.isEmpty, waiting == nil {
                     empty
                 }
             }
@@ -64,15 +64,16 @@ struct TodoList: View {
         LazyVStack(spacing: 0) {
             ForEach(entries) { entry in
                 Group {
-                    if let todo = entry.todo { TodoRow(todo: todo, open: open) } else if let category = entry.category {
-                        TodoHeader(category: category, count: todoStore.open(in: category), first: entry.id == entries.first?.id)
+                    if let todo = entry.todo {
+                        if entry.finished { FinishedTodo(todo: todo, open: open) } else { TodoRow(todo: todo, open: open) }
+                    } else if let category = entry.category {
+                        TodoHeader(category: category, count: entry.finished ? todoStore.past.count : todoStore.open(in: category), first: entry.id == entries.first?.id)
                     }
                 }
                 .zIndex(todoStore.sliding?.id == entry.section ? 1 : 0)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TodoStore.Layout.space)) } action: { todoStore.measured(entry.id, $0) }
             }
             if let provider { IssuePicker(provider: provider) }
-            FinishedTodos(todos: todoStore.past, first: entries.isEmpty, open: open)
         }
         .scrollTargetLayout()
         .coordinateSpace(.named(TodoStore.Layout.space))

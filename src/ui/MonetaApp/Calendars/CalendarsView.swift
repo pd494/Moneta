@@ -32,7 +32,7 @@ struct CalendarsView: View {
                     arriving: home == homes.first ? arriving : [])
             }
             if calendarStore.canAdd {
-                SettingGroup(inset: 30 + SettingAdd.mark) {
+                SettingGroup(inset: SettingIcon.inset) {
                     NavigationLink { NewCalendar() } label: { SettingAdd(title: "New calendar") }.buttonStyle(RowPress())
                     NavigationLink { AddCalendar(address: $address) } label: { SettingAdd(symbol: "link", title: "Add a calendar") }.buttonStyle(RowPress())
                 }
@@ -67,7 +67,7 @@ struct CalendarStack: View {
     var arriving: [CalendarListEntry] = []
 
     var body: some View {
-        SettingGroup(title, inset: 30 + CalendarCheck.size) {
+        SettingGroup(title, inset: SettingIcon.inset) {
             ForEach(calendars) { CalendarLine(calendar: $0) }
             ForEach(arriving) { CalendarName(calendar: $0, on: true).settingRow().opacity(0.5) }
         }
@@ -79,7 +79,7 @@ private struct CalendarLine: View {
     let calendar: CalendarListEntry
 
     var body: some View {
-        let on = eventStore.isShown(calendar), name = EventStore.label(calendar)
+        let on = eventStore.isShown(calendar), name = EventStore.label(calendar, underAccount: true)
         HStack(spacing: 0) {
             Button { eventStore.toggle(calendar) } label: { CalendarName(calendar: calendar, on: on).settingRow().contentShape(.rect) }
                 .buttonStyle(PressStyle())
@@ -108,16 +108,17 @@ private struct CalendarName: View {
     let on: Bool
 
     var body: some View {
+        let name = EventStore.label(calendar, underAccount: true)
         HStack(spacing: 14) {
             CalendarCheck(tone: Tone(hex: calendar.backgroundColor), on: on)
-            SettingWords(title: EventStore.label(calendar)).lineLimit(2).opacity(on ? 1 : 0.5).frame(maxWidth: .infinity, alignment: .leading)
+            SettingWords(title: name).lineLimit(name.contains("@") && !textSize.isLarge ? 1 : 2).truncationMode(.middle).opacity(on ? 1 : 0.65).frame(maxWidth: .infinity, alignment: .leading)
         }
         .hotReload()
     }
 }
 
 private struct CalendarCheck: View {
-    static let size: CGFloat = 24
+    private static let size: CGFloat = 24
 
     let tone: Tone
     let on: Bool
@@ -135,6 +136,8 @@ private struct CalendarCheck: View {
                     .scaleEffect(on ? 1 : 0.6)
             }
             .frame(width: Self.size, height: Self.size)
+            .scaleEffect(textSize.scale)
+            .frame(width: SettingIcon.size, height: SettingIcon.size)
             .hotReload()
     }
 }

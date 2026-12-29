@@ -73,6 +73,7 @@ struct CategoryIcon: View {
 struct CategoryTabs: View {
     private struct Held {
         let id: String
+        let ids: [String]
         let from: Int
         let start: CGFloat
         var finger: CGFloat
@@ -131,6 +132,7 @@ struct CategoryTabs: View {
                         .frame(width: Self.fade)
                 }
             }
+            .onChange(of: todoStore.status, initial: true) { proxy.scrollTo(todoStore.category.id) }
             .onChange(of: todoStore.category.id) { _, id in withAnimation(quick) { proxy.scrollTo(id) } }
         }
         .task(id: pull) { await scroll() }
@@ -171,7 +173,7 @@ struct CategoryTabs: View {
         let count = open(in: category)
         return face(category, selected: selected, count: count)
             .onTapGesture { press(category) }
-            .gesture(LongPress(enabled: category.list != nil && todoStore.lists.count > 1 && !panes.naming, inWindow: true) { state, point in drag(category, state, to: point.x) })
+            .gesture(LongPress(enabled: !panes.naming, inWindow: true) { state, point in drag(category, state, to: point.x) })
             .popover(isPresented: Binding(get: { editing == category.id }, set: { if !$0, editing == category.id { editing = nil } })) {
                 EditCategory(category: category) {
                     editing = nil
@@ -224,10 +226,11 @@ struct CategoryTabs: View {
     }
 
     @ViewBuilder private func actions(_ category: Category) -> some View {
-        if let index = todoStore.lists.firstIndex(where: { $0.id == category.id }) {
-            Button("Edit") { editing = category.id }
+        let all = todoStore.categories
+        if category.list != nil { Button("Edit") { editing = category.id } }
+        if let index = all.firstIndex(where: { $0.id == category.id }) {
             if index > 0 { Button("Move left") { move(category, to: index - 1) } }
-            if index < todoStore.lists.count - 1 { Button("Move right") { move(category, to: index + 1) } }
+            if index < all.count - 1 { Button("Move right") { move(category, to: index + 1) } }
         }
     }
 
@@ -240,15 +243,16 @@ struct CategoryTabs: View {
     }
 
     private func move(_ category: Category, to index: Int) {
-        withAnimation(quick) { todoStore.reorder(category.id, to: index) }
+        withAnimation(quick) { todoStore.reorder(category.id, to: index, among: todoStore.categories) }
     }
 
     private func drag(_ category: Category, _ state: UIGestureRecognizer.State, to x: CGFloat) {
         switch state {
         case .began:
             commit()
-            guard let index = todoStore.lists.firstIndex(where: { $0.id == category.id }) else { return }
-            withAnimation(quick) { held = Held(id: category.id, from: index, start: x + strip.x, finger: x, slot: index) }
+            let ids = todoStore.categories.map(\.id)
+            guard let index = ids.firstIndex(of: category.id) else { return }
+            withAnimation(quick) { held = Held(id: category.id, ids: ids, from: index, start: x + strip.x, finger: x, slot: index) }
         case .changed:
             held?.finger = x
             follow()
@@ -262,7 +266,7 @@ struct CategoryTabs: View {
 
     private func follow() {
         guard var moved = held, moved.lifted else { return }
-        let slots = todoStore.lists.indices
+        let slots = moved.ids.indices
         let low = rest(at: slots.lowerBound, from: moved.from) - Self.give, high = rest(at: slots.upperBound - 1, from: moved.from) + Self.give
         moved.shift = min(max(moved.finger + strip.x - moved.start, low), high)
         held = moved
@@ -284,13 +288,13 @@ struct CategoryTabs: View {
     private func commit() {
         guard let landed = held else { return }
         held = nil
-        todoStore.reorder(landed.id, to: landed.slot)
+        todoStore.reorder(landed.id, to: landed.slot, among: todoStore.categories)
     }
 
     private func shift(of category: Category) -> CGFloat {
         guard let held else { return 0 }
         if category.id == held.id { return held.shift }
-        guard let index = todoStore.lists.firstIndex(where: { $0.id == category.id }) else { return 0 }
+        guard let index = held.ids.firstIndex(of: category.id) else { return 0 }
         if index > held.from, index <= held.slot { return -span(held.from) }
         if index < held.from, index >= held.slot { return span(held.from) }
         return 0
@@ -301,8 +305,8 @@ struct CategoryTabs: View {
     }
 
     private func span(_ index: Int) -> CGFloat {
-        guard todoStore.lists.indices.contains(index) else { return 0 }
-        return (todoStore.tabs[todoStore.lists[index].id]?.width ?? 0) + Self.gap
+        guard let held, held.ids.indices.contains(index) else { return 0 }
+        return (todoStore.tabs[held.ids[index]]?.width ?? 0) + Self.gap
     }
 
     private var pull: CGFloat {
