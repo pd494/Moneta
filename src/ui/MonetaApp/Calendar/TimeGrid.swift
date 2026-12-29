@@ -9,8 +9,8 @@ func isFirstOfMonth(_ day: Date) -> Bool {
     Calendar.current.component(.day, from: day) == 1
 }
 
-@MainActor func window(around page: Int, step: Int) -> ClosedRange<Int> {
-    PageWindow.pages(around: page, today: page(containing: .now, step: step))
+@MainActor func window(around middle: Int, step: Int) -> ClosedRange<Int> {
+    PageWindow.pages(around: middle, today: page(containing: .now, step: step))
 }
 
 @MainActor private var anchor: Date {
