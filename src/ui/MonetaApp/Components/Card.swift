@@ -66,10 +66,9 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .top)
         .frame(height: height, alignment: .top)
-        .background(Color.card, in: shape)
         .clipShape(shape)
         .rim(shape)
-        .shadow(color: .black.opacity(0.18), radius: 22, y: 14)
+        .background { shape.fill(Color.card.shadow(.drop(color: .black.opacity(0.18), radius: 22, y: 14))) }
     }
 
     private var shape: UnevenRoundedRectangle { .card(atBottom: keyboard == 0) }
@@ -128,7 +127,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     private func followKeyboard(_ note: Notification) {
         guard !closing || reduceMotion, let height = note.keyboardHeight else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-        withAnimation(duration > 0 ? .settle : nil) { keyboard = height > 0 ? max(keyboard, height) : 0 }
+        withAnimation(duration > 0 ? .keyboard : nil) { keyboard = height > 0 ? max(keyboard, height) : 0 }
     }
 
     private func dropKeyboard() {
@@ -136,7 +135,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     }
 
     private func dismiss() {
-        let leaving: Animation = reduceMotion ? .fade : pull.speed > 0 ? .release(pull.speed, over: away) : keyboard > 0 ? .settle : .follow
+        let leaving: Animation = reduceMotion ? .fade : pull.speed > 0 ? .release(pull.speed, over: away) : .follow
         dropKeyboard()
         withAnimation(leaving) { shown = false } completion: { left() }
     }

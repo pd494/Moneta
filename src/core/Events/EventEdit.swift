@@ -90,10 +90,6 @@ public struct EventEdit: Codable, Sendable {
 
     var creating: EventEdit {
         var edit = self
-        if edit.kind == .birthday {
-            edit.allDay = true
-            edit.visibility = .private
-        }
         if edit.allDay == true, edit.availability == nil { edit.availability = .free }
         return edit
     }
@@ -155,7 +151,6 @@ public struct EventEdit: Codable, Sendable {
         if let mode = autoDecline { properties["autoDeclineMode"] = .string(mode.rawValue) }
         if let message = declineMessage { properties["declineMessage"] = .string(message) }
         if let status = chatStatus { properties["chatStatus"] = .string(status.rawValue) }
-        if kind == .birthday { properties["type"] = .string("birthday") }
         if let place = workingLocation {
             properties["type"] = .string(place.rawValue)
             for other in Event.WorkingPlace.allCases { properties[other.rawValue] = .null }
@@ -163,7 +158,7 @@ public struct EventEdit: Codable, Sendable {
         }
         guard !properties.isEmpty else { return fields }
         let eventType = kind ?? current?.eventType ?? .default
-        guard [.birthday, .focusTime, .outOfOffice, .workingLocation].contains(eventType) else {
+        guard [.focusTime, .outOfOffice, .workingLocation].contains(eventType) else {
             throw HTTPError(400, "these options need an event of type focusTime, outOfOffice or workingLocation", reason: "invalid")
         }
         fields[eventType.rawValue + "Properties"] = .object(properties)
@@ -180,10 +175,6 @@ public struct EventEdit: Codable, Sendable {
         let oldEnd = current?.end.instant(in: endZone)
         guard var start = edit.start ?? oldStart else { throw HTTPError(400, "an event needs a start") }
         let calendar = Calendar.gregorian(edit.startZone ?? userZone)
-        if edit.kind == .birthday {
-            let leapDay = calendar.component(.month, from: start) == 2 && calendar.component(.day, from: start) == 29
-            edit.recurrence = [leapDay ? "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1" : "RRULE:FREQ=YEARLY"]
-        }
 
         var end: Date
         if let given = edit.end {

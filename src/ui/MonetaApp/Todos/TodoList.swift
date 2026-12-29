@@ -202,7 +202,7 @@ struct TodoList: View {
 
     private func open(_ todo: Todo) {
         panes.adding = false
-        todoStore.opened = todo
+        todoStore.open(todo)
     }
 
     private func carry(_ state: UIGestureRecognizer.State, to point: CGPoint) {

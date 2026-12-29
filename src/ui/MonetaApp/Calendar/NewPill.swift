@@ -1,8 +1,6 @@
 import SwiftUI
 
 final class NewPill: UIView {
-    private static let overshoot = CAMediaTimingFunction(controlPoints: 0.34, 1.56, 0.64, 1)
-
     init(tone: Tone) {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
@@ -16,15 +14,7 @@ final class NewPill: UIView {
     required init?(coder: NSCoder) { nil }
 
     func settle() {
-        transform = .identity
-        if !UIAccessibility.isReduceMotionEnabled {
-            let settle = CAKeyframeAnimation(keyPath: "transform.scale")
-            settle.values = [TimeGrid.lift, 0.97, 1]
-            settle.keyTimes = [0, 0.45, 1]
-            settle.timingFunctions = [Self.overshoot, Self.overshoot]
-            settle.duration = 0.5
-            layer.add(settle, forKey: "settle")
-        }
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.16, delay: 0, options: .curveEaseOut) { self.transform = .identity }
     }
 
     private func addBar(_ tone: Tone) {

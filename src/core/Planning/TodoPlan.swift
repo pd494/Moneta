@@ -39,7 +39,7 @@ public struct TodoPlan: Identifiable, Sendable {
     }
 }
 
-private extension GuestAvailability.Day {
+private extension FreeDay {
     func taking(_ index: Int, upTo end: Date) -> Self {
         var times = times
         times[index] = DateInterval(start: end, end: times[index].end)

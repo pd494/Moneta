@@ -61,12 +61,6 @@ extension Color {
     static var cardInk: Color { live(light: darkInk, dark: Color(0xF2F2F4)) }
     static var card: Color { live(light: 0xFFFFFF, dark: 0x17171B) }
     static var raised: Color { live(light: 0xFFFFFF, dark: 0x25252B) }
-    static var slabTop: Color { live(light: 0xFFFFFF, dark: 0x2D2D34) }
-    static var slabFoot: Color { live(light: 0xFCFBFE, dark: 0x25252B) }
-    static var slabSide: Color { live(light: 0xD3CFDF, dark: 0x17171B) }
-    static var slabShadow: Color { live(light: Color(0x281E50).opacity(0.1), dark: .black.opacity(0.6)) }
-    static var slabShine: Color { live(light: Color(0x281E50).opacity(0.05), dark: .white.opacity(0.2)) }
-    static var slabEdge: Color { live(light: Color(0x281E50).opacity(0.08), dark: .white.opacity(0.05)) }
     static var canvas: Color { live(light: Color(0xFCFAFA), dark: darkCanvas) }
     static var ground: Color { live(light: Color(0xECEAF1), dark: darkCanvas) }
     static var scrim: Color { live(light: .black.opacity(0.14), dark: .black.opacity(0.5)) }
@@ -82,6 +76,10 @@ extension Color {
 }
 
 extension View {
+    func cardSurface(_ shape: some InsettableShape) -> some View {
+        clipShape(shape).background { shape.fill(Color.raised).shadow(color: Color(light: .black.opacity(0.1), dark: .black.opacity(0.5)), radius: 16, y: 8) }.rim(shape)
+    }
+
     func rim(_ shape: some InsettableShape) -> some View {
         overlay {
             shape
@@ -99,10 +97,11 @@ extension Animation {
     static var press: Animation { spring(duration: seconds(0.12)) }
     static var fade: Animation { easeOut(duration: seconds(0.18)) }
     static var follow: Animation { timingCurve(0.32, 0.72, 0, 1, duration: seconds(0.16)) }
-    static var change: Animation { snappy(duration: seconds(0.24)) }
-    static var settle: Animation { spring(duration: seconds(0.344)) }
+    static var change: Animation { smooth(duration: seconds(0.18)) }
+    static var settle: Animation { smooth(duration: seconds(0.22)) }
+    static var keyboard: Animation { spring(duration: seconds(0.344)) }
     static func release(_ speed: CGFloat, over distance: CGFloat) -> Animation {
-        interpolatingSpring(duration: seconds(0.32), bounce: 0, initialVelocity: abs(distance) < 1 ? 0 : min(max(speed / distance, -6), 12))
+        interpolatingSpring(duration: seconds(0.22, "release"), bounce: 0, initialVelocity: abs(distance) < 1 ? 0 : min(max(speed / distance, -6), 12))
     }
     static var pop: Animation { spring(duration: seconds(0.28), bounce: 0.3) }
 }

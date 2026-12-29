@@ -45,7 +45,7 @@ struct CalendarSharing: View {
                         field
                         if !query.isEmpty { matches(people) }
                     }
-                    if !people.isEmpty { SettingGroup(inset: 30 + Self.face) { ForEach(people, content: row) } }
+                    if !people.isEmpty { SettingGroup { ForEach(people, content: row) } }
                 } else if calendarStore.unreachable.contains(calendar.id) {
                     SettingGroup { SettingAction(title: "Couldn't load this. Try again") { Task { await calendarStore.loadSharing(of: calendar) } } }
                 } else {

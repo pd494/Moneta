@@ -5,30 +5,19 @@ struct DueRow: View {
     private static let morning = 9
 
     @Binding var due: Due?
-    let minutes: Int?
-    let block: Date?
     let open: Bool
     let editable: Bool
     let accent: Color
+    var prefix = ""
     let toggle: () -> Void
 
     var body: some View {
-        let shown = due ?? block.map { .at($0) }
-        let end = due.flatMap { due in due.timed ? minutes.map { due.start + Double($0 * 60) } : nil }
         VStack(alignment: .leading, spacing: 0) {
             Button(action: toggle) {
                 Line(symbol: "calendar", tint: open ? accent : .soft) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 8) {
-                            RowText((shown?.text ?? "Add a date") + (end.map { " \u{2013} " + EventForm.clock($0) } ?? ""), on: shown != nil)
-                            if editable { Chevron(open: open, accent: accent) }
-                        }
-                        if let block, shown != .at(block) {
-                            Text("On your calendar \(Due.name(block)), \(EventForm.clock(block))")
-                                .font(.text(13, weight: 600))
-                                .foregroundStyle(Color.soft)
-                                .lineLimit(1)
-                        }
+                    HStack(spacing: 8) {
+                        RowText(due.map { prefix + $0.text } ?? "Add a date", on: due != nil)
+                        if editable { Chevron(open: open, accent: accent) }
                     }
                 }
                 .contentShape(.rect)
@@ -98,6 +87,7 @@ struct CategoryRow: View {
     @Binding var list: String
     let category: Category
     let options: [Category]
+    var trailing: CGFloat = 0
     let open: Bool
     let editable: Bool
     let accent: Color
@@ -113,6 +103,7 @@ struct CategoryRow: View {
                     RowText(category.name)
                     if editable { Chevron(open: open, accent: accent) }
                 }
+                .padding(.trailing, trailing)
                 .padding(.vertical, 12)
                 .padding(.horizontal, 6)
                 .contentShape(.rect)
@@ -309,17 +300,25 @@ struct TodoActions: View {
             chip("arrow.trianglehead.2.clockwise", "Repeat", text: repeats ? form.repeats.short : nil, tone: form.repeats == .never ? nil : tone, value: form.repeats.short ?? "Never") { toggle(.repeats) }
             chip("timer", "Length", text: length ? form.minutes.map(Todo.length) : nil, tone: form.minutes == nil ? nil : tone, value: form.minutes.map(Todo.length) ?? "Not set") { toggle(.length) }
             chip(form.priority == nil ? "flag" : "flag.fill", "Priority", text: priority ? form.priority?.name : nil, tone: form.priority == nil ? nil : tone, value: form.priority?.name ?? "None") {
-                edit { form.priority = next(after: form.priority) }
+                edit { form.priority = Priority.next(after: form.priority) }
             }
         }
     }
 
-    private func next(after priority: Priority?) -> Priority? {
-        let order = Priority.order
-        return order[(order.firstIndex(of: priority)! + 1) % order.count]
-    }
-
     private func chip(_ symbol: String, _ name: String, text: String?, tone: Tone?, value: String, action: @escaping () -> Void) -> some View {
+        TodoOption(symbol: symbol, name: name, text: text, tone: tone, value: value, action: action)
+    }
+}
+
+struct TodoOption: View {
+    let symbol: String
+    let name: String
+    var text: String?
+    let tone: Tone?
+    let value: String
+    let action: () -> Void
+
+    var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: symbol)
@@ -330,5 +329,22 @@ struct TodoActions: View {
         .buttonStyle(PressStyle())
         .accessibilityLabel(name)
         .accessibilityValue(value)
+        .hotReload()
+    }
+}
+
+struct TitleCheckbox: View {
+    let done: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Checkbox(done: done, toggle: toggle)
+            .scaleEffect(22 / Grid.mark)
+            .frame(width: 22, height: 22)
+            .accessibilityElement()
+            .accessibilityLabel(done ? "Mark as not done" : "Mark as done")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { toggle() }
+            .hotReload()
     }
 }

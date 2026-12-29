@@ -14,8 +14,8 @@ extension Todo {
     private static let byDateKey = "todosByDate"
     nonisolated private static let orderKey = "categoryOrder"
     private static let foldedKey = "foldedCategories"
-    private static let rolling = Duration.milliseconds(700)
-    private static let leave = Duration.milliseconds(900)
+    private static let rolling = Duration.milliseconds(300)
+    private static let filling = Duration.milliseconds(50)
 
     struct Carried {
         let id = UUID()
@@ -57,6 +57,11 @@ extension Todo {
         }
     }
 
+    struct Undoable: Hashable {
+        let todo: String
+        let count: Int
+    }
+
     enum Status {
         case loading, loaded, failed
     }
@@ -71,6 +76,7 @@ extension Todo {
         }
     }
     private(set) var revision = 0
+    var blockChanges = BlockChanges()
     var carried: Carried? { didSet { if carried == nil { finger = nil } } }
     var finger: CGPoint?
     var dropped: Dropped?
@@ -93,6 +99,7 @@ extension Todo {
     private(set) var added: String?
     private(set) var finishes = 0
     private(set) var leaving: Set<String> = []
+    var undoable: Undoable?
     @ObservationIgnored var tabs: [String: CGRect] = [:]
     @ObservationIgnored var layout = Layout()
     private(set) var lists = [Category.inbox]
@@ -104,7 +111,7 @@ extension Todo {
     }
     private var finished: [String: Bool] = [:]
     private(set) var checked: [String: Bool] = [:]
-    @ObservationIgnored private var rolled: [String: (from: Todo, blocks: [String])] = [:]
+    @ObservationIgnored private var rolled: [String: (from: Todo, blocks: [String], turn: Event?)] = [:]
     private(set) var hasUnsent = false
     @ObservationIgnored private var unshared: [String] = []
     @ObservationIgnored private var unsharedSettings: [String: String] = [:]
@@ -206,7 +213,10 @@ extension Todo {
             let synced = try await moneta.todos.sync()
             guard session == started else { return }
             for error in synced.refused { Self.log.error("A to-do change was refused: \(error.localizedDescription)") }
-            if !synced.refused.isEmpty { eventStore.failure = "Couldn't save a to-do change." }
+            if !synced.refused.isEmpty {
+                eventStore.failure = "Couldn't save a to-do change."
+                blockChanges.undo(synced.refusedBlocks)
+            }
             if synced.changed { outdated = true }
             if outdated { try await show() }
             if !outdated {
@@ -223,6 +233,7 @@ extension Todo {
         let started = session, before = changes
         let loaded = try await moneta.todos.everything()
         let settings = try await moneta.todos.settings()
+        let waiting = try await moneta.todos.waitingBlocks
         guard session == started else { return }
         guard changes == before, saving == 0 else { return outdated = true }
         lists = loaded.lists.enumerated().map { index, list in
@@ -240,6 +251,7 @@ extension Todo {
         if !groupsByDate { mine[Self.byDateKey] = "false" }
         if !placed.isEmpty { mine[Self.orderKey] = placed.joined(separator: ",") }
         unsharedSettings = mine.filter { settings[$0.key] == nil }
+        blockChanges.add(waiting)
         todos = loaded.todos.reversed()
         finished = [:]
         outdated = false
@@ -323,7 +335,7 @@ extension Todo {
         if done {
             finished[todo.id] = true
             finishes += 1
-            leave(todo.id, after: toggle)
+            leaving.insert(todo.id)
         } else {
             withAnimation(.change) {
                 finished[todo.id] = false
@@ -332,10 +344,14 @@ extension Todo {
         }
         let before = rolled.removeValue(forKey: todo.id)
         let blocks = todo.repeat == nil ? [] : done ? eventStore.openBlocks(of: todo).map(\.id) : before?.blocks ?? []
+        let turn = todo.repeat == nil ? nil : done ? eventStore.turn(of: todo) : before?.turn
         for block in blocks { checked[block] = done }
+        if let turn { eventStore.mark(turn, done: done) }
         if done, let next = try? todo.repeat?.next(after: todo.due, in: .current) {
-            rolled[todo.id] = (todo, blocks)
-            roll(todo, to: next)
+            rolled[todo.id] = (todo, blocks, turn)
+            roll(todo, to: next, after: toggle)
+        } else if done {
+            leave(todo.id, after: toggle)
         }
         save(failure: "Couldn't save the to-do.") {
             if done {
@@ -350,6 +366,7 @@ extension Todo {
             guard toggles[todo.id] == toggle else { return }
             finished[todo.id] = nil
             for block in blocks { checked[block] = !done }
+            if let turn { eventStore.mark(turn, done: !done) }
             rolled[todo.id] = done ? nil : before
             if todo.repeat != nil, let index = todos.firstIndex(where: { $0.id == todo.id }) { todos[index].due = todo.due }
         }
@@ -380,34 +397,79 @@ extension Todo {
         return saved
     }
 
-    func check(_ event: CalendarEvent) {
-        guard let todo = event.todo else { return }
-        guard todo.repeat != nil, event.done else { return toggle(todo) }
-        guard let rolled = rolled[todo.id], rolled.blocks.contains(event.id), let index = todos.firstIndex(where: { $0.id == todo.id }) else { return eventStore.open(event) }
-        finished[todo.id] = true
-        todos[index].due = rolled.from.due
-        toggle(rolled.from)
+    func todo(_ id: String?) -> Todo? { todos.first { $0.id == id } }
+
+    func open(_ todo: Todo) {
+        guard let block = eventStore.block(of: todo) else { return opened = todo }
+        eventStore.open(block, as: CalendarEvent(block, in: eventStore.drawn.zone))
+    }
+
+    func isDone(_ event: Event) -> Bool {
+        guard let todo = self.todo(event.todo) else { return false }
+        return todo.repeat == nil ? isDone(todo) : checked[event.id] ?? event.done
+    }
+
+    func check(_ row: CalendarEvent) {
+        if let todo = row.todo, todo.repeat == nil { return toggle(todo) }
+        if let event = eventStore.event(row) { check(event) }
+    }
+
+    func check(_ event: Event) {
+        guard let index = todos.firstIndex(where: { $0.id == event.todo }) else { return }
+        let todo = todos[index]
+        guard todo.repeat != nil else { return toggle(todo) }
+        let done = isDone(event)
+        if done, let rolled = rolled[todo.id], rolled.blocks.contains(event.id) || rolled.turn?.id == event.id {
+            return uncheck(rolled.from, at: index)
+        }
+        if !done, !event.inSeries || eventStore.turn(of: todo)?.id == event.id { return toggle(todo) }
+        checked[event.id] = nil
+        eventStore.mark(event, done: !done)
     }
 
     func settle(_ events: [Event]) {
+        if !blockChanges.titles.isEmpty { blockChanges.settle(events) }
         guard !checked.isEmpty else { return }
         for event in events where checked[event.id] == event.done { checked[event.id] = nil }
     }
 
-    private func leave(_ id: String, after toggle: Int?) {
-        leaving.insert(id)
-        Task {
-            try? await Task.sleep(for: Self.leave)
-            guard toggles[id] == toggle else { return }
-            withAnimation(.change) { _ = leaving.remove(id) }
+    func checkOff(_ todo: Todo) {
+        toggle(todo)
+        eventStore.undoable = nil
+        undoable = isDone(todo) ? Undoable(todo: todo.id, count: finishes) : nil
+    }
+
+    func undo() {
+        guard let id = undoable?.todo else { return }
+        undoable = nil
+        guard let index = todos.firstIndex(where: { $0.id == id }) else { return }
+        if let rolled = rolled[id] {
+            uncheck(rolled.from, at: index)
+        } else if isDone(todos[index]) {
+            toggle(todos[index])
         }
     }
 
-    private func roll(_ todo: Todo, to due: Due) {
+    private func uncheck(_ todo: Todo, at index: Int) {
+        finished[todo.id] = true
+        todos[index].due = todo.due
+        toggle(todo)
+    }
+
+    private func leave(_ id: String, after toggle: Int?) {
+        Task {
+            try? await Task.sleep(for: Self.filling)
+            guard toggles[id] == toggle else { return }
+            withAnimation(.press) { _ = leaving.remove(id) }
+        }
+    }
+
+    private func roll(_ todo: Todo, to due: Due, after toggle: Int?) {
         Task {
             try? await Task.sleep(for: Self.rolling)
-            guard finished[todo.id] == true, let index = todos.firstIndex(where: { $0.id == todo.id }) else { return }
+            guard toggles[todo.id] == toggle, finished[todo.id] == true, let index = todos.firstIndex(where: { $0.id == todo.id }) else { return }
             withAnimation(.settle) {
+                leaving.remove(todo.id)
                 todos[index].due = due
                 for id in [todo.id] + steps(of: todo).map(\.id) { finished[id] = false }
             }
@@ -538,10 +600,12 @@ extension Todo {
         selected = Category.all.id
         finished = [:]
         checked = [:]
+        blockChanges = BlockChanges()
         rolled = [:]
         carried = nil
         sliding = nil
         leaving = []
+        undoable = nil
         dropped = nil
         do {
             try moneta.todos.clear()

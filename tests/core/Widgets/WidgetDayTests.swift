@@ -139,6 +139,6 @@ private func day(_ date: Date, _ events: [WidgetSnapshot.Event] = [], todos: [Wi
 }
 
 @Test func theSnapshotSurvivesEncoding() throws {
-    let snapshot = WidgetSnapshot(events: [event("a", at(28, 9), at(28, 10))], eventsEnd: at(31), todos: [WidgetSnapshot.Todo(id: "t", title: "🥛", emoji: "🛒", due: at(28))], lastDone: at(28))
+    let snapshot = WidgetSnapshot(events: [event("a", at(28, 9), at(28, 10))], eventsEnd: at(31), todos: [WidgetSnapshot.Todo(id: "t", title: "🥛", color: "#42B780", due: at(28))], lastDone: at(28))
     #expect(try JSONDecoder().decode(WidgetSnapshot.self, from: JSONEncoder().encode(snapshot)) == snapshot)
 }

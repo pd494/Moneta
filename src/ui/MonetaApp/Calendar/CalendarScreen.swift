@@ -88,6 +88,7 @@ struct CalendarScreen: View {
             .onChange(of: preferences.saved) { if !mode.pages, let day = browsed { selected = day } }
             .onChange(of: todoStore.finishedCount) { if !preferences.saved.finishedTodos { eventStore.redrawAll() } }
             .onChange(of: todoStore.checked) { eventStore.redrawAll() }
+            .onChange(of: todoStore.blockChanges) { eventStore.redrawAll() }
     }
 
     private var layout: some View {
@@ -138,7 +139,7 @@ struct CalendarScreen: View {
             SearchScreen(showTodos: showTodos) { searching = false }
                 .transition(.opacity)
         }
-        if let opened = eventStore.opened { EventEditor(opened: opened).id(opened.id) }
+        OpenedEvent()
         if let opened = todoStore.opened { TodoEditor(todo: opened).id(opened.id) }
         if let opened = healthStore.opened { HealthCard(entry: opened).id(opened.id) }
         if settings {
@@ -208,10 +209,13 @@ struct CalendarScreen: View {
         ZStack(alignment: .bottom) {
             if let undoable = eventStore.undoable {
                 Toast(text: undoable.text, shown: .seconds(5), trigger: undoable, undo: eventStore.undo) { eventStore.undoable = nil }
+            } else if let undoable = todoStore.undoable {
+                Toast(text: "To-do done", shown: .seconds(4), trigger: undoable, undo: todoStore.undo) { todoStore.undoable = nil }
             } else if let message = eventStore.failure {
                 Toast(text: message, shown: .seconds(3), trigger: message) { eventStore.failure = nil }
             }
         }
+        .animation(.pop, value: todoStore.undoable)
         .padding(.bottom, TabBar.height + 20)
     }
 
@@ -416,4 +420,11 @@ private struct Haptics: ViewModifier {
     nonisolated private func appears(_ old: String?, _ new: String?) -> Bool { old == nil && new != nil }
 
     nonisolated private func replaces(_ old: String?, _ new: String?) -> Bool { new != nil }
+}
+
+// On its own, so a card that waits hidden isn't redrawn with every step of a drag.
+private struct OpenedEvent: View {
+    var body: some View {
+        if let opened = eventStore.opened ?? eventStore.ready { EventEditor(opened: opened).id(opened.id) }
+    }
 }
