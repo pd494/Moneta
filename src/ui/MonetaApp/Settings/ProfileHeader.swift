@@ -7,7 +7,7 @@ struct ProfileHeader: View {
     var body: some View {
         let name = contactBook.name(of: account.guest)
         HStack(spacing: 14) {
-            ProfileFace(size: 44)
+            ProfileFace(size: 36).frame(width: SettingFact<EmptyView>.icon)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name.breakingEmails).font(.text(21, weight: 600)).foregroundStyle(Color.cardInk).accessibilityLabel(name)
                 if name != account.email { Text(account.email.breakingEmails).font(.text(13, weight: 400)).foregroundStyle(Color.muted).accessibilityLabel(account.email) }
