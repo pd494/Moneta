@@ -22,6 +22,8 @@ struct WeekView: View {
 }
 
 struct ZoneLabel: View {
+    private static let drop: CGFloat = 4.5
+
     let day: Date
 
     var body: some View {
@@ -32,6 +34,7 @@ struct ZoneLabel: View {
         }
         .font(.allo(10, weight: 600))
         .foregroundStyle(Color.muted)
+        .offset(y: Self.drop)
         .lineLimit(1)
         .padding(.leading, TimeGrid.edge)
         .hotReload()
