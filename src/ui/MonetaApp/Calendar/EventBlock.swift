@@ -13,7 +13,7 @@ struct EventBlock: View {
         EventPill(title: event.label, tone: event.tone, detail: detail, answer: event.answer, chip: chip, done: todo.map { _ in done }, size: size)
             .overlay(alignment: .topLeading) {
                 if todo != nil, size.width >= 80 {
-                    Checkbox(done: done, ink: event.tone.ink, mark: event.tone.block) { todoStore.check(event) }
+                    Checkbox(done: done, ink: event.tone.ink, mark: event.tone.fill) { todoStore.check(event) }
                         .scaleEffect(min(1, (size.height - 3) / Grid.mark))
                         .offset(x: Grid.edge + Grid.bar, y: centered ? (size.height - Grid.mark) / 2 : top + (points * 1.25 - Grid.mark) / 2)
                 }

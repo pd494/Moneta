@@ -324,7 +324,7 @@ import os
             guard !row.done, let event = eventStore.event(row) else { return nil }
             return LiveEvent(
                 spot: EventSpot(event: row.id, calendar: row.calendar, account: event.account, start: row.start),
-                title: row.label, end: row.end, color: event.color ?? EventForm.hex(event.colorId), place: event.placeName, call: event.callLink, todo: event.todo.flatMap { checkable.contains($0) ? $0 : nil })
+                title: row.label, end: row.end, color: EventForm.hex(event.colorId) ?? event.color, place: event.placeName, call: event.callLink, todo: event.todo.flatMap { checkable.contains($0) ? $0 : nil })
         }
     }
 }
