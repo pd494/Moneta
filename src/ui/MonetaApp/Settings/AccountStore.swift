@@ -34,6 +34,7 @@ extension WebAuthenticationSession {
     }
     private(set) var linking: AccountKind?
     var wantsCalendar = false
+    private var knowsAccounts = !saved.isEmpty
     @ObservationIgnored private var session = 0
 
     private static var saved: [Account] {
@@ -52,7 +53,7 @@ extension WebAuthenticationSession {
 
     var makesZoomLinks: Bool { account(.zoom)?.status == .active }
 
-    var needsCalendar: Bool { calendarAccounts.isEmpty && UserDefaults.standard.data(forKey: Self.savedKey) != nil }
+    var needsCalendar: Bool { knowsAccounts && calendarAccounts.isEmpty }
 
     func account(_ kind: AccountKind) -> Account? { accounts.first { $0.kind == kind } }
 
@@ -65,6 +66,7 @@ extension WebAuthenticationSession {
             guard session == started else { return }
             let changed = !accounts.isEmpty && Set(loaded.map(\.id)) != Set(accounts.map(\.id))
             accounts = loaded
+            knowsAccounts = true
             accounts.forEach(contactBook.load)
             if changed { eventStore.accountsChanged() }
         } catch {
@@ -102,7 +104,11 @@ extension WebAuthenticationSession {
             guard session == started else { return }
             accounts.removeAll { $0.id == account.id }
             contactBook.forget(account)
-            if account.kind.hasCalendars { eventStore.accountsChanged() }
+            if account.kind.hasCalendars {
+                knowsAccounts = true
+                eventStore.update { _ = $0.add(.accounts(calendarAccounts.map(\.id))) }
+                eventStore.accountsChanged()
+            }
         } catch {
             Self.log.error("Unlinking \(account.kind.rawValue) failed: \(error.localizedDescription)")
             guard session == started else { return }
@@ -113,7 +119,7 @@ extension WebAuthenticationSession {
     func clear() {
         session += 1
         accounts = []
-        UserDefaults.standard.removeObject(forKey: Self.savedKey)
+        knowsAccounts = false
         wantsCalendar = false
     }
 }
