@@ -90,6 +90,7 @@ struct TimeGrid: View {
     @State private var turns = 0
     @State private var pops = 0
     @State private var resizing: EventDrag?
+    @State private var turn = ScrollOffset()
 
     private var scaled: CGFloat { Self.hour * zoom }
     private var furthest: CGFloat { max(24 * scaled + TabBar.clearance - viewport.height, 0) }
@@ -146,7 +147,7 @@ struct TimeGrid: View {
     }
 
     private func allDayRow(_ bars: [AllDayRow.Bar], dates: [Date]) -> some View {
-        let folds = AllDayRow.laneCount(bars) > AllDayRow.collapsedLanes
+        let folds = AllDayRow.folds(bars)
         let toggle = { withAnimation(.change) { allDayOpen.toggle() } }
         let lane: CGFloat = single ? 28 : 26
         let start = gutter + Self.inset(step) - 2
@@ -169,9 +170,9 @@ struct TimeGrid: View {
                     .accessibilityLabel(allDayOpen ? "Hide all-day events" : "Show all-day events")
                 }
             }
-            AllDayRow(bars: bars, width: width, height: lane,
-                      collapsed: collapsed, less: folds && allDayOpen && single, toggle: toggle, narrow: !single)
-                .frame(minHeight: lane, alignment: .top)
+            AllDayPages(turn: turn, page: page(containing: selected, step: step), step: step,
+                        pageWidth: viewport.width - gutter + Self.overhang - Self.trail(step), dayWidth: width,
+                        lane: lane, open: allDayOpen, toggle: toggle)
                 .overlay(alignment: .topLeading) {
                     liftedBar(width: width, height: lane, dates: dates)
                     sketchBar(width: width, height: lane, dates: dates)
@@ -199,7 +200,8 @@ struct TimeGrid: View {
     }
 
     private var grid: some View {
-        ScrollView {
+        let firstPage = CGFloat(pages.lowerBound)
+        return ScrollView {
             ZStack(alignment: .topLeading) {
                 ForEach(1...24, id: \.self) { index in
                     Hairline(inset: gutter, color: .gridLine)
@@ -225,6 +227,7 @@ struct TimeGrid: View {
                 .scrollIndicators(.hidden)
                 .scrollDisabled(drag != nil && drag?.selected == false)
                 .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x }) { scrolled($1) }
+                .onScrollGeometryChange(for: CGFloat.self, of: { firstPage + $0.contentOffset.x / max($0.containerSize.width, 1) }) { turn.x = $1 }
                 .id(pages)
                 .padding(.leading, gutter - Self.overhang)
                 .padding(.trailing, Self.trail(step))
