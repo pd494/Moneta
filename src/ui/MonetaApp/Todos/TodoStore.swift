@@ -85,7 +85,8 @@ extension Todo {
     }
     private(set) var revision = 0
     var blockChanges = BlockChanges()
-    var carried: Carried? { didSet { if carried == nil { finger = nil } } }
+    var carried: Carried? { didSet { if carried == nil { (finger, aimed) = (nil, nil) } } }
+    @ObservationIgnored var aimed: Aim?
     var finger: CGPoint?
     var dropped: Dropped?
     var selected = Category.all.id
