@@ -16,7 +16,7 @@ struct SettingsList: View {
                 }
             }
             SettingGroup(inset: SettingIcon.textStart) {
-                if !accountStore.needsCalendar { SettingEntry(symbol: "calendar", title: "Calendars") { show(.calendars) } }
+                SettingEntry(symbol: "calendar", title: "Calendars") { show(.calendars) }
                 SettingEntry(symbol: "plus.square.fill", title: "Events") { show(.section(.events)) }
                 SettingEntry(symbol: "bell.fill", title: "Alerts") { show(.section(.alerts)) }
                 SettingEntry(symbol: "capsule.fill", title: "Dynamic Island") { show(.section(.live)) }

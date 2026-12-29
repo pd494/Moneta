@@ -8,6 +8,7 @@ struct HealthSettings: View {
             SettingCard(footer: "From Apple Health. Stays on this iPhone.") {
                 VStack(alignment: .leading, spacing: 0) {
                     row(.workouts, "Workouts")
+                    Hairline().padding(.horizontal, 8)
                     row(.sleep, "Sleep")
                 }
             }
