@@ -157,6 +157,11 @@ extension View {
         let drop = size * 0.35 * textSize.scale
         return alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + drop }
     }
+
+    func baseline(of size: CGFloat, weight: CGFloat) -> some View {
+        let ascender = UIFont.text(size, weight: weight).ascender
+        return alignmentGuide(.firstTextBaseline) { _ in ascender }
+    }
 }
 
 extension UnevenRoundedRectangle {

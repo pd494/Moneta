@@ -94,7 +94,7 @@ struct CalendarScreen: View {
             let insets = proxy.safeAreaInsets
             let size = CGSize(width: proxy.size.width + insets.leading + insets.trailing, height: proxy.size.height + insets.top + insets.bottom)
             let space = PaneSpace(size: size, insets: insets, roomy: roomy, halfFolded: proxy.isHalfFolded)
-            let corner = PaneLayout.tuck * panes.opened
+            let corner = PaneLayout.corner * panes.opened
             PaneLayout(page: panes.page, split: panes.split, space: space) {
                 pane(calendar.padding(.top, panes.inset(.calendar, in: space)).overlay(alignment: .bottom) { if mode == .agenda { fade } }.overlay(alignment: .bottomLeading) { today(in: space) }, .calendar, corner: corner, in: space)
                 pane(TodoList(panes: panes, space: space, mode: $mode).overlay(alignment: .bottom) { fade }, .todos, corner: corner, in: space)
@@ -102,7 +102,7 @@ struct CalendarScreen: View {
                     .zIndex(2)
                 if space.beside { SideSeam(panes: panes, space: space, newEvent: newEvent).zIndex(3) }
             }
-            .background(Color.canvas)
+            .background(Color.violet)
             .ignoresSafeArea()
             .onChange(of: space, initial: true) { old, space in arrange(space, from: old) }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { followKeyboard($0, in: space) }
@@ -124,12 +124,11 @@ struct CalendarScreen: View {
         let apart = 1 - (space.beside ? panes.opened : 0)
         return content
             .padding(.leading, space.insets.leading * (sheet ? apart : 1))
-            .padding(.trailing, sheet ? space.insets.trailing : space.insets.trailing * apart + PaneLayout.tuck * (1 - apart))
+            .padding(.trailing, sheet ? space.insets.trailing : space.insets.trailing * apart)
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             .frame(maxWidth: .infinity)
             .background(Color.canvas)
-            .clipShape(rounded(sheet ? corner : 0, in: space))
-            .background { if sheet { lip(corner, in: space) } }
+            .clipShape(rounded(corner, sheet: sheet, in: space))
             .zIndex(sheet ? 1 : 0)
             .modifier(Away(hidden: panes.isAway(tab)))
     }
@@ -202,7 +201,7 @@ struct CalendarScreen: View {
         }
         .animation(.fade, value: away)
         .padding(.leading, TimeGrid.edge)
-        .padding(.bottom, panes.isSplit ? (space.beside || panes.tab == .todos ? space.insets.bottom : PaneLayout.tuck) + 8 : space.bar + TabBar.height / 2 + 8)
+        .padding(.bottom, panes.isSplit ? (space.beside || panes.tab == .todos ? space.insets.bottom + 8 : 24) : space.bar + TabBar.height / 2 + 8)
     }
 
     private var toast: some View {
@@ -285,23 +284,19 @@ struct CalendarScreen: View {
         selected = calendar.startOfDay(for: start)
     }
 
-    private func rounded(_ corner: CGFloat, in space: PaneSpace) -> UnevenRoundedRectangle {
-        UnevenRoundedRectangle(topLeadingRadius: corner, bottomLeadingRadius: space.beside ? corner : 0, topTrailingRadius: space.beside ? 0 : corner, style: .continuous)
-    }
-
-    @ViewBuilder private func lip(_ corner: CGFloat, in space: PaneSpace) -> some View {
-        if panes.opened > 0 {
-            rounded(corner, in: space)
-                .fill(Color.violet)
-                .shadow(color: .black.opacity(0.16 * panes.opened), radius: 12, x: space.beside ? -2 : 0, y: space.beside ? 0 : -2)
-                .padding(space.beside ? .leading : .top, -PaneLayout.gap * panes.opened)
-        }
+    private func rounded(_ corner: CGFloat, sheet: Bool, in space: PaneSpace) -> UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: sheet ? corner : 0,
+                               bottomLeadingRadius: sheet == space.beside ? corner : 0,
+                               bottomTrailingRadius: sheet ? 0 : corner,
+                               topTrailingRadius: sheet == space.beside ? 0 : corner, style: .continuous)
     }
 
     private var header: some View {
         bar
             .padding(.horizontal, 16)
             .padding(.vertical, 1)
+            .contentShape(.rect)
+            .modifier(SplitPull(panes: panes, space: space, axis: .vertical, under: .calendar))
             .sheet(isPresented: $managingCalendars) { CalendarsSheet() }
             .sheet(isPresented: $reviewingWeek) { YourWeek(day: mode.pages ? selected : shown) }
             .sheet(isPresented: $sharingTimes) { FreeTimes() }

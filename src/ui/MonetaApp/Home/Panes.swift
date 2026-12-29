@@ -17,6 +17,8 @@ import SwiftUI
 
     static let headroom: CGFloat = 8
     nonisolated static let lowest: CGFloat = 0.22
+    private nonisolated static let gone: CGFloat = 0.04
+    private nonisolated static let whole: CGFloat = 0.12
 
     var page: CGFloat = 0
     var split: CGFloat = 0
@@ -24,13 +26,16 @@ import SwiftUI
     var adding = false
     var naming = false
     var pulling = false
+    @ObservationIgnored var sorting = false
     private(set) var returns = 0
     @ObservationIgnored private var resting: CGFloat?
     @ObservationIgnored private var small: Place?
     @ObservationIgnored @AppStorage("roomyClosed") private var staysClosed = false
 
     var tab: Tab { page < 0.5 ? .calendar : .todos }
-    var opened: CGFloat { min(max(split * 10, 0), 1) }
+    var opened: CGFloat { Self.opened(split) }
+
+    nonisolated static func opened(_ split: CGFloat) -> CGFloat { min(max((split - gone) / (whole - gone), 0), 1) }
 
     func shows(_ tab: Tab) -> Bool { opened > 0.5 || self.tab == tab }
 
@@ -112,7 +117,7 @@ import SwiftUI
 
 struct PaneLayout: Layout {
     nonisolated static let gap: CGFloat = 16
-    nonisolated static let tuck: CGFloat = 28
+    nonisolated static let corner: CGFloat = 28
     private static let shortest: CGFloat = 160
 
     var page: CGFloat
@@ -124,7 +129,7 @@ struct PaneLayout: Layout {
         set { (page, split) = (newValue.first, newValue.second) }
     }
 
-    private var opened: CGFloat { min(split * 10, 1) }
+    private var opened: CGFloat { Panes.opened(split) }
     private var half: CGFloat { Self.gap / 2 * opened }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -159,14 +164,14 @@ struct PaneLayout: Layout {
         let hidden = (size.height + half - bar - raised) * (1 - opened)
         let seam = bar + hidden
         let above = max(seam - half, Self.shortest), below = max(size.height - seam - half, Self.shortest)
-        return (CGRect(x: 0, y: seam - half - above, width: size.width, height: above + Self.tuck),
+        return (CGRect(x: 0, y: seam - half - above, width: size.width, height: above),
                 CGRect(x: 0, y: seam + half, width: size.width, height: below))
     }
 
     private func columns(in size: CGSize) -> (CGRect, CGRect) {
         let seam = size.width * (1 - split)
         let left = max(seam - half, PaneSpace.narrowest + space.insets.leading), right = max(size.width - seam - half, PaneSpace.narrowest + space.insets.trailing)
-        return (CGRect(x: seam - half - left, y: 0, width: left + Self.tuck, height: size.height),
+        return (CGRect(x: seam - half - left, y: 0, width: left, height: size.height),
                 CGRect(x: seam + half, y: 0, width: right, height: size.height))
     }
 }

@@ -61,12 +61,18 @@ extension Color {
     static var cardInk: Color { live(light: darkInk, dark: Color(0xF2F2F4)) }
     static var card: Color { live(light: 0xFFFFFF, dark: 0x17171B) }
     static var raised: Color { live(light: 0xFFFFFF, dark: 0x25252B) }
+    static var slabTop: Color { live(light: 0xFFFFFF, dark: 0x2D2D34) }
+    static var slabFoot: Color { live(light: 0xFCFBFE, dark: 0x25252B) }
+    static var slabSide: Color { live(light: 0xD3CFDF, dark: 0x17171B) }
+    static var slabShadow: Color { live(light: Color(0x281E50).opacity(0.1), dark: .black.opacity(0.6)) }
+    static var slabShine: Color { live(light: Color(0x281E50).opacity(0.05), dark: .white.opacity(0.2)) }
+    static var slabEdge: Color { live(light: Color(0x281E50).opacity(0.08), dark: .white.opacity(0.05)) }
     static var canvas: Color { live(light: Color(0xFCFAFA), dark: darkCanvas) }
-    static var ground: Color { live(light: Color(0xF1F0F4), dark: darkCanvas) }
+    static var ground: Color { live(light: Color(0xECEAF1), dark: darkCanvas) }
     static var scrim: Color { live(light: .black.opacity(0.14), dark: .black.opacity(0.5)) }
     static var gridLine: Color { live(light: 0xEEEEEE, dark: 0x222227) }
     static var hairline: Color { live(light: Color(0xEEEEEE), dark: .white.opacity(0.085)) }
-    static var muted: Color { live(light: 0x6E6E73, dark: 0xACACB0) }
+    static var muted: Color { live(light: 0x68686D, dark: 0xACACB0) }
     static var soft: Color { live(light: 0x8E8E93, dark: 0x8E8E93) }
     static var chipFill: Color { live(light: 0xF1F1F5, dark: 0x34343C) }
     static var chipInk: Color { live(light: 0x3A3A3C, dark: 0xD6D6DA) }
