@@ -18,21 +18,28 @@ extension TodoStore {
         }
     }
 
-    var slid: [Category] { sliding.map { ordered(moving: $0.id, to: $0.slot) } ?? lists }
+    var slid: [Category] {
+        var rows = stacked
+        guard let sliding, let index = rows.firstIndex(where: { $0.id == sliding.id }) else { return rows }
+        let held = rows.remove(at: index)
+        rows.insert(held, at: min(sliding.slot, rows.count))
+        return rows
+    }
 
     func slide(from point: CGPoint) -> Bool {
-        guard headed, lists.count > 1,
-              let held = entries.first(where: { $0.category?.list != nil && layout.frame(of: $0.id)?.contains(point) == true }),
-              let index = lists.firstIndex(where: { $0.id == held.section }) else { return false }
+        let rows = stacked
+        guard headed, rows.count > 1,
+              let held = entries.first(where: { $0.category != nil && layout.frame(of: $0.id)?.contains(point) == true }),
+              let index = rows.firstIndex(where: { $0.id == held.section }) else { return false }
         let lead = point.y - layout.viewport.minY - (CGFloat(index) + 0.5) * TodoHeader.height
-        sliding = Slide(id: held.section, from: index, last: lists.count - 1, origin: point.y, start: point.y, lead: lead, finger: point.y, slot: index)
+        sliding = Slide(id: held.section, from: index, last: rows.count - 1, origin: point.y, start: point.y, lead: lead, finger: point.y, slot: index)
         return true
     }
 
     func slide(to y: CGFloat, animation: Animation?) {
         guard let held = sliding else { return }
         sliding?.finger = y
-        let slot = min(max(held.from + Int(((y - held.start) / TodoHeader.height).rounded()), 0), lists.count - 1)
+        let slot = min(max(held.from + Int(((y - held.start) / TodoHeader.height).rounded()), 0), held.last)
         if slot != held.slot { withAnimation(animation) { sliding?.slot = slot } }
     }
 
@@ -51,7 +58,7 @@ extension TodoStore {
     func endSlide(keep: Bool) {
         guard let held = sliding else { return }
         sliding = nil
-        if keep { reorder(held.id, to: held.slot) }
+        if keep { reorder(held.id, to: held.slot, among: stacked) }
     }
 
     func isFolded(_ category: Category) -> Bool { folded.contains(category.id) }

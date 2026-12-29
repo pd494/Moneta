@@ -171,9 +171,10 @@ struct TodoHeader: View {
     }
 
     @ViewBuilder private var moves: some View {
-        if let index = todoStore.lists.firstIndex(where: { $0.id == category.id }) {
+        let rows = todoStore.stacked
+        if let index = rows.firstIndex(where: { $0.id == category.id }) {
             if index > 0 { Button("Move up") { move(to: index - 1) } }
-            if index < todoStore.lists.count - 1 { Button("Move down") { move(to: index + 1) } }
+            if index < rows.count - 1 { Button("Move down") { move(to: index + 1) } }
         }
     }
 
@@ -182,30 +183,11 @@ struct TodoHeader: View {
     }
 
     private func move(to index: Int) {
-        withAnimation(.change) { todoStore.reorder(category.id, to: index) }
+        withAnimation(.change) { todoStore.reorder(category.id, to: index, among: todoStore.stacked) }
     }
 }
 
-struct FinishedTodos: View {
-    let todos: [Todo]
-    let first: Bool
-    let open: (Todo) -> Void
-
-    var body: some View {
-        let alone = todoStore.category.id == Category.completed.id
-        Group {
-            if !todos.isEmpty, todoStore.sliding == nil {
-                if !alone { TodoHeader(category: .completed, count: todos.count, first: first) }
-                if alone || !todoStore.isFolded(.completed) {
-                    ForEach(todos) { FinishedTodo(todo: $0, open: open) }
-                }
-            }
-        }
-        .hotReload()
-    }
-}
-
-private struct FinishedTodo: View {
+struct FinishedTodo: View {
     let todo: Todo
     let open: (Todo) -> Void
 
