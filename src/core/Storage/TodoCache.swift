@@ -40,6 +40,10 @@ struct TodoCache {
         }
     }
 
+    static let link = "reminderLink"
+    private static let todo = "todo"
+    static let reminder = "reminder"
+
     private let queue: DatabaseQueue
 
     init(_ database: LocalDatabase) {
@@ -78,22 +82,25 @@ struct TodoCache {
 
     func bodies(_ kind: String) async throws -> [String: [String: JSON]] {
         try await queue.read { db in
-            var bodies: [String: [String: JSON]] = [:]
-            for row in try Row.fetchAll(db, sql: "SELECT id, body FROM todoRecord WHERE kind = ?", arguments: [kind]) {
-                bodies[row["id"]] = try JSONDecoder().decode([String: JSON].self, from: row["body"])
-            }
+            var bodies = try Self.saved(kind, db)
             for (_, write) in try Self.unsent(db) {
                 for patch in write.patches {
                     guard let key = Key(patch), key.kind == kind else { continue }
                     bodies[key.id] = Self.patched(bodies[key.id], by: patch)
                 }
             }
-            return bodies
+            guard kind == Self.todo else { return bodies }
+            return bodies.filter { $0.value["listId"] != .string(Todo.reminders) }.merging(try Self.saved(Self.reminder, db)) { $1 }
         }
     }
 
     func add(_ write: TodoWrite) async throws {
-        try await queue.write { try $0.execute(sql: "INSERT INTO todoWrite (data) VALUES (?)", arguments: [try JSONEncoder().encode(write)]) }
+        try await queue.write { db in
+            var write = write
+            write.patches = try write.patches.compactMap { try Self.keep($0, db) }
+            if write.patches.isEmpty && write.effects.isEmpty { return }
+            try db.execute(sql: "INSERT INTO todoWrite (data) VALUES (?)", arguments: [try JSONEncoder().encode(write)])
+        }
     }
 
     func unsent() async throws -> [(id: Int, write: TodoWrite)] {
@@ -123,7 +130,7 @@ struct TodoCache {
 
     func save(_ records: [TodoRecord], seq: Int, replacing: Bool) async throws -> Bool {
         try await queue.write { db in
-            if replacing { try db.execute(sql: "DELETE FROM todoRecord") }
+            if replacing { try db.execute(sql: "DELETE FROM todoRecord WHERE kind NOT IN (?, ?)", arguments: [Self.reminder, Self.link]) }
             var changed = false
             for record in records {
                 let key = Key(kind: record.kind, id: record.id)
@@ -141,6 +148,31 @@ struct TodoCache {
 
     func clear() throws {
         try queue.write { try $0.execute(sql: "DELETE FROM todoRecord; DELETE FROM todoCursor") }
+    }
+
+    private static func keep(_ patch: JSON, _ db: Database) throws -> JSON? {
+        guard let key = Key(patch) else { return patch }
+        let changes: [String: JSON]? = if case .object(let fields)? = patch["set"] { fields } else { nil }
+        if key.kind == link {
+            try store(changes, as: key, db)
+            return nil
+        }
+        let here = Key(kind: reminder, id: key.id), kept = try body(of: here, db), reminders = JSON.string(Todo.reminders)
+        if key == here {
+            guard kept != nil, case .object(let fields) = patch else { return nil }
+            return try keep(.object(fields.merging(["kind": .string(todo)]) { $1 }), db)
+        }
+        guard key.kind == todo, kept != nil || changes?["listId"] == reminders else { return patch }
+        let shared = try unsent(db).flatMap(\.write.patches).filter { Key($0) == key }.reduce(try body(of: key, db)) { patched($0, by: $1) }
+        let new = patched(kept ?? shared, by: patch)
+        let stays = new?["listId"] == reminders
+        if !stays, let new, (new["title"]?.string ?? "").utf16.count > 500 || (new["notes"]?.string ?? "").utf16.count > 20000 {
+            throw HTTPError(413, "the reminder is too long to move")
+        }
+        try store(stays ? new : nil, as: here, db)
+        if stays, kept != nil || shared == nil { return nil }
+        guard let new else { return shared == nil ? nil : patch }
+        return ["patchId": patch["patchId"]!, "kind": .string(key.kind), "id": .string(key.id), "set": .object(stays ? ["listId": reminders, "completedAt": .number((Date.now.timeIntervalSince1970 * 1000).rounded())] : ["completedAt": .null].merging(new) { $1 })]
     }
 
     private static func replace(_ id: Int, with write: TodoWrite, _ db: Database) throws {
@@ -167,6 +199,14 @@ struct TodoCache {
         let complete = fields["value"] != nil || fields["orderKey"] != nil && (fields["title"] ?? fields["name"]) != nil
         guard body != nil || complete else { return nil }
         return (body ?? [:]).merging(fields) { _, new in new }
+    }
+
+    private static func saved(_ kind: String, _ db: Database) throws -> [String: [String: JSON]] {
+        var bodies: [String: [String: JSON]] = [:]
+        for row in try Row.fetchAll(db, sql: "SELECT id, body FROM todoRecord WHERE kind = ?", arguments: [kind]) {
+            bodies[row["id"]] = try JSONDecoder().decode([String: JSON].self, from: row["body"])
+        }
+        return bodies
     }
 
     private static func body(of key: Key, _ db: Database) throws -> [String: JSON]? {

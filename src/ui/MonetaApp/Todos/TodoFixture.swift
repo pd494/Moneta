@@ -64,6 +64,13 @@ import Moneta
         todo("older", "Fix the kitchen tap", ["listId": "home", "completedAt": ago(9 * 86_400)]),
     ]
 
+    static let reminders: [Todo] = [
+        todo("parcel", "Pick up the parcel", ["listId": Todo.reminders, "due": day(1)]),
+        todo("landlord", "Ask the landlord about the kitchen window and the new keys", ["listId": Todo.reminders]),
+        todo("vitamins", "Take vitamins", ["listId": Todo.reminders, "due": day(0), "repeat": ["kind": "schedule", "rule": "FREQ=DAILY"]]),
+        todo("passport", "Print the passport photos", ["listId": Todo.reminders, "completedAt": ago(3600)]),
+    ]
+
     private static func ago(_ seconds: Double) -> Double { Date.now.addingTimeInterval(-seconds).timeIntervalSinceReferenceDate }
 
     private static func day(_ days: Int, hour: Int? = nil) -> [String: Any] {
