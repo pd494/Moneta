@@ -88,7 +88,7 @@ struct HealthStrips: View {
 
     private func bands(of sleep: Sleep, in piece: Piece) -> some View {
         ZStack(alignment: .top) {
-            ForEach(sleep.spans, id: \.self) { span in
+            ForEach(Array(sleep.spans.enumerated()), id: \.offset) { _, span in
                 let top: CGFloat = GridPage.hours(span.start, in: day) * scaled
                 let bottom: CGFloat = GridPage.hours(span.end, in: day) * scaled
                 Rectangle()
