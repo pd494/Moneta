@@ -128,6 +128,7 @@ struct TimeGrid: View {
         let allDay = AllDayRow.bars(dates.flatMap(eventStore.events), across: dates)
         VStack(spacing: 0) {
             allDayRow(allDay, dates: dates)
+            NightRow(dates: dates, leading: gutter + Self.inset(step) - 2, trailing: Self.trail(step), width: viewport.width)
             grid
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: drag?.lifted == true && drag?.row != nil) { _, lifted in lifted }

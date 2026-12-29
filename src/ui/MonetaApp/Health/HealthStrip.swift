@@ -28,6 +28,7 @@ struct HealthStrips: View {
 
     static func pieces(on day: Date, width: CGFloat, scaled: CGFloat) -> [Piece] {
         healthStore.entries(on: day)
+            .filter { !$0.isNight }
             .sorted { ($0.kind == .sleep ? 0 : 1, $0.start) < ($1.kind == .sleep ? 0 : 1, $1.start) }
             .map { entry in
                 let top: CGFloat = GridPage.hours(entry.start, in: day) * scaled
@@ -114,6 +115,143 @@ struct HealthStrips: View {
         covers.contains { slot in
             let top: CGFloat = slot.top * scaled
             return top < y + side && max(slot.bottom * scaled, top + GridPage.shortest) > y
+        }
+    }
+}
+
+struct NightRow: View {
+    private static let full: CGFloat = 200
+    private static let titled: CGFloat = 70
+    private static let mark: CGFloat = 14
+
+    let dates: [Date]
+    let leading, trailing, width: CGFloat
+
+    var body: some View {
+        let nights = dates.map(healthStore.night)
+        if nights.contains(where: { $0 != nil }) {
+            let column = max(0, (width - leading - trailing) / CGFloat(dates.count))
+            HStack(alignment: .bottom, spacing: 0) {
+                Color.clear.frame(width: leading, height: Self.mark).overlay(alignment: .trailing) {
+                    if column >= Self.full { symbol("moon.fill", .nightDeep).padding(.trailing, 8) }
+                }
+                ForEach(Array(nights.enumerated()), id: \.offset) { _, night in
+                    Group {
+                        if let night { line(night, column: column) } else { Color.clear.frame(height: 1) }
+                    }
+                    .frame(width: column)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 8)
+            .overlay(alignment: .bottom) { Hairline(color: .gridLine) }
+            .hotReload()
+        }
+    }
+
+    private func line(_ entry: HealthEntry, column: CGFloat) -> some View {
+        let roomy = column >= Self.full
+        let total = Text(HealthEntry.short(entry.length)).font(.allo(roomy ? 14 : 11, weight: 700)).foregroundStyle(Color.cardInk)
+        return HStack(alignment: .bottom, spacing: 8) {
+            VStack(spacing: 6) {
+                if roomy {
+                    ZStack {
+                        HStack {
+                            Text(EventForm.clock(entry.start))
+                            Spacer()
+                            Text(EventForm.clock(entry.end))
+                        }
+                        .font(.allo(11, weight: 500))
+                        .foregroundStyle(Color.muted)
+                        total
+                    }
+                } else if column >= Self.titled {
+                    total.lineLimit(1)
+                }
+                if case .sleep(let sleep) = entry { NightBar(sleep: sleep).frame(height: roomy ? Self.mark : 7) }
+            }
+            if roomy { symbol("sun.max.fill", .dawn) }
+        }
+        .padding(.horizontal, roomy ? 2 : 3)
+        .contentShape(.rect)
+        .onTapGesture { eventStore.open(entry.row) }
+        .speaks(entry.row)
+    }
+
+    private func symbol(_ name: String, _ color: Color) -> some View {
+        Image(systemName: name)
+            .resizable()
+            .scaledToFit()
+            .foregroundStyle(color)
+            .frame(width: Self.mark, height: Self.mark)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct NightBar: View {
+    private static let starRoom: CGFloat = 12
+    private static let arm: CGFloat = 3.5
+
+    let sleep: Sleep
+
+    var body: some View {
+        Canvas { context, size in
+            let whole = Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: size.height / 2)
+            context.clip(to: whole)
+            guard sleep.hasStages else {
+                context.fill(whole, with: .linearGradient(Gradient(colors: [.nightDeep, .nightCore, .dawn]), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)))
+                return
+            }
+            context.fill(whole, with: .color(.nightCore))
+            let length = sleep.end.timeIntervalSince(sleep.start)
+            for span in sleep.spans {
+                let x = size.width * span.start.timeIntervalSince(sleep.start) / length
+                let width = size.width * span.end.timeIntervalSince(span.start) / length
+                context.fill(Path(CGRect(x: x, y: 0, width: width, height: size.height)), with: .color(span.stage.tint))
+                if span.stage == .deep, width >= Self.starRoom, size.height > 2 * Self.arm {
+                    context.fill(Self.sparkle(at: CGPoint(x: x + width / 2, y: size.height / 2)), with: .color(.white))
+                }
+            }
+        }
+    }
+
+    private static func sparkle(at center: CGPoint) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: center.x, y: center.y - arm))
+        for tip in [CGPoint(x: arm, y: 0), CGPoint(x: 0, y: arm), CGPoint(x: -arm, y: 0), CGPoint(x: 0, y: -arm)] {
+            path.addQuadCurve(to: CGPoint(x: center.x + tip.x, y: center.y + tip.y), control: center)
+        }
+        return path
+    }
+}
+
+private extension Color {
+    static let nightDeep = Color(light: 0x2A2270, dark: 0x4B3CB0)
+    static let nightCore = Color(light: 0x7456D8, dark: 0x8266E6)
+    static let nightREM = Color(light: 0xB9A4FF, dark: 0xC3B2FF)
+    static let dawn = Color(light: 0xF2A852, dark: 0xF6B86C)
+}
+
+private extension HealthEntry {
+    var isNight: Bool {
+        guard case .sleep(let sleep) = self else { return false }
+        return !sleep.isNap(in: .current)
+    }
+}
+
+private extension HealthStore {
+    func night(on day: Date) -> HealthEntry? {
+        entries(on: day).filter { $0.isNight && $0.ends(on: day) }.max { $0.length < $1.length }
+    }
+}
+
+private extension SleepSample.Stage {
+    var tint: Color {
+        switch self {
+        case .deep: .nightDeep
+        case .core, .asleep: .nightCore
+        case .rem: .nightREM
+        case .awake, .inBed: .dawn
         }
     }
 }
