@@ -6,7 +6,7 @@ extension LiveEvent {
 
     var hours: String { (start..<end).formatted(date: .omitted, time: .shortened) }
 
-    var symbol: String { call != nil ? "video.fill" : isTodo ? "checkmark" : "calendar" }
+    var symbol: String { call != nil ? "video.fill" : "calendar" }
 }
 
 struct LiveMark: View {
@@ -27,6 +27,27 @@ struct LiveMark: View {
     }
 }
 
+struct LiveCheck: View {
+    let done: Bool
+    let size: CGFloat
+    var ink = Color.muted.opacity(0.8)
+
+    var body: some View {
+        let box = RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
+        box
+            .strokeBorder(done ? Color.clear : ink, lineWidth: max(1.2, size * 0.06))
+            .background(done ? Color.violet : .clear, in: box)
+            .overlay {
+                if done {
+                    Image(systemName: "checkmark").font(.system(size: size * 0.55, weight: .bold)).foregroundStyle(.white)
+                }
+            }
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+            .hotReload()
+    }
+}
+
 struct LiveLeading: View {
     private static let widest: CGFloat = 64
 
@@ -35,7 +56,11 @@ struct LiveLeading: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            LiveMark(event: state.event)
+            if state.event.todo != nil {
+                LiveCheck(done: state.done == true, size: 19, ink: .white.opacity(0.85))
+            } else {
+                LiveMark(event: state.event)
+            }
             if state.showsTitle, !narrow {
                 Text(state.event.title)
                     .font(.allo(13, weight: 600))
@@ -57,7 +82,6 @@ struct LiveLeading: View {
 
 struct LiveClock: View {
     private static let hour: TimeInterval = 3600
-    private static let day: TimeInterval = 86400
 
     let state: EventActivity.ContentState
     var stale = false
@@ -65,10 +89,12 @@ struct LiveClock: View {
 
     var body: some View {
         Group {
-            if state.isOver(stale: stale) {
+            if stale {
                 Text("Over")
+            } else if state.started {
+                Text(timerInterval: state.event.start...state.event.end, countsDown: true)
             } else {
-                Text(timerInterval: span, countsDown: true)
+                Text(state.event.start, style: .timer)
             }
         }
         .font(.allo(size, weight: 700, digits: true))
@@ -79,9 +105,8 @@ struct LiveClock: View {
         .hotReload()
     }
 
-    private var long: Bool { span.upperBound.timeIntervalSinceNow >= Self.hour }
-
-    private var span: ClosedRange<Date> {
-        state.started || stale ? state.event.start...state.event.end : state.event.start.addingTimeInterval(-Self.day)...state.event.start
+    private var long: Bool {
+        let length = state.event.end.timeIntervalSince(state.event.start)
+        return state.started ? state.event.end.timeIntervalSinceNow >= Self.hour : max(length, state.event.start.timeIntervalSinceNow) >= Self.hour
     }
 }

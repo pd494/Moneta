@@ -9,6 +9,7 @@ struct EventActivity: ActivityAttributes {
         let started: Bool
         let showsTitle: Bool
         let tapJoins: Bool
+        var done: Bool?
     }
 
     let appears: Date
@@ -18,8 +19,6 @@ extension EventActivity.ContentState {
     var detail: String { [hours, event.place].compactMap(\.self).joined(separator: " · ") }
 
     var link: WidgetLink { tapJoins && event.call != nil ? .join(event.id) : .event(event.id) }
-
-    func isOver(stale: Bool) -> Bool { stale && started }
 }
 
 enum LiveDrawing {
