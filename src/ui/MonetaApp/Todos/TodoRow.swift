@@ -15,7 +15,7 @@ struct TodoRow: View {
             .accessibilityValue(details(done: done))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { open(todo) }
-            .accessibilityAction(named: done ? "Mark as not done" : "Mark as done") { todoStore.toggle(todo) }
+            .accessibilityAction(named: done ? "Mark as not done" : "Mark as done") { todoStore.checkOff(todo) }
             .accessibilityActions {
                 ForEach(todoStore.lists.filter { $0.list != todo.listId && todoStore.accepts(todo, in: $0.id) }) { list in
                     Button("Move to \(list.name)") { todoStore.move(todo, to: list.id) }
@@ -85,11 +85,11 @@ private struct TodoLine: View {
     }
 
     private func check(_ done: Bool) -> some View {
-        Checkbox(done: done) { todoStore.toggle(todo) }
+        Checkbox(done: done) { todoStore.checkOff(todo) }
             .scaleEffect(TodoList.box / Grid.mark)
             .rowMark()
             .contentShape(.rect)
-            .highPriorityGesture(TapGesture().onEnded { todoStore.toggle(todo) })
+            .highPriorityGesture(TapGesture().onEnded { todoStore.checkOff(todo) })
     }
 }
 

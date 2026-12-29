@@ -578,6 +578,7 @@ import os
             draw()
             return nil
         }
+        todoStore.undoable = nil
         writes.releaseHeld()
         let id = writes.add(EventWrite(call, change: change), heldFor: text.map { _ in Self.undoTime })
         undoable = text.map { Undoable(id: id, text: $0) }
