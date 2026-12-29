@@ -170,7 +170,7 @@ struct CalendarScreen: View {
     }
 
     private func fade(in space: PaneSpace) -> some View {
-        LinearGradient(stops: [.init(color: .canvas.opacity(0), location: 0), .init(color: .canvas.opacity(0.9), location: 0.25), .init(color: .canvas, location: 1)],
+        LinearGradient(stops: [.init(color: .canvas.opacity(0), location: 0), .init(color: .canvas, location: 0.25)],
                        startPoint: .top, endPoint: .bottom)
             .frame(height: (space.bar + TabBar.rise + TabBar.grabber / 2) / 0.75)
             .opacity(1 - panes.opened)
