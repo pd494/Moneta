@@ -38,7 +38,7 @@ extension TodoStore {
 
     func slide(to y: CGFloat, animation: Animation?) {
         guard let held = sliding else { return }
-        sliding?.finger = y
+        withTransaction(\.tracksVelocity, true) { sliding?.finger = y }
         let slot = min(max(held.from + Int(((y - held.start) / TodoHeader.height).rounded()), 0), held.last)
         if slot != held.slot { withAnimation(animation) { sliding?.slot = slot } }
     }

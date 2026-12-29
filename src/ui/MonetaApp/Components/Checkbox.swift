@@ -14,16 +14,11 @@ struct Checkbox: View {
             .overlay {
                 if done {
                     Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(mark)
-                        .transition(.scale(scale: 0.5).combined(with: .opacity))
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
                 }
             }
             .frame(width: Grid.mark, height: Grid.mark)
-            .animation(.pop, value: done)
-            .phaseAnimator(reduceMotion ? [1] : [1, 1.2], trigger: done) { box, scale in
-                box.scaleEffect(scale)
-            } animation: { scale in
-                scale > 1 ? .fade : .pop
-            }
+            .animation(.press, value: done)
             .contentShape(Rectangle().inset(by: -8))
             .highPriorityGesture(TapGesture().onEnded(toggle))
             .hotReload()
