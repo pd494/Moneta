@@ -50,6 +50,7 @@ struct TimeGrid: View {
     private static let hour: CGFloat = 64
     private static let zooms: ClosedRange<CGFloat> = 0.5...1
     private static let opening = 7.5
+    private static let past = 5.0
     private static let label: CGFloat = 14
     private static let space = "grid"
     fileprivate static let sweepSlop: CGFloat = 4
@@ -93,6 +94,10 @@ struct TimeGrid: View {
     @State private var turn = ScrollOffset()
 
     private var scaled: CGFloat { Self.hour * zoom }
+    private var opening: Double {
+        guard let today = shown.first(where: Calendar.current.isDateInToday) else { return Self.opening }
+        return max(GridPage.hours(.now, in: today) - Self.past, Self.opening)
+    }
     private var furthest: CGFloat { max(24 * scaled + TabBar.clearance - viewport.height, 0) }
     private var single: Bool { step == 1 }
     private var gutter: CGFloat { Self.gutter(step) }
@@ -257,7 +262,7 @@ struct TimeGrid: View {
                 }
                 .onEnded { value in settle(finger: value.startLocation.y) }
         )
-        .onAppear { position.scrollTo(y: Self.opening * scaled) }
+        .onAppear { position.scrollTo(y: opening * scaled) }
         .onChange(of: eventStore.opened?.id) {
             guard let opened = eventStore.opened, opened.reveals else { return }
             reveal(opened.times.start)
