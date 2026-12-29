@@ -33,8 +33,9 @@ struct SettingsList: View {
                 SettingFact(symbol: "link", title: "Connections", open: { show(.connections) }) {
                     if expired(connected) { signIn } else { FactText(names.isEmpty ? "None" : names.joined(separator: ", ")) }
                 }
+                SettingFact(symbol: "rectangle.portrait.and.arrow.right", title: signingOut ? "Signing out…" : "Sign out", open: leave) { EmptyView() }.disabled(signingOut)
             }
-            SettingCard { foot }
+            version
         }
         .hotReload()
     }
@@ -43,23 +44,12 @@ struct SettingsList: View {
 
     private func expired(_ accounts: [Account]) -> Bool { accounts.contains { $0.status == .needsReauth } }
 
-    private var foot: some View {
-        HStack {
-            Button(action: leave) { Text(signingOut ? "Signing out…" : "Sign out").pill(.chipInk, fill: .chipFill) }
-                .buttonStyle(PressStyle())
-                .disabled(signingOut)
-            Spacer()
-            version
-        }
-        .padding(.horizontal, 8)
-        .padding(.top, 8)
-    }
-
     private var version: some View {
         let app = Bundle.main.infoDictionary ?? [:]
         return Text("Moneta \(app["CFBundleShortVersionString"] as? String ?? "") (\(app["CFBundleVersion"] as? String ?? ""))")
             .font(.text(12, weight: 400, digits: true))
             .foregroundStyle(Color.muted)
+            .padding(.horizontal, 8)
     }
 }
 

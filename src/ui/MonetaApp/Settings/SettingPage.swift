@@ -42,7 +42,7 @@ struct SettingPage<Content: View>: View {
     private var header: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.text(28, weight: 700)).foregroundStyle(Color.cardInk).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+                Text(title).font(.text(28, weight: 700)).tracking(-0.4).foregroundStyle(Color.cardInk).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
                 if let account {
                     Text(account.email.breakingEmails).font(.text(14, weight: 400)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle).accessibilityLabel(account.email)
                 }
