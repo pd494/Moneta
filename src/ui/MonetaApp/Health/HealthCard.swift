@@ -82,6 +82,7 @@ private struct SleepDetails: View {
     let sleep: Sleep
     let tone: Tone
     @State private var touched: Date?
+    @State private var reached: CGFloat = 0
 
     private var length: TimeInterval { sleep.end.timeIntervalSince(sleep.start) }
     private var under: SleepSample.Stage? { touched.flatMap { time in sleep.spans.last { $0.start <= time && time < $0.end }?.stage.charted } }
@@ -116,7 +117,7 @@ private struct SleepDetails: View {
             GeometryReader { space in
                 let width = space.size.width
                 ZStack(alignment: .topLeading) {
-                    ForEach(sleep.spans, id: \.self) { span in
+                    ForEach(Array(sleep.spans.enumerated()), id: \.offset) { _, span in
                         if let row = rows.firstIndex(of: span.stage.charted) {
                             RoundedRectangle(cornerRadius: 4, style: .continuous)
                                 .fill(span.stage.charted == .awake ? Color.soft.opacity(0.4) : tone.faint.opacity(span.stage.band))
@@ -134,11 +135,8 @@ private struct SleepDetails: View {
                 }
                 .frame(width: width, height: space.size.height, alignment: .topLeading)
                 .contentShape(.rect)
-                .gesture(Pan(axis: .horizontal, located: { point in
-                    touched = sleep.start + min(max(Double(point.x / width) * length, 0), length - 1)
-                }) { state, _, _ in
-                    if [.ended, .cancelled, .failed].contains(state) { withAnimation(.fade) { touched = nil } }
-                })
+                .gesture(LongPress(duration: 0.1) { state, point in follow(state, point.x / width) })
+                .gesture(Pan(axis: .horizontal, located: { reached = $0.x / width }) { state, _, _ in follow(state, reached) })
             }
             .frame(height: CGFloat(rows.count) * Self.row)
             HStack {
@@ -154,6 +152,13 @@ private struct SleepDetails: View {
         .padding(.vertical, 8)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Sleep stages: \(spoken)")
+    }
+
+    private func follow(_ state: UIGestureRecognizer.State, _ place: CGFloat) {
+        switch state {
+        case .began, .changed: touched = sleep.start + min(max(Double(place) * length, 0), length - 1)
+        default: withAnimation(.fade) { touched = nil }
+        }
     }
 
     private var spoken: String {
