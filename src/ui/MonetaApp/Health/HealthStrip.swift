@@ -86,7 +86,7 @@ struct HealthStrips: View {
         ZStack(alignment: .top) {
             Color.night
             if sleep.hasStages { bands(of: sleep, in: piece) }
-            Stars()
+            Stars().padding(.vertical, side)
         }
     }
 
