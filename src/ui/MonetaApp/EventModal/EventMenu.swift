@@ -17,10 +17,10 @@ struct EventMenu: View {
     }
 
     private var choices: [PopupChoice] {
-        let another = PopupChoice(title: "Duplicate", run: duplicate)
-        let sharing = PopupChoice(title: "Share") { ShareSheet.show(details) }
-        let link = event.htmlLink.map { link in PopupChoice(title: "Copy link") { UIPasteboard.general.string = link } }
-        let email = mail.map { mail in PopupChoice(title: "Email guests") { UIApplication.shared.open(mail) } }
+        let another = PopupChoice(title: "Duplicate", symbol: "plus.square.on.square", run: duplicate)
+        let sharing = PopupChoice(title: "Share", symbol: "square.and.arrow.up") { ShareSheet.show(details) }
+        let link = event.htmlLink.map { link in PopupChoice(title: "Copy link", symbol: "link") { UIPasteboard.general.string = link } }
+        let email = mail.map { mail in PopupChoice(title: "Email guests", symbol: "envelope") { UIApplication.shared.open(mail) } }
         return [another, link, email, sharing].compactMap(\.self)
     }
 

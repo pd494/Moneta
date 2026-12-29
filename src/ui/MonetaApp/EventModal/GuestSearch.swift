@@ -224,10 +224,10 @@ struct GuestSearch: View {
     }
 
     private func choices(_ guest: EventForm.Guest) -> [PopupChoice] {
-        let presence = PopupChoice(title: guest.optional ? "Make required" : "Make optional") {
+        let presence = PopupChoice(title: guest.optional ? "Make required" : "Make optional", symbol: guest.optional ? "person.fill.checkmark" : "person.fill.questionmark") {
             if let index = guests.firstIndex(of: guest) { guests[index].optional.toggle() }
         }
-        return [presence, PopupChoice(title: "Remove", destructive: true) { guests.removeAll { $0.email == guest.email } }]
+        return [presence, PopupChoice(title: "Remove", symbol: "xmark", destructive: true) { guests.removeAll { $0.email == guest.email } }]
     }
 
     private func detail(_ reply: Event.Response?, optional: Bool) -> String? {
