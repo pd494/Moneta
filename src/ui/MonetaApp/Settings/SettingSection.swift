@@ -74,15 +74,11 @@ struct SettingRows: View {
 
     @ViewBuilder private func events(_ saved: Binding<Preferences.Saved>) -> some View {
         SettingGroup("New events") {
-            Text("Drag the event to set how long new ones are.").font(.text(14, weight: 400)).foregroundStyle(Color.muted).padding(.horizontal, 8)
-            LengthBar(minutes: saved.eventMinutes).padding(.horizontal, 8).padding(.vertical, 12)
+            SettingLink(title: "Default duration", value: LengthSetter.text(saved.wrappedValue.eventMinutes)) { show(.duration) }
             if let home = eventStore.home {
-                SettingLink(title: "Calendar", value: EventStore.label(home), dot: Tone(hex: home.backgroundColor).faint) { show(.home) }
+                SettingLink(title: "Default calendar", value: EventStore.label(home), dot: Tone(hex: home.backgroundColor).faint) { show(.home) }
             }
-            SettingSwitch(title: "End a little early", note: "5 or 10 minutes to breathe", on: saved.endsEarly)
-        }
-        SettingGroup("Video calls") {
-            SettingField(title: "Your meeting link", prompt: "Zoom, Teams or any other", saved: saved.wrappedValue.meetingLink ?? "", keyboard: .URL, read: { $0.isEmpty ? "" : MeetingLink.read($0) }) {
+            SettingField(title: "Your meeting link", prompt: "Zoom or Teams link", saved: saved.wrappedValue.meetingLink ?? "", keyboard: .URL, read: { $0.isEmpty ? "" : MeetingLink.read($0) }) {
                 saved.meetingLink.wrappedValue = $0.isEmpty ? nil : $0
             }
             SettingSwitch(title: accountStore.makesZoomLinks ? "Add a Zoom link" : saved.wrappedValue.meetingLink == nil ? "Add Google Meet" : "Add your link", note: "When there are guests", on: saved.addsMeet)
@@ -107,7 +103,7 @@ struct SettingRows: View {
             SettingSwitch(title: "Event alerts", on: saved.alerts)
             if saved.alerts.wrappedValue {
                 SettingSwitch(title: "Sound", on: saved.alertSound)
-                SettingSwitch(title: "Only yes and maybe", note: "Skip invitations you haven't answered", on: saved.alertsAnsweredOnly)
+                SettingSwitch(title: "Skip unanswered invitations", on: saved.alertsAnsweredOnly)
                 SettingMenu(title: "Snooze", options: Self.snoozes, picked: saved.snoozeMinutes) { "\($0) min" }
             }
         }

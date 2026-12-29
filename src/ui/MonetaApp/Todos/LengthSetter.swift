@@ -9,15 +9,16 @@ struct LengthSetter: View {
     @Binding var minutes: Int?
     let tone: Tone
     var removable = true
+    var most = longest
 
     var body: some View {
         VStack(spacing: 18) {
-            LengthDial(minutes: $minutes, tone: tone, shortest: removable ? 0 : Double(Self.step))
+            LengthDial(minutes: $minutes, tone: tone, shortest: removable ? 0 : Double(Self.step), most: Double(most))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Duration")
                 .accessibilityValue(minutes.map(Self.text) ?? "Not set")
                 .accessibilityAdjustableAction { direction in
-                    let next = Self.snapped(Double(minutes ?? 0) + Double(direction == .increment ? Self.step : -Self.step))
+                    let next = Self.snapped(min(Double(minutes ?? 0) + Double(direction == .increment ? Self.step : -Self.step), Double(most)))
                     if next != nil || removable { minutes = next }
                 }
             picks
@@ -59,21 +60,22 @@ private struct LengthDial: View {
     private static let size: CGFloat = 176
     private static let band: CGFloat = 28
     private static let hub: CGFloat = 40
-    private static let day = Double(LengthSetter.longest)
-    private static let curve = log(24) / log(4)
 
     @Binding var minutes: Int?
     let tone: Tone
     let shortest: Double
+    let most: Double
     @State private var turned: Double?
     @State private var angle: Double?
     @GestureState private var held = false
 
-    private var part: Double { turned ?? Self.part(of: Double(minutes ?? 0)) }
+    private var part: Double { turned ?? share(of: Double(minutes ?? 0)) }
 
-    private static func part(of minutes: Double) -> Double { pow(min(max(minutes, 0), day) / day, 1 / curve) }
+    private var curve: Double { log(most / 60) / log(4) }
 
-    private static func minutes(at part: Double) -> Double { day * pow(part, curve) }
+    private func share(of minutes: Double) -> Double { pow(min(max(minutes, 0), most) / most, 1 / curve) }
+
+    private func amount(at part: Double) -> Double { most * pow(part, curve) }
 
     var body: some View {
         ZStack {
@@ -123,9 +125,9 @@ private struct LengthDial: View {
                 let now = atan2(y, x)
                 defer { angle = now }
                 guard let angle else { return }
-                let next = min(max(part + remainder(now - angle, 2 * .pi) / (2 * .pi), Self.part(of: shortest)), 1)
-                let length = LengthSetter.snapped(Self.minutes(at: next))
-                if length != LengthSetter.snapped(Self.minutes(at: part)) { minutes = length }
+                let next = min(max(part + remainder(now - angle, 2 * .pi) / (2 * .pi), share(of: shortest)), 1)
+                let length = LengthSetter.snapped(amount(at: next))
+                if length != LengthSetter.snapped(amount(at: part)) { minutes = length }
                 turned = next
             }
     }

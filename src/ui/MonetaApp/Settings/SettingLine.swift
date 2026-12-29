@@ -39,21 +39,17 @@ struct SettingHeading: View {
 }
 
 struct SettingAdd: View {
-    var symbol = "plus"
     let title: String
 
     var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: symbol)
-                .font(.symbol(15, weight: .semibold))
-                .foregroundStyle(Color.violetInk)
-                .frame(width: SettingIcon.size, height: SettingIcon.size)
-                .accessibilityHidden(true)
-            SettingWords(title: title).frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .settingRow()
-        .contentShape(.rect)
-        .hotReload()
+        Text(title)
+            .font(.rowValue)
+            .foregroundStyle(Color.violetInk)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .settingRow()
+            .contentShape(.rect)
+            .hotReload()
     }
 }
 

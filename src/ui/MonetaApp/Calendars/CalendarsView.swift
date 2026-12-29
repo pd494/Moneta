@@ -35,11 +35,11 @@ struct CalendarsView: View {
             if calendarStore.canAdd {
                 SettingGroup {
                     NavigationLink { NewCalendar() } label: { SettingAdd(title: "New calendar") }.buttonStyle(RowPress())
-                    NavigationLink { AddCalendar(address: $address) } label: { SettingAdd(symbol: "link", title: "Add a calendar") }.buttonStyle(RowPress())
+                    NavigationLink { AddCalendar(address: $address) } label: { SettingAdd(title: "Add by email or address") }.buttonStyle(RowPress())
                 }
             }
             SettingGroup {
-                SettingSwitch(title: "Apple calendars", note: "From this iPhone, to look at only", on: Binding { phoneCalendars.on } set: { phoneCalendars.show($0) })
+                SettingSwitch(title: "Apple calendars", note: "View only", on: Binding { phoneCalendars.on } set: { phoneCalendars.show($0) })
                 if phoneCalendars.on, phoneCalendars.denied {
                     SettingLink(title: "Moneta can't see them", value: "Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
                 }

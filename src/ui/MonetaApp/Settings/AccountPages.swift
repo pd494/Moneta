@@ -40,7 +40,7 @@ struct AccountsPage: View {
                 .frame(width: SettingIcon.size, height: SettingIcon.size)
                 .background(Color.chipFill, in: .circle)
                 .accessibilityHidden(true)
-            SettingWords(title: "Using Sign in with Apple")
+            SettingWords(title: "Signed in with Apple")
             Spacer(minLength: 0)
         }
         .settingRow()
@@ -89,7 +89,7 @@ struct ConnectionsPage: View {
             Button { Task { await accountStore.link(kind, with: browser) } } label: {
                 HStack(spacing: 14) {
                     ConnectionMark(kind: kind, size: Self.mark * textSize.scale).frame(width: SettingIcon.size)
-                    SettingWords(title: kind.name, note: kind == .zoom ? "A new link for each event" : "Your issues as to-dos").frame(maxWidth: .infinity, alignment: .leading)
+                    SettingWords(title: kind.name, note: kind == .zoom ? "A new link for each event" : "Issues as to-dos").frame(maxWidth: .infinity, alignment: .leading)
                     Text(accountStore.linking == kind ? "Connecting…" : "Connect").pill(.violetInk)
                 }
                 .settingRow()
@@ -133,7 +133,7 @@ private struct AccountRow<Leading: View>: View {
                 leading
                 VStack(alignment: .leading, spacing: 2) {
                     AccountWords(account: account)
-                    if account.status == .needsReauth { Text("Needs a new sign-in").font(.text(13, weight: 600)).foregroundStyle(Color.nowLine) }
+                    if account.status == .needsReauth { Text("Sign in again").font(.text(13, weight: 600)).foregroundStyle(Color.nowLine) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 SettingArrow()
