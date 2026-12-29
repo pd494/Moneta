@@ -7,7 +7,7 @@ struct TabBar: View {
     private static let tabs: CGFloat = 188
     private static let gap: CGFloat = 8
     private static let grab = EdgeInsets(top: 0, leading: 0, bottom: 15, trailing: 0)
-    private static let side = (tabs + height) / 2 + gap
+    static let side = (tabs + height) / 2 + gap
 
     let panes: Panes
     let space: PaneSpace
