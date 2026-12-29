@@ -41,7 +41,8 @@ struct SplitPull: ViewModifier {
             closing = panes.split < Panes.lowest
         case .changed:
             guard let start else { return }
-            let split = start - moved / space.travel
+            var split = start - moved / space.travel
+            if start == 0, !space.beside { split += TabBar.rise / space.travel * Panes.opened(split) }
             withTransaction(\.tracksVelocity, true) { panes.split = split > highest ? highest + (split - highest) * 0.25 : max(split, 0) }
             notch = Int(panes.split * Self.notches)
             closing = panes.split < Panes.lowest

@@ -147,7 +147,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
         addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched)))
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
-        hold.minimumPressDuration = LongPress.press
+        hold.minimumPressDuration = LongPress.slow
         addGestureRecognizer(hold)
         spotlight.alpha = 0
         spotlight.isUserInteractionEnabled = false

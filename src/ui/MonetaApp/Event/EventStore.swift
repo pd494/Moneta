@@ -25,6 +25,7 @@ import os
         let times: Sketch
         var new = false
         var copied: Event?
+        var typed: EventForm?
         var reveals = false
 
         var id: String { event.id }
@@ -55,6 +56,7 @@ import os
     struct Undoable: Hashable {
         let id: Int
         let text: String
+        var discarded = false
     }
 
     struct GuestQuestion {
@@ -101,6 +103,7 @@ import os
     @ObservationIgnored private(set) var refusals = 0
     var undoable: Undoable?
     @ObservationIgnored var undoing: (() -> Void)?
+    @ObservationIgnored private var discards = 0
     var lifted: CalendarEvent?
     var sketch: Sketch?
     var sketchFrame: CGRect?
@@ -587,11 +590,21 @@ import os
     func undo() {
         guard let undoable else { return }
         self.undoable = nil
-        if writes.withdraw(undoable.id) {
+        if undoable.discarded {
+            undoing?()
+        } else if writes.withdraw(undoable.id) {
             redrawLoaded()
             undoing?()
         }
         undoing = nil
+    }
+
+    func discard(_ draft: Opened) {
+        todoStore.undoable = nil
+        writes.releaseHeld()
+        discards += 1
+        undoable = Undoable(id: discards, text: "Event discarded", discarded: true)
+        undoing = { [self] in (sketch, opened) = (draft.times, draft) }
     }
 
     func finishInBackground() {

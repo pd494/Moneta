@@ -62,7 +62,7 @@ struct EventEditor: View {
         _initialTodo = State(initialValue: todoForm)
         _todoForm = State(initialValue: todoForm)
         _initial = State(initialValue: form)
-        _form = State(initialValue: opened.copied.map { form.copying($0, start: opened.times.start) } ?? form)
+        _form = State(initialValue: opened.typed ?? opened.copied.map { form.copying($0, start: opened.times.start) } ?? form)
         _editing = State(initialValue: opened.new)
         _keyboard = State(initialValue: opened.new ? Keyboard.expected : 0)
     }
@@ -511,9 +511,13 @@ struct EventEditor: View {
     private func close(save: Bool) {
         guard !finished else { return }
         guard save && editable && changed else {
+            let draft = draft
             closing = times.wrappedValue
             withAnimation(.fade) { eventStore.sketch = nil }
-            return dismiss()
+            return dismiss {
+                eventStore.opened = nil
+                if let draft { eventStore.discard(draft) }
+            }
         }
         if opened.new || todo != nil, form.title.trimmingCharacters(in: .whitespaces).isEmpty {
             titleHint = "Add a title first"
@@ -537,6 +541,11 @@ struct EventEditor: View {
         }
         eventStore.create(opened.event, edit)
         dismiss()
+    }
+
+    private var draft: EventStore.Opened? {
+        guard opened.new, !form.title.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return EventStore.Opened(event: opened.event, times: times.wrappedValue, new: true, copied: opened.copied, typed: form, reveals: true)
     }
 
     private func saveTodo(_ saved: TodoForm?, undoable: Bool = false) {

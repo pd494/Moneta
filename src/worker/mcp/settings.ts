@@ -39,7 +39,7 @@ const Values = z.object({
   firstDayOfWeek: z.enum(WEEKDAYS),
   secondTimeZone: TimeZoneId.nullable(),
   customViewDays: z.int().min(2).max(6),
-  workingHours: WorkingHours.describe("When the user can meet: used to find times, to share free times and for the booking page."),
+  workingHours: WorkingHours.describe("When the user can meet: used to find times and for the booking page."),
   weekends: z.boolean(),
   weekNumbers: z.boolean(),
   secondCalendarSystem: z.enum(["none", "chinese", "hebrew", "islamic", "indian", "persian"]),
