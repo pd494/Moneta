@@ -145,6 +145,19 @@ struct SettingSwitch: View {
     }
 }
 
+struct SettingArrow: View {
+    var menu = false
+
+    var body: some View {
+        Image(systemName: menu ? "chevron.up.chevron.down" : "chevron.right")
+            .font(.symbol(menu ? 10 : 12, weight: .bold))
+            .foregroundStyle(Color.soft)
+            .frame(minWidth: 12, alignment: .trailing)
+            .accessibilityHidden(true)
+            .hotReload()
+    }
+}
+
 struct SettingMenu<Option: Hashable>: View {
     let title: String
     let options: [Option]
@@ -152,16 +165,20 @@ struct SettingMenu<Option: Hashable>: View {
     let name: (Option) -> String
 
     var body: some View {
-        PopupMenu(groups: { [options.map { option in PopupChoice(title: name(option), on: option == picked) { picked = option } }] }) {
-            SettingLine(title: title) {
-                Text(name(picked)).font(.row).foregroundStyle(Color.muted).lineLimit(1).contentTransition(.numericText())
-                Image(systemName: "chevron.up.chevron.down").font(.symbol(10, weight: .bold)).foregroundStyle(Color.soft)
+        SettingLine(title: title) {
+            PopupMenu(groups: { [options.map { option in PopupChoice(title: name(option), on: option == picked) { picked = option } }] }) {
+                HStack(spacing: 8) {
+                    Text(name(picked)).font(.row).foregroundStyle(Color.muted).lineLimit(textSize.isLarge ? 2 : 1).multilineTextAlignment(.trailing)
+                    SettingArrow(menu: true)
+                }
+                .padding(.leading, 24)
+                .frame(minHeight: 54)
+                .contentShape(.rect)
             }
-            .contentShape(.rect)
+            .padding(.vertical, -8)
+            .accessibilityLabel(title)
+            .accessibilityValue(name(picked))
         }
-        .accessibilityLabel(title)
-        .accessibilityValue(name(picked))
-        .animation(.change, value: picked)
         .sensoryFeedback(.selection, trigger: picked)
         .hotReload()
     }
@@ -201,7 +218,7 @@ struct SettingLinkLine: View {
         SettingLine(title: title, icon: icon) {
             if let dot { Circle().fill(dot).frame(width: 9, height: 9) }
             if let value { Text(value).font(.row).foregroundStyle(urgent ? Color.nowLine : Color.muted).lineLimit(1).truncationMode(.middle).fixedSize(horizontal: urgent, vertical: false) }
-            Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
+            SettingArrow()
         }
         .contentShape(.rect)
         .hotReload()
@@ -241,14 +258,5 @@ extension View {
 
     func settingRow() -> some View { padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 54) }
 
-    func settingCard() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        return clipShape(shape)
-            .background {
-                shape.fill(Color.raised)
-                    .shadow(color: .black.opacity(0.05), radius: 1, y: 1)
-                    .shadow(color: .black.opacity(0.05), radius: 10, y: 4)
-            }
-            .rim(shape)
-    }
+    func settingCard() -> some View { modifier(Slab()) }
 }

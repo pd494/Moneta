@@ -71,6 +71,7 @@ struct EventPill: View {
     private static let shortWord: CGFloat = 3
 
     private static let tight: CGFloat = 28
+    private static let roomyWidth: CGFloat = 130
 
     private static func cut(_ text: String, to room: CGFloat, font: UIFont) -> String {
         var text = text
@@ -130,7 +131,7 @@ struct EventPill: View {
 
     static func text(_ size: CGSize, chip: Bool = false) -> (points: CGFloat, top: CGFloat, lines: Int) {
         let height = size.height
-        let points: CGFloat = size.width < 80 ? narrowPoints : chip || height < 24 ? 12 : 14
+        let points: CGFloat = size.width < 80 ? narrowPoints : chip || height < 24 || size.width < roomyWidth ? 12 : 14
         let line = points * 1.25
         let top = max(0, min((height - barHeight(height)) / 2 - 2, (height - line) / 2))
         return (points, top, Int((height - top) / line))

@@ -6,6 +6,8 @@ struct TabBar: View {
     nonisolated static let grabber: CGFloat = 16
     private static let tabs: CGFloat = 188
     private static let gap: CGFloat = 8
+    private static let above: CGFloat = 30
+    private static let below: CGFloat = 16
     private static let side = (tabs + height) / 2 + gap
 
     let panes: Panes
@@ -62,9 +64,9 @@ struct TabBar: View {
 
     private var seam: some View {
         Color.clear
-            .frame(height: 22 + PaneLayout.gap / 2)
+            .frame(height: Self.above + Self.below)
             .contentShape(.rect)
-            .frame(height: 44, alignment: .top)
+            .offset(y: (Self.below - Self.above) / 2)
     }
 
     private var handle: some View {

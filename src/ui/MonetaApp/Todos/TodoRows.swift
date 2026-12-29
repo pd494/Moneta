@@ -246,6 +246,7 @@ struct StepRows: View {
             .focused(focus, equals: .step(id))
             .fixedSize(horizontal: false, vertical: true)
             .typed(in: .row, tint: accent)
+            .alignmentGuide(.firstTextBaseline) { _ in UIFont.text(15, weight: 400).ascender }
             .submitLabel(.next)
             .onReturn(in: text) { _ in submit() }
             .frame(maxWidth: .infinity, alignment: .leading)
