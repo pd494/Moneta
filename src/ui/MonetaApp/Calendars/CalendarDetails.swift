@@ -23,7 +23,7 @@ struct CalendarDetails: View {
         let outlook = eventStore.isOutlook(calendar.id)
         let removal = outlook ? nil : calendar.removal(for: calendarStore.me(on: calendar))
         SettingPage(title: "Calendar") {
-            SettingChoiceCard(footer: calendar.owned || outlook ? nil : "Only you see this name and color.") {
+            SettingChoiceCard {
                 CalendarNameField(name: $name, tone: Tone(hex: calendar.backgroundColor), focused: $naming) { naming = false } trailing: {}.disabled(outlook && !calendar.owned)
                 if !outlook { CalendarColors(chosen: calendar.backgroundColor) { calendarStore.edit(calendar, CalendarEdit(color: $0)) }.padding(.vertical, 4) }
             }
@@ -49,7 +49,6 @@ struct CalendarDetails: View {
                     HoldToDelete(
                         wide: .constant(true), verb: removal == .delete ? "delete" : "unsubscribe",
                         name: removal == .delete ? "calendar" : "from calendar", delete: remove) { ask(removal) }
-                    if removal == .delete { Caption("This deletes its events for everyone.") }
                 }
             }
         }

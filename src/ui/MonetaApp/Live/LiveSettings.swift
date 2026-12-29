@@ -98,8 +98,6 @@ private struct LivePreview: View {
 }
 
 private struct LiveNote: View {
-    private static let mostTitle = 40
-
     var body: some View {
         Text(text)
             .font(.text(13, weight: 400))
@@ -113,20 +111,15 @@ private struct LiveNote: View {
     }
 
     private var text: String {
-        if liveEvents.sampling { return "Go to your Home Screen to see it" }
+        if liveEvents.sampling { return "On now" }
         return switch liveEvents.status {
-        case .none: "No events in the next 3 days. Tap to try it."
-        case .next(let event, let appears): "\(Self.name(event)) shows \(Self.time(appears)). Tap to try it now."
-        case .ready(let event): "Go to your Home Screen to see \(Self.name(event))"
-        case .showing(let event): "\(Self.name(event)) is on your Home Screen now"
-        case .closed(let event): "You closed \(Self.name(event)). Tap to show it again."
-        case .undrawn: "iOS started it but hasn't drawn it. Restart your iPhone, then tap to try again."
-        case .failed(let reason): "iOS didn't start it: \(reason) Tap to try again."
+        case .none: "Nothing in the next 3 days"
+        case .next(_, let appears): "Shows \(Self.time(appears))"
+        case .ready, .showing: "On now"
+        case .closed: "Closed"
+        case .undrawn: "Restart your iPhone to show it"
+        case .failed: "Couldn't start. Tap to retry."
         }
-    }
-
-    private static func name(_ event: LiveEvent) -> String {
-        event.title.count > mostTitle ? "\(event.title.prefix(mostTitle))…" : event.title
     }
 
     private static func time(_ date: Date) -> String {

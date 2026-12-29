@@ -67,14 +67,13 @@ struct SettingsScreen: View {
     private func askToLeaveEverywhere() {
         popups.ask(PopupQuestion(
             title: "Sign out everywhere?",
-            message: "AI apps are disconnected too.",
             choices: [PopupChoice(title: "Sign out", destructive: true) { everywhere = true; leave() }]))
     }
 
     private func warnOfLoss() {
         popups.ask(PopupQuestion(
             title: "Some changes haven't been sent",
-            message: "Moneta can't send them right now. Signing out loses them.",
+            message: "Signing out loses them.",
             choices: [PopupChoice(title: "Sign out anyway", destructive: true) { Task { await endSession() } }],
             cancel: "Stay") { signingOut = false })
     }
