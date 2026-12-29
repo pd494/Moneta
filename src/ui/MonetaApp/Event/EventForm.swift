@@ -178,7 +178,7 @@ struct EventForm: Equatable {
     ]
     static let choices = ["9", "10", "5", "4", "8"].compactMap { id in colors.first { $0.id == id } }
 
-    static func choices(with hex: String?) -> [(hex: String, name: String)] {
+    static func offered(with hex: String?) -> [(hex: String, name: String)] {
         let offered = choices.map { (hex: String(format: "#%06X", $0.hex), name: $0.name) }
         guard let hex, !offered.contains(where: { $0.hex.caseInsensitiveCompare(hex) == .orderedSame }) else { return offered }
         return offered + [(hex, "Current color")]
