@@ -24,12 +24,12 @@ struct TodoQuery: EntityStringQuery {
 
     @MainActor func entities(matching text: String) async throws -> [TodoEntity] {
         try await SiriData.read()
-        return SiriData.openTodos.filter { $0.title.localizedStandardContains(text) }.map(TodoEntity.init)
+        return todoStore.openTodos.filter { $0.title.localizedStandardContains(text) }.map(TodoEntity.init)
     }
 
     @MainActor func suggestedEntities() async -> [TodoEntity] {
         guard (try? await SiriData.read()) != nil else { return [] }
-        return SiriData.openTodos.map(TodoEntity.init)
+        return todoStore.openTodos.map(TodoEntity.init)
     }
 }
 
@@ -64,22 +64,15 @@ struct CheckOffTodo: AppIntent {
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         try await SiriData.read()
-        guard let open = todoStore.todos.first(where: { $0.id == todo.id }) else { throw SiriError.gone }
-        let finished = await todoStore.finish(open.id)
-        let moved = todoStore.todos.first { $0.id == open.id }.map { $0.due != open.due } ?? true
-        guard finished || moved else { throw SiriError.unsaved }
-        widgetFeed.finish(open.id)
+        try await SiriData.checkOff(todo.id)
         await todoStore.finishSending(within: SiriData.sending)
-        return .result(dialog: "Checked off \u{201C}\(open.title)\u{201D}.")
+        return .result(dialog: "Checked off \u{201C}\(todo.title)\u{201D}.")
     }
 }
 
 extension Todo {
     fileprivate var spokenDue: String {
-        switch due {
-        case .day: dueDate(in: .current).map { " for " + EventForm.day($0) } ?? ""
-        case .at(let time): " for " + EventForm.day(time) + " at " + EventForm.clock(time)
-        case nil: ""
-        }
+        guard let due else { return "" }
+        return " for " + EventForm.day(due.start) + (due.timed ? " at " + EventForm.clock(due.start) : "")
     }
 }

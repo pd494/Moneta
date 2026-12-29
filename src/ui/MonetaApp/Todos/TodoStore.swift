@@ -135,6 +135,11 @@ extension Todo {
 
     func open(in category: Category) -> Int { todos.count { $0.parentId == nil && !isDone($0) && category.holds($0) } }
 
+    var openTodos: [Todo] {
+        let ids = Set(todos.map(\.id))
+        return todos.filter { !isDone($0) && $0.parentId.map(ids.contains) != true }
+    }
+
     var inbox: Category { lists.first { $0.id == Todo.inbox } ?? .inbox }
 
     func category(of todo: Todo) -> Category {

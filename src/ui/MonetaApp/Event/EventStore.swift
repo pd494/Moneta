@@ -96,6 +96,7 @@ import os
     var askingGuests: GuestQuestion?
     var failure: String?
     var mailing: EventWrite?
+    @ObservationIgnored private(set) var refusals = 0
     var undoable: Undoable?
     var lifted: CalendarEvent?
     var sketch: Sketch?
@@ -110,6 +111,7 @@ import os
         failure = "Saved without a Zoom link. Check Zoom in Settings."
     } done: { [unowned self] write, error in
         if let error {
+            refusals += 1
             Self.log.error("Saving a change failed: \(error.localizedDescription)")
             if Events.wouldMailGuests(error), mailing == nil { mailing = write.mailingGuests } else { failure = write.call.failure }
             redrawLoaded()
@@ -362,16 +364,11 @@ import os
         create(edit, in: calendar)
     }
 
-    func add(_ sentence: EventSentence, at times: EventSentence.Times) -> String? {
-        guard let calendar = home else { return nil }
+    func add(_ edit: EventEdit, in calendar: CalendarListEntry) -> String? {
         let id = Self.newID
-        var edit = EventEdit()
+        var edit = edit
         edit.id = id
-        edit.title = sentence.title
-        edit.location = sentence.place
-        edit.recurrence = sentence.rule.map { [$0] }
         edit.visibility = calendar.accessRole == .writerWithoutPrivateAccess ? .default : .private
-        edit.setTimes(start: times.start, end: times.end, allDay: times.allDay, from: nil, zone: drawn.zone)
         edit.startZone = drawn.zone
         let added = commit(.create(edit, calendar: calendar.id)) { [edit] in try $0.creating(edit, in: calendar.id, zone: $1) }
         return added.map { _ in id }
