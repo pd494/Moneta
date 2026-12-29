@@ -109,7 +109,7 @@ import os
     } done: { [unowned self] write, error in
         if let error {
             Self.log.error("Saving a change failed: \(error.localizedDescription)")
-            if Events.wouldMailGuests(error), mailing == nil { mailing = write.mailingGuests } else { failure = write.call.failure }
+            if Events.wouldMailGuests(error), mailing == nil { mailing = write.mailingGuests } else { failure = Events.lacksZoom(error) ? "Saved without a Zoom link. Check Zoom in Settings." : write.call.failure }
             redrawLoaded()
         }
         refresh()
@@ -143,7 +143,7 @@ import os
         let started = session
         sendingShown = Task {
             var sent = false
-            while let calendar = loaded.calendars.first(where: { shown[$0.id] != nil && sentShown[Place($0)] == nil }), let value = shown[calendar.id] {
+            while let calendar = loaded.calendars.first(where: { $0.account != PhoneCalendars.account && shown[$0.id] != nil && sentShown[Place($0)] == nil }), let value = shown[calendar.id] {
                 do {
                     let saved = try await moneta.calendars.on(calendar.account).show(calendar.id, value)
                     guard session == started else { return }
@@ -230,7 +230,7 @@ import os
     var writable: [CalendarListEntry] { loaded.calendars.filter(\.writable) }
 
     func editable(_ event: Event) -> Bool {
-        calendar(of: event)?.writable == true && event.canChange
+        calendar(of: event)?.canEdit(event) == true
     }
 
     func editable(_ row: CalendarEvent) -> Bool {
@@ -343,9 +343,7 @@ import os
         var edit = edit
         edit.id = draft.id
         guard let calendar = edit.calendar ?? draft.calendar else { return }
-        let allowed = preferences.saved
-        edit.guestsCanSeeOtherGuests = allowed.guestsCanSeeOthers
-        if !isOutlook(calendar) { (edit.guestsCanModify, edit.guestsCanInviteOthers) = (allowed.guestsCanChange, allowed.guestsCanInvite) }
+        if isOutlook(calendar) { (edit.guestsCanModify, edit.guestsCanInviteOthers) = (nil, nil) }
         create(edit, in: calendar)
     }
 
@@ -529,6 +527,7 @@ import os
         var latest = synced
         calendarStore.changes.apply(to: &latest)
         for change in writes.changes { latest.apply(change) }
+        phoneCalendars.listed.add(to: &latest)
         loaded = latest
         todoStore.settle(loaded.events)
         if let event = opened?.event { opened?.event = loaded.latest(event) }
@@ -576,6 +575,7 @@ import os
             }
             if synced.calendars.isEmpty { await readCache() }
             guard !Task.isCancelled else { return }
+            Task { await phoneCalendars.load() }
             do {
                 try await updates.watch(moneta.events, todos: { Task { await todoStore.load() } }) { self.refresh() }
             } catch where Task.isCancelled {
@@ -623,6 +623,7 @@ import os
     func refreshInBackground() async -> Bool {
         if synced.calendars.isEmpty { await readCache() }
         let saved = !synced.calendars.isEmpty
+        await phoneCalendars.load()
         refresh()
         let task = filling
         await withTaskCancellationHandler { await task?.value } onCancel: { task?.cancel() }

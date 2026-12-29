@@ -107,6 +107,10 @@ public struct Calendars: Sendable {
         try await service.request("GET", "colors", as: Palette.self)
     }
 
+    func labelColors(of id: String) async throws -> [String: String] {
+        try await service.request("GET", "calendars/\(segment(id))", as: CalendarLabels.self).colors
+    }
+
     package func timeZone() async throws -> TimeZone {
         let value = try await setting("timezone")
         guard let zone = TimeZone(identifier: value) else { throw HTTPError(502, "unknown time zone \(value)") }

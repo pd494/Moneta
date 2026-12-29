@@ -19,7 +19,7 @@ enum CardFixture {
 
     private static var job: [[String: Any]] {
         [
-            ["id": "job", "account": "job", "summary": "aleksandra.wisniewska@northwind-industries.example.com", "primary": true, "selected": true, "accessRole": "owner",
+            ["id": "aleksandra.wisniewska@northwind-industries.example.com", "account": "job", "summary": "aleksandra.wisniewska@northwind-industries.example.com", "primary": true, "selected": true, "accessRole": "owner",
              "backgroundColor": "#5496EE"],
             ["id": "launch", "account": "job", "summary": "Launch plan", "selected": true, "accessRole": "writer", "backgroundColor": "#42B780"],
             ["id": "oncall", "account": "job", "summary": "On call", "selected": false, "accessRole": "reader", "backgroundColor": "#E8AA25"],
@@ -44,6 +44,7 @@ enum CardFixture {
                 "location": "Benachrichtigungseinstellungen Conference Center, 1284 North Michigan Avenue Suite 4500, Chicago, IL 60611, United States",
                 "description": String(repeating: "Bring the signed budget, the hiring plan and last quarter's numbers. ", count: 30),
                 "attendees": crowd, "hangoutLink": "https://meet.google.com/abc-defg-hij", "colorId": "4", "visibility": "confidential",
+                "attachments": [["fileUrl": "https://docs.google.com/document/d/1", "title": "Q4 review, hiring plan and signed budget for the board"], ["fileUrl": "https://drive.google.com/file/d/2"]],
                 "reminders": ["useDefault": false, "overrides": [0, 10, 60, 1440, 10080].map { ["method": "popup", "minutes": $0] }],
             ]),
             event("short", "J", day: 29, [
@@ -140,7 +141,7 @@ enum CardFixture {
         [
             me,
             person("bartholomew.fitzgerald@northwind-industries-holdings.example.com", nil, "accepted"),
-            person("aleksandra@example.com", "Aleksandra Wiśniewska-Kowalczyk", "declined"),
+            person("aleksandra@example.com", "Aleksandra Wiśniewska-Kowalczyk", "declined").merging(["optional": true]) { $1 },
             person("jo@example.com", "Jo", "tentative"),
             person("j@example.com", "J", "needsAction"),
             person("wang@example.com", "王秀英", "accepted"),

@@ -107,12 +107,22 @@ public struct Events: Sendable {
 
     private func loadPalette(into cache: EventCache) async -> Bool {
         do {
-            guard try await cache.palette().isEmpty else { return false }
-            try await cache.keep(palette: calendars.colors().event)
+            guard try await !cache.palette().keys.contains(where: { Int($0) != nil }) else { return false }
+            try await cache.keep(colors: calendars.colors().event.mapValues(\.background))
             return true
         } catch {
             log.error("Loading event colors failed: \(error.localizedDescription)")
             return false
+        }
+    }
+
+    private func loadLabels(of items: [[String: JSON]], in entry: CalendarListEntry, into cache: EventCache) async {
+        guard items.contains(where: { $0["eventLabelId"]?.string?.isEmpty == false }) else { return }
+        do {
+            let labels = try await calendars.labelColors(of: entry.id).map { (EventCache.label($0, in: entry.id), $1) }
+            try await cache.keep(colors: Dictionary(uniqueKeysWithValues: labels))
+        } catch {
+            log.error("Loading event labels in \(entry.id) failed: \(error.localizedDescription)")
         }
     }
 
@@ -123,6 +133,7 @@ public struct Events: Sendable {
                 var query = ["maxResults": "2500"]
                 query["syncToken"] = token
                 let listed = try await service.listing("calendars/\(segment(entry.id))/events", query: query, as: [String: JSON].self)
+                await loadLabels(of: listed.items, in: entry, into: cache)
                 return try await cache.save(listed.items, in: entry, syncToken: listed.syncToken, replacing: token == nil)
             } catch let error as HTTPError where token != nil && [400, 410].contains(error.status) {
                 token = nil
@@ -162,7 +173,9 @@ public struct Events: Sendable {
     package func duplicate(_ id: String, in calendar: String, to destination: String? = nil, notify: Notify = .none) async throws -> Event {
         let source = try await service.request("GET", "calendars/\(segment(calendar))/events/\(segment(id))", as: [String: JSON].self)
         if source["status"]?.string == "cancelled" { throw HTTPError(410, "the event was deleted", reason: "deleted") }
-        return try await call("POST", destination ?? calendar, body: .object(Self.duplicated(source)), write: true, notify: notify)
+        var body = Self.duplicated(source)
+        if let destination, destination != calendar { body["eventLabelId"] = nil }
+        return try await call("POST", destination ?? calendar, body: .object(body), write: true, notify: notify)
     }
 
     package func quickAdd(_ text: String, in calendar: String, _ edit: EventEdit) async throws -> Event {
@@ -334,6 +347,7 @@ public struct Events: Sendable {
             query["sendUpdates"] = notify.updates
             query["conferenceDataVersion"] = "1"
             query["supportsAttachments"] = "true"
+            if body?["eventLabelId"]?.string?.isEmpty == false { query["eventLabelVersion"] = "1" }
         }
         var event = try await service.request(method, "calendars/\(segment(calendar))/events" + path, query: query, body: body, as: Event.self)
         event.calendar = calendar
@@ -346,7 +360,7 @@ public struct Events: Sendable {
             autoMeet = try await calendars.autoAddsMeet()
         }
         var fields = try edit.details(current: current, autoMeet: autoMeet)
-        if let properties = edit.properties {
+        if let properties = edit.savedProperties {
             let kept = current == nil ? properties.filter { !$0.value.isEmpty } : properties
             fields["extendedProperties"] = ["shared": .object(kept.mapValues { $0.isEmpty ? .null : .string($0) })]
         }
@@ -365,7 +379,7 @@ public struct Events: Sendable {
     }
 
     static let copied: Set = [
-        "summary", "description", "location", "start", "end", "recurrence", "reminders", "colorId", "transparency", "visibility",
+        "summary", "description", "location", "start", "end", "recurrence", "reminders", "colorId", "eventLabelId", "transparency", "visibility",
         "guestsCanModify", "guestsCanInviteOthers", "guestsCanSeeOtherGuests", "attachments", "source",
         "focusTimeProperties", "outOfOfficeProperties", "workingLocationProperties",
     ]
@@ -386,6 +400,7 @@ public struct Events: Sendable {
         if let kind = source["eventType"]?.string, ["focusTime", "outOfOffice", "workingLocation"].contains(kind) { body["eventType"] = .string(kind) }
         if let guests = guestMembership(source["attendees"]) { body["attendees"] = guests }
         if source["hangoutLink"] != nil { body["conferenceData"] = newMeet }
+        if source["extendedProperties"]?["shared"]?[Zoom.property]?.string != nil, let place = source["location"]?.string { body["location"] = .string(MeetingLink.remove(from: place)) }
         return body
     }
 

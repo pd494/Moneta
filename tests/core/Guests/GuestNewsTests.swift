@@ -86,3 +86,12 @@ func aPastOccurrenceAsksForTheSeriesWhileItStillRuns(rule: String, asks: Bool) t
     #expect((news(series, on: first, scope: .all, now: later, edit: nil) != nil) == asks)
     #expect((news(series, on: first, scope: .following, now: later, edit: nil) != nil) == asks)
 }
+
+@Test func makingAGuestOptionalAsksWithoutCountingThemTwice() throws {
+    let optional = edit { $0.optionalGuests = ["jo@example.com"] }
+    #expect(news(try meeting([me, jo, sam]), edit: optional) == GuestNews(guests: 2, details: [.guests]))
+    #expect(optional.notify == .none)
+    let invited = edit { $0.invite([], optional: ["kim@example.com"]) }
+    #expect(invited.notify == .all)
+    #expect(news(try meeting([me, jo]), edit: invited)?.guests == 2)
+}

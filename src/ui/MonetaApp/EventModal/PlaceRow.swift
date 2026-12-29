@@ -14,6 +14,8 @@ struct PlaceRow: View {
     let toggle: (EventEditor.Panel) -> Void
     let edit: (() -> Void) -> Void
 
+    @State private var asking = false
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             if !editable {
@@ -23,13 +25,14 @@ struct PlaceRow: View {
                     AddRow(symbol: "mappin.and.ellipse", prompt: "Add a place") { edit { toggle(.place) } }
                 }
             } else if open == .place {
-                PlaceSearch(location: $form.location, query: $query, accent: accent, focus: focus, close: { toggle(.place) }) { meet }
+                PlaceSearch(location: $form.location, query: $query, prompt: asking ? "Paste your Zoom link" : "Add a place or link", accent: accent, focus: focus, close: { toggle(.place) }) { if query.isEmpty || form.callName != nil { calls } }
                     .transition(.opacity)
             } else {
                 field
             }
         }
         .clipped()
+        .onChange(of: open) { if open != .place { keepAsked() } }
         .hotReload()
     }
 
@@ -44,7 +47,7 @@ struct PlaceRow: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction(named: "Copy address", copy)
-                meet
+                calls
             }
         }
     }
@@ -70,8 +73,8 @@ struct PlaceRow: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            if form.meet, meetLink == nil {
-                Text("Meet link added on save")
+            if form.meet ? meetLink == nil : form.zoom && form.link == nil {
+                Text("\(form.zoom ? "Zoom" : "Meet") link added on save")
                     .font(.text(13, weight: 600))
                     .foregroundStyle(Color.soft)
                     .lineLimit(1)
@@ -96,7 +99,7 @@ struct PlaceRow: View {
                 if let call {
                     Link(destination: call) { Text("Join").pill(accent) }.frame(height: 24)
                 }
-                if !form.location.isEmpty, !form.location.hasPrefix("http"), let maps {
+                if !MeetingLink.remove(from: form.location).isEmpty, let maps {
                     Link(destination: maps) {
                         Image(systemName: "arrow.turn.up.right").pill(accent)
                     }
@@ -108,20 +111,56 @@ struct PlaceRow: View {
     }
 
     private var maps: URL? {
-        URL(string: "https://maps.apple.com/")?.appending(queryItems: [URLQueryItem(name: "q", value: form.location)])
+        URL(string: "https://maps.apple.com/")?.appending(queryItems: [URLQueryItem(name: "q", value: MeetingLink.remove(from: form.location))])
     }
 
-    private var meet: some View {
-        Button { withAnimation(.change) { form.meet.toggle() } } label: {
+    @ViewBuilder private var calls: some View {
+        if let name = form.callName {
+            callButton(name, on: true, run: removeCall)
+        } else {
+            let own = accountStore.makesZoomLinks ? nil : preferences.saved.meetingLink.flatMap(URL.init), first = own.map { MeetingLink.service(of: $0) ?? "Link" } ?? "Zoom"
             HStack(spacing: 6) {
-                Image(systemName: form.meet ? "video.fill" : "video").font(.symbol(12, weight: .bold))
-                Text("Meet")
-                if form.meet { Image(systemName: "xmark").font(.symbol(10, weight: .bold)) }
+                callButton(first, on: false, run: addCall)
+                if first != "Meet" { callButton("Meet", on: false) { form.meet = true } }
             }
-            .pill(form.meet ? accent : Color.muted, fill: form.meet ? nil : Color.chipFill)
+        }
+    }
+
+    private func callButton(_ name: String, on: Bool, run: @escaping () -> Void) -> some View {
+        Button { withAnimation(.change, run) } label: {
+            HStack(spacing: 6) {
+                if on { Image(systemName: "video.fill").font(.symbol(12, weight: .bold)) }
+                Text(name).lineLimit(1).fixedSize()
+                if on { Image(systemName: "xmark").font(.symbol(10, weight: .bold)) }
+            }
+            .pill(on ? accent : Color.muted, fill: on ? nil : Color.chipFill)
         }
         .buttonStyle(PressStyle())
         .padding(.vertical, -5)
-        .accessibilityLabel(form.meet ? "Remove Google Meet" : "Add Google Meet")
+        .accessibilityLabel("\(on ? "Remove" : "Add") \(name) link")
+    }
+
+    private func addCall() {
+        guard accountStore.makesZoomLinks || preferences.saved.meetingLink != nil else {
+            asking = true
+            if open != .place { toggle(.place) }
+            return
+        }
+        changePlace { $0.addCall() }
+    }
+
+    private func removeCall() {
+        changePlace { $0.removeCall() }
+    }
+
+    private func changePlace(_ change: (inout EventForm) -> Void) {
+        if open == .place { form.location = query.trimmingCharacters(in: .whitespaces) }
+        change(&form)
+        if open == .place { query = form.location }
+    }
+
+    private func keepAsked() {
+        if asking, let link = form.link { preferences.saved.meetingLink = link.absoluteString }
+        asking = false
     }
 }

@@ -6,7 +6,7 @@ enum IssueFixture {
     private static let data = UserDefaults.standard.string(forKey: "issues") ?? "NO"
 
     static let assigned: [AccountKind: [Issue]] = switch data {
-    case "NO", "expired": [:]
+    case "NO", "expired", "zoom": [:]
     case "empty": [.linear: [], .github: []]
     case "one": [.linear: Array(linear.prefix(1)), .github: Array(github.prefix(1))]
     case "worst": [.linear: worstLinear, .github: worstGitHub]
@@ -16,6 +16,7 @@ enum IssueFixture {
 
     static let accounts: [[String: String]] = switch data {
     case "NO": []
+    case "zoom": [["id": "zoom", "kind": "zoom", "email": "me@example.com", "status": "active"]]
     case "worst": linked("northwind-industries-platform-infrastr", "bartholomew.fitzgerald@northwind-industries-holdings.example.com")
     case "expired": linked("example", "me@example.com", status: "needsReauth")
     default: linked("example", "me@example.com")

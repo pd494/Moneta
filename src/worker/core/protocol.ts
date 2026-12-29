@@ -2,7 +2,7 @@ import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
 import { z } from "zod";
 import type { records } from "./schema";
 
-export const OAUTH_KINDS = ["google", "microsoft", "github", "linear"] as const;
+export const OAUTH_KINDS = ["google", "microsoft", "github", "linear", "zoom"] as const;
 export const ACCOUNT_KINDS = [...OAUTH_KINDS, "apple"] as const;
 export const SIGN_IN_KINDS: readonly OAuthKind[] = ["google", "microsoft"];
 export const ACCOUNT_STATUSES = ["active", "needsReauth"] as const;
@@ -79,6 +79,8 @@ const ticketOf = (text: z.ZodString) =>
     .transform((value) => value.split("."))
     .pipe(z.tuple([UserKey, z.string()]))
     .transform(([userKey, secret]) => ({ userKey, secret }));
+export const BOOKING_ENDING = /^[A-Za-z0-9_-]{3,43}$/;
+export const BookingTicket = ticketOf(z.string()).refine(({ secret }) => BOOKING_ENDING.test(secret));
 export const Ticket = ticketOf(z.string().regex(new RegExp(`^${HMAC_HEX}\\.${SECRET}$`), "malformed code"));
 
 export const Start = z.discriminatedUnion("intent", [

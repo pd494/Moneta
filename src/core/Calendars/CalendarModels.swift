@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Role: String, Codable, Sendable, CaseIterable, Comparable {
-    case none, freeBusyReader, reader, writer, owner
+    case none, freeBusyReader, reader, writerWithoutPrivateAccess, writer, owner
 
     public static func < (one: Role, other: Role) -> Bool {
         allCases.firstIndex(of: one)! < allCases.firstIndex(of: other)!
@@ -38,6 +38,8 @@ public struct CalendarNotification: Codable, Equatable, Sendable {
 }
 
 public struct CalendarListEntry: Codable, Equatable, Sendable, Identifiable {
+    private static let personalDomains: Set = ["gmail.com", "googlemail.com", "icloud.com", "me.com", "yahoo.com", "outlook.com", "hotmail.com"]
+
     package struct NotificationSettings: Codable, Equatable, Sendable {
         package let notifications: [CalendarNotification]
     }
@@ -81,7 +83,17 @@ public struct CalendarListEntry: Codable, Equatable, Sendable, Identifiable {
 
     public var emails: Set<CalendarNotification.Kind> { Set(notificationSettings?.notifications.map(\.type) ?? []) }
 
-    public var writable: Bool { accessRole == .owner || accessRole == .writer }
+    public var blocksTime: Bool {
+        guard primary == true, accessRole == .owner, let domain = id.split(separator: "@").last?.lowercased(), id.contains("@") else { return false }
+        return !Self.personalDomains.contains(domain)
+    }
+
+    public var writable: Bool { accessRole.map { $0 >= .writerWithoutPrivateAccess } ?? false }
+
+    public func canEdit(_ event: Event) -> Bool {
+        guard writable, event.canChange else { return false }
+        return accessRole != .writerWithoutPrivateAccess || ![.private, .confidential].contains(event.visibility)
+    }
 
     func owned(by account: String?) -> CalendarListEntry {
         var entry = self
@@ -157,6 +169,23 @@ public struct CalendarColor: Sendable, Identifiable {
 
     public static func named(_ hex: String?) -> CalendarColor? {
         all.first { $0.hex.caseInsensitiveCompare(hex ?? "") == .orderedSame }
+    }
+}
+
+struct CalendarLabels: Decodable {
+    struct Properties: Decodable {
+        let eventLabels: [Label]?
+    }
+
+    struct Label: Decodable {
+        let id: String
+        let backgroundColor: String
+    }
+
+    let labelProperties: Properties?
+
+    var colors: [String: String] {
+        Dictionary((labelProperties?.eventLabels ?? []).map { ($0.id, $0.backgroundColor) }) { $1 }
     }
 }
 

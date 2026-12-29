@@ -12,6 +12,7 @@ extension AccountKind {
         case .microsoft: "Outlook"
         case .github: "GitHub"
         case .linear: "Linear"
+        case .zoom: "Zoom"
         case .apple: "Apple"
         }
     }
@@ -51,6 +52,8 @@ extension WebAuthenticationSession {
 
     var profile: Account? { calendarAccounts.first { contactBook.portraits[$0.id] != nil } ?? calendarAccounts.first }
 
+    var makesZoomLinks: Bool { account(.zoom)?.status == .active }
+
     var needsCalendar: Bool { !accounts.isEmpty && calendarAccounts.isEmpty }
 
     var signsIn: Account? { account(.apple) ?? calendarAccounts.first }
@@ -89,7 +92,7 @@ extension WebAuthenticationSession {
             guard session == started else { return }
             if let old = accounts.firstIndex(where: { $0.id == linked.id }) { accounts[old] = linked } else { accounts.append(linked) }
             contactBook.load(linked)
-            if kind.hasCalendars { eventStore.accountsChanged() } else { Task { await issueStore.load(kind) } }
+            if kind.hasCalendars { eventStore.accountsChanged() } else if IssueStore.providers.contains(kind) { Task { await issueStore.load(kind) } }
         } catch ASWebAuthenticationSessionError.canceledLogin, is CancellationError {
         } catch {
             Self.log.error("Linking \(kind.rawValue) failed: \(error.localizedDescription)")

@@ -29,6 +29,7 @@ struct CalendarScreen: View {
     @State private var searching = false
     @State private var managingCalendars = false
     @State private var reviewingWeek = false
+    @State private var sharingTimes = false
     @State private var jumps = 0
     @State private var jumping = false
     @State private var panes = Panes()
@@ -231,7 +232,7 @@ struct CalendarScreen: View {
         guard let link = WidgetLink(link) else { return }
         if case .join(let id) = link { return liveEvents.join(id) }
         popups.dismiss()
-        (settings, searching, managingCalendars, reviewingWeek, jumping) = (false, false, false, false, false)
+        (settings, searching, managingCalendars, reviewingWeek, sharingTimes, jumping) = (false, false, false, false, false, false)
         switch link {
         case .day(let day):
             panes.go(to: .calendar)
@@ -303,6 +304,7 @@ struct CalendarScreen: View {
             .padding(.vertical, 1)
             .sheet(isPresented: $managingCalendars) { CalendarsSheet() }
             .sheet(isPresented: $reviewingWeek) { YourWeek(day: mode.pages ? selected : shown) }
+            .sheet(isPresented: $sharingTimes) { FreeTimes() }
     }
 
     private var bar: some View {
@@ -363,7 +365,8 @@ struct CalendarScreen: View {
         let modes = CalendarMode.allCases.map { mode in PopupChoice(title: mode.name, on: mode == self.mode) { self.mode = mode } }
         let calendars = PopupChoice(title: "Calendars", symbol: "calendar") { managingCalendars = true }
         let week = PopupChoice(title: "Your week", symbol: "chart.bar") { reviewingWeek = true }
-        return [modes, eventStore.loaded.calendars.isEmpty ? [week] : [calendars, week]]
+        let free = PopupChoice(title: "Share free times", symbol: "clock.badge.checkmark") { sharingTimes = true }
+        return [modes, eventStore.loaded.calendars.isEmpty ? [week] : [calendars, week, free]]
     }
 
     private func monthTitle(_ date: Date) -> some View {

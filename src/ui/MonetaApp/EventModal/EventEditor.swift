@@ -66,6 +66,8 @@ struct EventEditor: View {
         if opened.new {
             form.visibility = .private
             form.busy = !opened.times.allDay
+            let usual = preferences.saved
+            form.rights = EventForm.GuestRights(change: usual.guestsCanChange, invite: usual.guestsCanInvite, seeOthers: usual.guestsCanSeeOthers)
         }
         return form
     }
@@ -82,7 +84,7 @@ struct EventEditor: View {
             form.guests.append(EventForm.Guest(email: email, name: email))
         }
         let place = placeQuery.trimmingCharacters(in: .whitespaces)
-        if open == .place, placeQuery != form.location, !place.isEmpty { form.location = place }
+        if open == .place, placeQuery != form.location, !place.isEmpty { form.location = MeetingLink.complete(place) }
         if opened.new { form.title = typed.title(of: form.title) }
         return form
     }
@@ -145,7 +147,11 @@ struct EventEditor: View {
         .onOpenURL { if WidgetLink($0)?.leavesCard == true { leave() } }
         .onChange(of: form.title) { _, title in if typed.offer?.hasDetails != true { eventStore.sketch?.title = title } }
         .onChange(of: form.guests.isEmpty) { _, alone in
-            if opened.new, !alone, preferences.saved.addsMeet, !eventStore.isOutlook(form.calendar) { form.meet = true }
+            if opened.new, !alone, preferences.saved.addsMeet { form.addCall(meet: !eventStore.isOutlook(form.calendar)) }
+        }
+        .onChange(of: blocks, initial: true) { _, blocks in if opened.new, !blocks { form.kind = .default } }
+        .onChange(of: entry?.accessRole, initial: true) { _, role in
+            if opened.new, role == .writerWithoutPrivateAccess, form.visibility == .private { form.visibility = .default }
         }
         .onChange(of: firstDay) { old, new in form.follow(from: old, to: new, initial: initial) }
         .onChange(of: times.wrappedValue.allDay) { _, allDay in if opened.new { form.follow(allDay: allDay) } }
@@ -229,7 +235,7 @@ struct EventEditor: View {
                     }
                 }
                 if owned || !invited {
-                    EventActions(form: $form, owned: owned, menu: editing ? nil : menu(Color.muted, fill: Color.chipFill), usual: initial.visibility, tone: tone, toggle: toggle, edit: edit)
+                    EventActions(form: $form, owned: owned, blocks: blocks, menu: editing ? nil : menu(Color.muted, fill: Color.chipFill), usual: initial.visibility, tone: tone, toggle: toggle, edit: edit)
                         .padding(.horizontal, 12)
                 }
             }
@@ -328,6 +334,7 @@ struct EventEditor: View {
         PlaceRow(form: $form, query: $placeQuery, meetLink: opened.event.videoLink, call: opened.event.callLink, open: open, owned: owned, editable: editable, accent: accent, ink: tone.ink, focus: $focus, toggle: toggle, edit: edit)
             .geometryGroup()
         NoteRow(notes: $form.notes, owned: owned, editable: editable, accent: tone.ink, focus: $focus, edit: edit)
+        ForEach(opened.event.files, id: \.fileUrl) { FileRow(file: $0) }
         if !owned, !form.reminders.isEmpty {
             Line(symbol: "bell") { RowText(form.alertText) }
         }
@@ -335,11 +342,17 @@ struct EventEditor: View {
 
     @ViewBuilder private var guestRow: some View {
         if editable || !form.guests.isEmpty {
-            GuestSearch(guests: $form.guests, query: $guestQuery, attendees: opened.event.attendees ?? [], accent: accent, editable: editable, expanded: open == .guests, room: guestRoom, focus: $focus) { toggle(.guests) }
+            GuestSearch(guests: $form.guests, query: $guestQuery, rights: organizing ? $form.rights : nil, outlook: eventStore.isOutlook(form.calendar), attendees: opened.event.attendees ?? [], accent: accent, editable: editable, expanded: open == .guests, room: guestRoom, focus: $focus) { toggle(.guests) }
         } else if owned {
             AddRow(symbol: "person.2", prompt: "Add people") { edit { toggle(.guests) } }
         }
     }
+
+    private var blocks: Bool {
+        opened.new && form.guests.isEmpty && !times.wrappedValue.allDay && entry?.blocksTime == true && !eventStore.isOutlook(form.calendar)
+    }
+
+    private var organizing: Bool { opened.new || opened.event.organizer == nil || opened.event.organizer?.me == true }
 
     private var guestSearch: GuestTimes.Search? {
         let now = times.wrappedValue

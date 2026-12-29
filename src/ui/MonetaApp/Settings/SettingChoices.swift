@@ -3,7 +3,7 @@ import SwiftUI
 
 struct SettingChoices: View {
     enum Page: Hashable {
-        case accounts, connections, health, account(Account), section(SettingSection), calendars, home, zone, secondZone, liveCalendars, deletion
+        case accounts, connections, health, account(Account), section(SettingSection), calendars, home, zone, secondZone, liveCalendars, booking, deletion
 
         var title: String {
             switch self {
@@ -17,6 +17,7 @@ struct SettingChoices: View {
             case .zone: "Time zone"
             case .secondZone: "Second time zone"
             case .liveCalendars: "Dynamic Island calendars"
+            case .booking: "Booking page"
             case .deletion: "Delete account"
             }
         }
@@ -47,6 +48,7 @@ struct SettingChoices: View {
             case .zone: SettingZone(second: false, done: done)
             case .secondZone: SettingZone(second: true, done: done)
             case .liveCalendars: LiveCalendars()
+            case .booking: BookingSettings()
             case .deletion: AccountDeletion()
             }
         }
@@ -57,7 +59,7 @@ struct SettingChoices: View {
         let calendars = eventStore.calendars(of: account)
         SettingGroup {
             HStack(spacing: 14) {
-                if account.kind.hasCalendars { AccountFace(account: account, size: 40) } else { SourceMark(source: account.kind.source, size: 26) }
+                if account.kind.hasCalendars { AccountFace(account: account, size: 40) } else { ConnectionMark(kind: account.kind, size: 26) }
                 AccountWords(account: account)
             }
             .settingRow()

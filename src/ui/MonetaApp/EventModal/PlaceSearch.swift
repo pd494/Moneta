@@ -6,6 +6,7 @@ struct PlaceSearch<Trailing: View>: View {
 
     @Binding var location: String
     @Binding var query: String
+    let prompt: String
     let accent: Color
     var focus: FocusState<EventEditor.Field?>.Binding
     let close: () -> Void
@@ -18,7 +19,7 @@ struct PlaceSearch<Trailing: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             Line(symbol: "mappin.and.ellipse", tint: accent) {
                 HStack(spacing: 10) {
-                    InlineField(text: $query, prompt: "Add a place", accent: accent, focus: focus, field: .place)
+                    InlineField(text: $query, prompt: prompt, accent: accent, focus: focus, field: .place)
                         .submitLabel(.done)
                         .onReturn(in: $query) { text in
                             let clean = text.trimmingCharacters(in: .whitespaces)
@@ -68,8 +69,8 @@ struct PlaceSearch<Trailing: View>: View {
     }
 
     private func pick(_ value: String) {
-        location = value
-        query = value
+        location = MeetingLink.complete(value)
+        query = location
         close()
     }
 }

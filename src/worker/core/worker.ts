@@ -8,6 +8,8 @@ import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { z } from "zod";
 import { AppleId } from "../auth/apple-id";
+import { BookingRequest } from "../booking/booking";
+import { bookedPage, offerPage, refusalPage } from "../booking/booking-page";
 import { consentPage } from "../auth/consent-page";
 import { OAuth } from "../auth/oauth";
 import { GoogleChannels } from "../push/google-channels";
@@ -33,6 +35,7 @@ import {
   SIGN_IN_KINDS,
   Since,
   Start,
+  BookingTicket,
   Ticket,
   WatchRequest,
   sessionToken,
@@ -60,6 +63,8 @@ export interface Env {
   GITHUB_CLIENT_SECRET: string;
   LINEAR_CLIENT_ID: string;
   LINEAR_CLIENT_SECRET: string;
+  ZOOM_CLIENT_ID: string;
+  ZOOM_CLIENT_SECRET: string;
   APPLE_CLIENT_ID: string;
   APNS_TEAM_ID: string;
   APNS_KEY_ID: string;
@@ -72,6 +77,7 @@ type App = { Bindings: Env & { OAUTH_PROVIDER: OAuthHelpers }; Variables: { sess
 
 const MB = 1024 * 1024;
 const MAX_JSON_BYTES = MB;
+const MAX_BOOKING_BYTES = 16 * 1024;
 const MAX_PATCH_BODY_BYTES = 4 * MB;
 const PROVIDER = `:provider{${OAUTH_KINDS.join("|")}}`;
 
@@ -365,6 +371,22 @@ app.post("/authorize", limit(MAX_JSON_BYTES), async (c) => {
   approved.headers.append("set-cookie", `${MCP_BROWSER_COOKIE}=${browser}; Path=/; Max-Age=${MCP_BROWSER_LIFETIME_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
   approved.headers.set("cache-control", "no-store");
   return new Response(null, { status: 302, headers: approved.headers });
+});
+
+app.get("/book/:ticket", async (c) => {
+  const ticket = BookingTicket.safeParse(c.req.param("ticket")).data;
+  if (ticket === undefined) return refusalPage("closed");
+  const offer = await c.env.USER.getByName(ticket.userKey).bookingOffer(ticket.secret);
+  return typeof offer === "string" ? refusalPage(offer) : offerPage(offer);
+});
+
+app.post("/book/:ticket", limit(MAX_BOOKING_BYTES), async (c) => {
+  const ticket = BookingTicket.safeParse(c.req.param("ticket")).data;
+  if (ticket === undefined) return refusalPage("closed");
+  const request = BookingRequest.safeParse(Object.fromEntries(await c.req.formData().catch(() => []))).data;
+  if (request === undefined) return refusalPage("invalid");
+  const booked = await c.env.USER.getByName(ticket.userKey).book(ticket.secret, request);
+  return typeof booked === "string" ? refusalPage(booked) : bookedPage(booked, request.zone);
 });
 
 app.notFound((c) => c.json({ error: "not found" }, 404));
