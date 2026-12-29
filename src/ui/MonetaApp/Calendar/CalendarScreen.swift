@@ -376,9 +376,7 @@ private struct Away: ViewModifier {
     let hidden: Bool
 
     func body(content: Content) -> some View {
-        content
-            .opacity(hidden ? 0 : 1)
-            .animation(hidden ? .linear(duration: 0.01).delay(0.5) : nil, value: hidden)
+        content.animation(hidden ? .linear(duration: 0.01).delay(0.5) : nil) { $0.opacity(hidden ? 0 : 1) }
     }
 }
 
