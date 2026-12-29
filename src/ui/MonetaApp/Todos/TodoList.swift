@@ -196,10 +196,10 @@ struct TodoList: View {
     }
 
     private func carry(_ state: UIGestureRecognizer.State, to point: CGPoint) {
+        if state == .began { todoStore.slidOpen = nil }
         if todoStore.category.id == Category.reminders.id { return phoneReminders.drag(state, to: point) }
         switch state {
         case .began:
-            todoStore.slidOpen = nil
             guard let todo = todoStore.todo(at: point), !todoStore.isDone(todo) else { return lift(at: point) }
             panes.adding = false
             eventStore.sketch = nil

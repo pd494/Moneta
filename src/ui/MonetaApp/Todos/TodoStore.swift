@@ -143,6 +143,7 @@ extension Todo {
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var last: Task<Void, Never>?
     @ObservationIgnored var reading: Task<Void, Never>?
+    @ObservationIgnored private var addingShared: Task<Void, Never>?
 
     var categories: [Category] {
         let usual = [.all] + lists + (phoneReminders.on ? [.reminders(look: look(of: .reminders))] : []) + [.completed]
@@ -350,6 +351,24 @@ extension Todo {
         } undo: { [self] in
             todos.removeAll { $0.id == todo.id }
             if let block = eventStore.block(of: todo) { eventStore.delete(block) { _ in } }
+        }
+    }
+
+    func addShared() {
+        addingShared = Task { [addingShared] in
+            await addingShared?.value
+            for (file, shared) in SharedTodo.waiting() {
+                var todo = Todo(title: shared.title)
+                todo.notes = shared.notes
+                if EventStore.fixture != nil {
+                    add(todo)
+                } else {
+                    guard (try? await moneta.todos.add(todo)) != nil else { return }
+                    outdated = true
+                }
+                try? FileManager.default.removeItem(at: file)
+            }
+            if outdated { await load() }
         }
     }
 

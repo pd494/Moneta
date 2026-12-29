@@ -84,14 +84,6 @@ extension TodoStore {
         }
     }
 
-    func addShared() {
-        for shared in SharedTodo.take() {
-            var todo = Todo(title: shared.title)
-            todo.notes = shared.notes
-            add(todo)
-        }
-    }
-
     @discardableResult func duplicate(_ todo: Todo, titled title: String? = nil) -> Todo {
         let steps = steps(of: todo)
         var copy = Todo(title: todo.title, listId: todo.listId)

@@ -1,6 +1,5 @@
 import Moneta
 import SwiftUI
-import UniformTypeIdentifiers
 
 @objc(ShareScreen) final class ShareScreen: UIViewController {
     override func viewDidLoad() {
@@ -19,13 +18,19 @@ import UniformTypeIdentifiers
         let item = extensionContext?.inputItems.first as? NSExtensionItem
         var text = item?.attributedContentText?.string ?? item?.attributedTitle?.string, link: URL?
         for file in item?.attachments ?? [] {
-            if link == nil, file.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                link = try? await file.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL
-            } else if text?.isEmpty != false, file.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-                text = try? await file.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String
+            if link == nil, file.canLoadObject(ofClass: URL.self) {
+                link = await load(URL.self, from: file)
+            } else if text?.isEmpty != false, file.canLoadObject(ofClass: String.self) {
+                text = await load(String.self, from: file)
             }
         }
         return SharedTodo(text: text, link: link)
+    }
+
+    private func load<Value: Sendable & _ObjectiveCBridgeable>(_ type: Value.Type, from file: NSItemProvider) async -> Value? where Value._ObjectiveCType: NSItemProviderReading {
+        await withCheckedContinuation { reply in
+            _ = file.loadObject(ofClass: type) { value, _ in reply.resume(returning: value) }
+        }
     }
 
     private func cancel() { extensionContext?.cancelRequest(withError: CocoaError(.userCancelled)) }

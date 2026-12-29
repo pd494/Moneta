@@ -34,13 +34,15 @@ struct SharedTodoTests {
         #expect(todo.notes == text)
     }
 
-    @Test func savedOnesAreTakenOnceInOrder() throws {
+    @Test func savedOnesWaitInOrder() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        #expect(SharedTodo.take(from: folder).isEmpty)
+        #expect(SharedTodo.waiting(in: folder).isEmpty)
         let todos = ["One", "Two", "Three"].map { SharedTodo(text: $0, link: nil) }
         for (index, todo) in todos.enumerated() { try todo.save(in: folder, at: Date(timeIntervalSince1970: Double(index))) }
-        #expect(SharedTodo.take(from: folder) == todos)
-        #expect(SharedTodo.take(from: folder).isEmpty)
+        let waiting = SharedTodo.waiting(in: folder)
+        #expect(waiting.map(\.todo) == todos)
+        try FileManager.default.removeItem(at: waiting[0].file)
+        #expect(SharedTodo.waiting(in: folder).map(\.todo) == Array(todos.dropFirst()))
     }
 }

@@ -38,13 +38,14 @@ import SwiftUI
     private var checking: [String: Task<Void, Never>] = [:]
     private(set) var held: Held?
     @ObservationIgnored private var deleted: Set<String> = []
+    @ObservationIgnored private var seeded = false
     @ObservationIgnored private var frames: [String: CGRect] = [:]
     @ObservationIgnored private let access = EKEventStore()
     @ObservationIgnored private var watching: Task<Void, Never>?
 
     var open: Int { items.count { checking[$0.id] == nil } }
 
-    func isDone(_ id: String) -> Bool { checking[id] != nil }
+    func isDone(_ id: String) -> Bool { checking[id] != nil || !deleted.contains(id) && !items.contains { $0.id == id } }
 
     func repeats(_ id: String) -> Bool { items.first { $0.id == id }?.repeats == true }
 
@@ -67,13 +68,14 @@ import SwiftUI
         watching?.cancel()
         watching = nil
         checking.values.forEach { $0.cancel() }
-        (items, checking) = ([], [:])
+        (items, checking, seeded) = ([], [:], false)
     }
 
     func load() async {
         guard on else { return }
         if EventStore.fixture != nil {
-            guard items.isEmpty else { return }
+            guard !seeded else { return }
+            seeded = true
             return items = arranged([
                 Item(id: "1", title: "Water the plants", due: Due(.now, timed: false)),
                 Item(id: "2", title: "Pick up the parcel", due: Due(.now + 86400, timed: false)),
@@ -120,7 +122,7 @@ import SwiftUI
     }
 
     func toggle(_ id: String) {
-        guard !repeats(id) else { return }
+        guard let item = items.first(where: { $0.id == id }), !item.repeats else { return }
         if let task = checking[id] {
             task.cancel()
             return withAnimation(.change) { checking[id] = nil }
@@ -150,7 +152,7 @@ import SwiftUI
             guard save("Couldn't add the reminder.", { try access.save(reminder, commit: true) }) else { return }
             id = reminder.calendarItemIdentifier
         }
-        Task {
+        Task { [id] in
             await load()
             todoStore.added = id
         }
@@ -169,7 +171,9 @@ import SwiftUI
         withAnimation(.change) { _ = items.remove(at: index) }
         todoStore.hold("Reminder deleted") { [self] in
             deleted.remove(id)
+            guard on else { return }
             withAnimation(.change) { items.insert(item, at: min(index, items.count)) }
+            Task { await load() }
         } send: { [self] in
             let gone = EventStore.fixture != nil || save("Couldn't delete the reminder.") {
                 if let reminder = access.calendarItem(withIdentifier: id) as? EKReminder { try access.remove(reminder, commit: true) }
@@ -228,7 +232,7 @@ private extension EKReminder {
         if new.title != old.title { title = new.title }
         if new.notes != old.notes { notes = new.notes }
         guard new.due != old.due else { return }
-        for alarm in alarms ?? [] where alarm.absoluteDate == old.due?.start { removeAlarm(alarm) }
+        if let was = old.due?.start { alarms?.filter { $0.absoluteDate == was }.forEach(removeAlarm) }
         let parts: Set<Calendar.Component> = [.year, .month, .day]
         dueDateComponents = new.due.map { Calendar.current.dateComponents($0.timed ? parts.union([.hour, .minute]) : parts, from: $0.start) }
         if let due = new.due, due.timed { addAlarm(EKAlarm(absoluteDate: due.start)) }

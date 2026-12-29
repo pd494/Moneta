@@ -22,7 +22,7 @@ extension SharedTodo {
 
     public func save() throws { try save(in: Self.folder) }
 
-    public static func take() -> [SharedTodo] { take(from: folder) }
+    public static func waiting() -> [(file: URL, todo: SharedTodo)] { waiting(in: folder) }
 
     func save(in folder: URL?, at now: Date = .now) throws {
         guard let folder else { throw CocoaError(.fileNoSuchFile) }
@@ -30,11 +30,10 @@ extension SharedTodo {
         try JSONEncoder().encode(self).write(to: folder.appending(path: "\(Int(now.timeIntervalSince1970 * 1000))-\(UUID()).json"), options: .atomic)
     }
 
-    static func take(from folder: URL?) -> [SharedTodo] {
+    static func waiting(in folder: URL?) -> [(file: URL, todo: SharedTodo)] {
         guard let folder, let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
         return files.filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap { file in
-            defer { try? FileManager.default.removeItem(at: file) }
-            return try? JSONDecoder().decode(SharedTodo.self, from: Data(contentsOf: file))
+            (try? JSONDecoder().decode(SharedTodo.self, from: Data(contentsOf: file))).map { (file, $0) }
         }
     }
 }

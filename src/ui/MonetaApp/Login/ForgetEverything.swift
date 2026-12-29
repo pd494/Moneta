@@ -1,5 +1,4 @@
 import Foundation
-import Moneta
 
 @MainActor func forgetEverything() {
     preferences.clear()
@@ -15,7 +14,6 @@ import Moneta
     accountStore.clear()
     widgetFeed.clear()
     siriIndex.clear()
-    _ = SharedTodo.take()
     popups.dismiss()
     for key in [SearchScreen.recentKey, ZonePicker.recentKey] { UserDefaults.standard.removeObject(forKey: key) }
 }
