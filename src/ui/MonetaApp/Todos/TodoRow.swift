@@ -196,7 +196,7 @@ struct FinishedTodo: View {
             TodoRow(todo: todo, open: open)
             button("arrow.uturn.backward", "Restore") { todoStore.toggle(todo) }
             button("trash", "Delete") {
-                popups.ask(PopupQuestion(title: "Delete this to-do?", choices: [PopupChoice(title: "Delete", destructive: true) { todoStore.delete(todo) }]))
+                todoStore.delete(todo)
             }
         }
         .padding(.trailing, TodoList.side - 12)

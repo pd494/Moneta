@@ -2,11 +2,12 @@ import SwiftUI
 
 struct Pan: UIGestureRecognizerRepresentable {
     let axis: Axis
+    var toward: FloatingPointSign?
     var begins: () -> Bool = { true }
     var located: (CGPoint) -> Void = { _ in }
     let changed: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> PanDelegate { PanDelegate(axis: axis, begins: begins) }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> PanDelegate { PanDelegate(axis: axis, toward: toward, begins: begins) }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()
@@ -17,6 +18,7 @@ struct Pan: UIGestureRecognizerRepresentable {
 
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
         context.coordinator.begins = begins
+        context.coordinator.toward = toward
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
@@ -28,16 +30,19 @@ struct Pan: UIGestureRecognizerRepresentable {
 
 final class PanDelegate: NSObject, UIGestureRecognizerDelegate {
     private let axis: Axis
+    var toward: FloatingPointSign?
     var begins: () -> Bool
 
-    init(axis: Axis, begins: @escaping () -> Bool) {
+    init(axis: Axis, toward: FloatingPointSign?, begins: @escaping () -> Bool) {
         self.axis = axis
+        self.toward = toward
         self.begins = begins
     }
 
     func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
-        let speed = pan.velocity(in: nil)
+        let speed = pan.velocity(in: nil), along = axis == .horizontal ? speed.x : speed.y
+        if let toward, along.sign != toward { return false }
         return begins() && (axis == .horizontal ? Self.isSideways(speed) : abs(speed.y) > abs(speed.x))
     }
 

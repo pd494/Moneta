@@ -15,6 +15,7 @@ extension Todo {
     nonisolated private static let orderKey = "categoryOrder"
     private static let foldedKey = "foldedCategories"
     private static let rolling = Duration.milliseconds(300)
+    private static let holding = Duration.seconds(6)
     private static let filling = Duration.milliseconds(50)
 
     struct Carried {
@@ -57,9 +58,16 @@ extension Todo {
         }
     }
 
+    struct Deletion {
+        let todo: Todo
+        let family: Set<String>
+        let before: [Todo]
+    }
+
     struct Undoable: Hashable {
         let todo: String
         let count: Int
+        let text: String
     }
 
     enum Status {
@@ -99,7 +107,12 @@ extension Todo {
     private(set) var added: String?
     private(set) var finishes = 0
     private(set) var leaving: Set<String> = []
-    var undoable: Undoable?
+    var slidOpen: String?
+    private var undos = 0
+    private var held: Deletion?
+    var undoable: Undoable? {
+        didSet { if undoable == nil { sendHeld() } }
+    }
     @ObservationIgnored var tabs: [String: CGRect] = [:]
     @ObservationIgnored var layout = Layout()
     private(set) var lists = [Category.inbox]
@@ -293,6 +306,7 @@ extension Todo {
     }
 
     func finishSending(within limit: Duration) async {
+        undoable = nil
         guard EventStore.fixture == nil else { return }
         let (sending, end) = AsyncStream.makeStream(of: Void.self)
         Task {
@@ -435,12 +449,46 @@ extension Todo {
 
     func checkOff(_ todo: Todo) {
         toggle(todo)
+        undoable = nil
+        if isDone(todo) { offerUndo(of: todo, "To-do done") }
+    }
+
+    func hold(_ deletion: Deletion) {
+        undoable = nil
+        saving += 1
+        changes += 1
+        held = deletion
+        offerUndo(of: deletion.todo, deletion.todo.issue == nil ? "To-do deleted" : "Removed from Moneta")
+        let undo = undoable
+        Task {
+            try? await Task.sleep(for: Self.holding)
+            if undoable == undo { undoable = nil }
+        }
+    }
+
+    private func offerUndo(of todo: Todo, _ text: String) {
         eventStore.undoable = nil
-        undoable = isDone(todo) ? Undoable(todo: todo.id, count: finishes) : nil
+        undos += 1
+        undoable = Undoable(todo: todo.id, count: undos, text: text)
+    }
+
+    private func sendHeld() {
+        guard let deletion = held else { return }
+        held = nil
+        saving -= 1
+        send(deletion)
     }
 
     func undo() {
         guard let id = undoable?.todo else { return }
+        if let deletion = held {
+            held = nil
+            undoable = nil
+            undoDeletion(deletion)
+            saving -= 1
+            if saving == 0 { Task { await load() } }
+            return
+        }
         undoable = nil
         guard let index = todos.firstIndex(where: { $0.id == id }) else { return }
         if let rolled = rolled[id] {
@@ -605,7 +653,9 @@ extension Todo {
         carried = nil
         sliding = nil
         leaving = []
+        held = nil
         undoable = nil
+        slidOpen = nil
         dropped = nil
         do {
             try moneta.todos.clear()

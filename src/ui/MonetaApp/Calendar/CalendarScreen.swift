@@ -210,7 +210,7 @@ struct CalendarScreen: View {
             if let undoable = eventStore.undoable {
                 Toast(text: undoable.text, shown: .seconds(5), trigger: undoable, undo: eventStore.undo) { eventStore.undoable = nil }
             } else if let undoable = todoStore.undoable {
-                Toast(text: "To-do done", shown: .seconds(4), trigger: undoable, undo: todoStore.undo) { todoStore.undoable = nil }
+                Toast(text: undoable.text, shown: .seconds(4), trigger: undoable, undo: todoStore.undo) { todoStore.undoable = nil }
             } else if let message = eventStore.failure {
                 Toast(text: message, shown: .seconds(3), trigger: message) { eventStore.failure = nil }
             }
