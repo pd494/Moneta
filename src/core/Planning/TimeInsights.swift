@@ -3,7 +3,7 @@ import Foundation
 extension Event {
     var myResponse: Response? { myAnswer ?? (organizer?.me == true ? .accepted : nil) }
 
-    var otherGuests: [Attendee] { (attendees ?? []).filter { $0.me != true && $0.resource != true } }
+    public var otherGuests: [Attendee] { (attendees ?? []).filter { $0.me != true && $0.resource != true } }
 
     func busySpan(from: Date, to: Date) -> Range<Date>? {
         guard case .moment(let start, _) = start, case .moment(let end, _) = end else { return nil }

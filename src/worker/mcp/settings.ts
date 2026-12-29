@@ -18,6 +18,13 @@ const ALL_DAY_REMINDERS = "allDayAlerts";
 const AllDayReminders = z.record(z.string(), z.array(z.int()));
 
 const ShownEvents = z.object({ declined: z.boolean(), unanswered: z.boolean(), fromGmail: z.boolean() });
+const MinuteOfDay = z.int().min(0).max(1439);
+export const WorkingHours = z.object({
+  start: MinuteOfDay.describe("Minutes after midnight."),
+  end: MinuteOfDay.describe("Minutes after midnight, later than start."),
+  days: z.array(z.int().min(1).max(7)).min(1).transform((days) => [...new Set(days)].sort()).describe("1 is Sunday and 7 is Saturday."),
+}).refine(({ start, end }) => start < end, "the working hours must end after they start");
+const MeetingLink = z.url({ protocol: /^https$/ }).max(1000);
 const DynamicIsland = z.object({
   kind: z.enum(["all", "calls", "none"]).describe("Every event, only events with a call, or nothing."),
   minutesBefore: z.int().min(0).max(60),
@@ -32,6 +39,7 @@ const Values = z.object({
   firstDayOfWeek: z.enum(WEEKDAYS),
   secondTimeZone: TimeZoneId.nullable(),
   customViewDays: z.int().min(2).max(6),
+  workingHours: WorkingHours.describe("When the user can meet: used to find times, to share free times and for the booking page."),
   weekends: z.boolean(),
   weekNumbers: z.boolean(),
   secondCalendarSystem: z.enum(["none", "chinese", "hebrew", "islamic", "indian", "persian"]),
@@ -41,7 +49,8 @@ const Values = z.object({
   shownEvents: ShownEvents,
   newEventMinutes: z.int().min(5).max(1440),
   endEventsEarly: z.boolean().describe("New events in the app end 5 or 10 minutes early."),
-  addMeetWithGuests: z.boolean(),
+  addMeetWithGuests: z.boolean().describe("New events with guests get a call: the meetingLink if there is one, otherwise Google Meet."),
+  meetingLink: MeetingLink.nullable().describe("The user's own video call link, such as a personal Zoom room. null means Google Meet."),
   guestsCanModify: z.boolean(),
   guestsCanInviteOthers: z.boolean(),
   guestsCanSeeOtherGuests: z.boolean(),
@@ -69,6 +78,7 @@ const KEYS: Record<Name, string> = {
   firstDayOfWeek: "weekStart",
   secondTimeZone: "secondZone",
   customViewDays: "customDays",
+  workingHours: "workingHours",
   weekends: "weekends",
   weekNumbers: "weekNumbers",
   secondCalendarSystem: "otherCalendar",
@@ -79,6 +89,7 @@ const KEYS: Record<Name, string> = {
   newEventMinutes: "eventMinutes",
   endEventsEarly: "endsEarly",
   addMeetWithGuests: "addsMeet",
+  meetingLink: "meetingLink",
   guestsCanModify: "guestsCanChange",
   guestsCanInviteOthers: "guestsCanInvite",
   guestsCanSeeOtherGuests: "guestsCanSeeOthers",
@@ -98,6 +109,7 @@ const USUAL: Values = {
   firstDayOfWeek: "monday",
   secondTimeZone: null,
   customViewDays: 3,
+  workingHours: { start: 540, end: 1020, days: [2, 3, 4, 5, 6] },
   weekends: true,
   weekNumbers: false,
   secondCalendarSystem: "none",
@@ -108,6 +120,7 @@ const USUAL: Values = {
   newEventMinutes: 60,
   endEventsEarly: false,
   addMeetWithGuests: false,
+  meetingLink: null,
   guestsCanModify: false,
   guestsCanInviteOthers: true,
   guestsCanSeeOtherGuests: true,
@@ -190,7 +203,11 @@ export class Settings {
   }
 
   allDayReminders(): z.output<typeof AllDayReminders> {
-    return AllDayReminders.safeParse(json(this.saved().get(ALL_DAY_REMINDERS) ?? "{}")).data ?? {};
+    return AllDayReminders.safeParse(this.stored(ALL_DAY_REMINDERS)).data ?? {};
+  }
+
+  stored(id: string): unknown {
+    return json(this.saved().get(id) ?? "");
   }
 
   setAllDayReminders(calendar: string, minutes: number[]): void {

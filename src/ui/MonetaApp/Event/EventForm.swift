@@ -143,10 +143,12 @@ struct EventForm: Equatable {
     struct Guest: Hashable {
         let email: String
         var name: String
+        var optional: Bool
 
-        init(email: String, name: String) {
+        init(email: String, name: String, optional: Bool = false) {
             self.email = email.lowercased()
             self.name = name
+            self.optional = optional
         }
 
         static func isEmail(_ text: String) -> Bool { text.wholeMatch(of: /[^@\s]+@[^@\s]+\.[^@\s]+/) != nil }
@@ -157,14 +159,28 @@ struct EventForm: Equatable {
         }
     }
 
+    struct GuestRights: Equatable {
+        var change: Bool
+        var invite: Bool
+        var seeOthers: Bool
+
+        var text: String {
+            let rights = [(change, "change this"), (invite, "invite others"), (seeOthers, "see who's coming")].filter(\.0).map(\.1)
+            return rights.isEmpty ? "Guests can only reply" : "Guests can " + rights.formatted(.list(type: .and))
+        }
+    }
+
     struct Place {
         let name: String
         let detail: String?
 
         init(_ location: String) {
-            let parts = location.split(separator: ", ", maxSplits: 1).map(String.init)
-            name = parts.first ?? location
-            detail = parts.count > 1 ? parts[1] : nil
+            let link = MeetingLink.find(in: location), place = MeetingLink.remove(from: location)
+            let address = link.map { String($0.absoluteString.dropFirst("https://".count)) }
+            let parts = place.split(separator: ", ", maxSplits: 1).map(String.init)
+            name = parts.first ?? link.flatMap { MeetingLink.service(of: $0) ?? $0.host() } ?? location
+            let details = [parts.count > 1 ? parts[1] : nil, address].compactMap(\.self)
+            detail = details.isEmpty ? nil : details.joined(separator: "\n")
         }
     }
 
@@ -193,10 +209,13 @@ struct EventForm: Equatable {
     var location: String
     var notes: String
     var guests: [Guest]
+    var rights: GuestRights
     var meet: Bool
+    var zoom: Bool
     var reminders: [Int]
     var savedReminders: [Reminder]
     var busy: Bool
+    var kind: Event.Kind
     var visibility: Event.Visibility
     var color: String?
 
@@ -209,13 +228,35 @@ struct EventForm: Equatable {
         calendar = event.calendar ?? ""
         location = event.location ?? ""
         notes = event.notes
-        guests = (event.attendees ?? []).map { Guest(email: $0.email, name: $0.displayName ?? $0.email) }
+        guests = (event.attendees ?? []).map { Guest(email: $0.email, name: $0.displayName ?? $0.email, optional: $0.optional == true) }
+        rights = GuestRights(change: event.guestsCanModify ?? false, invite: event.guestsCanInviteOthers ?? true, seeOthers: event.guestsCanSeeOtherGuests ?? true)
         meet = event.videoLink != nil
+        zoom = event.zoomMeeting != nil && MeetingLink.find(in: location) != nil
         savedReminders = event.reminders?.useDefault == false ? event.reminders?.overrides ?? [] : event.start.isDay ? [] : defaults
         reminders = Self.minutes(savedReminders)
         busy = event.transparency != .free
+        kind = event.eventType ?? .default
         visibility = event.visibility ?? .default
         color = event.colorId
+    }
+
+    var link: URL? { MeetingLink.find(in: location) }
+
+    var callName: String? {
+        meet && !zoom ? "Meet" : link.map { MeetingLink.service(of: $0) ?? "Link" } ?? (zoom ? "Zoom" : nil)
+    }
+
+    mutating func removeCall() {
+        if meet, !zoom { return meet = false }
+        zoom = false
+        location = MeetingLink.remove(from: location)
+    }
+
+    @MainActor mutating func addCall(meet allowsMeet: Bool = true) {
+        guard callName == nil else { return }
+        if accountStore.makesZoomLinks {
+            zoom = true
+        } else if let own = preferences.saved.meetingLink { location = MeetingLink.add(own, to: location) } else { meet = allowsMeet }
     }
 
     mutating func follow(allDay: Bool) {
@@ -224,12 +265,22 @@ struct EventForm: Equatable {
         if reminders == (allDay ? usual : []) { reminders = allDay ? [] : usual }
     }
 
+    var blockName: String? {
+        switch kind {
+        case .focusTime: "Focus time"
+        case .outOfOffice: "Out of office"
+        default: nil
+        }
+    }
+
     func zone(of times: EventStore.Sketch) -> TimeZone { times.allDay ? .current : zone }
 
     func copying(_ event: Event, start: Date) -> EventForm {
         var copy = EventForm(event, rules: [], start: start, defaults: savedReminders)
         copy.calendar = calendar
         copy.guests = []
+        if copy.zoom { copy.removeCall() }
+        copy.rights = rights
         copy.savedReminders = savedReminders
         return copy
     }
@@ -252,10 +303,18 @@ struct EventForm: Equatable {
         if repeats != initial.repeats && (new || lines != current) { edit.recurrence = lines }
         if repeats != .never, edit.recurrence != nil || ends != initial.ends { edit.ends = ends }
         if new || calendar != initial.calendar { edit.calendar = calendar }
-        let before = Set(initial.guests.map(\.email)), after = Set(guests.map(\.email))
-        edit.invite(guests.map(\.email).filter { !before.contains($0) })
+        let before = Dictionary(initial.guests.map { ($0.email, $0.optional) }) { first, _ in first }, after = Set(guests.map(\.email))
+        let added = guests.filter { before[$0.email] == nil }, switched = guests.filter { before[$0.email] == !$0.optional }
+        edit.invite(added.filter { !$0.optional }.map(\.email), optional: added.filter(\.optional).map(\.email))
+        edit.guests += switched.filter { !$0.optional }.map(\.email)
+        edit.optionalGuests += switched.filter(\.optional).map(\.email)
+        if new || rights.change != initial.rights.change { edit.guestsCanModify = rights.change }
+        if new || rights.invite != initial.rights.invite { edit.guestsCanInviteOthers = rights.invite }
+        if new || rights.seeOthers != initial.rights.seeOthers { edit.guestsCanSeeOtherGuests = rights.seeOthers }
         edit.removeGuests = initial.guests.map(\.email).filter { !after.contains($0) }
         if meet != initial.meet { edit.meet = meet }
+        let keepsZoom = zoom && (link == nil || link == initial.link)
+        if keepsZoom != initial.zoom || keepsZoom && link == nil { edit.zoom = keepsZoom }
         if reminders != Self.minutes(savedReminders) {
             edit.reminders = Event.Reminders(useDefault: false, overrides: reminders.flatMap { minutes in
                 let saved = savedReminders.filter { $0.minutes == minutes }
@@ -263,6 +322,10 @@ struct EventForm: Equatable {
             })
         }
         if new || busy != initial.busy { edit.availability = busy ? .busy : .free }
+        if new, blockName != nil, !times.allDay, guests.isEmpty {
+            (edit.kind, edit.availability) = (kind, .busy)
+            edit.autoDecline = .declineNone
+        }
         if new || visibility != initial.visibility { edit.visibility = visibility }
         if color != initial.color { edit.colorId = color ?? "" }
         return edit

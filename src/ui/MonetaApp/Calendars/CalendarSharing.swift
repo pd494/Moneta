@@ -2,13 +2,14 @@ import Moneta
 import SwiftUI
 
 extension Role {
-    static let shared: [Role] = [.freeBusyReader, .reader, .writer, .owner]
+    static let shared: [Role] = [.freeBusyReader, .reader, .writerWithoutPrivateAccess, .writer, .owner]
 
     var title: String {
         switch self {
         case .none: "No access"
         case .freeBusyReader: "See busy times"
         case .reader: "See details"
+        case .writerWithoutPrivateAccess: "Change all but private"
         case .writer: "Make changes"
         case .owner: "Manage sharing"
         }
@@ -94,7 +95,7 @@ struct CalendarSharing: View {
                     Face(guest: rule.guest, size: Self.face)
                 }
                 SettingWords(title: rule.name, note: rule.role.title).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.up.chevron.down").font(.symbol(10, weight: .bold)).foregroundStyle(Color.soft)
+                SettingArrow(menu: true)
             }
             .settingRow()
             .contentShape(.rect)

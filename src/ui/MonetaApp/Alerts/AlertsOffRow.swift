@@ -11,10 +11,7 @@ struct AlertsOffRow: View {
                     .foregroundStyle(Color.muted)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right")
-                    .font(.symbol(12, weight: .bold))
-                    .foregroundStyle(Color.soft)
-                    .accessibilityHidden(true)
+                SettingArrow()
             }
             .padding(.horizontal, 6)
             .frame(minHeight: 44)

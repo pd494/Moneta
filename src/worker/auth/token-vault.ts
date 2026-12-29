@@ -82,7 +82,7 @@ export class Vault {
     const refreshToken = await this.openRefresh(account);
     if (account.kind === "apple") return new AppleId(this.user.env).revoke(refreshToken);
     const oauth = new OAuth(this.user.env, account.kind);
-    if (account.kind !== "github") return oauth.revoke(refreshToken);
+    if (!oauth.revokesAccess) return oauth.revoke(refreshToken);
     const cached = this.minted.get(account.id);
     if (cached !== undefined) return oauth.revoke(cached.accessToken);
     const reply = await oauth.requestToken({ grant_type: "refresh_token", refresh_token: refreshToken });

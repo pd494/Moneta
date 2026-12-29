@@ -63,7 +63,7 @@ struct ConnectionsPage: View {
 
     var body: some View {
         SettingGroup(inset: SettingIcon.inset) {
-            ForEach(IssueStore.providers, id: \.self, content: provider)
+            ForEach(AccountKind.connections, id: \.self, content: provider)
             if healthStore.available { SettingLink(title: SettingChoices.Page.health.title, icon: .health) { show(.health) } }
         }
         .hotReload()
@@ -71,12 +71,12 @@ struct ConnectionsPage: View {
 
     @ViewBuilder private func provider(_ kind: AccountKind) -> some View {
         if let account = accountStore.account(kind) {
-            AccountRow(account: account, open: { show(.account(account)) }) { SourceMark(source: kind.source, size: Self.mark * textSize.scale).frame(width: SettingIcon.size) }
+            AccountRow(account: account, open: { show(.account(account)) }) { ConnectionMark(kind: kind, size: Self.mark * textSize.scale).frame(width: SettingIcon.size) }
         } else {
             Button { Task { await accountStore.link(kind, with: browser) } } label: {
                 HStack(spacing: 14) {
-                    SourceMark(source: kind.source, size: Self.mark * textSize.scale).frame(width: SettingIcon.size)
-                    SettingWords(title: kind.name, note: "Your issues as to-dos").frame(maxWidth: .infinity, alignment: .leading)
+                    ConnectionMark(kind: kind, size: Self.mark * textSize.scale).frame(width: SettingIcon.size)
+                    SettingWords(title: kind.name, note: kind == .zoom ? "A new link for each event" : "Your issues as to-dos").frame(maxWidth: .infinity, alignment: .leading)
                     Text(accountStore.linking == kind ? "Connecting…" : "Connect").pill(.violetInk)
                 }
                 .settingRow()
@@ -89,7 +89,24 @@ struct ConnectionsPage: View {
 }
 
 extension AccountKind {
-    var source: Source { self == .github ? .issue : .linear }
+    @MainActor static let connections = IssueStore.providers + [zoom]
+}
+
+struct ConnectionMark: View {
+    let kind: AccountKind
+    let size: CGFloat
+
+    var body: some View {
+        if kind == .zoom {
+            Image(systemName: "video.fill")
+                .font(.system(size: size * 0.7, weight: .semibold))
+                .foregroundStyle(Color(light: 0x0B5CFF, dark: 0x5C93FF))
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        } else {
+            SourceMark(source: kind == .github ? .issue : .linear, size: size)
+        }
+    }
 }
 
 private struct AccountRow<Leading: View>: View {
@@ -106,7 +123,7 @@ private struct AccountRow<Leading: View>: View {
                     if account.status == .needsReauth { Text("Needs a new sign-in").font(.text(13, weight: 600)).foregroundStyle(Color.nowLine) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.symbol(12, weight: .bold)).foregroundStyle(Color.soft)
+                SettingArrow()
             }
             .settingRow()
             .contentShape(.rect)

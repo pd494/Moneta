@@ -267,3 +267,12 @@ private func backend(_ sessionFile: String) -> Backend {
 private func temporaryPath() -> String {
     FileManager.default.temporaryDirectory.appending(path: "moneta-test-\(UUID().uuidString)").path
 }
+
+@Test func theAddressOfTheBookingPageHoldsNoPartOfTheSession() async throws {
+    let backend = Backend(url: URL(string: "https://moneta.test")!, sessionFile: "/tmp/\(UUID())")
+    let page = BookingPage(host: "Sam")
+    #expect(await backend.address(of: page) == nil)
+    try await backend.store("mt_abc.private")
+    #expect(await backend.address(of: page)?.absoluteString == "https://moneta.test/book/abc.\(page.secret)")
+    #expect(page.secret.count == 43)
+}

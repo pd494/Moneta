@@ -33,7 +33,7 @@ const CALENDAR_COLORS = {
 type CalendarColor = keyof typeof CALENDAR_COLORS;
 const COLOR_NAMES = Object.keys(CALENDAR_COLORS) as CalendarColor[];
 const EMAIL_KINDS = { created: "eventCreation", changed: "eventChange", canceled: "eventCancellation", answered: "eventResponse", agenda: "agenda" } as const;
-const ACCESS = { busy: "freeBusyReader", details: "reader", edit: "writer", manage: "owner" } as const;
+const ACCESS = { busy: "freeBusyReader", details: "reader", editPublic: "writerWithoutPrivateAccess", edit: "writer", manage: "owner" } as const;
 type EmailKind = keyof typeof EMAIL_KINDS;
 type Access = keyof typeof ACCESS;
 const EMAIL_NAMES = Object.keys(EMAIL_KINDS) as EmailKind[];
@@ -80,7 +80,7 @@ type Scope = z.infer<typeof Rule>["scope"];
 
 const listPath = (id: string) => `users/me/calendarList/${segment(id)}`;
 const calendarPath = (id: string) => `calendars/${segment(id)}`;
-export const isWritable = ({ accessRole }: Pick<Entry, "accessRole">) => accessRole === "owner" || accessRole === "writer";
+export const isWritable = ({ accessRole }: Pick<Entry, "accessRole">) => ["owner", "writer", "writerWithoutPrivateAccess"].includes(accessRole);
 
 function scopeOf(people: string): Scope {
   if (people === EVERYONE) return { type: "default" };
@@ -158,7 +158,7 @@ export class Calendars {
       description: "Shares a calendar, changes what someone can do with it, or stops sharing with access none. No email is sent. Share only with people the user named.",
       input: OneCalendar.extend({
         with: People,
-        access: z.enum([...ACCESS_NAMES, "none"]).describe("busy: see busy times. details: see details. edit: make changes. manage: make changes and manage sharing."),
+        access: z.enum([...ACCESS_NAMES, "none"]).describe("busy: see busy times. details: see details. editPublic: make changes, but see private events only as busy. edit: make changes. manage: make changes and manage sharing."),
       }),
       annotations: { destructiveHint: true },
       run: (input) => this.share(input),

@@ -3,6 +3,7 @@ import Foundation
 @MainActor func forgetEverything() {
     preferences.clear()
     healthStore.clear()
+    phoneCalendars.clear()
     eventStore.clear()
     eventAlerts.clear()
     liveEvents.clear()

@@ -4,6 +4,7 @@ import SwiftUI
 struct EventActions: View {
     @Binding var form: EventForm
     let owned: Bool
+    let blocks: Bool
     let menu: EventMenu?
     let usual: Event.Visibility
     let tone: Tone
@@ -74,11 +75,35 @@ struct EventActions: View {
         .accessibilityValue(value)
     }
 
-    private var busy: some View {
+    @ViewBuilder private var busy: some View {
+        if blocks {
+            PopupMenu(groups: { [availability] }) { busyLabel }
+        } else if form.blockName == nil {
+            busySwitch
+        } else {
+            busyLabel
+        }
+    }
+
+    private var availability: [PopupChoice] {
+        func choice(_ title: String, busy: Bool, kind: Event.Kind) -> PopupChoice {
+            PopupChoice(title: title, on: form.kind == kind && form.busy == busy) { withAnimation(.change) { (form.busy, form.kind) = (busy, kind) } }
+        }
+        return [
+            choice("Busy", busy: true, kind: .default), choice("Free", busy: false, kind: .default),
+            choice("Focus time", busy: true, kind: .focusTime), choice("Out of office", busy: true, kind: .outOfOffice),
+        ]
+    }
+
+    private var busyLabel: some View {
+        Text(form.blockName ?? (form.busy ? "Busy" : "Free"))
+            .contentTransition(.opacity)
+            .pill(Color.chipInk, fill: Color.chipFill)
+    }
+
+    private var busySwitch: some View {
         Button { edit { withAnimation(.change) { form.busy.toggle() } } } label: {
-            Text(form.busy ? "Busy" : "Free")
-                .contentTransition(.opacity)
-                .pill(Color.chipInk, fill: Color.chipFill)
+            busyLabel
         }
         .buttonStyle(PressStyle())
         .sensoryFeedback(.selection, trigger: form.busy)

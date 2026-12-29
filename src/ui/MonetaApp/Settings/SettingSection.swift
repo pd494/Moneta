@@ -45,6 +45,12 @@ struct SettingRows: View {
             SettingMenu(title: "Week starts on", options: WeekStart.allCases, picked: Binding { eventStore.weekStart } set: { eventStore.setWeekStart($0) }, name: \.name)
             SettingMenu(title: "Custom view", options: Self.customDays, picked: saved.customDays) { "\($0) days" }
         }
+        SettingGroup("Working hours") {
+            HoursRows(hours: saved.workingHours)
+            if accountStore.account(.google) != nil {
+                SettingLink(title: "Booking page", value: saved.wrappedValue.booking?.on == true ? "On" : "Off") { show(.booking) }
+            }
+        }
     }
 
     @ViewBuilder private func look(_ saved: Binding<Preferences.Saved>) -> some View {
@@ -74,7 +80,12 @@ struct SettingRows: View {
             }
             SettingMenu(title: "Length", options: Self.lengths, picked: saved.eventMinutes) { EventForm.length(.distantPast, .distantPast + Double($0 * 60)) }
             SettingSwitch(title: "End a little early", note: "5 or 10 minutes to breathe", on: saved.endsEarly)
-            SettingSwitch(title: "Add Google Meet", note: "When there are guests", on: saved.addsMeet)
+        }
+        SettingGroup("Video calls") {
+            SettingField(title: "Your meeting link", prompt: "Zoom, Teams or any other", saved: saved.wrappedValue.meetingLink ?? "", keyboard: .URL, read: { $0.isEmpty ? "" : MeetingLink.read($0) }) {
+                saved.meetingLink.wrappedValue = $0.isEmpty ? nil : $0
+            }
+            SettingSwitch(title: accountStore.makesZoomLinks ? "Add a Zoom link" : saved.wrappedValue.meetingLink == nil ? "Add Google Meet" : "Add your link", note: "When there are guests", on: saved.addsMeet)
         }
         SettingGroup("Guests can") {
             SettingSwitch(title: "Change the event", on: Binding { saved.guestsCanChange.wrappedValue } set: { on in
@@ -100,5 +111,50 @@ struct SettingRows: View {
                 SettingMenu(title: "Snooze", options: Self.snoozes, picked: saved.snoozeMinutes) { "\($0) min" }
             }
         }
+    }
+}
+
+struct HoursRows: View {
+    @Binding var hours: WorkingHours
+
+    var body: some View {
+        SettingMenu(title: "Starts", options: Array(stride(from: 0, to: hours.end, by: 30)), picked: $hours.start, name: Self.clock)
+        SettingMenu(title: "Ends", options: Array(stride(from: hours.start + 30, to: 1440, by: 30)), picked: $hours.end, name: Self.clock)
+        WorkingDays(days: $hours.days)
+    }
+
+    private static func clock(_ minutes: Int) -> String { Locale.autoupdatingCurrent.clock(minutes / 60, minutes % 60) }
+}
+
+private struct WorkingDays: View {
+    @Binding var days: [Int]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(eventStore.weekStart.week, id: \.self) { day in
+                let on = days.contains(day.rawValue)
+                Button { toggle(day.rawValue) } label: {
+                    Text(day.letter)
+                        .font(.text(15, weight: on ? 600 : 400))
+                        .foregroundStyle(on ? Color.violetInk : Color.muted)
+                        .frame(width: 38, height: 38)
+                        .background(on ? Color.violetWash : .clear, in: .circle)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel(day.name)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .sensoryFeedback(.selection, trigger: days)
+        .hotReload()
+    }
+
+    private func toggle(_ day: Int) {
+        guard days != [day] else { return }
+        days = Set(days).symmetricDifference([day]).sorted()
     }
 }

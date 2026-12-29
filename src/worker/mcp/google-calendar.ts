@@ -57,7 +57,7 @@ const Exception = z.looseObject({ id: z.string(), status: z.string(), recurringE
 const LiveEvents = z.array(z.looseObject({ status: z.string() })).transform((items) => items.filter(({ status }) => status !== "cancelled")).pipe(z.array(GoogleEvent));
 const EventPage = z.object({ items: LiveEvents, nextPageToken: z.string().optional() });
 const Setting = z.object({ value: z.string() });
-const FreeBusy = z.object({
+export const FreeBusy = z.object({
   calendars: z.record(z.string(), z.object({ busy: z.array(z.object({ start: z.string(), end: z.string() })), errors: z.array(z.unknown()).optional() })),
 });
 
@@ -240,6 +240,8 @@ export class GoogleCalendar {
     const settings = this.user.settings.all();
     const hasGuests = event.guests !== undefined && event.guests.length > 0;
     const usual = hasGuests && picked(settings, ["guestsCanModify", "guestsCanInviteOthers", "guestsCanSeeOtherGuests"]);
+    const adds = event.meet ?? (hasGuests && settings.addMeetWithGuests);
+    const own = event.meet === undefined && adds ? settings.meetingLink : null;
     const body = {
       ...usual,
       ...defined(options({ ...event, busy: event.busy ?? (Zone.isDay(event.start) ? false : undefined) })),
@@ -247,7 +249,8 @@ export class GoogleCalendar {
       end: this.when(end, zone, zones.end),
       recurrence: event.recurrence,
       attendees: event.guests?.map((email) => ({ email })),
-      conferenceData: (event.meet ?? (hasGuests && settings.addMeetWithGuests)) ? newMeet() : undefined,
+      ...(own !== null && { location: [event.location, own].filter(Boolean).join(", ") }),
+      conferenceData: adds && own === null ? newMeet() : undefined,
       extendedProperties: properties && { shared: properties },
     };
     const created = await this.google.call(account, "POST", eventsPath(event.calendar), writeQuery(event.notifyGuests), body);

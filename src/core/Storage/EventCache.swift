@@ -70,10 +70,10 @@ public struct EventCache: Sendable {
         try await queue.read(Self.colors)
     }
 
-    func keep(palette: [String: Palette.Swatch]) async throws {
+    func keep(colors: [String: String]) async throws {
         try await queue.write { db in
-            for (id, swatch) in palette {
-                try db.execute(sql: "INSERT OR REPLACE INTO eventColor (id, background) VALUES (?, ?)", arguments: [id, swatch.background])
+            for (id, background) in colors {
+                try db.execute(sql: "INSERT OR REPLACE INTO eventColor (id, background) VALUES (?, ?)", arguments: [id, background])
             }
         }
     }

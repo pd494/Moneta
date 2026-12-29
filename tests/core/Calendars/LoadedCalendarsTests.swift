@@ -182,3 +182,17 @@ private let guest = #","attendees":[{"email":"me@example.com","self":true,"respo
     #expect(!loaded.awaits(spot))
     #expect(!loaded.awaits(EventSpot(event: "standup", calendar: "gone", account: "one", start: .now)))
 }
+
+@Test func someoneWithoutPrivateAccessChangesOnlyTheOtherEvents() throws {
+    let shared = try decode(CalendarListEntry.self, #"{"id":"boss","summary":"Boss","accessRole":"writerWithoutPrivateAccess"}"#)
+    #expect(shared.writable && !shared.owned)
+    #expect(shared.canEdit(try current()))
+    #expect(!shared.canEdit(try current(#","visibility":"private""#)))
+    #expect(try decode(CalendarListEntry.self, #"{"id":"mine","summary":"Mine","accessRole":"writer"}"#).canEdit(current(#","visibility":"private""#)))
+}
+
+@Test(arguments: [("me@acme.com", true), ("me@gmail.com", false), ("Work", false)])
+func onlyAWorkAccountBlocksFocusTime(id: String, blocks: Bool) throws {
+    #expect(try decode(CalendarListEntry.self, #"{"id":"\#(id)","summary":"Me","accessRole":"owner","primary":true}"#).blocksTime == blocks)
+    #expect(try !decode(CalendarListEntry.self, #"{"id":"\#(id)","summary":"Me","accessRole":"owner"}"#).blocksTime)
+}
