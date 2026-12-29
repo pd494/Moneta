@@ -5,11 +5,9 @@ struct NewEventBlock: View {
     let tone: Tone
     var detail = ""
     let size: CGSize
-    let lifted: Bool
     let saved: Bool
     var chip = false
-    @State private var popped = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
 
     private var name: String { title.isEmpty ? "New event" : title }
 
@@ -22,13 +20,8 @@ struct NewEventBlock: View {
             }
             .background(Color.canvas, in: .rect(cornerRadius: EventPill.radius(size.height), style: .continuous))
             .animation(.fade, value: saved)
-            .scaleEffect(lifted && !reduceMotion ? TimeGrid.lift : 1)
-            .animation(.follow, value: lifted)
-            .scaleEffect(popped || reduceMotion ? 1 : 0.9)
-            .opacity(popped ? 1 : 0)
-            .onAppear {
-                withAnimation(reduceMotion ? .fade : .follow) { popped = true }
-            }
+            .opacity(shown ? 1 : 0)
+            .onAppear { withAnimation(.fade) { shown = true } }
             .accessibilityElement()
             .accessibilityLabel(name)
             .hotReload()

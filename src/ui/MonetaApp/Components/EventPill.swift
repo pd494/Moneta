@@ -22,7 +22,7 @@ struct EventPill: View {
             tone.bar(height, slot: narrow ? Self.narrowBar : Grid.bar)
             if done != nil, !narrow { Color.clear.frame(width: Grid.mark + Self.boxGap) }
             Group {
-                if (chip || height < 24) && detail.isEmpty {
+                if (chip || height < Self.short) && detail.isEmpty {
                     Text(title).font(font).lineLimit(1)
                 } else if narrow {
                     VStack(alignment: .leading, spacing: 0) {
@@ -54,15 +54,16 @@ struct EventPill: View {
 
     private func wide(font: Font, uiFont: UIFont, lines: Int) -> some View {
         let line = size.width - Grid.edge - Grid.bar - Grid.trail - (done == nil ? 0 : Grid.mark + Self.boxGap)
+        let rows = Self.rows(title, in: line, font: uiFont)
         let beside = Self.rows(title, in: line - Self.length(detail), font: uiFont)
-        let length = beside.count <= max(1, lines) && beside.allSatisfy { !$0.overflows } ? detail : ""
-        let rows = length == detail ? beside : Self.rows(title, in: line, font: uiFont)
+        let length = beside.count <= min(rows.count, max(1, lines)) && beside.allSatisfy { !$0.overflows } ? detail : ""
         return HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(title).font(font).lineLimit(rows.allSatisfy { !$0.overflows } ? lines : 1)
             if !length.isEmpty { tone.length(length) }
         }
     }
 
+    static let short: CGFloat = 24
     private static let boxGap: CGFloat = 6
     private static let narrowEdge: CGFloat = 2.5
     static let narrowBar: CGFloat = 3.75
@@ -123,17 +124,19 @@ struct EventPill: View {
         }
     }
 
+    static func steadyHeight(_ width: CGFloat) -> CGFloat { width < 80 ? 28 : short }
+
     static func radius(_ height: CGFloat) -> CGFloat { min(5, height / 4) }
 
     static func narrowTop(_ height: CGFloat) -> CGFloat {
-        height < 24 ? max(0, (height - 12) / 2) : 3.5
+        height < short ? max(0, (height - 12) / 2) : 3.5
     }
 
     static func text(_ size: CGSize, chip: Bool = false) -> (points: CGFloat, top: CGFloat, lines: Int) {
         let height = size.height
-        let points: CGFloat = size.width < 80 ? narrowPoints : chip || height < 24 || size.width < roomyWidth ? 12 : 14
+        let points: CGFloat = size.width < 80 ? narrowPoints : chip || height < short || size.width < roomyWidth ? 12 : 14
         let line = points * 1.25
-        let top = max(0, min((height - barHeight(height)) / 2 - 2, (height - line) / 2))
+        let top = max(0, min(height < short ? (height - barHeight(height)) / 2 - 2 : 2.5, (height - line) / 2))
         return (points, top, Int((height - top) / line))
     }
 }

@@ -323,11 +323,11 @@ struct TimeGrid: View {
             let top = GridPage.hours(sketch.start, in: shown[day])
             let bottom = max(GridPage.hours(sketch.end, in: shown[day]), top)
             let left = gutter + CGFloat(day) * column
-            let lifted = resizing != nil || drag != nil && drag?.row == nil
+            let width = max(0, inner - 2)
             NewEventBlock(title: sketch.title, tone: sketch.tone,
                           detail: CalendarEvent(id: "", title: "", start: sketch.start, end: sketch.end, tone: sketch.tone).duration,
-                          size: CGSize(width: max(0, inner - 2), height: max((bottom - top) * scaled - 2 * GridPage.gap, GridPage.shortest)),
-                          lifted: lifted, saved: sketch.landing != nil)
+                          size: CGSize(width: width, height: max((bottom - top) * scaled - 2 * GridPage.gap, EventPill.steadyHeight(width))),
+                          saved: sketch.landing != nil)
                 .contentShape(.rect)
                 .gesture(eventStore.opened?.new == true ? resize(on: shown[day]) : nil)
                 .offset(x: left + Self.inset(step), y: top * scaled + GridPage.gap)
@@ -344,7 +344,7 @@ struct TimeGrid: View {
            let first = dates.firstIndex(where: { $0 >= Calendar.current.startOfDay(for: sketch.start) && $0 < sketch.end }),
            let last = dates.lastIndex(where: { $0 >= Calendar.current.startOfDay(for: sketch.start) && $0 < sketch.end }) {
             NewEventBlock(title: sketch.title, tone: sketch.tone, size: CGSize(width: width * CGFloat(last - first + 1) - 4, height: height),
-                          lifted: drag?.bar == true && drag?.row == nil, saved: sketch.landing != nil, chip: true)
+                          saved: sketch.landing != nil, chip: true)
                 .offset(x: width * CGFloat(first) + 2)
                 .allowsHitTesting(false)
                 .transition(.identity)
