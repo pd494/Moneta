@@ -9,10 +9,12 @@ struct AccountsPage: View {
 
     var body: some View {
         Group {
-            SettingGroup(inset: SettingIcon.textStart) {
-                if accountStore.account(.apple) != nil { apple }
-                ForEach(accountStore.calendarAccounts) { account in
-                    AccountRow(account: account, open: { show(.account(account)) }) { AccountFace(account: account, size: SettingIcon.size) }
+            if accountStore.account(.apple) != nil || !accountStore.calendarAccounts.isEmpty {
+                SettingGroup(inset: SettingIcon.textStart) {
+                    if accountStore.account(.apple) != nil { apple }
+                    ForEach(accountStore.calendarAccounts) { account in
+                        AccountRow(account: account, open: { show(.account(account)) }) { AccountFace(account: account, size: SettingIcon.size) }
+                    }
                 }
             }
             VStack(spacing: 0) {

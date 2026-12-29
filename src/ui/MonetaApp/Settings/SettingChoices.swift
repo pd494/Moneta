@@ -76,6 +76,7 @@ struct SettingChoices: View {
         HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: {
             popups.ask(PopupQuestion(title: "Remove this account?", choices: [PopupChoice(title: "Remove", destructive: true) { remove(account) }]))
         })
+        .padding(.horizontal, 4)
     }
 
     private var home: some View {
