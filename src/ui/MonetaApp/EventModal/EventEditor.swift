@@ -10,7 +10,6 @@ struct EventEditor: View {
 
     enum Field: Hashable { case title, zone, guests, place, notes, reply, step(String) }
 
-    private enum Pull { case lift, slide }
 
     static let panelSettle = Duration.milliseconds(350)
     private static let side: CGFloat = 8
@@ -33,8 +32,7 @@ struct EventEditor: View {
     @State private var titleHint = "New event"
     @State private var shown = false
     @State private var finished = false
-    @State private var drag = CGSize.zero
-    @State private var pull: Pull?
+    @State private var pull = CardPull()
     @State private var space = CGSize.zero
     @State private var keyboard: CGFloat = 0
     @State private var headerHeight: CGFloat = 0
@@ -127,8 +125,7 @@ struct EventEditor: View {
                 .padding(.horizontal, Self.side)
                 .modifier(CardPlace())
                 .padding(.bottom, lift)
-                .offset(x: drag.width, y: max(0, drag.height) + entrance)
-                .opacity(shown || !reduceMotion ? 1 : 0)
+                .modifier(PulledCard(pull: pull, shown: shown, away: away))
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .bottom)
         .allowsHitTesting(!finished)
@@ -158,7 +155,7 @@ struct EventEditor: View {
         .onChange(of: toneHex) { _, hex in eventStore.sketch?.tone = Tone(hex: hex) }
     }
 
-    private var entrance: CGFloat { shown || reduceMotion || drag.width < 0 ? 0 : max(height, Self.shortest) + lift + 20 }
+    private var away: CGFloat { max(height, Self.shortest) + lift + 20 }
     private var lift: CGFloat { keyboard > 0 ? keyboard + Self.side : 6 }
     private var room: CGFloat { space.height > 0 ? space.height - lift - Self.side : .infinity }
     private var guestRoom: CGFloat { max(132, room - headerHeight - closedRowsHeight - findTimeHeight - actionsHeight) }
@@ -261,7 +258,7 @@ struct EventEditor: View {
         .padding(.bottom, 10)
         .background { Color.clear.contentShape(.rect).onTapGesture { dropKeyboard() } }
         .contentShape(.rect)
-        .gesture(dismissDrag)
+        .modifier(PullsCard(pull: pull, slides: true) { close(save: false) })
         .accessibilityElement(children: .contain)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { header in
             withAnimation(headerHeight > 0 ? .change : nil) { headerHeight = header }
@@ -371,26 +368,6 @@ struct EventEditor: View {
         contactBook.name(of: form.guests.first { $0.email == email } ?? EventForm.Guest(email: email, name: email))
     }
 
-    private var dismissDrag: some Gesture {
-        DragGesture(minimumDistance: 10, coordinateSpace: .global)
-            .onChanged { value in
-                let move = value.translation
-                let pulling = pull ?? (abs(move.width) > abs(move.height) ? .slide : .lift)
-                pull = pulling
-                switch pulling {
-                case .lift: drag.height = move.height
-                case .slide: drag.width = move.width > 0 ? move.width * 0.2 : move.width
-                }
-            }
-            .onEnded { value in
-                let ended = pull, move = value.translation, thrown = value.predictedEndTranslation
-                pull = nil
-                if ended == .lift, move.height > 90 || thrown.height > 240 { return close(save: false) }
-                if ended == .slide, move.width < -100 || thrown.width < -260 { return close(save: false) }
-                withAnimation(.settle) { drag = .zero }
-            }
-    }
-
     private func followKeyboard(_ note: Notification) {
         guard !finished || reduceMotion, let height = note.keyboardHeight else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
@@ -465,7 +442,7 @@ struct EventEditor: View {
     private func close(save: Bool) {
         guard !finished else { return }
         guard save && editable && changed else {
-            eventStore.sketch = nil
+            withAnimation(.fade) { eventStore.sketch = nil }
             return dismiss()
         }
         if opened.new && form.title.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -496,12 +473,13 @@ struct EventEditor: View {
     }
 
     private func dismiss(then next: @escaping () -> Void = { eventStore.opened = nil }) {
-        let motion: Animation = keyboard > 0 ? .settle : .follow
+        let across = pull.offset.width < 0 ? space.width + 40 + pull.offset.width : away
+        let motion: Animation = pull.speed > 0 ? .release(pull.speed, over: across) : keyboard > 0 ? .settle : .follow
         finished = true
         dropKeyboard()
         withAnimation(reduceMotion ? .fade : motion) {
             shown = false
-            if drag.width < 0 { drag.width = -space.width - 40 }
+            if pull.offset.width < 0 { pull.offset.width = -space.width - 40 }
         } completion: {
             if finished, eventStore.opened?.id == opened.id { next() }
         }
@@ -515,7 +493,7 @@ struct EventEditor: View {
         open = nil
         withAnimation(reduceMotion ? .fade : .follow) {
             shown = true
-            drag = .zero
+            pull.reset()
             keyboard = 0
         }
     }
