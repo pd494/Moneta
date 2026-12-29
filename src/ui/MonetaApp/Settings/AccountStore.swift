@@ -52,11 +52,7 @@ extension WebAuthenticationSession {
 
     var makesZoomLinks: Bool { account(.zoom)?.status == .active }
 
-    var needsCalendar: Bool { !accounts.isEmpty && calendarAccounts.isEmpty }
-
-    var signsIn: Account? { account(.apple) ?? calendarAccounts.first }
-
-    func removable(_ account: Account) -> Bool { account.id != signsIn?.id }
+    var needsCalendar: Bool { calendarAccounts.isEmpty && UserDefaults.standard.data(forKey: Self.savedKey) != nil }
 
     func account(_ kind: AccountKind) -> Account? { accounts.first { $0.kind == kind } }
 
@@ -117,6 +113,7 @@ extension WebAuthenticationSession {
     func clear() {
         session += 1
         accounts = []
+        UserDefaults.standard.removeObject(forKey: Self.savedKey)
         wantsCalendar = false
     }
 }

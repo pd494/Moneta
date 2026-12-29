@@ -73,15 +73,9 @@ struct SettingChoices: View {
             }
         }
         if !calendars.isEmpty { CalendarStack(title: "Calendars", calendars: calendars) }
-        if accountStore.removable(account) {
-            HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: {
-                popups.ask(PopupQuestion(title: "Remove this account?", choices: [PopupChoice(title: "Remove", destructive: true) { remove(account) }]))
-            })
-        } else {
-            SettingCard(footer: "You sign in with this account. To disconnect it, delete your Moneta account.") {
-                SettingLink(title: "Delete account") { show(.deletion) }
-            }
-        }
+        HoldToDelete(wide: .constant(true), verb: "remove", name: "account", delete: { remove(account) }, ask: {
+            popups.ask(PopupQuestion(title: "Remove this account?", choices: [PopupChoice(title: "Remove", destructive: true) { remove(account) }]))
+        })
     }
 
     private var home: some View {
