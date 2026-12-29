@@ -43,7 +43,10 @@ struct TodoList: View {
         }
         .animation(.fade, value: panes.adding)
         .modifier(CarryHaptics())
-        .onChange(of: todoStore.category.id) { position = ScrollPosition(edge: .top) }
+        .onChange(of: todoStore.category.id) {
+            position = ScrollPosition(edge: .top)
+            todoStore.slidOpen = nil
+        }
         .task(id: pace) { await scrollAlong() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             keyboard = note.keyboardTop ?? .infinity
@@ -58,13 +61,14 @@ struct TodoList: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { todoStore.layout.viewport = $0 }
             .scrollDisabled(todoStore.carried != nil || todoStore.sliding != nil)
             .scrollDismissesKeyboard(.interactively)
+            .onScrollPhaseChange { _, phase in if phase == .interacting { todoStore.slidOpen = nil } }
             .id(todoStore.category.id)
             .overlay {
                 if entries.isEmpty, !reminding || phoneReminders.items.isEmpty {
                     empty
                 }
             }
-            .modifier(PaneSwipe(panes: panes, from: .todos, mode: $mode) { todoStore.sliding == nil })
+            .modifier(PaneSwipe(panes: panes, from: .todos, mode: $mode) { todoStore.sliding == nil && todoStore.slidOpen == nil })
     }
 
     private func rows(_ entries: [TodoStore.Entry]) -> some View {
@@ -72,7 +76,10 @@ struct TodoList: View {
             ForEach(entries) { entry in
                 Group {
                     if let todo = entry.todo {
-                        if entry.finished { FinishedTodo(todo: todo, open: open) } else { TodoRow(todo: todo, open: open) }
+                        Group {
+                            if entry.finished { FinishedTodo(todo: todo, open: open) } else { TodoRow(todo: todo, open: open) }
+                        }
+                        .modifier(SlideToDelete(id: entry.id, verb: "Delete") { todoStore.delete(todo) })
                     } else if let category = entry.category {
                         TodoHeader(category: category, count: entry.finished ? todoStore.past.count : todoStore.open(in: category), first: entry.id == entries.first?.id)
                     }
@@ -183,6 +190,7 @@ struct TodoList: View {
     private func carry(_ state: UIGestureRecognizer.State, to point: CGPoint) {
         switch state {
         case .began:
+            todoStore.slidOpen = nil
             guard let todo = todoStore.todo(at: point), !todoStore.isDone(todo) else { return lift(at: point) }
             panes.adding = false
             eventStore.sketch = nil

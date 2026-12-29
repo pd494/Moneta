@@ -15,7 +15,7 @@ struct PaneSwipe: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
-            .gesture(Pan(axis: .horizontal, begins: { !panes.isSplit && panes.page == from.rawValue && todoStore.carried == nil && begins() }, changed: swipe))
+            .gesture(Pan(axis: .horizontal, toward: from == .todos ? .plus : nil, begins: { !panes.isSplit && panes.page == from.rawValue && todoStore.carried == nil && begins() }, changed: swipe))
     }
 
     private func swipe(_ state: UIGestureRecognizer.State, moved: CGFloat, speed: CGFloat) {
