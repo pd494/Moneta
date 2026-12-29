@@ -115,7 +115,7 @@ struct TodoEditor: View {
     }
 
     private var pageTitle: String {
-        if open == .length { return "How long it takes" }
+        if open == .length { return "Length" }
         return customRepeat ? "Custom repeat" : "Repeat"
     }
 
