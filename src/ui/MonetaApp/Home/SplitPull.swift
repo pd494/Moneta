@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SplitPull: ViewModifier {
     private static let flick: CGFloat = 0.14
@@ -8,6 +9,7 @@ struct SplitPull: ViewModifier {
     let space: PaneSpace
     let axis: Axis
     var under: Panes.Tab?
+    var grab: EdgeInsets?
     @State private var start: CGFloat?
     @State private var notch = 0
     @State private var closing = false
@@ -16,13 +18,16 @@ struct SplitPull: ViewModifier {
     func body(content: Content) -> some View {
         content
             .gesture(Pan(axis: axis, begins: begins, changed: pull))
+            .overlay { if let grab, panes.isSplit, fits { PullArea(axis: axis, changed: pull).padding(grab) } }
             .sensoryFeedback(.selection, trigger: notch)
             .sensoryFeedback(.impact(weight: .medium), trigger: closing) { _, _ in start != nil }
     }
 
+    private var fits: Bool { (axis == .horizontal) == space.beside }
+
     private func begins() -> Bool {
-        guard (axis == .horizontal) == space.beside else { return false }
-        guard let under else { return true }
+        guard fits else { return false }
+        guard let under else { return grab == nil || !panes.isSplit }
         return panes.isSplit && panes.tab != under && !panes.sorting && todoStore.carried == nil
     }
 
@@ -48,5 +53,42 @@ struct SplitPull: ViewModifier {
                 panes.release(toward: panes.split - speed / space.travel * Self.flick, within: space.limits)
             }
         }
+    }
+}
+
+private struct PullArea: UIViewRepresentable {
+    let axis: Axis
+    let changed: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
+
+    func makeCoordinator() -> PanDelegate { PanDelegate(axis: axis, begins: { true }) }
+
+    func makeUIView(context: Context) -> PullView {
+        let view = PullView(axis: axis, changed: changed)
+        view.pan.delegate = context.coordinator
+        return view
+    }
+
+    func updateUIView(_ view: PullView, context: Context) { view.changed = changed }
+}
+
+private final class PullView: UIView {
+    let pan = UIPanGestureRecognizer()
+    var changed: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
+    private let axis: Axis
+
+    init(axis: Axis, changed: @escaping (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void) {
+        self.axis = axis
+        self.changed = changed
+        super.init(frame: .zero)
+        pan.maximumNumberOfTouches = 1
+        pan.addTarget(self, action: #selector(panned))
+        addGestureRecognizer(pan)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    @objc private func panned() {
+        let moved = pan.translation(in: nil), speed = pan.velocity(in: nil)
+        if axis == .horizontal { changed(pan.state, moved.x, speed.x) } else { changed(pan.state, moved.y, speed.y) }
     }
 }
