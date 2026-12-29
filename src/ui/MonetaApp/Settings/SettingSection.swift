@@ -78,7 +78,7 @@ struct SettingRows: View {
             if let home = eventStore.home {
                 SettingLink(title: "Calendar", value: EventStore.label(home), dot: Tone(hex: home.backgroundColor).faint) { show(.home) }
             }
-            SettingMenu(title: "Duration", options: Self.lengths, picked: saved.eventMinutes) { EventForm.length(.distantPast, .distantPast + Double($0 * 60)) }
+            SettingMenu(title: "Length", options: Self.lengths, picked: saved.eventMinutes) { EventForm.length(.distantPast, .distantPast + Double($0 * 60)) }
             SettingSwitch(title: "End a little early", note: "5 or 10 minutes to breathe", on: saved.endsEarly)
         }
         SettingGroup("Video calls") {

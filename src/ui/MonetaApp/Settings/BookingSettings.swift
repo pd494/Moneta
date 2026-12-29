@@ -30,7 +30,7 @@ struct BookingSettings: View {
             SettingField(title: "Address ending", prompt: "Random", saved: page.wrappedValue.ending, keyboard: .URL, read: BookingPage.ending) { preferences.saved.booking?.end(in: $0) }
         }
         SettingGroup {
-            SettingMenu(title: "Duration", options: BookingPage.lengths, picked: page.minutes) { EventForm.length(.distantPast, .distantPast + Double($0 * 60)) }
+            SettingMenu(title: "Length", options: BookingPage.lengths, picked: page.minutes) { EventForm.length(.distantPast, .distantPast + Double($0 * 60)) }
             SettingMenu(title: "Notice", options: BookingPage.notices, picked: page.noticeHours, name: Self.notice)
             SettingMenu(title: "Up to", options: BookingPage.reaches, picked: page.daysAhead, name: Self.reach)
             SettingSwitch(title: preferences.saved.meetingLink == nil ? "Google Meet link" : "Your meeting link", on: page.meet)
