@@ -22,8 +22,6 @@ enum CalendarMode: String, CaseIterable {
 }
 
 struct CalendarScreen: View {
-    private static let corner: CGFloat = 28
-
     @AppStorage("calendarMode") private var mode = CalendarMode.month
     @State private var selected = Calendar.current.startOfDay(for: .now)
     @State private var shown = Date.now
@@ -94,7 +92,7 @@ struct CalendarScreen: View {
             let insets = proxy.safeAreaInsets
             let size = CGSize(width: proxy.size.width + insets.leading + insets.trailing, height: proxy.size.height + insets.top + insets.bottom)
             let space = PaneSpace(size: size, insets: insets, roomy: roomy, halfFolded: proxy.isHalfFolded)
-            let corner = Self.corner * panes.opened
+            let corner = PaneLayout.tuck * panes.opened
             PaneLayout(page: panes.page, split: panes.split, space: space) {
                 pane(calendar.padding(.top, panes.inset(.calendar, in: space)).overlay(alignment: .bottomLeading) { today(in: space) }, .calendar, corner: corner, in: space)
                 pane(TodoList(panes: panes, space: space, mode: $mode), .todos, corner: corner, in: space)
@@ -102,7 +100,7 @@ struct CalendarScreen: View {
                     .zIndex(2)
                 if space.beside { SideSeam(panes: panes, space: space, newEvent: newEvent).zIndex(3) }
             }
-            .background(Color.violet)
+            .background(Color.canvas)
             .ignoresSafeArea()
             .onChange(of: space, initial: true) { old, space in arrange(space, from: old) }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { followKeyboard($0, in: space) }
@@ -120,15 +118,17 @@ struct CalendarScreen: View {
     }
 
     private func pane(_ content: some View, _ tab: Panes.Tab, corner: CGFloat, in space: PaneSpace) -> some View {
+        let sheet = tab != panes.tab
         let apart = 1 - (space.beside ? panes.opened : 0)
         return content
-            .padding(.leading, space.insets.leading * (tab == panes.tab ? 1 : apart))
-            .padding(.trailing, space.insets.trailing * (tab == panes.tab ? apart : 1))
+            .padding(.leading, space.insets.leading * (sheet ? apart : 1))
+            .padding(.trailing, sheet ? space.insets.trailing : space.insets.trailing * apart + PaneLayout.tuck * (1 - apart))
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             .frame(maxWidth: .infinity)
             .background(Color.canvas)
-            .clipShape(rounded(tab, corner, in: space))
-            .zIndex(panes.tab == tab ? 0 : 1)
+            .clipShape(rounded(sheet ? corner : 0, in: space))
+            .background { if sheet { lip(corner, in: space) } }
+            .zIndex(sheet ? 1 : 0)
             .modifier(Away(hidden: panes.isAway(tab)))
     }
 
@@ -191,7 +191,7 @@ struct CalendarScreen: View {
         }
         .animation(.fade, value: away)
         .padding(.leading, TimeGrid.edge)
-        .padding(.bottom, panes.isSplit ? (space.beside ? space.insets.bottom : 0) + 8 : space.bar + TabBar.height / 2 + 8)
+        .padding(.bottom, panes.isSplit ? (space.beside || panes.tab == .todos ? space.insets.bottom : PaneLayout.tuck) + 8 : space.bar + TabBar.height / 2 + 8)
     }
 
     private var toast: some View {
@@ -274,12 +274,17 @@ struct CalendarScreen: View {
         selected = calendar.startOfDay(for: start)
     }
 
-    private func rounded(_ tab: Panes.Tab, _ corner: CGFloat, in space: PaneSpace) -> UnevenRoundedRectangle {
-        let first = tab == panes.tab
-        let (start, end) = first ? (0, corner) : (corner, 0)
-        return space.beside
-            ? UnevenRoundedRectangle(topLeadingRadius: start, bottomLeadingRadius: start, bottomTrailingRadius: end, topTrailingRadius: end, style: .continuous)
-            : UnevenRoundedRectangle(topLeadingRadius: start, bottomLeadingRadius: end, bottomTrailingRadius: end, topTrailingRadius: start, style: .continuous)
+    private func rounded(_ corner: CGFloat, in space: PaneSpace) -> UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: corner, bottomLeadingRadius: space.beside ? corner : 0, topTrailingRadius: space.beside ? 0 : corner, style: .continuous)
+    }
+
+    @ViewBuilder private func lip(_ corner: CGFloat, in space: PaneSpace) -> some View {
+        if panes.opened > 0 {
+            rounded(corner, in: space)
+                .fill(Color.violet)
+                .shadow(color: .black.opacity(0.16 * panes.opened), radius: 12, x: space.beside ? -2 : 0, y: space.beside ? 0 : -2)
+                .padding(space.beside ? .leading : .top, -PaneLayout.gap * panes.opened)
+        }
     }
 
     private var header: some View {
