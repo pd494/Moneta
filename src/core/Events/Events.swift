@@ -360,7 +360,7 @@ public struct Events: Sendable {
             autoMeet = try await calendars.autoAddsMeet()
         }
         var fields = try edit.details(current: current, autoMeet: autoMeet)
-        if let properties = edit.properties {
+        if let properties = edit.savedProperties {
             let kept = current == nil ? properties.filter { !$0.value.isEmpty } : properties
             fields["extendedProperties"] = ["shared": .object(kept.mapValues { $0.isEmpty ? .null : .string($0) })]
         }
@@ -400,6 +400,7 @@ public struct Events: Sendable {
         if let kind = source["eventType"]?.string, ["focusTime", "outOfOffice", "workingLocation"].contains(kind) { body["eventType"] = .string(kind) }
         if let guests = guestMembership(source["attendees"]) { body["attendees"] = guests }
         if source["hangoutLink"] != nil { body["conferenceData"] = newMeet }
+        if source["extendedProperties"]?["shared"]?[Zoom.property]?.string != nil, let place = source["location"]?.string { body["location"] = .string(MeetingLink.remove(from: place)) }
         return body
     }
 

@@ -5,7 +5,7 @@ import os
 private let log = Logger(subsystem: "app.moneta", category: "session")
 
 public enum AccountKind: String, Codable, Sendable {
-    case google, microsoft, github, linear, apple
+    case google, microsoft, github, linear, zoom, apple
 
     public static let withCalendars = [google, microsoft]
     public var hasCalendars: Bool { Self.withCalendars.contains(self) }

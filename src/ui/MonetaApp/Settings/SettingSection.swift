@@ -85,7 +85,7 @@ struct SettingRows: View {
             SettingField(title: "Your meeting link", prompt: "Zoom, Teams or any other", saved: saved.wrappedValue.meetingLink ?? "", keyboard: .URL, read: { $0.isEmpty ? "" : MeetingLink.read($0) }) {
                 saved.meetingLink.wrappedValue = $0.isEmpty ? nil : $0
             }
-            SettingSwitch(title: saved.wrappedValue.meetingLink == nil ? "Add Google Meet" : "Add your link", note: "When there are guests", on: saved.addsMeet)
+            SettingSwitch(title: accountStore.makesZoomLinks ? "Add a Zoom link" : saved.wrappedValue.meetingLink == nil ? "Add Google Meet" : "Add your link", note: "When there are guests", on: saved.addsMeet)
         }
         SettingGroup("Guests can") {
             SettingSwitch(title: "Change the event", on: Binding { saved.guestsCanChange.wrappedValue } set: { on in

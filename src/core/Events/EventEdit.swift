@@ -35,6 +35,7 @@ public struct EventEdit: Codable, Sendable {
     public var guestsCanInviteOthers: Bool?
     public var guestsCanSeeOtherGuests: Bool?
     public var meet: Bool?
+    public var zoom: Bool?
     package var attachments: [String] = []
     package var removeAttachments: [String] = []
     public var reminders: Event.Reminders?
@@ -97,6 +98,10 @@ public struct EventEdit: Codable, Sendable {
         return edit
     }
 
+    var savedProperties: [String: String]? {
+        zoom == false ? (properties ?? [:]).merging([Zoom.property: ""]) { $1 } : properties
+    }
+
     func details(current: Event?, autoMeet: Bool = false) throws -> [String: JSON] {
         var fields: [String: JSON] = [:]
         if let title { fields["summary"] = .string(title) }
@@ -138,7 +143,7 @@ public struct EventEdit: Codable, Sendable {
         }
 
         let hadGuests = current?.attendees?.isEmpty == false
-        if meet == true && current?.hangoutLink == nil || autoMeet && !hadGuests && meet == nil && current?.videoLink == nil && MeetingLink.find(in: location ?? current?.location ?? "") == nil {
+        if meet == true && current?.hangoutLink == nil || autoMeet && !hadGuests && meet == nil && zoom != true && current?.videoLink == nil && MeetingLink.find(in: location ?? current?.location ?? "") == nil {
             fields["conferenceData"] = Events.newMeet
         } else if meet == false {
             fields["conferenceData"] = .null

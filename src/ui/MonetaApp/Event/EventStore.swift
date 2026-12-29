@@ -109,7 +109,7 @@ import os
     } done: { [unowned self] write, error in
         if let error {
             Self.log.error("Saving a change failed: \(error.localizedDescription)")
-            if Events.wouldMailGuests(error), mailing == nil { mailing = write.mailingGuests } else { failure = write.call.failure }
+            if Events.wouldMailGuests(error), mailing == nil { mailing = write.mailingGuests } else { failure = Events.lacksZoom(error) ? "Saved without a Zoom link. Check Zoom in Settings." : write.call.failure }
             redrawLoaded()
         }
         refresh()

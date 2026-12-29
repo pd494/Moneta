@@ -182,6 +182,8 @@ public struct Event: Codable, Sendable, Identifiable {
         hangoutLink ?? conferenceData?.entryPoints?.first { $0.entryPointType == "video" }?.uri
     }
 
+    public var zoomMeeting: String? { extendedProperties?["shared"]?[Zoom.property] }
+
     public var files: [Attachment] { (attachments ?? []).filter { URL(string: $0.fileUrl)?.scheme == "https" } }
 
     public var placeName: String? {

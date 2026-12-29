@@ -201,7 +201,7 @@ describe("sign-in callbacks", () => {
 });
 
 describe("linking an account", () => {
-  it.each(["github", "linear", "google", "microsoft"] as const)("adds a confirmed %s account", async (kind) => {
+  it.each(["github", "linear", "zoom", "google", "microsoft"] as const)("adds a confirmed %s account", async (kind) => {
     const session = await signIn();
     const email = `${crypto.randomUUID()}@example.com`;
     const account = await linkAccount(session, kind, { email });

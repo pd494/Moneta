@@ -63,6 +63,8 @@ export interface Env {
   GITHUB_CLIENT_SECRET: string;
   LINEAR_CLIENT_ID: string;
   LINEAR_CLIENT_SECRET: string;
+  ZOOM_CLIENT_ID: string;
+  ZOOM_CLIENT_SECRET: string;
   APPLE_CLIENT_ID: string;
   APNS_TEAM_ID: string;
   APNS_KEY_ID: string;

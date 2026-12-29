@@ -21,7 +21,7 @@ struct SettingsList: View {
             }
             SettingGroup(inset: Self.iconInset) {
                 link(.accounts, .accounts, accountStore.calendarAccounts)
-                link(.connections, .connections, accountStore.accounts.filter { IssueStore.providers.contains($0.kind) })
+                link(.connections, .connections, accountStore.accounts.filter { AccountKind.connections.contains($0.kind) })
                 SettingAction(title: signingOut ? "Signing out…" : "Sign out", icon: .leave, busy: signingOut, run: leave)
             }
             version
