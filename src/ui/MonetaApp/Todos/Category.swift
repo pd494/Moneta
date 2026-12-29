@@ -407,14 +407,12 @@ private struct EditCategory: View {
 
     private var removal: some View {
         Button(action: remove) {
-            HStack(spacing: 6) {
-                Image(systemName: "trash").font(.symbol(13, weight: .bold))
-                Text("Remove category").font(.text(14, weight: 600))
-            }
-            .foregroundStyle(Color.nowLine)
-            .frame(maxWidth: .infinity)
-            .frame(height: 44)
-            .contentShape(.rect)
+            Text("Remove category")
+                .font(.text(14, weight: 600))
+                .foregroundStyle(Color.nowLine)
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .contentShape(.rect)
         }
         .buttonStyle(PressStyle())
         .accessibilityHint("Its to-dos move to \(todoStore.inbox.name)")

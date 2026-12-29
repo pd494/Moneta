@@ -85,11 +85,10 @@ struct IssueButton: View {
                     TodoTime(todo: todo)
                 } else {
                     Image(systemName: todo == nil ? "plus" : "calendar")
-                        .font(.symbol(12, weight: .bold))
+                        .font(.symbol(14, weight: .bold))
                         .contentTransition(.symbolEffect(.replace))
                         .foregroundStyle(Color.violetInk)
                         .frame(width: 28, height: 28)
-                        .background(todo == nil ? Color.violetWash : .clear, in: .circle)
                 }
             }
             .frame(minHeight: 44)

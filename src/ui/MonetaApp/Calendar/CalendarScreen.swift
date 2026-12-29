@@ -356,10 +356,10 @@ struct CalendarScreen: View {
 
     private var views: [[PopupChoice]] {
         let modes = CalendarMode.allCases.map { mode in PopupChoice(title: mode.name, on: mode == self.mode) { self.mode = mode } }
-        let calendars = PopupChoice(title: "Calendars", symbol: "calendar") { managingCalendars = true }
-        let week = PopupChoice(title: "Your week", symbol: "chart.bar") { reviewingWeek = true }
-        let free = PopupChoice(title: "Share free times", symbol: "clock.badge.checkmark") { sharingTimes = true }
-        let plan = PopupChoice(title: "Plan to-dos", symbol: "checklist") { planning = true }
+        let calendars = PopupChoice(title: "Calendars") { managingCalendars = true }
+        let week = PopupChoice(title: "Your week") { reviewingWeek = true }
+        let free = PopupChoice(title: "Share free times") { sharingTimes = true }
+        let plan = PopupChoice(title: "Plan to-dos") { planning = true }
         return [modes, eventStore.loaded.calendars.isEmpty ? [week] : eventStore.home == nil ? [calendars, week, free] : [calendars, week, plan, free]]
     }
 

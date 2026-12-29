@@ -130,7 +130,6 @@ struct PlaceRow: View {
     private func callButton(_ name: String, on: Bool, run: @escaping () -> Void) -> some View {
         Button { withAnimation(.change, run) } label: {
             HStack(spacing: 6) {
-                if on { Image(systemName: "video.fill").font(.symbol(12, weight: .bold)) }
                 Text(name).lineLimit(1).fixedSize()
                 if on { Image(systemName: "xmark").font(.symbol(10, weight: .bold)) }
             }

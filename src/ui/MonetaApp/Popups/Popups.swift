@@ -5,7 +5,6 @@ import SwiftUI
 struct PopupChoice: Identifiable {
     let id = UUID()
     let title: String
-    var symbol: String?
     var on = false
     var destructive = false
     let run: () -> Void
