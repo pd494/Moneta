@@ -6,6 +6,7 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
 @MainActor public final class CalendarWrites: WriteQueue<EventWrite> {
     nonisolated static let table = "eventWrite"
     private static let longestOutage: TimeInterval = 3600
+    private static let longestLag: TimeInterval = 30
 
     public init(
         _ database: LocalDatabase, retryDelay: Duration = .seconds(30),
@@ -29,13 +30,14 @@ private let log = Logger(subsystem: "app.moneta", category: "events")
         return true
     }
 
-    public func confirm(_ sent: Set<Int>, by arrival: Events.Arrival) -> Bool {
+    public func confirm(_ sent: Set<Int>, by arrival: Events.Arrival, at now: Date = .now) -> Bool {
         var finished = false
         for id in sent {
             guard var entry = entries[id] else { continue }
             let change = entry.write.change
+            let overdue = entry.sentAt.map { now.timeIntervalSince($0) >= Self.longestLag } ?? true
             for source in change.sources.subtracting(entry.confirmed) where arrival.settles(source) {
-                if arrival.shows(change, in: source) || !entry.unseen.insert(source).inserted { entry.confirmed.insert(source) }
+                if arrival.shows(change, in: source) || overdue && !entry.unseen.insert(source).inserted { entry.confirmed.insert(source) }
             }
             entries[id] = entry
             if change.sources.isSubset(of: entry.confirmed) {

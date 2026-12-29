@@ -103,7 +103,7 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
 
     private struct Carry {
         let event: CalendarEvent
-        let source: MonthPill
+        var source: MonthPill
         let ghost: UIView
         let home: CGRect
         let grab: CGPoint
@@ -230,6 +230,14 @@ private final class WeekScroller: UIScrollView, UIScrollViewDelegate, UIPopoverP
             rows[week] = row
             row.show(week: week, top: months.top(of: week), height: months.height, width: column)
         }
+        hideCarried()
+    }
+
+    private func hideCarried() {
+        guard let carry, carry.source.event?.place != carry.event.place,
+              let pill = rows.values.lazy.compactMap({ $0.pill(showing: carry.event.id, at: carry.event.start) }).first else { return }
+        pill.mask = UIView()
+        self.carry?.source = pill
     }
 
     private func fit() {

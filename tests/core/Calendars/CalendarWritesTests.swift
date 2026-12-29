@@ -291,6 +291,30 @@ private func offline(_ name: String) -> (any Error)? { URLError(.notConnectedToI
         #expect(try server.occurrence("2027-01-07").summary == "Planning")
     }
 
+    @Test func aSavedChangeStaysWhileTheServerIsStillCatchingUp() async throws {
+        let server = try Server()
+        try server.rename(server.one(), to: "Dinner")
+        await server.settle()
+        let nothingNew = Events.Arrival.changes([], deleted: [], calendar: "work", account: nil)
+        for _ in 0..<3 { #expect(!server.writes.confirm(server.writes.sent, by: nothingNew)) }
+        #expect(try server.one().summary == "Dinner")
+        #expect(!server.writes.confirm(server.writes.sent, by: nothingNew, at: .now + 60))
+        #expect(server.writes.confirm(server.writes.sent, by: nothingNew, at: .now + 60))
+    }
+
+    @Test func aSyncedMoveOfOneDayIsNotUndoneByAnOlderChangeToTheSeries() async throws {
+        let server = try Server()
+        try server.rename(server.occurrence("2027-01-06"), to: "Once")
+        try server.rename(server.occurrence("2027-01-05"), to: "Every", scope: .all)
+        try server.rename(server.occurrence("2027-01-06"), to: "Moved")
+        await server.settle()
+        let moved = try server.occurrence("2027-01-06")
+        let arrival = Events.Arrival.changes([moved], deleted: [], calendar: "work", account: nil)
+        server.synced.add(arrival)
+        #expect(server.writes.confirm(server.writes.sent, by: arrival))
+        #expect(try server.occurrence("2027-01-06").summary == "Moved")
+    }
+
     @Test func aSyncedChangeToTheWholeSeriesTakesOlderChangesToItsDaysWithIt() async throws {
         let server = try Server()
         try server.rename(server.occurrence("2027-01-06"), to: "Once")

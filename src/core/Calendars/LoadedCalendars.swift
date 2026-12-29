@@ -30,8 +30,8 @@ public struct LoadedCalendars: Sendable {
         }
 
         func isReplaced(by later: Change) -> Bool {
-            let ids = Set((later.removed + later.added).map(\.id))
-            return (removed + added).allSatisfy { ids.contains($0.id) }
+            let events = later.removed + later.added
+            return sources.isSubset(of: later.sources) && (removed + added).contains { event in events.contains { $0.id == event.id && $0.source == event.source } }
         }
     }
 

@@ -333,6 +333,7 @@ final class MonthPill: PixelView {
     func retire() {
         reveal(false, compact: compact, animated: false)
         mask = nil
+        event = nil
         settled = false
     }
 
