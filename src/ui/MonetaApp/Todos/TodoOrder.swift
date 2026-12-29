@@ -21,6 +21,8 @@ extension TodoStore {
     struct Aim {
         let drag: UUID
         let revision: Int
+        let category: String
+        let folded: Set<String>
         let sections: [Section]
         let headed: Bool
         let home: Spot?
@@ -91,7 +93,7 @@ extension TodoStore {
     }
 
     private func aiming(for carried: Carried) -> Aim {
-        if var aim = aimed, aim.drag == carried.id, aim.revision == revision {
+        if var aim = aimed, aim.drag == carried.id, aim.revision == revision, aim.category == category.id, aim.folded == folded {
             if aim.spot != carried.spot {
                 (aim.spot, aim.others) = (carried.spot, others(than: carried.todo))
                 aimed = aim
@@ -99,7 +101,7 @@ extension TodoStore {
             return aim
         }
         let current = sections
-        let aim = Aim(drag: carried.id, revision: revision, sections: current, headed: headed(in: category, with: current),
+        let aim = Aim(drag: carried.id, revision: revision, category: category.id, folded: folded, sections: current, headed: headed(in: category, with: current),
                       home: home(of: carried.todo, in: current), spot: carried.spot, others: others(than: carried.todo))
         aimed = aim
         return aim
