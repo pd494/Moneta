@@ -81,8 +81,8 @@ extension TodoStore {
         }
     }
 
-    func read(_ text: String, plain: [String]) async -> TodoSentence? {
-        let list = home(category)
+    func read(_ text: String, plain: [String], into list: String? = nil) async -> TodoSentence? {
+        let list = list ?? home(category)
         let named = lists.map { (id: $0.id, name: $0.name) }
         guard var sentence = try? await TodoSentence(text, plain: plain, lists: named, in: .current), !sentence.phrases.isEmpty else { return nil }
         if let minutes = sentence.todo.estimateMinutes, !(1...1440).contains(minutes) { sentence.todo.estimateMinutes = nil }

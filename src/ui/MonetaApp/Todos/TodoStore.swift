@@ -198,6 +198,12 @@ extension Todo {
         await task.value
     }
 
+    func readSaved() async {
+        guard status != .loaded else { return }
+        if EventStore.fixture == nil, (try? await moneta.todos.saved) == true { try? await show() }
+        if status != .loaded { await load() }
+    }
+
     private func sync() async {
         if status == .failed { status = .loading }
         let started = session
@@ -282,18 +288,11 @@ extension Todo {
 
     func finishSending(within limit: Duration) async {
         guard EventStore.fixture == nil else { return }
-        let (sending, end) = AsyncStream.makeStream(of: Void.self)
-        Task {
+        await work(atMost: limit) { [self] in
             await last?.value
             await load()
             await syncing?.value
-            end.finish()
         }
-        Task {
-            try? await Task.sleep(for: limit)
-            end.finish()
-        }
-        for await _ in sending {}
         hasUnsent = (try? await moneta.todos.hasUnsent) ?? false
     }
 

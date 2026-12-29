@@ -12,6 +12,7 @@ import os
 
     private var saved = WidgetSnapshot.saved()
     private var following = false
+    private var named: [String]?
 
     func follow() async {
         following = true
@@ -32,6 +33,7 @@ import os
 
     func clear() {
         following = false
+        nameTodos([])
         guard saved != nil else { return }
         saved = nil
         WidgetSnapshot.clear()
@@ -46,11 +48,18 @@ import os
     private func write(_ next: WidgetSnapshot) {
         do {
             try next.save()
+            nameTodos(next.todos.map(\.title))
             saved = next
             WidgetCenter.shared.reloadAllTimelines()
         } catch {
             Self.log.error("Saving the widget snapshot failed: \(error.localizedDescription)")
         }
+    }
+
+    private func nameTodos(_ titles: [String]) {
+        guard titles != named else { return }
+        named = titles
+        MonetaShortcuts.updateAppShortcutParameters()
     }
 
     private func latest() -> WidgetSnapshot? {

@@ -348,6 +348,21 @@ import os
         create(edit, in: calendar)
     }
 
+    func add(_ sentence: EventSentence, at times: EventSentence.Times) -> String? {
+        guard let calendar = home else { return nil }
+        let id = Self.newID
+        var edit = EventEdit()
+        edit.id = id
+        edit.title = sentence.title
+        edit.location = sentence.place
+        edit.recurrence = sentence.rule.map { [$0] }
+        edit.visibility = calendar.accessRole == .writerWithoutPrivateAccess ? .default : .private
+        edit.setTimes(start: times.start, end: times.end, allDay: times.allDay, from: nil, zone: drawn.zone)
+        edit.startZone = drawn.zone
+        let added = commit(.create(edit, calendar: calendar.id)) { [edit] in try $0.creating(edit, in: calendar.id, zone: $1) }
+        return added.map { _ in id }
+    }
+
     func openBlocks(of todo: Todo) -> [Event] {
         loaded.events.filter { event in
             event.todo == todo.id && rules(of: event).isEmpty && editable(event) && (todo.repeat == nil || !(todoStore.checked[event.id] ?? event.done))
@@ -600,11 +615,18 @@ import os
         }
     }
 
+    func readSaved() async {
+        guard synced.calendars.isEmpty else { return }
+        guard let fixture = Self.fixture else { return await readCache() }
+        synced = fixture
+        redrawLoaded()
+    }
+
     private func readCache() async {
         try? FileManager.default.removeItem(at: .cachesDirectory.appending(path: "events.json"))
         do {
             let cached = try await cache.read()
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, synced.calendars.isEmpty else { return }
             synced = cached
             redrawLoaded()
         } catch {
