@@ -2,6 +2,8 @@ import Foundation
 import Moneta
 
 extension EventStore.Sketch {
+    private static let morning = 9
+
     var lastDay: Date { allDay ? Calendar.current.date(byAdding: .day, value: -1, to: end)! : end }
 
     mutating func move(to date: Date) {
@@ -24,6 +26,35 @@ extension EventStore.Sketch {
         let calendar = Calendar.current
         let days = calendar.dateComponents([.day], from: start, to: calendar.startOfDay(for: date)).day!
         end = calendar.date(byAdding: .day, value: max(days, 0) + 1, to: start)!
+    }
+
+    mutating func setAllDay(_ on: Bool, in zones: (start: TimeZone, end: TimeZone)) {
+        guard on != allDay else { return }
+        let calendar = Calendar.current
+        allDay = on
+        if on {
+            timed = DateInterval(start: start, end: end)
+            let last = (end - 1).keepingWallTime(from: zones.end, to: .current)
+            start = calendar.startOfDay(for: start.keepingWallTime(from: zones.start, to: .current))
+            finish(at: last)
+        } else if let timed, calendar.isDate(timed.start.keepingWallTime(from: zones.start, to: .current), inSameDayAs: start) {
+            (start, end) = (timed.start, timed.end)
+        } else {
+            start = calendar.date(bySettingHour: Self.morning, minute: 0, second: 0, of: start)!.keepingWallTime(from: .current, to: zones.start)
+            end = start + preferences.eventLength
+        }
+    }
+
+    mutating func setLength(_ minutes: Int, in zones: (start: TimeZone, end: TimeZone)) {
+        if minutes == LengthSetter.longest, !allDay {
+            let before = DateInterval(start: start, end: end)
+            end = start + 1
+            setAllDay(true, in: zones)
+            timed = before
+        } else if minutes < LengthSetter.longest {
+            setAllDay(false, in: zones)
+            end = start + Double(minutes * 60)
+        }
     }
 }
 

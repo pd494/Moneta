@@ -43,8 +43,8 @@ struct ChoicesPage: View {
     private var accent: Color { tone.faint }
 
     private var minutes: Binding<Int?> {
-        Binding { Int(times.end.timeIntervalSince(times.start) / 60) } set: { minutes in
-            if let minutes { times.end = times.start + Double(minutes * 60) }
+        Binding { times.allDay ? LengthSetter.longest : Int(times.end.timeIntervalSince(times.start) / 60) } set: { minutes in
+            if let minutes { times.setLength(minutes, in: (form.zone, form.endZone)) }
         }
     }
 
