@@ -30,6 +30,9 @@ jobs:
     concurrency:
       group: staging-deploy
       queue: max
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -41,3 +44,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 75646cd038d25b1b0e4b4545e4c09ef1
+      # The end-to-end tests hold a Mac for about 50 minutes, so a run that passed counts for 20 hours.
+      # After a failed run, the next merge starts a new one.
+      - run: |
+          since=$(date -u -d '20 hours ago' +%FT%TZ)
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/e2e.yml/runs?branch=main&created=%3E%3D$since" --jq '[.workflow_runs[] | select(.conclusion != "failure")] | length')
+          if [[ $runs == 0 ]]; then gh workflow run e2e.yml --repo "$GITHUB_REPOSITORY" --ref main; fi
+        env:
+          GH_TOKEN: ${{ github.token }}

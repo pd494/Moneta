@@ -1,8 +1,7 @@
 name: End to end
 
 on:
-  schedule:
-    - cron: '17 10 * * *'
+  # ci.yml starts this about once a day, after a merge. GitHub never started it on a schedule.
   workflow_dispatch:
     inputs:
       replaces:

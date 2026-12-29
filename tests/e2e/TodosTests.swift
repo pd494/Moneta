@@ -406,6 +406,7 @@ struct TodosTests {
     }
 
     @Test func badInputFailsWithoutWriting() async throws {
+        let inbox = try await stored()["list/inbox"]?["seq"] as? Int
         await #expect(throws: HTTPError.self) { try await moneta.todos.todo("no-such-todo") }
         await #expect(throws: HTTPError.self) { try await moneta.todos.list("no-such-list") }
         await #expect(throws: HTTPError.self) { try await moneta.todos.reorder("no-such-todo", after: nil) }
@@ -421,7 +422,7 @@ struct TodosTests {
             #expect(try await body("todo", todo.id)["title"] as? String == "keep me")
             #expect(try await body("list", list.id)["name"] as? String == list.name)
         }
-        #expect(try await stored()["list/inbox"] == nil)
+        #expect(try await stored()["list/inbox"]?["seq"] as? Int == inbox)
     }
 }
 
