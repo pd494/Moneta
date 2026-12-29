@@ -11,6 +11,7 @@ struct Category: Identifiable {
     static let plain = Look(tone: "#6F63D9")
     static let all = Category(id: "all", name: "All", icon: .emoji("🗂️"), tone: Tone(hex: plain.tone))
     static let completed = Category(id: "completed", name: "Completed", icon: .emoji("✅"), tone: Tone(hex: "#42B780"))
+    static let reminders = Category(id: "reminders", name: "Reminders", icon: .emoji("📝"), tone: Tone(hex: "#42B780"), provider: "reminders")
     static let tones = EventForm.offered(with: nil)
     static let emoji = ["💼", "🏠", "🛒", "❤️", "🎓", "✈️", "💰", "💡", "🏋️", "📚", "🎨"]
     static let inbox = Category.list(id: Todo.inbox, name: "Inbox", look: plain)
@@ -194,7 +195,11 @@ struct CategoryTabs: View {
     }
 
     private func open(in category: Category) -> Int {
-        category.id == Category.all.id ? 0 : todoStore.open(in: category)
+        switch category.id {
+        case Category.all.id: 0
+        case Category.reminders.id: phoneReminders.items.count { !phoneReminders.done.contains($0.id) }
+        default: todoStore.open(in: category)
+        }
     }
 
     private func face(_ category: Category, selected: Bool, count: Int) -> some View {
