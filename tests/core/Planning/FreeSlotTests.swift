@@ -72,3 +72,18 @@ func aWrongLengthIsBroughtBackIntoRange(minutes: Int, expected: String) {
         }
     }
 }
+
+@Test func freeAndDeclinedEventsAreNotBusy() throws {
+    func event(_ id: String, _ hour: Int, _ more: String = "") throws -> Event {
+        try decode(Event.self, """
+            {"id":"\(id)","start":{"dateTime":"2027-01-04T\(hour):00:00Z"},"end":{"dateTime":"2027-01-04T\(hour + 1):00:00Z"}\(more)}
+            """)
+    }
+    let occurrences = Occurrences([
+        try event("kept", 15), try event("free", 17, #","transparency":"transparent""#),
+        try event("declined", 18, #","attendees":[{"email":"me@example.com","self":true,"responseStatus":"declined"}]"#),
+        try event("daily", 20, #","recurrence":["RRULE:FREQ=DAILY"]"#),
+    ], zone: newYork)
+    let busy = occurrences.busy(in: DateInterval(start: at("2027-01-04 00:00", newYork), end: at("2027-01-06 00:00", newYork)))
+    #expect(busy.map(\.start) == ["2027-01-04 10:00", "2027-01-04 15:00", "2027-01-05 15:00"].map { at($0, newYork) })
+}

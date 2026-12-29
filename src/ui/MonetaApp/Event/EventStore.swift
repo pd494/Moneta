@@ -414,6 +414,11 @@ import os
         block(todo, at: time.start, length: allDay ? 86_400 : time.duration, undo: allDay ? day : "\(day), \(clock)")
     }
 
+    private func busy(in range: DateInterval) -> [DateInterval] {
+        let owned = Set(loaded.calendars.filter(\.owned).map(\.id)).union(phoneCalendars.listed.mine)
+        return Occurrences(loaded.events.filter { $0.calendar.map(owned.contains) == true }, zone: .current).busy(in: range)
+    }
+
     func schedulable(_ todo: Todo) -> Bool {
         home != nil && !todoStore.isDone(todo) && block(of: todo).map { $0.end.instant(in: drawn.zone) <= .now } != false
     }

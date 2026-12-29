@@ -18,7 +18,6 @@ public struct TodoGuess: Sendable {
 }
 
 extension Todo {
-    private static let step: TimeInterval = 900
     private static let daysToWaitForThePart = 3
 
     public func slot(in range: DateInterval, busy: [DateInterval], hours: WorkingHours, guess: TodoGuess?, zone: TimeZone) -> DateInterval? {
@@ -36,12 +35,10 @@ extension Todo {
         }
         let end = min(range.end, last ?? range.end)
         guard end > range.start else { return nil }
-        let days = hours.free(in: DateInterval(start: range.start, end: end), busy: busy, atLeast: minutes, zone: zone).map { day -> [Date] in
-            let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day.start)!
-            return day.times.flatMap { gap -> [Date] in
-                let first = Date(timeIntervalSinceReferenceDate: (gap.start.timeIntervalSinceReferenceDate / Self.step).rounded(.up) * Self.step)
-                return [first, max(first, noon)].filter { $0 + length <= gap.end }
-            }
+        let gaps = hours.free(in: DateInterval(start: range.start, end: end), busy: busy, minutes: minutes, zone: zone)
+        let days = Dictionary(grouping: gaps) { calendar.startOfDay(for: $0.start) }.sorted { $0.key < $1.key }.map { day, gaps -> [Date] in
+            let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day)!
+            return gaps.flatMap { gap in [gap.start, max(gap.start, noon)].filter { $0 + length <= gap.end } }
         }
         let fitting = days.prefix(Self.daysToWaitForThePart).joined().first { start in
             switch guess?.part ?? .any {
@@ -51,5 +48,23 @@ extension Todo {
             }
         }
         return (fitting ?? days.joined().first).map { DateInterval(start: $0, duration: length) }
+    }
+}
+
+extension WorkingHours {
+    fileprivate func free(in range: DateInterval, busy: [DateInterval], minutes: Int, zone: TimeZone) -> [FreeBusy.Interval] {
+        let taken = busy.map { FreeBusy.Interval(start: $0.start, end: $0.end) }
+        let weekdays = Set(days.compactMap { Weekday.allCases.indices.contains($0 - 1) ? Weekday.allCases[$0 - 1] : nil })
+        return FindTime.freeSlots(from: range.start, to: range.end, busy: taken, length: minutes, hours: Hours(start: start, end: end), days: weekdays, zone: zone)
+    }
+}
+
+extension Occurrences {
+    public func busy(in range: DateInterval) -> [DateInterval] {
+        occurrences(in: range).compactMap { occurrence in
+            let event = event(occurrence)
+            guard event.transparency != .free, !event.declined else { return nil }
+            return DateInterval(start: occurrence.start, end: max(occurrence.start, occurrence.end))
+        }
     }
 }
