@@ -250,9 +250,9 @@ private struct LengthBlock: View {
     private var block: some View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(title).font(.text(14, weight: 600)).foregroundStyle(tone.ink(.accepted)).lineLimit(1)
+            Text(title).font(.text(14, weight: 600)).foregroundStyle(tone.ink).lineLimit(1)
             Spacer(minLength: 0)
-            LengthText(minutes: minutes, size: 14, ink: tone.ink(.accepted)).fixedSize()
+            LengthText(minutes: minutes, size: 14, ink: tone.ink).fixedSize()
         }
         .padding(.leading, 12)
         .padding(.trailing, 10)
