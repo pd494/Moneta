@@ -41,10 +41,7 @@ struct BookingSettings: View {
             })
             if let hours = page.wrappedValue.hours { HoursRows(hours: Binding { page.wrappedValue.hours ?? hours } set: { page.wrappedValue.hours = $0 }) }
         }
-        VStack(spacing: 12) {
-            ShareButtons(title: "Share link", text: address?.absoluteString)
-            Caption("Bookings go on your main calendar as private events. No one is emailed.")
-        }
+        ShareButtons(title: "Share link", text: address?.absoluteString)
         SettingGroup {
             SettingAction(title: "New link", run: askToReplace)
         }
@@ -82,7 +79,7 @@ struct BookingSettings: View {
     }
 
     private func askToReplace() {
-        popups.ask(PopupQuestion(title: "Replace the link?", message: "The old one stops working.", choices: [PopupChoice(title: "Replace", destructive: true, run: replace)]))
+        popups.ask(PopupQuestion(title: "Replace the link?", choices: [PopupChoice(title: "Replace", destructive: true, run: replace)]))
     }
 
     private func replace() {
