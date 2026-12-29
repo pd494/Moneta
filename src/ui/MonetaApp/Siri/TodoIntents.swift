@@ -47,7 +47,7 @@ struct AddTodo: AppIntent {
         try await SiriData.read()
         let todo = await todoStore.read(typed, plain: [], into: Todo.inbox)?.todo ?? Todo(title: typed)
         todoStore.add(todo)
-        await todoStore.finishSending(within: SiriData.sending)
+        await SiriData.sendTodos()
         guard todoStore.todos.contains(where: { $0.id == todo.id }) else { throw SiriError.unsaved }
         return .result(dialog: "Added \u{201C}\(todo.title)\u{201D}\(todo.spokenDue).")
     }
@@ -65,7 +65,7 @@ struct CheckOffTodo: AppIntent {
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         try await SiriData.read()
         try await SiriData.checkOff(todo.id)
-        await todoStore.finishSending(within: SiriData.sending)
+        await SiriData.sendTodos()
         return .result(dialog: "Checked off \u{201C}\(todo.title)\u{201D}.")
     }
 }

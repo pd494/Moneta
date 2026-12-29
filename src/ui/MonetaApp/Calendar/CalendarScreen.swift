@@ -213,7 +213,7 @@ struct CalendarScreen: View {
             }
         }
         .animation(.pop, value: todoStore.undoable)
-        .padding(.bottom, TabBar.height + 20)
+        .padding(.bottom, panes.adding ? 12 : TabBar.height + 20)
     }
 
     private func followKeyboard(_ note: Notification, in space: PaneSpace) {

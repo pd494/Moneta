@@ -11,7 +11,8 @@ struct Category: Identifiable {
     static let plain = Look(tone: "#6F63D9")
     static let all = Category(id: "all", name: "All", icon: .all, tone: Tone(hex: plain.tone))
     static let completed = Category(id: "completed", name: "Completed", icon: .completed, tone: Tone(hex: "#42B780"))
-    static let reminders = Category(id: "reminders", name: "Reminders", icon: .color, tone: Tone(hex: "#42B780"), provider: "reminders")
+    static let reminderLook = Look(tone: "#42B780")
+    static let reminders = Category.reminders(look: reminderLook)
     static let tones = EventForm.offered(with: nil)
     static let inbox = Category.list(id: Todo.inbox, name: "Inbox", look: plain)
 
@@ -24,6 +25,10 @@ struct Category: Identifiable {
 
     static func list(id: String, name: String, look: Look) -> Category {
         Category(id: id, name: name, icon: .color, tone: Tone(hex: look.tone), list: id)
+    }
+
+    static func reminders(look: Look) -> Category {
+        Category(id: "reminders", name: "Apple Reminders", icon: .color, tone: Tone(hex: look.tone), provider: "reminders")
     }
 
     var short: String { name.count > 20 ? name.prefix(18).trimmingCharacters(in: .whitespaces) + "…" : name }
@@ -100,6 +105,7 @@ struct CategoryTabs: View {
                         }
                 }
                 .padding(.leading, TodoList.side)
+                .animation(quick, value: todoStore.category.id)
             }
             .scrollIndicators(.hidden)
             .scrollDisabled(held?.lifted == true)
@@ -216,16 +222,18 @@ struct CategoryTabs: View {
 
     @ViewBuilder private func actions(_ category: Category) -> some View {
         let all = todoStore.categories
-        if category.list != nil { Button("Edit") { editing = category.id } }
+        if editable(category) { Button("Edit") { editing = category.id } }
         if let index = all.firstIndex(where: { $0.id == category.id }) {
             if index > 0 { Button("Move left") { move(category, to: index - 1) } }
             if index < all.count - 1 { Button("Move right") { move(category, to: index + 1) } }
         }
     }
 
+    private func editable(_ category: Category) -> Bool { category.list != nil || category.id == Category.reminders.id }
+
     private func press(_ category: Category) {
         if todoStore.category.id == category.id {
-            if category.list != nil { editing = category.id }
+            if editable(category) { editing = category.id }
         } else {
             withAnimation(quick) { todoStore.selected = category.id }
         }
@@ -380,21 +388,25 @@ private struct EditCategory: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            TextField("Name", text: $name)
-                .font(.text(16, weight: 600))
-                .foregroundStyle(Color.cardInk)
-                .submitLabel(.done)
-                .onSubmit(rename)
-                .padding(.horizontal, 12)
-                .frame(height: 44)
-                .background(category.tone.fill, in: .rect(cornerRadius: 12, style: .continuous))
+            if category.list != nil { nameField }
             LookPicker(look: todoStore.look(of: category)) { todoStore.style(category, as: $0) }
-            if category.id != Todo.inbox { removal }
+            if category.list != nil, category.id != Todo.inbox { removal }
         }
         .frame(width: LookPicker.width)
         .padding(12)
         .onDisappear(perform: rename)
         .hotReload()
+    }
+
+    private var nameField: some View {
+        TextField("Name", text: $name)
+            .font(.text(16, weight: 600))
+            .foregroundStyle(Color.cardInk)
+            .submitLabel(.done)
+            .onSubmit(rename)
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .background(category.tone.fill, in: .rect(cornerRadius: 12, style: .continuous))
     }
 
     private var removal: some View {

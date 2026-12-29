@@ -9,6 +9,7 @@ struct DueRow: View {
     let editable: Bool
     let accent: Color
     var prefix = ""
+    var schedule: (() -> Void)?
     let toggle: () -> Void
 
     var body: some View {
@@ -33,10 +34,15 @@ struct DueRow: View {
     private var picker: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                quick("Today", 0)
-                quick("Tomorrow", 1)
-                if daysToNextWeek > 1 { quick("Next week", daysToNextWeek) }
-                Spacer(minLength: 0)
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        quick("Today", 0)
+                        quick("Tomorrow", 1)
+                        if daysToNextWeek > 1 { quick("Next week", daysToNextWeek) }
+                    }
+                }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 if due != nil {
                     Button { due = nil } label: { Image(systemName: "xmark").pill(Color.muted, fill: Color.chipFill) }
                         .buttonStyle(PressStyle())
@@ -58,6 +64,20 @@ struct DueRow: View {
                 .padding(.leading, 42)
                 .padding(.trailing, 8)
                 .padding(.bottom, 10)
+            if let schedule {
+                Button(action: schedule) {
+                    Text("Auto schedule")
+                        .font(.row)
+                        .foregroundStyle(Color.cardInk)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(RowPress())
+                .padding(.leading, 42)
+                .padding(.trailing, 8)
+                .padding(.bottom, 10)
+                .onAppear(perform: TodoJudge.prepare)
+            }
         }
         .sensoryFeedback(.selection, trigger: due)
     }
@@ -89,7 +109,6 @@ struct CategoryRow: View {
     @Binding var list: String
     let category: Category
     let options: [Category]
-    var trailing: CGFloat = 0
     let open: Bool
     let editable: Bool
     let accent: Color
@@ -105,7 +124,6 @@ struct CategoryRow: View {
                     RowText(category.name)
                     if editable { Chevron(open: open, accent: accent) }
                 }
-                .padding(.trailing, trailing)
                 .padding(.vertical, 12)
                 .padding(.horizontal, 6)
                 .contentShape(.rect)
@@ -161,7 +179,8 @@ struct StepRows: View {
                         }
                         .padding(.top, steps.isEmpty ? 6 : -4)
                         .padding(.bottom, 6)
-                        .padding(.horizontal, 6)
+                        .padding(.leading, steps.isEmpty ? 6 : 42)
+                        .padding(.trailing, 6)
                         .transition(.opacity)
                     }
                 }
@@ -277,8 +296,7 @@ struct TodoActions: View {
     var body: some View {
         HStack(spacing: 10) {
             ViewThatFits(in: .horizontal) {
-                chips(repeats: true, priority: true)
-                chips(priority: true)
+                chips(repeats: true)
                 chips()
                 chips(length: false)
             }
@@ -290,20 +308,16 @@ struct TodoActions: View {
             }
         }
         .animation(.change, value: form)
-        .sensoryFeedback(.selection, trigger: form.priority)
         .padding(.horizontal, 6)
         .padding(.top, 12)
         .padding(.bottom, 6)
         .hotReload()
     }
 
-    private func chips(repeats: Bool = false, length: Bool = true, priority: Bool = false) -> some View {
+    private func chips(repeats: Bool = false, length: Bool = true) -> some View {
         HStack(spacing: 10) {
             chip("arrow.trianglehead.2.clockwise", "Repeat", text: repeats ? form.repeats.short : nil, tone: form.repeats == .never ? nil : tone, value: form.repeats.short ?? "Never") { toggle(.repeats) }
             chip("timer", "Duration", text: length ? form.minutes.map(LengthSetter.text) : nil, tone: form.minutes == nil ? nil : tone, value: form.minutes.map(LengthSetter.text) ?? "Not set") { toggle(.length) }
-            chip(form.priority == nil ? "flag" : "flag.fill", "Priority", text: priority ? form.priority?.name : nil, tone: form.priority == nil ? nil : tone, value: form.priority?.name ?? "None") {
-                edit { form.priority = Priority.next(after: form.priority) }
-            }
         }
     }
 

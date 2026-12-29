@@ -11,12 +11,13 @@ extension TodoStore {
 
     var sections: [Section] { sections(of: todos) }
 
-    func sections(of todos: [Todo]) -> [Section] {
-        var groups = Dictionary(grouping: top(of: todos, in: category).filter { !isPast($0) }, by: section)
-        let done = past(of: todos), shown = category.id == Category.all.id ? stacked : [category]
+    func sections(of todos: [Todo], in shownView: Category? = nil) -> [Section] {
+        let view = shownView ?? category
+        var groups = Dictionary(grouping: top(of: todos, in: view).filter { !isPast($0) }) { section(of: $0, in: view) }
+        let done = past(of: todos), shown = view.id == Category.all.id ? stacked : [view]
         if !done.isEmpty { groups[Category.completed.id] = done }
         return shown.compactMap { category in
-            groups[category.id].map { todos in Section(category: category, todos: dated && category.id != Category.completed.id ? todos.sorted { rank($0) < rank($1) } : todos) }
+            groups[category.id].map { todos in Section(category: category, todos: byDate && view.id == Category.all.id && category.id != Category.completed.id ? todos.sorted { rank($0, byDay: true) < rank($1, byDay: true) } : todos) }
         }
     }
 
@@ -26,18 +27,24 @@ extension TodoStore {
         top(of: todos, in: .all).filter(isPast).sorted { ($0.completedAt ?? .distantFuture) > ($1.completedAt ?? .distantFuture) }
     }
 
-    var headed: Bool { category.id == Category.all.id && (lists.count > 1 || !past.isEmpty || sections.count > 1) }
+    var headed: Bool { headed(in: category, with: sections) }
+
+    func headed(in view: Category, with sections: @autoclosure () -> [Section]) -> Bool { view.id == Category.all.id && (lists.count > 1 || !past.isEmpty || sections().count > 1) }
 
     func steps(of todo: Todo) -> [Todo] { todos.reversed().filter { $0.parentId == todo.id } }
 
     var dated: Bool { byDate && category.id == Category.all.id }
 
-    func section(of todo: Todo) -> String {
-        category.id == Category.all.id ? category(of: todo).id : category.id
+    func section(of todo: Todo) -> String { section(of: todo, in: category) }
+
+    private func section(of todo: Todo, in view: Category) -> String {
+        view.id == Category.all.id ? category(of: todo).id : view.id
     }
 
-    func rank(_ todo: Todo) -> Date {
-        guard dated, let day = day(todo) else { return .distantFuture }
+    func rank(_ todo: Todo) -> Date { rank(todo, byDay: dated) }
+
+    private func rank(_ todo: Todo, byDay: Bool) -> Date {
+        guard byDay, let day = day(todo) else { return .distantFuture }
         return Calendar.current.startOfDay(for: day)
     }
 
@@ -60,12 +67,14 @@ extension TodoStore {
         return block
     }
 
-    func add(_ title: String, plain: [String]) {
+    func add(_ title: String, plain: [String], autoSchedule: Bool) {
         let written = Todo(title: title, listId: home(category))
         reading = Task { [reading] in
             let todo = await read(title, plain: plain)?.todo ?? written
             await reading?.value
-            if !Task.isCancelled { add(todo) }
+            guard !Task.isCancelled else { return }
+            add(todo)
+            if autoSchedule, todo.due?.timed != true { Task { await eventStore.schedule(todo) } }
         }
     }
 

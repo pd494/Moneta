@@ -68,7 +68,7 @@ struct TodoEditor: View {
 
     @ViewBuilder private var rows: some View {
         StepRows(steps: $form.steps, next: $nextStep, open: $stepsOpen, editable: editing, accent: accent, focus: $focus, edit: edit)
-        DueRow(due: $form.due, open: open == .due, editable: editing, accent: accent, toggle: { toggle(.due) })
+        DueRow(due: $form.due, open: open == .due, editable: editing, accent: accent, schedule: eventStore.schedulable(current) ? { schedule() } : nil, toggle: { toggle(.due) })
         if options.count > 1 {
             CategoryRow(list: $form.list, category: category, options: options, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })
         }
@@ -157,6 +157,11 @@ struct TodoEditor: View {
             todoStore.change(todo, to: form.todo(from: todo, initial: initial), steps: form.steps)
         }
         closing = true
+    }
+
+    private func schedule() {
+        close(save: true)
+        if closing { Task { await eventStore.schedule(current) } }
     }
 
     private func duplicate() {
