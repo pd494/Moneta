@@ -60,11 +60,13 @@ struct SettingsScreen: View {
     }
 
     private func askToLeave() {
+        if demoMode.on { return demoMode.stop() }
         everywhere = false
         popups.ask(PopupQuestion(title: "Sign out of Moneta?", choices: [PopupChoice(title: "Sign out", destructive: true, run: leave)]))
     }
 
     private func askToLeaveEverywhere() {
+        if demoMode.on { return demoMode.stop() }
         popups.ask(PopupQuestion(
             title: "Sign out everywhere?",
             choices: [PopupChoice(title: "Sign out", destructive: true) { everywhere = true; leave() }]))

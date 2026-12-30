@@ -35,7 +35,7 @@ import SwiftUI
     }
 
     func load() async {
-        guard on, EventStore.fixture == nil else { return }
+        guard on, EventStore.launchFixture == nil else { return }
         let allowed = (try? await access.requestFullAccessToEvents()) == true
         denied = !allowed
         guard allowed else { return keep(PhoneCalendars()) }

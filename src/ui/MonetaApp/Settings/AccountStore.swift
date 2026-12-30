@@ -30,7 +30,7 @@ extension WebAuthenticationSession {
     private static let savedKey = "accounts"
 
     private(set) var accounts = fixture ?? saved {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(accounts), forKey: Self.savedKey) }
+        didSet { if !demoMode.on { UserDefaults.standard.set(try? JSONEncoder().encode(accounts), forKey: Self.savedKey) } }
     }
     private(set) var linking: AccountKind?
     var wantsCalendar = false
@@ -42,7 +42,7 @@ extension WebAuthenticationSession {
     }
 
     #if DEBUG
-    private static let fixture = EventStore.fixture == nil ? nil : CardFixture.accounts
+    private static let fixture = EventStore.launchFixture == nil ? nil : CardFixture.accounts
     #else
     private static let fixture: [Account]? = nil
     #endif
@@ -76,6 +76,7 @@ extension WebAuthenticationSession {
 
     func link(_ kind: AccountKind, email: String? = nil, with browser: WebAuthenticationSession) async {
         guard linking == nil else { return }
+        if demoMode.on { return eventStore.failure = "Sign in to connect \(kind.name)." }
         linking = kind
         defer { linking = nil }
         let started = session
@@ -115,6 +116,8 @@ extension WebAuthenticationSession {
             eventStore.failure = "Couldn't remove \(account.kind.name)."
         }
     }
+
+    func useDemo() { accounts = DemoData.accounts }
 
     func clear() {
         session += 1
