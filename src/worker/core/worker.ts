@@ -14,6 +14,7 @@ import { consentPage } from "../auth/consent-page";
 import { OAuth } from "../auth/oauth";
 import { GoogleChannels } from "../push/google-channels";
 import { GraphSubscriptions } from "../push/graph-subscriptions";
+import { privacyPage, supportPage } from "./about-pages";
 import { randomSecret, sameText, sha256, toHex } from "./crypto";
 import {
   AccountId,
@@ -67,6 +68,7 @@ export interface Env {
   APNS_KEY: string;
   APNS_BUNDLE_IDS: string;
   DESIGN_KEY_HASH?: string;
+  SUPPORT_EMAIL?: string;
 }
 
 type App = { Bindings: Env & { OAUTH_PROVIDER: OAuthHelpers }; Variables: { session: Rpc.Stub<Session> } };
@@ -386,6 +388,10 @@ app.post("/authorize", limit(MAX_JSON_BYTES), async (c) => {
   approved.headers.set("cache-control", "no-store");
   return new Response(null, { status: 302, headers: approved.headers });
 });
+
+for (const [path, show] of [["/privacy", privacyPage], ["/support", supportPage]] as const) {
+  app.get(path, (c) => (c.env.SUPPORT_EMAIL ? show(c.env.SUPPORT_EMAIL) : c.notFound()));
+}
 
 app.get("/book/:ticket", async (c) => {
   const ticket = BookingTicket.safeParse(c.req.param("ticket")).data;
