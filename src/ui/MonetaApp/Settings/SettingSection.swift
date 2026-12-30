@@ -85,8 +85,10 @@ struct SettingRows: View {
         }
         SettingGroup("Guests can") {
             SettingSwitch(title: "Change the event", on: Binding { saved.guestsCanChange.wrappedValue } set: { on in
-                saved.guestsCanChange.wrappedValue = on
-                if on { (saved.guestsCanInvite.wrappedValue, saved.guestsCanSeeOthers.wrappedValue) = (true, true) }
+                var latest = preferences.saved
+                latest.guestsCanChange = on
+                if on { (latest.guestsCanInvite, latest.guestsCanSeeOthers) = (true, true) }
+                preferences.saved = latest
             })
             SettingSwitch(title: "Invite others", on: saved.guestsCanInvite).disabled(saved.guestsCanChange.wrappedValue)
             SettingSwitch(title: "See who's coming", on: saved.guestsCanSeeOthers).disabled(saved.guestsCanChange.wrappedValue)
