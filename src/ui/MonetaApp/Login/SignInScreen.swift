@@ -48,7 +48,7 @@ struct SignInScreen: View {
                 .disabled(signingIn)
             }
             .padding(.horizontal, 56)
-            .overlay(alignment: .bottom) {
+            ZStack {
                 if let failure {
                     Text(failure)
                         .font(.allo(13, weight: 550))
@@ -57,12 +57,25 @@ struct SignInScreen: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .padding(.horizontal, 32)
-                        .offset(y: 26)
                         .transition(.blurReplace)
+                } else {
+                    Button(action: demoMode.start) {
+                        Text("Try the demo")
+                            .font(.allo(15, weight: 600))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .padding(.horizontal, 24)
+                            .frame(minHeight: AppleButton.height)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(PressStyle())
+                    .disabled(signingIn)
+                    .transition(.blurReplace)
                 }
             }
+            .frame(minHeight: AppleButton.height)
             .animation(.fade, value: failure)
-            .padding(.bottom, 32)
+            .padding(.top, 4)
+            .padding(.bottom, 8)
         }
         .padding(.top, 8)
         .background { Color.violet.ignoresSafeArea() }

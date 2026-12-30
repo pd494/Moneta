@@ -10,17 +10,7 @@ import os
     private(set) var arriving: [CalendarListEntry] = []
     private(set) var unreachable: Set<String> = []
     private var sharing: [String: Pending<[AclRule], AclRule>] = [:]
-    @ObservationIgnored private(set) lazy var changes = CalendarChanges(EventStore.fixture == nil ? database : LocalDatabase()) { change in
-        if EventStore.fixture == nil { try await change.send(to: moneta.calendars) }
-    } done: { [unowned self] change, error in
-        if let error {
-            Self.log.error("Changing a calendar failed: \(error.localizedDescription)")
-            eventStore.failure = Self.failure(of: change)
-        } else if case .remove = change.call {
-            sharing[change.calendar] = nil
-        }
-        eventStore.update()
-    }
+    @ObservationIgnored private(set) lazy var changes = makeChanges()
     @ObservationIgnored private var writes: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var session = 0
 
@@ -34,6 +24,25 @@ import os
     func edit(_ calendar: CalendarListEntry, _ edit: CalendarEdit) {
         changes.add(CalendarChange(calendar, .edit(edit)))
         eventStore.update()
+    }
+
+    func renewChanges() {
+        changes = makeChanges()
+        changes.stop()
+    }
+
+    private func makeChanges() -> CalendarChanges {
+        CalendarChanges(EventStore.fixture == nil ? database : LocalDatabase()) { change in
+            if EventStore.fixture == nil { try await change.send(to: moneta.calendars) }
+        } done: { [unowned self] change, error in
+            if let error {
+                Self.log.error("Changing a calendar failed: \(error.localizedDescription)")
+                eventStore.failure = Self.failure(of: change)
+            } else if case .remove = change.call {
+                sharing[change.calendar] = nil
+            }
+            eventStore.update()
+        }
     }
 
     private static func failure(of change: CalendarChange) -> String {
@@ -142,8 +151,9 @@ import os
 
     private static func rules(of calendar: CalendarListEntry) async throws -> [AclRule] {
         #if DEBUG
-        if EventStore.fixture != nil { return CardFixture.sharing }
+        if EventStore.launchFixture != nil { return CardFixture.sharing }
         #endif
+        if demoMode.on { return [] }
         return try await moneta.calendars.on(calendar.account).sharing(calendar.id)
     }
 

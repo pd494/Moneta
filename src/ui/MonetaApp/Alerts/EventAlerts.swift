@@ -42,6 +42,7 @@ import os
     }
 
     func plan() {
+        guard !demoMode.on else { return }
         let loaded = eventStore.loaded
         guard !loaded.calendars.isEmpty else { return }
         let calendars = loaded.calendars.filter(eventStore.isShown)
@@ -81,7 +82,7 @@ import os
         }
         let saved = await withTaskCancellationHandler { await sync.value } onCancel: { sync.cancel() }
         limit.cancel()
-        if await moneta.backend.signedOut {
+        if !demoMode.on, await moneta.backend.signedOut {
             eventStore.clear()
             clear()
             liveEvents.clear()

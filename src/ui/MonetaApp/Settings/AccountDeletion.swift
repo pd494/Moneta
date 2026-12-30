@@ -32,9 +32,11 @@ struct AccountDeletion: View {
 
     private func delete() {
         deleting = true
+        let visit = demoMode.visit
         Task {
             do {
                 if EventStore.fixture == nil { try await moneta.backend.deleteAccount() } else { try await Task.sleep(for: .seconds(2)) }
+                if demoMode.on, demoMode.visit == visit { demoMode.stop() }
             } catch {
                 eventStore.failure = "Couldn't delete your account. Try again."
             }

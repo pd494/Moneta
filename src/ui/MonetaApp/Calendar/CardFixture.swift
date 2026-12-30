@@ -13,10 +13,6 @@ enum CardFixture {
         return decoded(json)
     }
 
-    private static func decoded(_ accounts: [[String: String]]) -> [Account] {
-        try! JSONDecoder().decode([Account].self, from: JSONSerialization.data(withJSONObject: accounts))
-    }
-
     private static var job: [[String: Any]] {
         [
             ["id": "aleksandra.wisniewska@northwind-industries.example.com", "account": "job", "summary": "aleksandra.wisniewska@northwind-industries.example.com", "primary": true, "selected": true, "accessRole": "owner",

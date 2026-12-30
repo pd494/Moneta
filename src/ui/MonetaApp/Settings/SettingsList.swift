@@ -27,7 +27,7 @@ struct SettingsList: View {
             }
             VStack(spacing: 10) {
                 Button(action: leave) {
-                    SettingButton(title: signingOut ? "Signing out…" : "Sign out", weight: .quiet) {
+                    SettingButton(title: demoMode.on ? "Leave the demo" : signingOut ? "Signing out…" : "Sign out", weight: .quiet) {
                         Image(systemName: "rectangle.portrait.and.arrow.right.fill").font(.symbol(15, weight: .semibold))
                     }
                 }

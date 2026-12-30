@@ -22,7 +22,7 @@ import os
     @ObservationIgnored private var asked: [HealthEntry.Kind: Task<Void, Never>] = [:]
     private let reader = HealthReader()
 
-    var available: Bool { EventStore.fixture != nil || HealthReader.available }
+    var available: Bool { EventStore.launchFixture != nil || HealthReader.available }
 
     func workouts(on day: Date) -> [CalendarEvent] { entries(on: day).filter { $0.kind == .workouts }.map(\.row) }
 
@@ -93,7 +93,7 @@ import os
 
     private func read(_ kind: HealthEntry.Kind, in interval: DateInterval) async throws -> [HealthEntry] {
         #if DEBUG
-        if EventStore.fixture != nil { return HealthFixture.entries.filter { $0.kind == kind } }
+        if EventStore.launchFixture != nil { return HealthFixture.entries.filter { $0.kind == kind } }
         #endif
         await askOnce(for: kind)
         try Task.checkCancellation()
