@@ -33,13 +33,31 @@ struct SettingsList: View {
                 }
                 .buttonStyle(PressStyle())
                 .disabled(signingOut)
-                version
+                VStack(spacing: 0) {
+                    version
+                    HStack(spacing: 4) {
+                        page("Privacy", at: "privacy")
+                        page("Support", at: "support")
+                    }
+                }
             }
         }
         .hotReload()
     }
 
     private func expired(_ accounts: [Account]) -> Bool { accounts.contains { $0.status == .needsReauth } }
+
+    private func page(_ title: String, at path: String) -> some View {
+        Link(destination: server.appending(path: path)) {
+            Text(title)
+                .font(.text(13, weight: 600))
+                .foregroundStyle(Color.violetInk)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+    }
 
     private var version: some View {
         let app = Bundle.main.infoDictionary ?? [:]

@@ -3,7 +3,8 @@ import Moneta
 import SwiftUI
 
 let database = LocalDatabase(at: .applicationSupportDirectory.appending(path: "Moneta/moneta.sqlite"))
-let moneta = Moneta(backend: URL(string: "https://moneta-staging.prasanthdendukuri.workers.dev")!, sessionFile: nil, database: database)
+let server = URL(string: "https://moneta-staging.prasanthdendukuri.workers.dev")!
+let moneta = Moneta(backend: server, sessionFile: nil, database: database)
 
 @main
 struct MonetaApp: App {
