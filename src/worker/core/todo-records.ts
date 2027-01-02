@@ -5,6 +5,7 @@ import { appliedPatches, records } from "./schema";
 import type { UserDO } from "./user-durable-object";
 
 const PAGE_SIZE = 100;
+const MAX_DATABASE_BYTES = 256 * 1024 * 1024;
 const APPLIED_PATCH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 type Changes = { seq: number; records: StoredRecord[]; more: boolean };
@@ -14,7 +15,8 @@ export class Records {
 
   constructor(private readonly user: UserDO) {}
 
-  apply(patches: readonly Patch[], now: number, writerSession: SessionId | null): { patchId: string; seq: number }[] {
+  apply(patches: readonly Patch[], now: number, writerSession: SessionId | null): { patchId: string; seq: number }[] | "storageFull" {
+    if (this.full && patches.some((patch) => !patch.delete && this.appliedSeq(patch) === undefined)) return "storageFull";
     const before = this.currentSeq();
     const acks = this.user.storage.transactionSync(() => patches.map((patch) => ({ patchId: patch.patchId, seq: this.applyOne(patch, now) })));
     const changed = this.opened(this.rowsAfter(before).all());
@@ -23,7 +25,11 @@ export class Records {
   }
 
   write(patches: readonly Patch[]): void {
-    this.apply(Patches.shape.patches.element.array().parse(patches), Date.now(), null);
+    if (this.apply(Patches.shape.patches.element.array().parse(patches), Date.now(), null) === "storageFull") this.requireSpace();
+  }
+
+  requireSpace(): void {
+    if (this.full) throw new Error("Moneta's storage is full: delete some to-dos first");
   }
 
   currentSeq(): number {
@@ -53,6 +59,10 @@ export class Records {
     });
   }
 
+  private get full(): boolean {
+    return this.user.storage.sql.databaseSize > MAX_DATABASE_BYTES;
+  }
+
   private get seal(): RecordSeal {
     return (this.heldSeal ??= new RecordSeal({ vaultKey: this.user.env.VAULT_KEY, userKey: this.user.userKey() }));
   }
@@ -72,8 +82,8 @@ export class Records {
 
   private applyOne(patch: Patch, now: number): number {
     const { db } = this.user;
-    const applied = db.select({ seq: appliedPatches.seq }).from(appliedPatches).where(eq(appliedPatches.patchId, patch.patchId)).get();
-    if (applied !== undefined) return applied.seq;
+    const applied = this.appliedSeq(patch);
+    if (applied !== undefined) return applied;
     const existing = db.select({ body: records.body, seq: records.seq, deletedAt: records.deletedAt }).from(records).where(and(eq(records.kind, patch.kind), eq(records.id, patch.id))).get();
     if (existing !== undefined && existing.deletedAt !== null) return this.remember(patch.patchId, existing.seq, now);
     if (patch.kind === "list" && patch.delete) this.emptyIntoDefault(patch.id);
@@ -83,6 +93,10 @@ export class Records {
     const change = { body: this.seal.seal(patch, body), seq, deletedAt: patch.delete ? now : null };
     db.insert(records).values({ kind: patch.kind, id: patch.id, ...change }).onConflictDoUpdate({ target: [records.kind, records.id], set: change }).run();
     return this.remember(patch.patchId, seq, now);
+  }
+
+  private appliedSeq({ patchId }: Patch): number | undefined {
+    return this.user.db.select({ seq: appliedPatches.seq }).from(appliedPatches).where(eq(appliedPatches.patchId, patchId)).get()?.seq;
   }
 
   private emptyIntoDefault(list: string): void {
