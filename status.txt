@@ -1,0 +1,15 @@
+302bf2216cfcc397ccd60b7e951a5dd60b942ab1 08:15:02 warming 3 cores
+302bf2216cfcc397ccd60b7e951a5dd60b942ab1 08:15:06 numbered 1484.1 3s
+302bf2216cfcc397ccd60b7e951a5dd60b942ab1 08:18:24 slow [#VariableNeverMutated];167 | ;168 |     func times(current: Event?, userZone: TimeZone, defaultLength: Int) throws -> (start: Event.Time, end: Event.Time, recurrence: [String]?) {;169 |         var edit = self;    |             `- warning: variable 'edit' was never mutated; consider changing to 'let' constant [#VariableNeverMutated];170 |         let startZone = edit.startZone ?? current?.start.zone ?? userZone;171 |         let endZone = edit.endZone ?? current?.end.zone ?? startZone;;[#VariableNeverMutated]: <https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated>;  03:16 /Applications/Xcode_27.2.app/Contents/Developer/usr/bin/xcodebuild -quiet -project
+302bf2216cfcc397ccd60b7e951a5dd60b942ab1 08:20:54 archived 351s
+302bf2216cfcc397ccd60b7e951a5dd60b942ab1 08:22:41 signed 458s
+302bf2216cfcc397ccd60b7e951a5dd60b942ab1 08:22:44 ready numbered 1484.1 3s;archived 351s;signed 458s;checked, not uploaded
+fd7d83f9026ef045cf806f6fd68ecd8c4214cd85 08:28:27 building 
+fd7d83f9026ef045cf806f6fd68ecd8c4214cd85 08:28:32 numbered 1486.1 3s
+fd7d83f9026ef045cf806f6fd68ecd8c4214cd85 08:31:49 slow ht: bounds.height));    |                                                                      `- warning: main actor-isolated static property 'touch' can not be referenced from a nonisolated context;151 |     };152 | ;;/Users/runner/work/_temp/src/src/ui/MonetaApp/Home/SideSeam.swift:4:16: note: static property declared here; 2 | ; 3 | struct SideSeam: View {; 4 |     static let touch: CGFloat = 44;   |                `- note: static property declared here; 5 |     private static let grab = EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4); 6 |     private static let grip: CGFloat = 120;2027-01-02 08:20:58.967 xcodebuild[12136:35820] [MT] IDEDistribution: -[IDEDistributionLogging _createLoggingBundleAtPath:]: Created bundle at path "/var/folders/5n/5t77mfb93jd7q8v9s6f0dn0m0000gn/T/MonetaApp_2027-01-02_08-20-58.958.xcdistributionlogs".;Exported MonetaApp to: /Users/runner/work/_temp/out;** EXPORT SUCCEEDED **;;  03:16 /Applications/Xcode_27.2.app/Contents/Developer/usr/bin/xcodebuild -quiet -project;  00:12 /Applications/Xcode_27.2.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchai;  00:11 /Applications/Xcode_27.2.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchai;  00:04 /Applications/Xcode_27.2.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchai
+fd7d83f9026ef045cf806f6fd68ecd8c4214cd85 08:32:44 archived 255s
+fd7d83f9026ef045cf806f6fd68ecd8c4214cd85 08:33:42 signed 313s
+fd7d83f9026ef045cf806f6fd68ecd8c4214cd85 08:35:05 uploaded 396s
+fd7d83f9026ef045cf806f6fd68ecd8c4214cd85 08:35:07 uploaded numbered 1486.1 3s;archived 255s;signed 313s;uploaded 396s
+fd7d83f9026ef045cf806f6fd68ecd8c4214cd85 08:36:42 done build 1486.1 on TestFlight, 495s in all
+none 10:05:08 off 
