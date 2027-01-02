@@ -27,6 +27,7 @@ struct ContentView: View {
         .animation(.settle, value: open)
         .onChange(of: open) { if !open { visit += 1 } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification), perform: popups.followKeyboard)
+        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification), perform: startAtEnd)
         .onChange(of: dynamicTypeSize) { textSize.update() }
         .task {
             guard EventStore.fixture == nil else { return }
@@ -42,5 +43,13 @@ struct ContentView: View {
             }
         }
         .hotReload()
+    }
+
+    private func startAtEnd(_ note: Notification) {
+        guard let field = note.object as? UITextView, field.hasText else { return }
+        Task {
+            guard field.isFirstResponder, field.selectedRange == NSRange(location: 0, length: 0) else { return }
+            field.selectedTextRange = field.textRange(from: field.endOfDocument, to: field.endOfDocument)
+        }
     }
 }
