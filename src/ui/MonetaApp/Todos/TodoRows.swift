@@ -333,7 +333,7 @@ struct TodoActions: View {
     private func chips(repeats: Bool = false, length: Bool = true) -> some View {
         HStack(spacing: 10) {
             chip("arrow.trianglehead.2.clockwise", "Repeat", text: repeats ? form.repeats.short : nil, tone: form.repeats == .never ? nil : tone, value: form.repeats.short ?? "Never") { toggle(.repeats) }
-            if form.due != nil, eventStore.home != nil {
+            if form.due != nil, eventStore.todoHome != nil {
                 let count = form.alerts.count
                 chip(count == 0 ? "bell" : "bell.fill", "Alerts", text: count == 0 ? nil : "\(count)", tone: count == 0 ? nil : tone, value: count == 0 ? "None" : EventForm.alertText(form.alerts)) { toggle(.alerts) }
             }

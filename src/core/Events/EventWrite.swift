@@ -52,10 +52,12 @@ public struct EventWrite: Codable, Sendable {
 }
 
 extension Events {
-    @discardableResult public func send(_ write: EventWrite) async throws -> Bool {
+    @discardableResult public func send(_ write: EventWrite) async throws -> Bool { try await send(write, saving: perform) }
+
+    @discardableResult public func send(_ write: EventWrite, saving save: @Sendable (EventWrite) async throws -> Void) async throws -> Bool {
         let zoom = Zoom(backend: service.backend)
         guard let edit = write.edit, edit.zoom == true, let event = write.change.added.first(where: { $0.recurrence != nil }) ?? write.change.added.first else {
-            try await perform(write)
+            try await save(write)
             await zoom.follow(write)
             return true
         }
@@ -64,12 +66,12 @@ extension Events {
             meeting = try await zoom.create(for: event)
         } catch {
             try Task.checkCancellation()
-            try await perform(write)
+            try await save(write)
             return false
         }
         do {
-            try await perform(write.adding(meeting, at: edit.location ?? event.location ?? ""))
-        } catch let error as HTTPError where error.status < 500 {
+            try await save(write.adding(meeting, at: edit.location ?? event.location ?? ""))
+        } catch where (error as? HTTPError)?.status ?? (write.account == PhoneCalendars.account ? 400 : 500) < 500 {
             Zoom.forget(event)
             await zoom.delete(meeting.id)
             throw error

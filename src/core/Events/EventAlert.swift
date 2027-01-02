@@ -39,7 +39,7 @@ public struct EventAlert: Codable, Equatable, Sendable {
         let defaults = Dictionary(calendars.map { (LoadedCalendars.Source(account: $0.account, calendar: $0.id), $0.defaultReminders ?? []) }) { $1 }
         var leads: [[TimeInterval]] = []
         let items = events.filter { event in
-            guard let reminders = defaults[event.source] else { return false }
+            guard event.account != PhoneCalendars.account, let reminders = defaults[event.source] else { return false }
             if answeredOnly, event.myAnswer == .needsAction { return false }
             let lead = event.start.isDay && event.reminders?.useDefault != false && !event.declined
                 ? (allDay[event.calendar ?? ""] ?? []).map { TimeInterval($0 * 60) }

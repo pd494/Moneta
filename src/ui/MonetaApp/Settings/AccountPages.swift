@@ -190,7 +190,7 @@ private struct PhoneSources: View {
 
     var body: some View {
         SettingGroup {
-            SettingSwitch(title: "Apple calendars", note: "View only", on: Binding { phoneCalendars.on } set: { phoneCalendars.show($0) })
+            SettingSwitch(title: "Apple calendars", on: Binding { phoneCalendars.on } set: { phoneCalendars.show($0) })
             if phoneCalendars.on && phoneCalendars.denied {
                 SettingLink(title: "Moneta can't see them", value: "Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
             }

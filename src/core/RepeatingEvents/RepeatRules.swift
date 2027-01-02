@@ -281,6 +281,8 @@ struct RepeatRules {
         return dates
     }
 
+    func skipping(_ dates: Set<Date>) -> [String] { lines + formatDates("EXDATE", Array(dates), in: placement) }
+
     private func formatDates(_ prefix: String, _ dates: [Date], in placement: Placement) -> [String] {
         let sorted = Set(dates).sorted()
         guard !sorted.isEmpty else { return [] }

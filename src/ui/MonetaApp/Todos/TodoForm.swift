@@ -54,7 +54,7 @@ struct TodoForm: Equatable {
         due = try? rule.next(after: nil, in: .current, inclusive: true)
     }
 
-    @MainActor var alerts: [Int] { reminders ?? (due?.timed == true ? EventForm.minutes(eventStore.home?.defaultReminders ?? []) : []) }
+    @MainActor var alerts: [Int] { reminders ?? (due?.timed == true ? EventForm.minutes(eventStore.todoHome?.defaultReminders ?? []) : []) }
 
     @MainActor mutating func toggleAlert(_ minutes: Int) {
         reminders = Set(alerts).symmetricDifference([minutes]).sorted()

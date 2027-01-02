@@ -139,7 +139,7 @@ struct TodoEditor: View {
         if open == .length {
             LengthSetter(minutes: $form.minutes, tone: tone)
         } else if open == .alerts {
-            ReminderPage(reminders: form.alerts, start: form.due?.start ?? .now, outlook: eventStore.isOutlook(eventStore.home?.id), accent: accent) { form.toggleAlert($0) }
+            ReminderPage(reminders: form.alerts, start: form.due?.start ?? .now, outlook: eventStore.isOutlook(eventStore.todoHome?.id), accent: accent) { form.toggleAlert($0) }
         } else {
             RepeatPicker(repeats: $form.repeats, customizing: $customRepeat, start: form.due?.start ?? .now, accent: accent, picked: { toggle(.repeats) })
         }

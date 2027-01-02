@@ -40,7 +40,7 @@ struct CallRow: View {
         let own = accountStore.makesZoomLinks ? nil : preferences.saved.meetingLink.flatMap(URL.init)
         let name = own.map { MeetingLink.service(of: $0) ?? "Your link" } ?? "Zoom"
         let meet = PopupChoice(title: outlook ? "Teams" : "Google Meet") { withAnimation(.change) { form.meet = true } }
-        return name == "Meet" ? [PopupChoice(title: "Google Meet", run: addOwn)] : [meet, PopupChoice(title: name, run: addOwn)]
+        return name == "Meet" ? [PopupChoice(title: "Google Meet", run: addOwn)] : (form.onPhone ? [] : [meet]) + [PopupChoice(title: name, run: addOwn)]
     }
 
     private func added(_ name: String) -> some View {
