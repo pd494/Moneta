@@ -2,16 +2,14 @@ import MapKit
 import Moneta
 import SwiftUI
 
-struct PlaceSearch<Trailing: View>: View {
+struct PlaceSearch: View {
     private var limit: Int { 4 }
 
     @Binding var location: String
     @Binding var query: String
-    let prompt: String
     let accent: Color
     var focus: FocusState<EventEditor.Field?>.Binding
     let close: () -> Void
-    @ViewBuilder let trailing: Trailing
     @State private var finder = PlaceFinder()
 
     var body: some View {
@@ -20,7 +18,7 @@ struct PlaceSearch<Trailing: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             Line(symbol: "mappin.and.ellipse", tint: accent) {
                 HStack(spacing: 10) {
-                    InlineField(text: $query, prompt: prompt, accent: accent, focus: focus, field: .place)
+                    InlineField(text: $query, prompt: "Add a place", accent: accent, focus: focus, field: .place)
                         .submitLabel(.done)
                         .onReturn(in: $query) { text in
                             let clean = text.trimmingCharacters(in: .whitespaces)
@@ -30,7 +28,6 @@ struct PlaceSearch<Trailing: View>: View {
                         ClearButton(label: query.isEmpty ? "Remove place" : "Clear search") { if query.isEmpty { location = MeetingLink.keep(from: location, in: "") } else { query = "" } }
                             .frame(width: 24, height: 24)
                     }
-                    trailing
                 }
             }
             VStack(alignment: .leading, spacing: 0) {

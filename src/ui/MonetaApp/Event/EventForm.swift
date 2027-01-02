@@ -273,6 +273,10 @@ struct EventForm: Equatable {
         meet && !zoom ? "Meet" : link.map { MeetingLink.service(of: $0) ?? "Link" } ?? (zoom ? "Zoom" : nil)
     }
 
+    @MainActor static func rememberCall(_ link: String) {
+        if let url = URL(string: link), MeetingLink.service(of: url) != nil { preferences.saved.meetingLink = link }
+    }
+
     mutating func removeCall() {
         if meet, !zoom { return meet = false }
         zoom = false
