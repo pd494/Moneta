@@ -102,7 +102,25 @@ struct EventPill: View {
         detail.isEmpty ? 0 : Tone.spacing + detail.size(withAttributes: [.font: UIFont.allo(Tone.lengthPoints, weight: Tone.lengthWeight)]).width
     }
 
+    private struct Fit: Hashable {
+        let title: String
+        let room: CGFloat
+        let font: UIFont
+    }
+
+    private static let mostFits = 2000
+    private static var fits: [Fit: [(text: String, overflows: Bool)]] = [:]
+
     static func rows(_ title: String, in room: CGFloat, font: UIFont) -> [(text: String, overflows: Bool)] {
+        let fit = Fit(title: title, room: room, font: font)
+        if let known = fits[fit] { return known }
+        let rows = measured(title, in: room, font: font)
+        if fits.count >= mostFits { fits = [:] }
+        fits[fit] = rows
+        return rows
+    }
+
+    private static func measured(_ title: String, in room: CGFloat, font: UIFont) -> [(text: String, overflows: Bool)] {
         func width(_ text: String) -> CGFloat { text.size(withAttributes: [.font: font]).width }
         var pieces: [String] = []
         var cursor = title.startIndex
