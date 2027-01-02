@@ -257,7 +257,7 @@ struct EventEditor: View {
             header
             ScrollViewReader { proxy in
                 ScrollView {
-                    EvenRows(fill: tall && open == nil ? height - headerHeight - actionsHeight : 0, natural: $rowsHeight) { rows }
+                    EvenRows(fill: tall ? height - headerHeight - actionsHeight : 0, natural: $rowsHeight) { rows }
                         .padding(.horizontal, 12)
                         .onChange(of: rowsHeight) { if open == nil { closedRowsHeight = rowsHeight } }
                 }
@@ -466,7 +466,7 @@ struct EventEditor: View {
         let tallest = keyboardCame ? max(keyboard, height) : height
         if height > 0 {
             keyboardCame = true
-            Keyboard.remember(height)
+            Keyboard.remember(tallest)
         }
         withAnimation(duration > 0 ? .keyboard : nil) { keyboard = height > 0 ? tallest : 0 }
     }
