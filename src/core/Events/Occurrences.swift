@@ -74,6 +74,18 @@ public final class Occurrences: Sendable {
         return result
     }
 
+    public func items(in interval: DateInterval) -> [Event] {
+        func key(_ calendar: String?, _ id: String) -> [String] { [calendar ?? "", id] }
+        let shown = Set(occurrences(in: interval).map(\.item))
+        let repeating = Set(shown.filter { items[$0].recurrence?.isEmpty == false }.map { key(items[$0].calendar, items[$0].id) })
+        return items.indices.filter { index in
+            let item = items[index]
+            guard !shown.contains(index) else { return true }
+            guard let series = item.recurringEventId, repeating.contains(key(item.calendar, series)), let slot = item.originalStartTime?.instant(in: zone) else { return false }
+            return interval.contains(slot)
+        }.map { items[$0] }
+    }
+
     func nearest(to now: Date) -> [Occurrence] {
         let calendar = Calendar.gregorian(zone)
         var found = Dictionary(singles.values.joined().map { ($0.item, $0) }) { first, _ in first }.map(\.value)

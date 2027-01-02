@@ -159,7 +159,7 @@ public struct EventCache: Sendable {
     }
 
     public func clear() throws {
-        try database.write { try $0.execute(sql: "DELETE FROM calendar") }
+        try database.write { try $0.execute(sql: "DELETE FROM calendar; DELETE FROM firstFrame") }
     }
 
     private static func colors(_ db: Database) throws -> [String: String] {

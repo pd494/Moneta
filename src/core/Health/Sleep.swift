@@ -1,7 +1,7 @@
 import Foundation
 
 public struct SleepSample: Sendable {
-    public enum Stage: Hashable, Sendable { case awake, rem, core, deep, asleep, inBed }
+    public enum Stage: String, Codable, Sendable { case awake, rem, core, deep, asleep, inBed }
 
     let stage: Stage
     let start, end: Date
@@ -13,8 +13,8 @@ public struct SleepSample: Sendable {
     }
 }
 
-public struct Sleep: Hashable, Sendable {
-    public struct Span: Hashable, Sendable {
+public struct Sleep: Codable, Hashable, Sendable {
+    public struct Span: Codable, Hashable, Sendable {
         public let stage: SleepSample.Stage
         public let start, end: Date
     }

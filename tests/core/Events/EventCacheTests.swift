@@ -126,6 +126,44 @@ struct EventCacheTests {
     }
 }
 
+struct FirstFrameTests {
+    private let january = DateInterval(start: at("2027-01-01", newYork), end: at("2027-02-01", newYork))
+
+    @Test func theSavedWindowDrawsTheSameEvents() async throws {
+        let database = LocalDatabase(), cache = EventCache(database), frame = FirstFrame(database)
+        let entry = try await cache.keep([calendar("work")], account: "one")[0]
+        let old = try item(#"{"id":"old","start":{"date":"2026-01-01"},"end":{"date":"2026-01-02"}}"#)
+        let skipped = try cancelled("s_1", of: "s", on: "2027-01-11 09:00"), later = try cancelled("s_2", of: "s", on: "2027-06-07 09:00")
+        _ = try await cache.save([titled("a"), old, weekly("s"), skipped, later], in: entry, syncToken: nil, replacing: true)
+        let everything = Occurrences(try await cache.read().events, zone: newYork)
+        await frame.save(everything.items(in: january), as: .events)
+        let saved: [Event] = try #require(frame.read(.events))
+        #expect(Set(saved.map(\.id)) == ["a", "s", "s_1"])
+        let shown = Occurrences(saved, zone: newYork).occurrences(in: january)
+        #expect(shown.map(\.start) == everything.occurrences(in: january).map(\.start))
+        #expect(saved.allSatisfy { $0.calendar == "work" && $0.account == "one" && $0.color == "#111111" })
+    }
+
+    @Test func signingOutAndAnotherPersonForgetIt() async throws {
+        let database = LocalDatabase(), frame = FirstFrame(database)
+        try database.open(for: "one", launching: true)
+        await frame.save(["a"], as: .health)
+        try database.open(for: "one", launching: true)
+        #expect(frame.read(.health) == ["a"])
+        try database.open(for: "two", launching: true)
+        #expect(frame.read(.health, as: [String].self) == nil)
+        await frame.save(["b"], as: .health)
+        try database.clear()
+        #expect(frame.read(.health, as: [String].self) == nil)
+    }
+
+    @Test func anUnreadableFrameIsIgnored() async throws {
+        let frame = FirstFrame(LocalDatabase())
+        await frame.save("not events", as: .events)
+        #expect(frame.read(.events, as: [Event].self) == nil)
+    }
+}
+
 struct LocalDatabaseTests {
     let folder = FileManager.default.temporaryDirectory.appending(path: "moneta-test-\(UUID().uuidString)")
     var file: URL { folder.appending(path: "moneta.sqlite") }
@@ -160,6 +198,32 @@ struct LocalDatabaseTests {
             (try String.fetchOne(db, sql: "PRAGMA journal_mode"), try Int.fetchOne(db, sql: "PRAGMA synchronous"))
         }
         #expect(reopened == "wal" && synchronous == 2)
+    }
+
+    @Test func updatingTheAppKeepsSavedEventsAndUnsentChanges() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        do {
+            let database = LocalDatabase(at: file)
+            try database.open(for: "me", launching: true)
+            let entry = try await EventCache(database).keep([calendar("work")], account: "one")[0]
+            _ = try await EventCache(database).save([titled("a"), weekly("s")], in: entry, syncToken: "t", replacing: true)
+        }
+        let old = try DatabaseQueue(path: file.path)
+        try await old.writeWithoutTransaction { db in
+            try db.execute(sql: "PRAGMA journal_mode = DELETE; DROP TABLE firstFrame; DELETE FROM grdb_migrations WHERE identifier = 'firstFrame'")
+            for table in ["eventWrite", "calendarChange", "todoWrite"] { try db.execute(sql: "INSERT INTO \(table) (id, data) VALUES (7, x'7B7D')") }
+        }
+        try old.close()
+        let database = LocalDatabase(at: file)
+        try database.open(for: "me", launching: true)
+        let cache = EventCache(database), saved = try await cache.read()
+        #expect(Set(saved.events.map(\.id)) == ["a", "s"])
+        #expect(try await cache.syncToken(of: saved.calendars[0]) == "t")
+        for table in ["eventWrite", "calendarChange", "todoWrite"] {
+            #expect(try await database.read { try Int.fetchAll($0, sql: "SELECT id FROM \(table)") } == [7])
+        }
+        await FirstFrame(database).save(saved.events, as: .events)
+        #expect(FirstFrame(database).read(.events, as: [Event].self)?.count == 2)
     }
 
     private func damage(_ name: String, in database: LocalDatabase) throws {
