@@ -20,6 +20,7 @@ build() { # commit, upload
 make() {
   t=$(date +%s); took() { echo "$1 $(($(date +%s) - t))s"; say "$1" "$NOW" "$(($(date +%s) - t))s" >&2; }
   git -C "$SRC" fetch -q origin "$1" && git -C "$SRC" checkout -qf "$1" || return 1
+  [ "$2" = edit ] && echo 'private let warmed = 1' >> "$SRC/src/ui/MonetaApp/Calendar/TimeGrid.swift"
   echo "DEVELOPMENT_TEAM = $TEAM" > "$SRC/src/ui/Team.xcconfig"
   n=$("${ASC[@]}" next) || { echo "No build number"; return 1; }
   took "numbered $n"
@@ -57,10 +58,10 @@ cat > "$RUNNER_TEMP/export.plist" <<P
 P
 git clone -q --filter=blob:none "https://github.com/$GITHUB_REPOSITORY" "$SRC"
 tip() { git ls-remote origin refs/heads/chore/ship | cut -f1; }
-LAST=$(cat .ship/last 2> /dev/null); NOW=$(tip)
+NOW=$(tip)
 say warming "$NOW" "$(sysctl -n hw.ncpu) cores"
 if out=$(build "$NOW" no); then say ready "$NOW" "$out"; else say failed "$NOW" "$out"; fi
-[ "$LAST" = again ] && NOW=again
+say timing "$NOW" "$(build "$NOW" edit)"
 idle=$(date +%s)
 while [ $(($(date +%s) - idle)) -lt 5400 ]; do
   new=$(tip)
