@@ -143,7 +143,7 @@ private struct SleepDetails: View {
                 ForEach(Array(sleep.spans.enumerated()), id: \.offset) { _, span in
                     if let row = rows.firstIndex(of: span.stage.charted) {
                         RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .fill(span.stage.charted == .awake ? Color.soft.opacity(0.5) : tone.fill)
+                            .fill(span.stage.charted == .awake ? Color.soft.opacity(0.5) : tone.faint)
                             .frame(width: max(2, x(span.end, in: width) - x(span.start, in: width) - 1), height: Self.bar)
                             .offset(x: x(span.start, in: width), y: CGFloat(row) * Self.row + (Self.row - Self.bar) / 2)
                     }
