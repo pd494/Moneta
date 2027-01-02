@@ -76,6 +76,7 @@ struct TimeGrid: View {
 
     @Binding var selected: Date
     let step: Int
+    let clearance: CGFloat
     var scrolled: (CGFloat) -> Void = { _ in }
     @State private var position = ScrollPosition(edge: .top)
     @State private var zoom: CGFloat = 1
@@ -98,7 +99,7 @@ struct TimeGrid: View {
         guard let today = shown.first(where: Calendar.current.isDateInToday) else { return Self.opening }
         return max(GridPage.hours(.now, in: today) - Self.past, Self.opening)
     }
-    private var furthest: CGFloat { max(24 * scaled + TabBar.clearance - viewport.height, 0) }
+    private var furthest: CGFloat { max(24 * scaled + clearance - viewport.height, 0) }
     private var single: Bool { step == 1 }
     private var gutter: CGFloat { Self.gutter(step) }
     private var column: CGFloat { (viewport.width - gutter - Self.trail(step)) / CGFloat(shown.count) }
@@ -213,20 +214,20 @@ struct TimeGrid: View {
                     Hairline(inset: gutter, color: .gridLine)
                         .offset(y: CGFloat(index) * scaled - Self.line / 2)
                 }
-                ForEach(1..<24, id: \.self) { index in
-                    Text(Locale.autoupdatingCurrent.clock(index, short: true))
+                ForEach(1...24, id: \.self) { index in
+                    Text(Locale.autoupdatingCurrent.clock(index % 24, short: true))
                         .font(.allo(12, weight: 600))
                         .foregroundStyle(Color.muted)
                         .frame(height: Self.label)
                         .overlay(alignment: .topLeading) {
-                            if let second = secondHour(index) {
+                            if let second = secondHour(index % 24) {
                                 Text(second).font(.allo(10, weight: 600)).foregroundStyle(Color.muted).fixedSize().offset(y: Self.label)
                             }
                         }
                         .offset(x: Self.edge, y: CGFloat(index) * scaled - Self.label / 2)
                 }
                 ScrollView(.horizontal) {
-                    GridPages(pages: pages, step: step, scaled: scaled)
+                    GridPages(pages: pages, step: step, scaled: scaled, clearance: clearance)
                 }
                 .scrollTargetBehavior(.paging)
                 .scrollPosition(id: current)
@@ -235,6 +236,7 @@ struct TimeGrid: View {
                 .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x }) { scrolled($1) }
                 .onScrollGeometryChange(for: CGFloat.self, of: { firstPage + $0.contentOffset.x / max($0.containerSize.width, 1) }) { turn.x = $1 }
                 .id(pages)
+                .frame(height: 24 * scaled + clearance)
                 .padding(.leading, gutter - Self.overhang)
                 .padding(.trailing, Self.trail(step))
                 liftedBlock
@@ -243,7 +245,7 @@ struct TimeGrid: View {
             .frame(height: 24 * scaled, alignment: .top)
             .coordinateSpace(.named(Self.space))
             .gesture(LongPress(enabled: eventStore.opened == nil) { state, point in held(state) { gridHold(at: point) } moved: { trackGrid(point) } })
-            .padding(.bottom, TabBar.clearance)
+            .padding(.bottom, clearance)
         }
         .scrollPosition($position)
         .scrollDisabled(drag != nil && drag?.selected == false || eventStore.opened?.new == true)
@@ -480,6 +482,7 @@ struct TimeGrid: View {
 
     private func gridHold(at point: CGPoint) {
         let (day, hour, fraction) = spot(point)
+        guard hour < 24 else { return }
         let time = EventDrag.time(on: day, hour: hour, calendar: .current)
         if let drag, drag.selected {
             let end = max(drag.end, drag.start + Double(GridPage.shortest / scaled) * 3600)
