@@ -36,10 +36,6 @@ import os
 
     var available: Bool { EventStore.launchFixture != nil || HealthReader.available }
 
-    func listed(on day: Date) -> [CalendarEvent] {
-        entries(on: day).filter { $0.kind == .workouts || $0.ends(on: day) }.map(\.row)
-    }
-
     func entries(on day: Date) -> [HealthEntry] { days[Calendar.current.startOfDay(for: day)] ?? [] }
 
     func open(_ row: CalendarEvent) { opened = entries.first { $0.id == row.id } }

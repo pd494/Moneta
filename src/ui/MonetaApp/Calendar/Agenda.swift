@@ -25,7 +25,6 @@ struct Agenda: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { go(to: selected) }
         .onChange(of: ObjectIdentifier(eventStore.drawn.occurrences)) { if let plan { widen(plan.range) } }
-        .onChange(of: healthStore.days) { if let plan { widen(plan.range) } }
         .onChange(of: top) { _, day in report(day) }
         .onChange(of: shown) { _, day in if day != reported { go(to: day) } }
         .hotReload()
@@ -80,7 +79,7 @@ struct Agenda: View {
         var next = Plan(range: range)
         for offset in range {
             let day = calendar.date(byAdding: .day, value: offset, to: today)!
-            let events = eventStore.listed(on: day)
+            let events = eventStore.events(on: day).inDayOrder
             guard offset == 0 || !events.isEmpty else { continue }
             if let last = next.days.last, !calendar.isDate(last, equalTo: day, toGranularity: .month) { next.monthStarts.insert(day) }
             next.days.append(day)

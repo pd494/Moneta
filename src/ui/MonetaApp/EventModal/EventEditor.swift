@@ -50,7 +50,6 @@ struct EventEditor: View {
     @State private var choicesHeight: CGFloat = 0
     @State private var rowsBelow = false
     @State private var choicesBelow = false
-    @AppStorage("tallEventCard") private var tall = true
     @FocusState private var focus: Field?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -222,7 +221,7 @@ struct EventEditor: View {
     private var overKeyboard: Bool { editable && keyboard > 0 }
 
     private var height: CGFloat {
-        if tall, overKeyboard, space.height > 0 { return room }
+        if overKeyboard, space.height > 0 { return room }
         if page?.picksZone == true { return min(max(content, Self.zonePage), room) }
         guard page == .repeats, choicesHeight > 0 else { return min(content, room) }
         let choices = SlidingPage<EmptyView, EmptyView>.header + choicesHeight + footer
@@ -247,7 +246,6 @@ struct EventEditor: View {
         .rim(shape)
         .background { shape.fill(Color.card.shadow(.drop(color: .black.opacity(0.18), radius: 22, y: 14))) }
         .frame(height: height)
-        .animation(.change, value: tall)
     }
 
     private var shape: UnevenRoundedRectangle { .card(atBottom: keyboard == 0) }
@@ -257,7 +255,7 @@ struct EventEditor: View {
             header
             ScrollViewReader { proxy in
                 ScrollView {
-                    EvenRows(fill: tall && overKeyboard ? height - headerHeight - actionsHeight : 0, natural: $rowsHeight) { rows }
+                    EvenRows(fill: overKeyboard ? height - headerHeight - actionsHeight : 0, natural: $rowsHeight) { rows }
                         .padding(.horizontal, 12)
                         .onChange(of: rowsHeight) { if open == nil { closedRowsHeight = rowsHeight } }
                 }
@@ -355,7 +353,6 @@ struct EventEditor: View {
             HStack(spacing: 8) {
                 if owned {
                     if !opened.new { TitleTrash(name: todo == nil ? "event" : "to-do", titleWidth: titleWidth, wide: $deleting, delete: delete) }
-                    if overKeyboard { heightArrow }
                     if editing { save } else { pencil }
                 } else {
                     menu(accent)
@@ -375,21 +372,6 @@ struct EventEditor: View {
 
     private var save: some View {
         ReadyButton(title: opened.new ? "Create" : "Save", ready: changed, tone: tone) { finish() }
-    }
-
-    private var heightArrow: some View {
-        Button { tall.toggle() } label: {
-            Image(systemName: "chevron.down")
-                .font(.symbol(13, weight: .bold))
-                .foregroundStyle(Color.muted)
-                .rotationEffect(.degrees(tall ? 0 : 180))
-                .frame(width: 34, height: 34)
-                .background(Color.chipFill, in: .circle)
-                .contentShape(.rect.inset(by: -5))
-        }
-        .buttonStyle(PressStyle())
-        .geometryGroup()
-        .accessibilityLabel(tall ? "Shorter card" : "Taller card")
     }
 
     private func menu(_ ink: Color, fill: Color? = nil) -> EventMenu {
@@ -461,7 +443,7 @@ struct EventEditor: View {
     private var organizing: Bool { opened.new || opened.event.organizer == nil || opened.event.organizer?.me == true }
 
     private func followKeyboard(_ note: Notification) {
-        guard !waiting, !finished || reduceMotion && !tall, let height = note.keyboardHeight else { return }
+        guard !waiting, !finished, let height = note.keyboardHeight else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         let tallest = keyboardCame ? max(keyboard, height) : height
         if height > 0 {
