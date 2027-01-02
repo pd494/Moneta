@@ -8,7 +8,7 @@ struct EventEditor: View {
         var picksZone: Bool { self == .zone || self == .endZone }
     }
 
-    enum Field: Hashable { case title, zone, guests, place, notes, reply, step(String) }
+    enum Field: Hashable { case title, zone, guests, place, call, notes, reply, step(String) }
 
     static let panelSettle = Duration.milliseconds(350)
     private static let keyboardPatience = Duration.seconds(1)
@@ -33,6 +33,7 @@ struct EventEditor: View {
     @State private var closing: EventStore.Sketch?
     @State private var guestQuery = ""
     @State private var placeQuery = ""
+    @State private var typedCall = ""
     @State private var titleHint = "New event"
     @State private var shown = false
     @State private var finished = false
@@ -126,9 +127,12 @@ struct EventEditor: View {
         }
         let place = placeQuery.trimmingCharacters(in: .whitespaces)
         if open == .place, !place.isEmpty { form.location = MeetingLink.keep(from: form.location, in: MeetingLink.complete(place)) }
+        if let typedLink { form.location = MeetingLink.add(typedLink, to: form.location) }
         if opened.new { form.title = typed.title(of: form.title) }
         return form
     }
+
+    private var typedLink: String? { form.callName == nil ? MeetingLink.read(typedCall) : nil }
 
     private var moved: Bool {
         let now = times.wrappedValue, before = opened.times
@@ -239,6 +243,7 @@ struct EventEditor: View {
         .rim(shape)
         .background { shape.fill(Color.card.shadow(.drop(color: .black.opacity(0.18), radius: 22, y: 14))) }
         .frame(height: height)
+        .animation(.change, value: tall)
     }
 
     private var shape: UnevenRoundedRectangle { .card(atBottom: keyboard == 0) }
@@ -295,6 +300,7 @@ struct EventEditor: View {
     private func scrollTarget(_ field: Field?) -> String? {
         switch field {
         case .notes: NoteRow.scrollTarget
+        case .call: CallRow.scrollTarget
         case .step(let id): id
         default: nil
         }
@@ -370,7 +376,7 @@ struct EventEditor: View {
     }
 
     private var heightArrow: some View {
-        Button { withAnimation(reduceMotion ? .fade : .change) { tall.toggle() } } label: {
+        Button { tall.toggle() } label: {
             Image(systemName: tall ? "chevron.down" : "chevron.up")
                 .font(.symbol(13, weight: .bold))
                 .foregroundStyle(Color.muted)
@@ -406,6 +412,10 @@ struct EventEditor: View {
         guestRow.geometryGroup()
         PlaceRow(form: $form, query: $placeQuery, meetLink: opened.event.videoLink, call: opened.event.callLink, open: open, owned: owned, editable: editable, accent: accent, ink: tone.ink, focus: $focus, toggle: toggle, edit: edit)
             .geometryGroup()
+        if editable {
+            CallRow(form: $form, typed: $typedCall, meetLink: opened.event.videoLink, accent: accent, focus: $focus, keepTyping: keepTyping)
+                .geometryGroup()
+        }
         NoteRow(notes: $form.notes, owned: owned, editable: editable, accent: tone.ink, focus: $focus, edit: edit)
         ForEach(opened.event.files, id: \.fileUrl) { FileRow(file: $0) }
         if !owned, !form.reminders.isEmpty {
@@ -446,7 +456,7 @@ struct EventEditor: View {
     private var organizing: Bool { opened.new || opened.event.organizer == nil || opened.event.organizer?.me == true }
 
     private func followKeyboard(_ note: Notification) {
-        guard !waiting, !finished || reduceMotion, let height = note.keyboardHeight else { return }
+        guard !waiting, !finished || reduceMotion && !tall, let height = note.keyboardHeight else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         let tallest = keyboardCame ? max(keyboard, height) : height
         if height > 0 {
@@ -538,6 +548,7 @@ struct EventEditor: View {
             focus = .title
             return
         }
+        if let typedLink { EventForm.rememberCall(typedLink) }
         let saved = finishedTodo
         guard opened.new || eventChanged else {
             saveTodo(saved)
@@ -621,7 +632,7 @@ struct EventEditor: View {
         (initial, form) = (fresh, fresh)
         (initialTodo, todoForm, nextStep) = (freshTodo, freshTodo, TodoForm.Step(title: ""))
         (editing, customRepeat, finished) = (opened.new, false, false)
-        (guestQuery, placeQuery) = ("", "")
+        (guestQuery, placeQuery, typedCall) = ("", "", "")
         open = nil
         withAnimation(reduceMotion ? .fade : .follow) {
             shown = true
