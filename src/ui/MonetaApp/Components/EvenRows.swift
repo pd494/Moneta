@@ -9,11 +9,11 @@ struct EvenRows<Rows: View>: View {
         Spread(fill: fill) {
             rows
             Color.clear
-                .layoutValue(key: Ruler.self, value: true)
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { tall in
                     withAnimation(natural > 0 ? .change : nil) { natural = tall }
                 }
                 .accessibilityHidden(true)
+                .layoutValue(key: Ruler.self, value: true)
         }
         .hotReload()
     }
@@ -24,8 +24,6 @@ private struct Ruler: LayoutValueKey {
 }
 
 private struct Spread: Layout {
-    private static let widest: CGFloat = 24
-
     let fill: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -54,6 +52,6 @@ private struct Spread: Layout {
     private func gap(after height: CGFloat, in heights: [CGFloat]) -> CGFloat {
         guard height > 0 else { return 0 }
         let free = fill - heights.reduce(0, +)
-        return min(max(0, free / CGFloat(heights.count { $0 > 0 })), Self.widest)
+        return max(0, free / CGFloat(heights.count { $0 > 0 }))
     }
 }
