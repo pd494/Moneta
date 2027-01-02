@@ -69,8 +69,8 @@ private struct WorkoutFigures: View {
 
 private struct SleepDetails: View {
     private static let rows: [SleepSample.Stage] = [.awake, .rem, .core, .deep]
-    private static let row: CGFloat = 22
-    private static let bar: CGFloat = 10
+    private static let row: CGFloat = 30
+    private static let bar: CGFloat = 14
     private static let names: CGFloat = 36
     private static let times: CGFloat = 50
 
