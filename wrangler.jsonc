@@ -20,6 +20,10 @@
       },
       "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "dev-oauth-kv" }],
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
+      "ratelimits": [
+        { "name": "USER_REQUESTS", "namespace_id": "540701", "simple": { "limit": 1200, "period": 60 } },
+        { "name": "OPEN_REQUESTS", "namespace_id": "540702", "simple": { "limit": 300, "period": 60 } }
+      ],
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]
     },
     "staging": {
@@ -31,6 +35,10 @@
       },
       "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "d9d565d7bd444b3fbe50a12310aa4391" }],
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
+      "ratelimits": [
+        { "name": "USER_REQUESTS", "namespace_id": "540701", "simple": { "limit": 1200, "period": 60 } },
+        { "name": "OPEN_REQUESTS", "namespace_id": "540702", "simple": { "limit": 300, "period": 60 } }
+      ],
       "migrations": [
         { "tag": "v1", "new_sqlite_classes": ["UserDO"] },
         { "tag": "v2", "new_sqlite_classes": ["FakeProviderDO"] },
@@ -47,6 +55,10 @@
       },
       "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "REPLACE-ME-production-oauth-kv-id" }],
       "durable_objects": { "bindings": [{ "name": "USER", "class_name": "UserDO" }] },
+      "ratelimits": [
+        { "name": "USER_REQUESTS", "namespace_id": "540701", "simple": { "limit": 1200, "period": 60 } },
+        { "name": "OPEN_REQUESTS", "namespace_id": "540702", "simple": { "limit": 300, "period": 60 } }
+      ],
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }]
     }
   }

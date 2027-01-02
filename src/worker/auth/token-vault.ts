@@ -14,7 +14,7 @@ const MS_PER_SECOND = 1000;
 const ACCOUNT_ID_BYTES = 16;
 const REAUTH_ERRORS: readonly string[] = ["invalid_grant", "bad_refresh_token"];
 
-type MintRefusal = Exclude<Refusal, "notCalendar" | "signsIn">;
+type MintRefusal = Exclude<Refusal, "notCalendar" | "signsIn" | "storageFull">;
 type Account = typeof accounts.$inferSelect;
 type SealedRefresh = Pick<Account, "id" | "refreshCiphertext" | "refreshIv">;
 type SealedGrant = Pick<Account, "id" | "kind" | "email" | "refreshCiphertext" | "refreshIv">;

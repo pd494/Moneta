@@ -6,6 +6,7 @@ import { deleteCookie, getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { getPath } from "hono/utils/url";
 import type { z } from "zod";
 import { AppleId } from "../auth/apple-id";
 import { BookingRequest } from "../booking/booking";
@@ -50,6 +51,8 @@ import type { UserDO } from "./user-durable-object";
 export { UserDO } from "./user-durable-object";
 
 export interface Env {
+  USER_REQUESTS: RateLimit;
+  OPEN_REQUESTS: RateLimit;
   USER: DurableObjectNamespace<UserDO>;
   OAUTH_KV: KVNamespace;
   ROUTING_KEY: string;
@@ -71,6 +74,8 @@ export interface Env {
 
 type App = { Bindings: Env & { OAUTH_PROVIDER: OAuthHelpers }; Variables: { session: Rpc.Stub<Session> } };
 
+const TOO_MANY_REQUESTS = "too many requests";
+const OPEN_PATH = /^\/(v1\/session|v1\/apple\/code|v1\/oauth\/[^/]+\/(start|callback)|authorize|token|register)$/;
 const MB = 1024 * 1024;
 const MAX_JSON_BYTES = MB;
 const MAX_BOOKING_BYTES = 16 * 1024;
@@ -119,6 +124,10 @@ const authed = createMiddleware<App>(async (c, next) => {
   const token = tokenOf(c);
   using session = await c.env.USER.getByName(token.userKey).authenticate(token.secret);
   if (session === null) throw refuse(401, "invalid session");
+  // Booking links show the user key, so only requests with a valid session count against it.
+  // Deletes have their own count, so a flood from one device or agent cannot stop the person from signing it out.
+  const key = c.req.method === "DELETE" ? `delete:${token.userKey}` : token.userKey;
+  if (!(await c.env.USER_REQUESTS.limit({ key })).success) throw refuse(429, TOO_MANY_REQUESTS);
   c.set("session", session);
   await next();
 });
@@ -143,6 +152,8 @@ const REFUSALS = {
   notCalendar: [400, { error: "only google and microsoft accounts have calendar notifications" }],
   needsReauth: [409, { reason: "needsReauth" }],
   providerUnavailable: [502, { error: "provider unavailable" }],
+  // The app drops a change refused with 413 and keeps one refused with 507 to send later.
+  storageFull: [507, { error: "storage limit reached" }],
 } as const satisfies Record<Refusal, [ContentfulStatusCode, object]>;
 
 function refused(c: Context, reason: Refusal) {
@@ -213,7 +224,8 @@ app.delete("/v1/sessions", authed, async (c) => {
 
 app.post("/v1/records/patches", authed, limit(MAX_PATCH_BODY_BYTES), async (c) => {
   const { patches } = await body(c, Patches);
-  return c.json({ acks: await c.var.session.applyPatches(patches) });
+  const acks = await c.var.session.applyPatches(patches);
+  return typeof acks === "string" ? refused(c, acks) : c.json({ acks });
 });
 
 app.get("/v1/records", authed, async (c) => c.json(await c.var.session.changesSince(valid(Since, c.req.query("since")))));
@@ -415,11 +427,14 @@ function disconnected(): Response {
   return Response.json({ error: "invalid_token" }, { status: 401, headers: { "www-authenticate": challenge } });
 }
 
-export default new OAuthProvider<Env>({
+const tooManyRequests = () => Response.json({ error: TOO_MANY_REQUESTS }, { status: 429 });
+
+const provider = new OAuthProvider<Env>({
   apiRoute: "/mcp",
   apiHandler: {
     fetch: async (request, bindings, ctx) => {
       const { userKey, pass } = McpProps.parse(ctx.props);
+      if (!(await bindings.USER_REQUESTS.limit({ key: userKey })).success) return tooManyRequests();
       return (await bindings.USER.getByName(userKey).serveMcp(request, pass)) ?? disconnected();
     },
   },
@@ -433,3 +448,11 @@ export default new OAuthProvider<Env>({
   clientRegistrationEndpoint: "/register",
   resourceMetadata: { resource: `${env.PUBLIC_BASE}/mcp` },
 });
+
+export default {
+  async fetch(request, bindings, ctx) {
+    const key = request.headers.get("cf-connecting-ip") ?? "";
+    if (OPEN_PATH.test(getPath(request)) && !(await bindings.OPEN_REQUESTS.limit({ key })).success) return tooManyRequests();
+    return provider.fetch(request, bindings, ctx);
+  },
+} satisfies ExportedHandler<Env>;

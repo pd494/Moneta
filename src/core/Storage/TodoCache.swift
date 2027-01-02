@@ -14,6 +14,8 @@ struct TodoWrite: Codable {
     var patches: [JSON]
     var effects: [Effect]
     var failingSince: Date?
+
+    var onlyDeletes: Bool { patches.allSatisfy { $0["delete"] != nil } }
 }
 
 struct TodoRecord: Decodable {

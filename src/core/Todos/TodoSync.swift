@@ -61,13 +61,17 @@ extension Todos {
     }
 
     private func sendPatches(in cache: TodoCache, refusing synced: inout Synced) async throws {
-        while let (id, write) = try await cache.unsent().first(where: { !$0.write.patches.isEmpty }) {
+        var full = false
+        while let (id, write) = try await cache.unsent().first(where: { !$0.write.patches.isEmpty && (!full || $0.write.onlyDeletes) }) {
             do {
                 try await sendPatches(of: write, id, in: cache)
             } catch let error as HTTPError where [400, 413, 422].contains(error.status) {
                 try await cache.dropRefused(id, write)
                 synced.refused.append(error)
                 synced.refusedBlocks.add(BlockChanges(waiting: write.effects))
+            } catch let error as HTTPError where error.status == 507 && !full {
+                log.error("Keeping changes until there is space on the server: \(error.localizedDescription)")
+                full = true
             }
         }
     }
