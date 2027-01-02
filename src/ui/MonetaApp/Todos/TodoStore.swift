@@ -256,13 +256,14 @@ extension Todo {
 
     func showSaved() async {
         guard status != .loaded, EventStore.fixture == nil else { return }
+        let started = session
         let task = showing ?? Task {
             do {
                 if try await moneta.todos.saved { try await show() }
             } catch {
                 Self.log.error("Reading the saved to-dos failed: \(error.localizedDescription)")
             }
-            showing = nil
+            if session == started { showing = nil }
         }
         showing = task
         await task.value
@@ -709,6 +710,7 @@ extension Todo {
         last = nil
         reading?.cancel()
         reading = nil
+        showing = nil
         saving = 0
         stale = false
         syncing?.cancel()

@@ -1,3 +1,4 @@
+import EventKit
 import Moneta
 import SwiftUI
 import os
@@ -12,7 +13,7 @@ import os
     private static let scheduledAhead: TimeInterval = 14 * 86400
     private static let savedBefore: TimeInterval = 28 * 86400
     private static let savedAfter: TimeInterval = 84 * 86400
-    private static let phoneLimit = Duration.seconds(1)
+    private static let saveDelay = Duration.milliseconds(500)
     private static let log = Logger(subsystem: "app.moneta.ios", category: "events")
 
     struct Drawn: Sendable {
@@ -694,6 +695,7 @@ import os
 
     func finishInBackground() {
         endBackground()
+        save(after: .zero)
         background = UIApplication.shared.beginBackgroundTask { self.endBackground() }
         Task {
             await finishSending(within: .seconds(20))
@@ -789,7 +791,8 @@ import os
         let started = session
         let task = reading ?? Task {
             async let todos: Void = todoStore.showSaved()
-            async let phone: Void = work(atMost: Self.phoneLimit) { await phoneCalendars.load() }
+            let limit = Duration.seconds(EKEventStore.authorizationStatus(for: .event) == .fullAccess ? 10 : 1)
+            async let phone: Void = work(atMost: limit) { await phoneCalendars.load() }
             await readCache(in: started)
             _ = await (todos, phone)
             guard session == started else { return }
@@ -947,14 +950,18 @@ import os
         }
     }
 
-    private func save() {
-        guard Self.fixture == nil else { return }
+    private func save(after delay: Duration = saveDelay) {
+        guard hasRead, Self.fixture == nil else { return }
         saving?.cancel()
         let occurrences = drawn.occurrences, window = DateInterval(start: .now - Self.savedBefore, end: .now + Self.savedAfter)
-        saving = Task { await Self.save(occurrences, in: window) }
+        saving = Task {
+            try? await Task.sleep(for: delay)
+            await Self.save(occurrences, in: window)
+        }
     }
 
     @concurrent private static func save(_ occurrences: Occurrences, in window: DateInterval) async {
+        guard !Task.isCancelled else { return }
         await firstFrame.save(occurrences.items(in: window), as: .events)
     }
 
