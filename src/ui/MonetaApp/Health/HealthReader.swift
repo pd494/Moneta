@@ -74,7 +74,7 @@ struct HealthReader: Sendable {
         default: return nil
         }
         let app = sample.sourceRevision.source
-        return SleepSample(stage, start: sample.startDate, end: sample.endDate, app: app.bundleIdentifier)
+        return SleepSample(stage, start: sample.startDate, end: sample.endDate, app: app.bundleIdentifier, source: app.name)
     }
 }
 

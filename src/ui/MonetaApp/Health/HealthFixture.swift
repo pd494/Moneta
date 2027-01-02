@@ -46,9 +46,9 @@ enum HealthFixture {
             let source = data == "worst" ? "Aleksandra Wiśniewska-Kowalczyk's Apple Watch Ultra" : "Apple Watch"
             let stages = (night.dropFirst(offset) + night.prefix(offset)).map { stage, minutes in
                 defer { start += TimeInterval(minutes * 60) }
-                return SleepSample(stage, start: start, end: start + TimeInterval(minutes * 60), app: "watch")
+                return SleepSample(stage, start: start, end: start + TimeInterval(minutes * 60), app: "watch", source: source)
             }
-            let inBed = SleepSample(.inBed, start: bed, end: start + 10 * 60, app: "watch")
+            let inBed = SleepSample(.inBed, start: bed, end: start + 10 * 60, app: "watch", source: source)
             return stages + [inBed] + (day == -3 ? [SleepSample(.asleep, start: moment(day, 14), end: moment(day, 14.7), app: "ring", source: "Oura")] : [])
         })
     }
