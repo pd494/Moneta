@@ -121,7 +121,7 @@ struct SentenceRow: View {
     }
 
     private var people: [EventForm.Guest] {
-        (typed.offer?.people ?? [])
+        (form.onPhone ? [] : typed.offer?.people ?? [])
             .map { EventForm.Guest(email: $0.email, name: $0.name ?? $0.email) }
             .filter { person in !form.guests.contains { $0.email == person.email } }
     }

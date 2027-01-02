@@ -53,7 +53,7 @@ extension WebAuthenticationSession {
 
     var makesZoomLinks: Bool { account(.zoom)?.status == .active }
 
-    var needsCalendar: Bool { knowsAccounts && calendarAccounts.isEmpty }
+    var needsCalendar: Bool { knowsAccounts && calendarAccounts.isEmpty && !phoneCalendars.shown }
 
     func account(_ kind: AccountKind) -> Account? { accounts.first { $0.kind == kind } }
 

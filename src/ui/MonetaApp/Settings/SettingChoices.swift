@@ -79,17 +79,18 @@ struct SettingChoices: View {
         .padding(.horizontal, 4)
     }
 
-    private var home: some View {
-        ForEach(accountStore.calendarAccounts.filter { account in eventStore.writable.contains { $0.account == account.id } }) { account in
-            let calendars = eventStore.writable.filter { $0.account == account.id }
-            SettingGroup(account.email) {
+    @ViewBuilder private var home: some View {
+        let writable = eventStore.writable
+        ForEach(accountStore.calendarAccounts.map { ($0.id, $0.email) } + [(PhoneCalendars.account, "On this iPhone")], id: \.0) { account, title in
+            let calendars = writable.filter { $0.account == account }
+            if !calendars.isEmpty { SettingGroup(title) {
                 ForEach(calendars, id: \.id) { calendar in
                     SettingPick(title: EventStore.label(calendar, underAccount: true), dot: Tone(hex: calendar.backgroundColor).faint, on: calendar.id == eventStore.home?.id) {
                         eventStore.setHome(calendar)
                         done()
                     }
                 }
-            }
+            } }
         }
     }
 

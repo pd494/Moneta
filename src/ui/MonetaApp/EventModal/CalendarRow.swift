@@ -14,7 +14,7 @@ struct CalendarRow: View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .topTrailing) {
                 picker
-                if editable { swatch.padding(.top, 8).padding(.trailing, 30) }
+                if editable, !form.onPhone { swatch.padding(.top, 8).padding(.trailing, 30) }
             }
             if open == .color { colors.transition(.opacity) }
         }
@@ -37,10 +37,13 @@ struct CalendarRow: View {
             .allowsHitTesting(editable)
             if open == .calendar {
                 VStack(spacing: 0) {
-                    ForEach(eventStore.writable.filter { new || $0.account == entry?.account }, id: \.id) { calendar in
-                        Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, on: calendar.id == form.calendar, accent: accent) {
-                            choose(calendar)
+                    let choices = eventStore.writable.filter { new || $0.account == entry?.account }, phone = choices.filter { PhoneCalendars.has($0.id) }
+                    ForEach(choices.filter { !PhoneCalendars.has($0.id) }, id: \.id, content: choice)
+                    if !phone.isEmpty, form.guests.isEmpty || form.onPhone {
+                        if phone.count < choices.count {
+                            SectionTitle("On this iPhone").frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10).padding(.bottom, 2)
                         }
+                        ForEach(phone, id: \.id, content: choice)
                     }
                 }
                 .padding(.top, -8)
@@ -51,14 +54,19 @@ struct CalendarRow: View {
         .clipped()
     }
 
+    private func choice(_ calendar: CalendarListEntry) -> some View {
+        Choice(title: EventStore.label(calendar), dot: Tone(hex: calendar.backgroundColor).faint, on: calendar.id == form.calendar, accent: accent) { choose(calendar) }
+    }
+
     private func choose(_ calendar: CalendarListEntry) {
         if new {
             let defaults = calendar.defaultReminders ?? []
-            if form.reminders == EventForm.minutes(form.savedReminders) { form.reminders = EventForm.minutes(defaults) }
+            if !PhoneCalendars.has(calendar.id), form.reminders == EventForm.minutes(form.savedReminders) { form.reminders = EventForm.minutes(defaults) }
             form.savedReminders = defaults
         }
         form.calendar = calendar.id
         form.color = nil
+        if form.onPhone { (form.meet, form.kind) = (false, .default) }
         toggle(.calendar)
     }
 

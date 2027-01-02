@@ -31,6 +31,18 @@ public struct PhoneCalendars: Sendable {
         }
     }
 
+    public struct Slot: Sendable, Equatable {
+        let series: String
+        let date: Date
+        let changed: Bool
+
+        public init(series: String, date: Date, changed: Bool) {
+            self.series = series
+            self.date = date
+            self.changed = changed
+        }
+    }
+
     public struct Item: Sendable, Equatable {
         let id: String
         let uid: String?
@@ -43,11 +55,14 @@ public struct PhoneCalendars: Sendable {
         let place: String?
         let notes: String?
         let free: Bool
+        let alerts: [Int]
         let guests: [Guest]
+        let organizer: Guest?
+        let slot: Slot?
 
         public init(
             id: String, uid: String?, calendar: String, title: String, start: Date, end: Date, allDay: Bool, zone: TimeZone?, place: String?, notes: String?,
-            free: Bool, guests: [Guest]
+            free: Bool, alerts: [Int], guests: [Guest], organizer: Guest?, slot: Slot?
         ) {
             self.id = id
             self.uid = uid
@@ -60,7 +75,20 @@ public struct PhoneCalendars: Sendable {
             self.place = place
             self.notes = notes
             self.free = free
+            self.alerts = alerts
             self.guests = guests
+            self.organizer = organizer
+            self.slot = slot
+        }
+    }
+
+    public struct Series: Sendable, Equatable {
+        let first: Item
+        let rules: [String]
+
+        public init(first: Item, rules: [String]) {
+            self.first = first
+            self.rules = rules
         }
     }
 
@@ -69,58 +97,100 @@ public struct PhoneCalendars: Sendable {
 
     private let calendars: [Calendar]
     private let items: [Item]
+    private let series: [Series]
     private let events: [String: [Event]]
 
-    public init(_ calendars: [Calendar] = [], items: [Item] = [], zone: TimeZone = .current) {
+    public init(_ calendars: [Calendar] = [], items: [Item] = [], series: [Series] = [], in window: DateInterval = DateInterval(), zone: TimeZone = .current) {
         let colors = Dictionary(calendars.map { ($0.id, $0.color) }) { $1 }
-        self.init(calendars, items, events: Dictionary(grouping: items, by: \.calendar).mapValues { items in items.compactMap { try? $0.event(color: colors[$0.calendar], zone: zone) } })
+        let known = Dictionary(series.map { ($0.first.id, $0) }) { first, _ in first }
+        var events = Dictionary(grouping: items) { $0.slot?.series }.flatMap { id, items in
+            id.flatMap { known[$0] }.flatMap { try? $0.events(items, in: window, zone: zone) } ?? items.compactMap { try? $0.event(zone: zone) }
+        }
+        for index in events.indices { events[index].color = events[index].calendar.flatMap { colors[$0] } }
+        self.init(calendars, items, series, events: Dictionary(grouping: events) { $0.calendar ?? "" })
     }
 
-    private init(_ calendars: [Calendar], _ items: [Item], events: [String: [Event]]) {
+    private init(_ calendars: [Calendar], _ items: [Item], _ series: [Series], events: [String: [Event]]) {
         self.calendars = calendars
         self.items = items
+        self.series = series
         self.events = events
     }
 
+    public static func has(_ calendar: String?) -> Bool { calendar?.hasPrefix(prefix) == true }
+
+    static func identifier(of calendar: String) -> String { String(calendar.dropFirst(prefix.count)) }
+
     public func without(_ emails: Set<String>) -> PhoneCalendars {
         let connected = Set(calendars.filter { emails.contains($0.source.lowercased()) || emails.contains($0.name.lowercased()) }.map(\.source))
-        return PhoneCalendars(calendars.filter { !connected.contains($0.source) }, items, events: events)
+        return PhoneCalendars(calendars.filter { !connected.contains($0.source) }, items, series, events: events)
     }
 
     public var mine: Set<String> { Set(calendars.filter(\.mine).map(\.id)) }
 
     public func add(to loaded: inout LoadedCalendars) {
         guard !calendars.isEmpty else { return }
-        loaded.add(.calendars(calendars.map { CalendarListEntry(id: $0.id, name: $0.name, color: $0.color, role: .reader) }, account: Self.account))
-        for calendar in calendars { loaded.add(.events(events[calendar.id] ?? [], calendar: calendar.id, account: Self.account)) }
+        arrivals.forEach { loaded.add($0) }
+    }
+
+    public var arrivals: [Events.Arrival] {
+        let entries = calendars.map { CalendarListEntry(id: $0.id, name: $0.name, color: $0.color, role: $0.mine ? .writer : .reader) }
+        return [.calendars(entries, account: Self.account)] + calendars.map { .events(events[$0.id] ?? [], calendar: $0.id, account: Self.account) }
     }
 }
 
 extension PhoneCalendars: Equatable {
-    public static func == (one: PhoneCalendars, other: PhoneCalendars) -> Bool { one.calendars == other.calendars && one.items == other.items }
+    public static func == (one: PhoneCalendars, other: PhoneCalendars) -> Bool {
+        one.calendars == other.calendars && one.items == other.items && one.series == other.series
+    }
+}
+
+extension PhoneCalendars.Series {
+    fileprivate func events(_ items: [PhoneCalendars.Item], in window: DateInterval, zone: TimeZone) throws -> [Event] {
+        var master = try first.event(zone: zone)
+        master.recurrence = rules
+        let expected = Set(Occurrences([master], zone: zone).occurrences(in: window).map(\.start).filter { $0 >= window.start })
+        let usual = items.filter { $0.slot?.changed == false }, changed = items.filter { $0.slot?.changed == true }
+        let found = Set(usual.compactMap(\.slot?.date).filter { $0 >= window.start })
+        guard found.isSubset(of: expected) else { return try items.map { try $0.event(zone: zone) } }
+        let placement = Placement(start: first.start, zone: master.start.zone ?? zone, allDay: first.allDay)
+        master.recurrence = RepeatRules(lines: rules, placement: placement).skipping(expected.subtracting(found).subtracting(changed.compactMap(\.slot?.date)))
+        return try [master] + changed.map { item in
+            var event = try item.event(zone: zone)
+            event.recurringEventId = master.id
+            event.originalStartTime = item.slot.map { first.time($0.date, zone: zone) }
+            return event
+        }
+    }
 }
 
 extension PhoneCalendars.Item {
-    fileprivate func event(color: String?, zone: TimeZone) throws -> Event {
+    fileprivate func time(_ date: Date, zone: TimeZone) -> Event.Time {
+        allDay ? .day(Calendar.gregorian(zone).dateComponents([.year, .month, .day], from: date)) : .moment(date, zone: self.zone?.identifier)
+    }
+
+    fileprivate func event(zone: TimeZone) throws -> Event {
         let days = Calendar.gregorian(zone)
-        func time(_ date: Date) -> Event.Time {
-            allDay ? .day(days.dateComponents([.year, .month, .day], from: date)) : .moment(date, zone: self.zone?.identifier)
-        }
         let last = allDay ? max(days.adding(days: 1, to: days.startOfDay(for: end - 1)), days.adding(days: 1, to: days.startOfDay(for: start))) : end
         var raw: [String: JSON] = [
-            "id": .string("\(id) \(Int(start.timeIntervalSince1970))"), "summary": .string(title), "start": time(start).wire, "end": time(last).wire,
-            "reminders": ["useDefault": .bool(false)], "transparency": .string((free ? Event.Availability.free : .busy).rawValue),
+            "id": .string(slot.map { PhoneEventID.text($0.series, slot: $0.date, allDay: allDay, zone: zone) } ?? id), "summary": .string(title),
+            "start": time(start, zone: zone).wire, "end": time(last, zone: zone).wire,
+            "reminders": ["useDefault": .bool(false), "overrides": .array(alerts.map { ["method": .string("popup"), "minutes": .number(Double($0))] })],
+            "transparency": .string((free ? Event.Availability.free : .busy).rawValue),
         ]
         if let uid { raw["iCalUID"] = .string(uid) }
         if let place, !place.isEmpty { raw["location"] = .string(place) }
         if let notes, !notes.isEmpty { raw["description"] = .string(notes) }
-        if !guests.isEmpty {
-            raw["attendees"] = try JSON(guests.map { Event.Attendee(email: $0.email, displayName: $0.name, responseStatus: $0.answer, me: $0.me ? true : nil) })
-        }
+        if let organizer { raw["organizer"] = try JSON(organizer.attendee) }
+        if !guests.isEmpty { raw["attendees"] = try JSON(guests.map(\.attendee)) }
         var event = try Event(raw.mapValues(\.withoutNulls))
-        (event.calendar, event.account, event.color) = (calendar, PhoneCalendars.account, color)
+        (event.calendar, event.account) = (calendar, PhoneCalendars.account)
         return event
     }
+}
+
+private extension PhoneCalendars.Guest {
+    var attendee: Event.Attendee { Event.Attendee(email: email, displayName: name, responseStatus: answer, me: me ? true : nil) }
 }
 
 private extension JSON {

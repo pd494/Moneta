@@ -418,9 +418,10 @@ struct EventEditor: View {
     }
 
     @ViewBuilder private var guestRow: some View {
+        let editable = editable && !form.onPhone
         if editable || !form.guests.isEmpty {
             GuestSearch(guests: $form.guests, query: $guestQuery, rights: organizing ? $form.rights : nil, outlook: eventStore.isOutlook(form.calendar), attendees: opened.event.attendees ?? [], accent: accent, editable: editable, expanded: open == .guests, room: guestRoom, focus: $focus) { toggle(.guests) }
-        } else if owned {
+        } else if owned, !form.onPhone {
             AddRow(symbol: "person.2", prompt: "Add people") { edit { toggle(.guests) } }
         }
     }

@@ -115,7 +115,7 @@ private extension PhoneReminder {
         default: nil
         }
         self.init(item: reminder.calendarItemIdentifier, list: reminder.calendar?.calendarIdentifier ?? "", title: reminder.title ?? "", notes: reminder.notes, due: due,
-                  repeat: reminder.recurrenceRules?.first.map(Repeat.init), priority: priority, completedAt: reminder.isCompleted ? reminder.completionDate ?? .now : nil)
+                  repeat: reminder.recurrenceRules?.first.map { Repeat(rule: $0.rule) }, priority: priority, completedAt: reminder.isCompleted ? reminder.completionDate ?? .now : nil)
     }
 }
 
@@ -142,39 +142,4 @@ private var gregorian: Calendar {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = .current
     return calendar
-}
-
-private let units: [(name: String, frequency: EKRecurrenceFrequency)] = [("DAILY", .daily), ("WEEKLY", .weekly), ("MONTHLY", .monthly), ("YEARLY", .yearly)]
-
-private extension Repeat {
-    init(_ rule: EKRecurrenceRule) {
-        var parts = ["FREQ=" + (units.first { $0.frequency == rule.frequency }?.name ?? "DAILY")]
-        if rule.interval > 1 { parts.append("INTERVAL=\(rule.interval)") }
-        if let days = rule.daysOfTheWeek, !days.isEmpty {
-            parts.append("BYDAY=" + days.map { ($0.weekNumber == 0 ? "" : "\($0.weekNumber)") + weekdayCodes[$0.dayOfTheWeek.rawValue - 1] }.joined(separator: ","))
-        }
-        if let days = rule.daysOfTheMonth, !days.isEmpty { parts.append("BYMONTHDAY=" + days.map(\.stringValue).joined(separator: ",")) }
-        if let months = rule.monthsOfTheYear, !months.isEmpty { parts.append("BYMONTH=" + months.map(\.stringValue).joined(separator: ",")) }
-        if let place = rule.setPositions?.first { parts.append("BYSETPOS=\(place)") }
-        if let count = rule.recurrenceEnd?.occurrenceCount, count > 0 { parts.append("COUNT=\(count)") }
-        if let end = rule.recurrenceEnd?.endDate { parts.append("UNTIL=" + end.formatted(until)) }
-        self.init(rule: parts.joined(separator: ";"))
-    }
-}
-
-private let until = Date.ISO8601FormatStyle(dateSeparator: .omitted, timeSeparator: .omitted)
-
-private extension EKRecurrenceRule {
-    convenience init?(_ repeats: Repeat) {
-        let fields = repeats.fields
-        guard let unit = units.first(where: { $0.name == fields["FREQ"] }) else { return nil }
-        let numbers = { (key: String) in fields[key]?.split(separator: ",").compactMap { Int($0) }.map { NSNumber(value: $0) } }
-        let days = fields["BYDAY"]?.split(separator: ",").compactMap { day in
-            weekdayCodes.firstIndex(of: String(day.suffix(2))).flatMap { EKWeekday(rawValue: $0 + 1) }.map { EKRecurrenceDayOfWeek($0, weekNumber: Int(day.dropLast(2)) ?? 0) }
-        }
-        let count = fields["COUNT"].flatMap { Int($0) }.map { EKRecurrenceEnd(occurrenceCount: max($0, 1)) }
-        let last = fields["UNTIL"].flatMap { try? until.parseStrategy.parse($0.count == 8 ? $0 + "T235959Z" : $0) }.map { EKRecurrenceEnd(end: $0) }
-        self.init(recurrenceWith: unit.frequency, interval: max(fields["INTERVAL"].flatMap { Int($0) } ?? 1, 1), daysOfTheWeek: days, daysOfTheMonth: numbers("BYMONTHDAY"),
-                  monthsOfTheYear: numbers("BYMONTH"), weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: numbers("BYSETPOS"), end: count ?? last)
-    }
 }

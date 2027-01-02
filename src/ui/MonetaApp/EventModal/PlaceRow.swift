@@ -122,7 +122,7 @@ struct PlaceRow: View {
             let own = accountStore.makesZoomLinks ? nil : preferences.saved.meetingLink.flatMap(URL.init), first = own.map { MeetingLink.service(of: $0) ?? "Link" } ?? "Zoom"
             HStack(spacing: 6) {
                 callButton(first, on: false, run: addCall)
-                if first != "Meet" { callButton("Meet", on: false) { form.meet = true } }
+                if first != "Meet", !form.onPhone { callButton("Meet", on: false) { form.meet = true } }
             }
         }
     }

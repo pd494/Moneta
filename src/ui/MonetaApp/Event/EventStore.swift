@@ -64,6 +64,8 @@ import os
         let action: Action
         let scope: Scope
         let done: (Int?) -> Void
+
+        var deletes: Bool { if case .delete = action { true } else { false } }
     }
 
     private struct Place: Hashable {
@@ -142,7 +144,11 @@ import os
 
     private func makeWrites() -> CalendarWrites {
         CalendarWrites(Self.fixture == nil ? database : LocalDatabase()) { [unowned self] write in
-            guard Self.fixture == nil, try await !moneta.events.on(write.account).send(write) else { return }
+            if write.account == PhoneCalendars.account {
+                guard try await !moneta.events.send(write, saving: phoneCalendars.save) else { return }
+            } else {
+                guard Self.fixture == nil, try await !moneta.events.on(write.account).send(write) else { return }
+            }
             failure = "Couldn't add the Zoom link."
         } done: { [unowned self] write, error in
             if let error {
@@ -151,8 +157,14 @@ import os
                 if Events.wouldMailGuests(error), mailing == nil { mailing = write.mailingGuests } else { failure = write.call.failure }
                 redrawLoaded()
             }
-            refresh()
+            if write.account == PhoneCalendars.account { Task { await phoneCalendars.load() } } else { refresh() }
         }
+    }
+
+    var sentWrites: Set<Int> { writes.sent }
+
+    func confirm(_ sent: Set<Int>, by phone: PhoneCalendars) -> Bool {
+        phone.arrivals.reduce(false) { writes.confirm(sent, by: $1) || $0 }
     }
 
     private func keepShown() { UserDefaults.standard.set(shown, forKey: Self.shownKey) }
@@ -281,7 +293,11 @@ import os
         return loaded.events.first { $0.id == series && $0.calendar == event.calendar }?.recurrence ?? []
     }
 
-    var home: CalendarListEntry? {
+    var home: CalendarListEntry? { home(among: writable) }
+
+    var todoHome: CalendarListEntry? { home(among: writable.filter { !PhoneCalendars.has($0.id) }) }
+
+    private func home(among writable: [CalendarListEntry]) -> CalendarListEntry? {
         let shown = writable.filter(isShown)
         let choices = shown.isEmpty ? writable : shown
         return choices.first { $0.id == chosenHome } ?? choices.first { $0.primary == true } ?? choices.first
@@ -390,6 +406,7 @@ import os
         edit.id = id
         edit.visibility = calendar.accessRole == .writerWithoutPrivateAccess ? .default : .private
         edit.startZone = drawn.zone
+        edit = edit.saved(in: calendar.id)
         let added = commit(.create(edit, calendar: calendar.id)) { [edit] in try $0.creating(edit, in: calendar.id, zone: $1) }
         return added.map { _ in id }
     }
@@ -450,7 +467,7 @@ import os
     }
 
     func schedulable(_ todo: Todo) -> Bool {
-        home != nil && !todoStore.isDone(todo) && block(of: todo).map { $0.end.instant(in: drawn.zone) <= .now } ?? true
+        todoHome != nil && !todoStore.isDone(todo) && block(of: todo).map { $0.end.instant(in: drawn.zone) <= .now } ?? true
     }
 
     func block(_ todo: Todo, at start: Date, length: TimeInterval? = nil, undo: String? = nil) {
@@ -468,8 +485,8 @@ import os
         }
         edit.start = start
         edit.end = end
-        guard let calendar = home else {
-            if accountStore.needsCalendar { accountStore.wantsCalendar = true } else { failure = "Couldn't schedule the to-do." }
+        guard let calendar = todoHome else {
+            if accountStore.needsCalendar { accountStore.wantsCalendar = true } else { failure = "Connect Google or Outlook to schedule to-dos." }
             return land(nil)
         }
         edit.id = Self.newID
@@ -484,6 +501,7 @@ import os
     }
 
     private func create(_ edit: EventEdit, in calendar: String, undo: String? = nil) {
+        let edit = edit.saved(in: calendar)
         let landing = commit(.create(edit, calendar: calendar), undo: undo) { try $0.creating(edit, in: calendar, zone: $1) }
         if undo == nil { land(landing) }
     }
@@ -496,7 +514,7 @@ import os
     }
 
     func change(_ event: Event, _ edit: EventEdit, done: @escaping (Int?) -> Void = { _ in }) {
-        var edit = edit
+        var edit = edit.saved(in: event.calendar)
         edit.displayZone = drawn.zone
         perform(.edit(edit), on: event, scopes: loaded.scopes(for: event, edit: edit, zone: drawn.zone), done: done)
     }
@@ -574,6 +592,7 @@ import os
         case .edit(var edit):
             if scope == .following { edit.id = edit.id ?? Self.newID }
             if let notify { edit.notify = notify }
+            edit = edit.saved(in: calendar)
             return commit(.edit(event.id, calendar: calendar, scope: scope, edit), undo: undo) {
                 try $0.editing(event, scope: scope, edit, zone: $1)
             }
@@ -634,8 +653,8 @@ import os
     private func redrawLoaded() {
         var latest = synced
         calendarStore.changes.apply(to: &latest)
-        for change in writes.changes { latest.apply(change) }
         phoneCalendars.listed.add(to: &latest)
+        for change in writes.changes { latest.apply(change) }
         loaded = latest
         todoStore.settle(loaded.events)
         if let event = opened?.event { opened?.event = loaded.latest(event) }

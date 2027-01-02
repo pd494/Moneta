@@ -20,7 +20,7 @@
 		</dict>
 	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Moneta shows the calendars on this iPhone next to your own. It never changes them.</string>
+	<string>Moneta shows the calendars on this iPhone next to your own, and saves what you add or change.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Moneta shows your contacts and their photos when you invite people to an event.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
