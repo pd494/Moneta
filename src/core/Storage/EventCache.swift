@@ -5,10 +5,10 @@ import os
 private let log = Logger(subsystem: "app.moneta", category: "events")
 
 public struct EventCache: Sendable {
-    private let queue: DatabaseQueue
+    private let database: LocalDatabase
 
     public init(_ database: LocalDatabase) {
-        queue = database.queue
+        self.database = database
     }
 
     static func createTables(_ db: Database) throws {
@@ -43,35 +43,57 @@ public struct EventCache: Sendable {
         try db.execute(sql: "CREATE TABLE account (id TEXT PRIMARY KEY NOT NULL, position INTEGER NOT NULL)")
     }
 
-    public func read() async throws -> LoadedCalendars {
-        try await queue.read { db in
-            var loaded = LoadedCalendars()
-            let colors = try Self.colors(db)
-            for account in try String.fetchAll(db, sql: "SELECT DISTINCT account FROM calendar ORDER BY (SELECT position FROM account WHERE id = calendar.account), account") {
-                let entries = try Data.fetchAll(db, sql: "SELECT entry FROM calendar WHERE account = ? ORDER BY position", arguments: [account])
-                    .map { try JSONDecoder().decode(CalendarListEntry.self, from: $0) }
-                loaded.add(.calendars(entries, account: account))
-                for entry in entries {
-                    let rows = try Data.fetchAll(db, sql: "SELECT data FROM event WHERE account = ? AND calendar = ?", arguments: [account, entry.id])
-                    loaded.add(.events(rows.compactMap { Self.event(from: $0, in: entry, colors: colors) }, calendar: entry.id, account: account))
+    @concurrent public func read() async throws -> LoadedCalendars {
+        let (colors, accounts) = try await database.read { db in
+            let accounts = try String.fetchAll(db, sql: "SELECT DISTINCT account FROM calendar ORDER BY (SELECT position FROM account WHERE id = calendar.account), account")
+            return (
+                try Self.colors(db),
+                try accounts.map { account in
+                    let calendars = try Row.fetchAll(db, sql: "SELECT id, entry FROM calendar WHERE account = ? ORDER BY position", arguments: [account])
+                    return (
+                        account,
+                        try calendars.map { calendar in
+                            let id: String = calendar["id"], entry: Data = calendar["entry"]
+                            return (id, entry, try Data.fetchAll(db, sql: "SELECT data FROM event WHERE account = ? AND calendar = ?", arguments: [account, id]))
+                        }
+                    )
+                }
+            )
+        }
+        var loaded = LoadedCalendars()
+        var readable: [(entry: CalendarListEntry, rows: [Data])] = []
+        for (account, calendars) in accounts {
+            var entries: [CalendarListEntry] = []
+            for (id, data, rows) in calendars {
+                do {
+                    let entry = try JSONDecoder().decode(CalendarListEntry.self, from: data)
+                    entries.append(entry)
+                    readable.append((entry, rows))
+                } catch {
+                    log.error("Skipped the calendar \(id): \(error.localizedDescription)")
+                    try await database.write { try $0.execute(sql: "DELETE FROM calendar WHERE account = ? AND id = ?", arguments: [account, id]) }
                 }
             }
-            return loaded
+            loaded.add(.calendars(entries, account: account))
         }
+        for (calendar, events) in zip(readable, await Self.events(in: readable, colors: colors)) {
+            loaded.add(.events(events, calendar: calendar.entry.id, account: calendar.entry.account))
+        }
+        return loaded
     }
 
     func syncToken(of entry: CalendarListEntry) async throws -> String? {
-        try await queue.read { db in
+        try await database.read { db in
             try String.fetchOne(db, sql: "SELECT syncToken FROM calendar WHERE account = ? AND id = ?", arguments: [entry.account, entry.id])
         }
     }
 
     func palette() async throws -> [String: String] {
-        try await queue.read(Self.colors)
+        try await database.read(Self.colors)
     }
 
     func keep(colors: [String: String]) async throws {
-        try await queue.write { db in
+        try await database.write { db in
             for (id, background) in colors {
                 try db.execute(sql: "INSERT OR REPLACE INTO eventColor (id, background) VALUES (?, ?)", arguments: [id, background])
             }
@@ -80,7 +102,7 @@ public struct EventCache: Sendable {
 
     func keep(_ listed: [CalendarListEntry], account: String) async throws -> [CalendarListEntry] {
         let entries = listed.map { $0.owned(by: account) }
-        try await queue.write { db in
+        try await database.write { db in
             let kept = Set(entries.map(\.id))
             for id in try String.fetchAll(db, sql: "SELECT id FROM calendar WHERE account = ?", arguments: [account]) where !kept.contains(id) {
                 try db.execute(sql: "DELETE FROM calendar WHERE account = ? AND id = ?", arguments: [account, id])
@@ -102,7 +124,7 @@ public struct EventCache: Sendable {
         let deleted = Set(latest.filter { $0.value["status"]?.string == "cancelled" && $0.value["recurringEventId"] == nil }.keys)
         let kept = latest.filter { !deleted.contains($0.key) && !deleted.contains($0.value["recurringEventId"]?.string ?? "") }
         let rows = try kept.map { id, item in (id: id, series: item["recurringEventId"]?.string, data: try Event.stored(item)) }
-        let colors = try await queue.write { db in
+        let colors = try await database.write { db in
             if replacing { try db.execute(sql: "DELETE FROM event WHERE account = ? AND calendar = ?", arguments: [entry.account, entry.id]) }
             for id in deleted {
                 try db.execute(
@@ -123,7 +145,7 @@ public struct EventCache: Sendable {
     }
 
     func keep(accounts: [String]) async throws {
-        try await queue.write { db in
+        try await database.write { db in
             try db.execute(literal: "DELETE FROM calendar WHERE account NOT IN \(accounts)")
             try db.execute(sql: "DELETE FROM account")
             for (position, account) in accounts.enumerated() {
@@ -133,16 +155,28 @@ public struct EventCache: Sendable {
     }
 
     public func forget(account: String) async throws {
-        try await queue.write { try $0.execute(sql: "DELETE FROM calendar WHERE account = ?", arguments: [account]) }
+        try await database.write { try $0.execute(sql: "DELETE FROM calendar WHERE account = ?", arguments: [account]) }
     }
 
     public func clear() throws {
-        try queue.write { try $0.execute(sql: "DELETE FROM calendar") }
+        try database.write { try $0.execute(sql: "DELETE FROM calendar; DELETE FROM firstFrame") }
     }
 
     private static func colors(_ db: Database) throws -> [String: String] {
         let rows = try Row.fetchAll(db, sql: "SELECT id, background FROM eventColor")
         return Dictionary(uniqueKeysWithValues: rows.map { ($0["id"], $0["background"]) })
+    }
+
+    private static func events(in calendars: [(entry: CalendarListEntry, rows: [Data])], colors: [String: String]) async -> [[Event]] {
+        await withTaskGroup(of: (calendar: Int, start: Int, events: [Event]).self) { group in
+            for (index, calendar) in calendars.enumerated() {
+                for start in stride(from: 0, to: calendar.rows.count, by: 250) {
+                    group.addTask { (index, start, calendar.rows[start...].prefix(250).compactMap { event(from: $0, in: calendar.entry, colors: colors) }) }
+                }
+            }
+            let chunks = await group.reduce(into: []) { $0.append($1) }.sorted { $0.start < $1.start }
+            return chunks.reduce(into: Array(repeating: [], count: calendars.count)) { $0[$1.calendar] += $1.events }
+        }
     }
 
     static func event(from data: Data, in entry: CalendarListEntry, colors: [String: String]) -> Event? {

@@ -1,7 +1,7 @@
 import Moneta
 import SwiftUI
 
-enum HealthEntry: Hashable, Identifiable {
+enum HealthEntry: Codable, Hashable, Identifiable {
     enum Kind: String, Codable, CaseIterable { case workouts, sleep }
 
     case workout(Workout), sleep(Sleep)

@@ -44,10 +44,10 @@ struct TodoCache {
     private static let todo = "todo"
     static let reminder = "reminder"
 
-    private let queue: DatabaseQueue
+    private let database: LocalDatabase
 
     init(_ database: LocalDatabase) {
-        queue = database.queue
+        self.database = database
     }
 
     static func createTables(_ db: Database) throws {
@@ -77,11 +77,11 @@ struct TodoCache {
     }
 
     func seq() async throws -> Int? {
-        try await queue.read { try Int.fetchOne($0, sql: "SELECT seq FROM todoCursor") }
+        try await database.read { try Int.fetchOne($0, sql: "SELECT seq FROM todoCursor") }
     }
 
     func bodies(_ kind: String) async throws -> [String: [String: JSON]] {
-        try await queue.read { db in
+        try await database.read { db in
             var bodies = try Self.saved(kind, db)
             for (_, write) in try Self.unsent(db) {
                 for patch in write.patches {
@@ -95,7 +95,7 @@ struct TodoCache {
     }
 
     func add(_ write: TodoWrite) async throws {
-        try await queue.write { db in
+        try await database.write { db in
             var write = write
             write.patches = try write.patches.compactMap { try Self.keep($0, db) }
             if write.patches.isEmpty && write.effects.isEmpty { return }
@@ -104,11 +104,11 @@ struct TodoCache {
     }
 
     func unsent() async throws -> [(id: Int, write: TodoWrite)] {
-        try await queue.read(Self.unsent)
+        try await database.read(Self.unsent)
     }
 
     func update(_ id: Int, to write: TodoWrite, saved patches: [JSON] = []) async throws {
-        try await queue.write { db in
+        try await database.write { db in
             for patch in patches {
                 guard let key = Key(patch) else { continue }
                 try Self.store(Self.patched(try Self.body(of: key, db), by: patch), as: key, db)
@@ -118,7 +118,7 @@ struct TodoCache {
     }
 
     func dropRefused(_ id: Int, _ refused: TodoWrite) async throws {
-        try await queue.write { db in
+        try await database.write { db in
             try db.execute(sql: "DELETE FROM todoWrite WHERE id = ?", arguments: [id])
             let missing = try Set(refused.patches.compactMap(Key.init)).filter { try Self.body(of: $0, db) == nil }
             for (later, var write) in try Self.unsent(db) where later > id {
@@ -129,7 +129,7 @@ struct TodoCache {
     }
 
     func save(_ records: [TodoRecord], seq: Int, replacing: Bool) async throws -> Bool {
-        try await queue.write { db in
+        try await database.write { db in
             if replacing { try db.execute(sql: "DELETE FROM todoRecord WHERE kind NOT IN (?, ?)", arguments: [Self.reminder, Self.link]) }
             var changed = false
             for record in records {
@@ -147,7 +147,7 @@ struct TodoCache {
     }
 
     func clear() throws {
-        try queue.write { try $0.execute(sql: "DELETE FROM todoRecord; DELETE FROM todoCursor") }
+        try database.write { try $0.execute(sql: "DELETE FROM todoRecord; DELETE FROM todoCursor") }
     }
 
     private static func keep(_ patch: JSON, _ db: Database) throws -> JSON? {

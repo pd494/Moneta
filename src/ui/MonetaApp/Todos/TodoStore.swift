@@ -138,6 +138,7 @@ extension Todo {
     @ObservationIgnored private var saving = 0
     @ObservationIgnored private var changes = 0
     @ObservationIgnored private var stale = false
+    @ObservationIgnored private var showing: Task<Void, Never>?
     @ObservationIgnored private var syncing: Task<Void, Never>?
     @ObservationIgnored private var outdated = true
     @ObservationIgnored private var session = 0
@@ -249,15 +250,30 @@ extension Todo {
 
     func readSaved() async {
         guard status != .loaded else { return }
-        if EventStore.fixture == nil, (try? await moneta.todos.saved) == true { try? await show() }
+        await showSaved()
         if status != .loaded { await load() }
+    }
+
+    func showSaved() async {
+        guard status != .loaded, EventStore.fixture == nil else { return }
+        let started = session
+        let task = showing ?? Task {
+            do {
+                if try await moneta.todos.saved { try await show() }
+            } catch {
+                Self.log.error("Reading the saved to-dos failed: \(error.localizedDescription)")
+            }
+            if session == started { showing = nil }
+        }
+        showing = task
+        await task.value
     }
 
     private func sync() async {
         if status == .failed { status = .loading }
         let started = session
         do {
-            if status == .loading, try await moneta.todos.saved { try await show() }
+            if status == .loading { await showSaved() }
             do {
                 if try await phoneReminders.sync() { outdated = true }
             } catch {
@@ -694,6 +710,7 @@ extension Todo {
         last = nil
         reading?.cancel()
         reading = nil
+        showing = nil
         saving = 0
         stale = false
         syncing?.cancel()

@@ -1,3 +1,4 @@
+import EventKit
 import Moneta
 import SwiftUI
 import os
@@ -10,6 +11,9 @@ import os
     private static let weekStartKey = "weekStart"
     private static let undoTime = Duration.seconds(6)
     private static let scheduledAhead: TimeInterval = 14 * 86400
+    private static let savedBefore: TimeInterval = 28 * 86400
+    private static let savedAfter: TimeInterval = 84 * 86400
+    private static let saveDelay = Duration.milliseconds(500)
     private static let log = Logger(subsystem: "app.moneta.ios", category: "events")
 
     struct Drawn: Sendable {
@@ -18,6 +22,20 @@ import os
         var blocks: [String: Date] = [:]
         var zone = TimeZone.current
         var version = 0
+
+        init() {}
+
+        init(_ items: [Event], zone: TimeZone, isPast: (Event) -> Bool) {
+            occurrences = Occurrences(items, zone: zone)
+            rows = items.map { CalendarEvent($0, in: zone) }
+            blocks = Dictionary(items.filter { !isPast($0) && !$0.inSeries }.compactMap { item in item.todo.map { ($0, item.start.instant(in: zone)) } }) { $1 }
+            self.zone = zone
+        }
+
+        @MainActor static var saved: Drawn {
+            guard EventStore.fixture == nil, moneta.backend.launchedSignedIn, let items: [Event] = firstFrame.read(.events) else { return Drawn() }
+            return Drawn(items, zone: .current, isPast: \.done)
+        }
     }
 
     struct Opened: Identifiable {
@@ -94,7 +112,7 @@ import os
     private var chosenHome = UserDefaults.standard.string(forKey: homeKey) {
         didSet { UserDefaults.standard.set(chosenHome, forKey: Self.homeKey) }
     }
-    private(set) var drawn = Drawn() { didSet { weeks = [:] } }
+    private(set) var drawn = Drawn.saved { didSet { weeks = [:] } }
     var opened: Opened?
     private(set) var ready: Opened?
     var asking: Question?
@@ -122,6 +140,9 @@ import os
     @ObservationIgnored private var drawing: Task<Void, Never>?
     @ObservationIgnored private var weeks: [Int: (dates: [Date], timed: [[CalendarEvent]], bars: [AllDayRow.Bar])] = [:]
     @ObservationIgnored private var redraw = false
+    @ObservationIgnored private var hasRead = false
+    @ObservationIgnored private var reading: Task<Void, Never>?
+    @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var sentShown: [Place: Sent] = [:]
     @ObservationIgnored private var sendingShown: Task<Void, Never>?
     @ObservationIgnored private var visible = DateInterval(start: .now, end: Calendar.current.date(byAdding: .weekOfYear, value: 1, to: .now)!)
@@ -674,6 +695,7 @@ import os
 
     func finishInBackground() {
         endBackground()
+        save(after: .zero)
         background = UIApplication.shared.beginBackgroundTask { self.endBackground() }
         Task {
             await finishSending(within: .seconds(20))
@@ -736,14 +758,11 @@ import os
 
     func load() async {
         let task = Task {
-            if let fixture = Self.fixture {
-                if synced.calendars.isEmpty { synced = fixture }
-                redrawLoaded()
-                return await phoneCalendars.load()
-            }
-            if synced.calendars.isEmpty { await readCache() }
+            let launching = !hasRead
+            await readSaved()
             guard !Task.isCancelled else { return }
-            Task { await phoneCalendars.load() }
+            if Self.fixture != nil { return await phoneCalendars.load() }
+            if !launching { Task { await phoneCalendars.load() } }
             do {
                 try await updates.watch(moneta.events, todos: { Task { await todoStore.load() } }) { self.refresh() }
             } catch where Task.isCancelled {
@@ -768,22 +787,33 @@ import os
     }
 
     func readSaved() async {
-        guard synced.calendars.isEmpty else { return }
-        guard let fixture = Self.fixture else { return await readCache() }
-        synced = fixture
-        redrawLoaded()
+        guard !hasRead else { return }
+        let started = session
+        let task = reading ?? Task {
+            async let todos: Void = todoStore.showSaved()
+            let limit = Duration.seconds(EKEventStore.authorizationStatus(for: .event) == .fullAccess ? 10 : 1)
+            async let phone: Void = work(atMost: limit) { await phoneCalendars.load() }
+            await readCache(in: started)
+            _ = await (todos, phone)
+            guard session == started else { return }
+            (hasRead, reading) = (true, nil)
+            redrawLoaded()
+        }
+        reading = task
+        await task.value
     }
 
-    private func readCache() async {
+    private func readCache(in started: Int) async {
+        if let fixture = Self.fixture { return synced = fixture }
         try? FileManager.default.removeItem(at: .cachesDirectory.appending(path: "events.json"))
         do {
             let cached = try await cache.read()
-            guard !Task.isCancelled, synced.calendars.isEmpty else { return }
+            guard session == started else { return }
             synced = cached
             redrawLoaded()
         } catch {
             Self.log.error("Reading the saved events failed: \(error.localizedDescription)")
-            clearCache()
+            if session == started { clearCache() }
         }
     }
 
@@ -796,7 +826,7 @@ import os
     }
 
     func refreshInBackground() async -> Bool {
-        if synced.calendars.isEmpty { await readCache() }
+        await readSaved()
         let saved = !synced.calendars.isEmpty
         await phoneCalendars.load()
         refresh()
@@ -813,6 +843,7 @@ import os
         guard filling == nil, Self.fixture == nil else { return }
         let started = session
         filling = Task {
+            await readSaved()
             while refill, session == started {
                 refill = false
                 let sent = writes.sent, sentCalendars = calendarStore.changes.sent, sentShown = sentShown
@@ -867,6 +898,8 @@ import os
         filling = nil
         refill = false
         writes.stop()
+        (hasRead, reading) = (false, nil)
+        saving?.cancel()
         synced = LoadedCalendars()
         loaded = synced
         sendingShown?.cancel()
@@ -890,13 +923,14 @@ import os
     }
 
     func finishDrawing() async -> Bool {
+        await readSaved()
         await drawing?.value
         return drawn.version == version
     }
 
     private func draw() {
         redraw = true
-        guard drawing == nil else { return }
+        guard hasRead, drawing == nil else { return }
         drawing = Task {
             while redraw {
                 redraw = false
@@ -912,7 +946,23 @@ import os
                 next.occurrences.warm(around: visible)
             }
             drawing = nil
+            save()
         }
+    }
+
+    private func save(after delay: Duration = saveDelay) {
+        guard hasRead, Self.fixture == nil else { return }
+        saving?.cancel()
+        let occurrences = drawn.occurrences, window = DateInterval(start: .now - Self.savedBefore, end: .now + Self.savedAfter)
+        saving = Task {
+            try? await Task.sleep(for: delay)
+            await Self.save(occurrences, in: window)
+        }
+    }
+
+    @concurrent private static func save(_ occurrences: Occurrences, in window: DateInterval) async {
+        guard !Task.isCancelled else { return }
+        await firstFrame.save(occurrences.items(in: window), as: .events)
     }
 
     @concurrent private static func build(_ loaded: LoadedCalendars, _ shown: Set<String>, _ choices: ShownEvents, _ finished: Set<String>, _ blocks: BlockChanges, _ repeating: Set<String>, _ checked: [String: Bool], _ hides: Bool, _ zone: TimeZone, _ visible: DateInterval) async throws -> Drawn {
@@ -921,12 +971,11 @@ import os
             !hides || !isPast(item) ? item : item.inSeries ? item.cancelled : nil
         }
         try Task.checkCancellation()
-        let occurrences = Occurrences(items, zone: zone)
+        let drawn = Drawn(items, zone: zone, isPast: isPast)
         try Task.checkCancellation()
-        _ = occurrences.occurrences(in: visible)
+        _ = drawn.occurrences.occurrences(in: visible)
         try Task.checkCancellation()
-        let blocks = Dictionary(items.filter { !isPast($0) && !$0.inSeries }.compactMap { item in item.todo.map { ($0, item.start.instant(in: zone)) } }) { $1 }
-        return Drawn(occurrences: occurrences, rows: items.map { CalendarEvent($0, in: zone) }, blocks: blocks, zone: zone)
+        return drawn
     }
 
     private static var newID: String { UUID().uuidString.lowercased().replacing("-", with: "") }

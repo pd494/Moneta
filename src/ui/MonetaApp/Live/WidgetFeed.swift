@@ -64,7 +64,7 @@ import os
 
     private func latest() -> WidgetSnapshot? {
         let drawn = eventStore.drawn
-        let hasEvents = drawn.version > 0 || !drawn.rows.isEmpty
+        let hasEvents = drawn.version > 0
         let hasTodos = todoStore.status == .loaded
         guard hasEvents || hasTodos else { return nil }
         var next = saved ?? WidgetSnapshot(knowsTodos: false)
