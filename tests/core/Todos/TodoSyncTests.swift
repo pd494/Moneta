@@ -256,6 +256,26 @@ import Testing
         #expect(RecordServer.bodies.count == 1)
     }
 
+    @Test func aFullServerKeepsTheChangeAndStillTakesDeletesAndSendsNews() async throws {
+        let todos = try await phone()
+        let old = Todo(title: "Old")
+        try await todos.add(old)
+        _ = try await online { try await todos.sync() }
+        RecordServer.full = true
+        try await todos.add(Todo(title: "Milk"))
+        try await todos.delete(old.id)
+        RecordServer.put("todo/a", ["title": .string("Theirs"), "listId": .string("inbox"), "orderKey": .string("1")])
+        try await todos.backend.store("mt_user")
+        let synced = try await online { try await todos.sync() }
+        #expect(synced.refused.isEmpty)
+        #expect(RecordServer.bodies.keys.sorted() == ["todo/a"])
+        #expect(Set(try await titles(todos)) == ["Milk", "Theirs"])
+        RecordServer.full = false
+        try await todos.backend.store("mt_user")
+        _ = try await online { try await todos.sync() }
+        #expect(RecordServer.bodies.count == 2)
+    }
+
     @Test func aServerThatStartedOverIsReadAgainFromTheBeginning() async throws {
         for id in ["a", "b", "c"] { RecordServer.put("todo/" + id, ["title": .string(id), "listId": .string("inbox"), "orderKey": .string(id)]) }
         let todos = try await phone()
@@ -335,11 +355,12 @@ final class RecordServer: URLProtocol {
     nonisolated(unsafe) static var patchIDs: [String] = []
     nonisolated(unsafe) static var requests: [String] = []
     nonisolated(unsafe) static var down = false
+    nonisolated(unsafe) static var full = false
     nonisolated(unsafe) static var calendarStatus = 404
     nonisolated(unsafe) static var calendar: [String: String] = [:]
 
     static func reset() {
-        (bodies, seqs, patchIDs, requests, down, calendarStatus, calendar) = ([:], [:], [], [], false, 404, [:])
+        (bodies, seqs, patchIDs, requests, down, full, calendarStatus, calendar) = ([:], [:], [], [], false, false, 404, [:])
     }
 
     static func put(_ key: String, _ body: [String: JSON]?) {
@@ -363,6 +384,7 @@ final class RecordServer: URLProtocol {
         let sent = try JSONDecoder().decode(JSON.self, from: sentData(of: request))
         guard case .array(let patches)? = sent["patches"] else { return (400, "") }
         if patches.contains(where: { $0["set"]?["title"] == .string("refuse me") }) { return (400, #"{"error":"no"}"#) }
+        if full, patches.contains(where: { $0["delete"] == nil }) { return (507, #"{"error":"storage limit reached"}"#) }
         for patch in patches {
             patchIDs.append(patch["patchId"]!.string!)
             let key = patch["kind"]!.string! + "/" + patch["id"]!.string!

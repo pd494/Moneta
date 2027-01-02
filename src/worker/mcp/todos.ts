@@ -181,6 +181,7 @@ export class Todos {
   }
 
   private async update(input: z.output<typeof Fields> & { id: string }) {
+    this.user.records.requireSpace();
     const zone = await this.user.calendar.zone(input.timeZone);
     const all = this.all();
     const old = this.find(input.id, all);
@@ -233,6 +234,7 @@ export class Todos {
   }
 
   private async complete(input: { id: string; completed: boolean; timeZone?: string | undefined }) {
+    this.user.records.requireSpace();
     const zone = await this.user.calendar.zone(input.timeZone);
     const todo = this.find(input.id);
     const repeat = input.completed ? todo.repeat : null;
