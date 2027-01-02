@@ -4,6 +4,7 @@ import SwiftUI
 
 let database = LocalDatabase(at: .applicationSupportDirectory.appending(path: "Moneta/moneta.sqlite"))
 let moneta = Moneta(backend: URL(string: "https://moneta-staging.prasanthdendukuri.workers.dev")!, sessionFile: nil, database: database)
+let firstFrame = FirstFrame(database)
 
 @main
 struct MonetaApp: App {
