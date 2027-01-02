@@ -1,0 +1,26 @@
+name: Ship Mac
+on:
+  push:
+    branches: [lab/ship-mac]
+    paths: ['.ship/start']
+permissions:
+  contents: write
+concurrency:
+  group: ship-mac
+  cancel-in-progress: true
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+jobs:
+  mac:
+    runs-on: xcode-27
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash .ship/loop.sh
+        env:
+          KEY: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          PRIVATE: ${{ secrets.ASC_PRIVATE_KEY }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+      - if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
