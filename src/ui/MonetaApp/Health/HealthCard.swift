@@ -62,8 +62,18 @@ private struct WorkoutFigures: View {
     var body: some View {
         let energy = workout.calories.flatMap { $0 < 1 ? nil : Measurement(value: $0, unit: UnitEnergy.kilocalories).formatted(.measurement(width: .abbreviated, usage: .workout, numberFormatStyle: .number.precision(.fractionLength(0)))) }
         let heartRate = workout.heartRate.map { "\(Int($0.rounded())) bpm" }
-        let figures = [("Distance", distance), ("Energy", energy), ("Heart rate", heartRate)].compactMap { name, value in value.map { Figure(name: name, value: $0) } }
-        if !figures.isEmpty { FigureRow(figures: figures) }
+        let figures = [("Distance", "point.topleft.down.to.point.bottomright.curvepath", distance), ("Energy", "flame", energy), ("Heart rate", "waveform.path.ecg", heartRate)]
+        ForEach(figures, id: \.0) { name, symbol, value in
+            if let value {
+                Line(symbol: symbol) {
+                    HStack(spacing: 12) {
+                        RowText(name, on: false)
+                        Text(value).font(.text(15, weight: 600, digits: true)).foregroundStyle(Color.cardInk).fixedSize()
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }
 

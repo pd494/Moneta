@@ -12,7 +12,7 @@ struct EventEditor: View {
 
     static let panelSettle = Duration.milliseconds(350)
     private static let keyboardPatience = Duration.seconds(1)
-    private static let side: CGFloat = 8
+    private static let side = CardHeight.side
     private static let titleSize: CGFloat = 22
     private static let shortest: CGFloat = 420
     private static let zonePage: CGFloat = 560
@@ -214,15 +214,15 @@ struct EventEditor: View {
     private var away: CGFloat { max(height, Self.shortest) + lift + 20 }
     private var lift: CGFloat { keyboard > 0 ? keyboard + Self.side : 6 }
     private var room: CGFloat { space.height > 0 ? space.height - lift - Self.side : .infinity }
-    private var guestRoom: CGFloat { max(132, room - headerHeight - closedRowsHeight - actionsHeight) }
+    private var guestRoom: CGFloat { max(132, limit - headerHeight - closedRowsHeight - actionsHeight) }
     private var footer: CGFloat { keyboard > 0 ? 10 : 22 }
     private var content: CGFloat { headerHeight + rowsHeight + actionsHeight }
     private var page: Panel? { [.alerts, .repeats, .zone, .endZone].contains(open) ? open : nil }
 
-    private var overKeyboard: Bool { editable && keyboard > 0 }
+    private var limit: CGFloat { tall && space.height > 0 ? CardHeight.shared(in: space.height, over: keyboard) : room }
 
     private var height: CGFloat {
-        if tall, overKeyboard, space.height > 0 { return room }
+        if tall, space.height > 0 { return limit }
         if page?.picksZone == true { return min(max(content, Self.zonePage), room) }
         guard page == .repeats, choicesHeight > 0 else { return min(content, room) }
         let choices = SlidingPage<EmptyView, EmptyView>.header + choicesHeight + footer
@@ -257,15 +257,12 @@ struct EventEditor: View {
             header
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 0) { rows }
+                    EvenRows(fill: tall && open == nil ? height - headerHeight - actionsHeight : 0, natural: $rowsHeight) { rows }
                         .padding(.horizontal, 12)
-                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { rows in
-                            if open == nil { closedRowsHeight = rows }
-                            withAnimation(rowsHeight > 0 ? .change : nil) { rowsHeight = rows }
-                        }
+                        .onChange(of: rowsHeight) { if open == nil { closedRowsHeight = rowsHeight } }
                 }
                 .tracksMoreBelow($rowsBelow)
-                .overlay(alignment: .bottom) { BottomFade(visible: rowsBelow && content > room + 1) }
+                .overlay(alignment: .bottom) { BottomFade(visible: rowsBelow && content > limit + 1) }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollDismissesKeyboard(.interactively)
@@ -358,7 +355,7 @@ struct EventEditor: View {
             HStack(spacing: 8) {
                 if owned {
                     if !opened.new { TitleTrash(name: todo == nil ? "event" : "to-do", titleWidth: titleWidth, wide: $deleting, delete: delete) }
-                    if overKeyboard { heightArrow }
+                    if editable { heightArrow }
                     if editing { save } else { pencil }
                 } else {
                     menu(accent)
@@ -396,7 +393,7 @@ struct EventEditor: View {
     }
 
     private func menu(_ ink: Color, fill: Color? = nil) -> EventMenu {
-        EventMenu(event: opened.event, times: times.wrappedValue, ink: ink, fill: fill, duplicate: duplicate)
+        EventMenu(event: opened.event, ink: ink, fill: fill, duplicate: duplicate)
     }
 
     private var pencil: some View {
@@ -464,7 +461,7 @@ struct EventEditor: View {
     private var organizing: Bool { opened.new || opened.event.organizer == nil || opened.event.organizer?.me == true }
 
     private func followKeyboard(_ note: Notification) {
-        guard !waiting, !finished || reduceMotion && !tall, let height = note.keyboardHeight else { return }
+        guard !waiting, !finished || reduceMotion, let height = note.keyboardHeight else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         let tallest = keyboardCame ? max(keyboard, height) : height
         if height > 0 {
