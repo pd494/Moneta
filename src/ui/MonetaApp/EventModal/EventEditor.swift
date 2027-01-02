@@ -414,7 +414,7 @@ struct EventEditor: View {
     private var dueElsewhere: Bool {
         guard let due = initialTodo?.due, !opened.event.inSeries else { return false }
         let start = opened.times.start
-        return due != Due(start, timed: !opened.times.allDay) && (due.timed || !Calendar.current.isDate(due.start, inSameDayAs: start))
+        return !due.matches(start, timed: !opened.times.allDay)
     }
 
     @ViewBuilder private var guestRow: some View {
@@ -553,12 +553,12 @@ struct EventEditor: View {
         let steps = todoStore.steps(of: todo).map { TodoForm.Step(id: $0.id, title: $0.title) }, kept = Set(saved.steps.map(\.id))
         var changes = saved.todo(from: todo, initial: initialTodo)
         if changedOnce(saved, of: todo) { (changes.title, changes.notes) = (todo.title, todo.notes) }
-        todoStore.change(todo, to: changes, steps: saved.steps)
+        todoStore.change(todo, to: changes, steps: saved.steps, planned: false)
         guard undoable else { return }
         let others = eventStore.undoing
         eventStore.undoing = {
             others?()
-            todoStore.change(changes, to: todo, steps: steps.map { kept.contains($0.id) ? $0 : TodoForm.Step(title: $0.title) })
+            todoStore.change(changes, to: todo, steps: steps.map { kept.contains($0.id) ? $0 : TodoForm.Step(title: $0.title) }, planned: false)
         }
     }
 

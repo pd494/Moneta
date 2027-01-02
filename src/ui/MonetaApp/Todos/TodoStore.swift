@@ -390,7 +390,7 @@ extension Todo {
             if planned, waits { eventStore.plan(saved, reminders: reminders) }
         } undo: { [self] in
             todos.removeAll { $0.id == todo.id }
-            if let block = eventStore.block(of: todo) { eventStore.delete(block) { _ in } }
+            eventStore.unplan(todo)
         }
     }
 
@@ -466,6 +466,7 @@ extension Todo {
     func todo(_ id: String?) -> Todo? { todos.first { $0.id == id } }
 
     func open(_ todo: Todo) {
+        draft = nil
         guard let block = eventStore.block(of: todo) else { return opened = todo }
         eventStore.open(block, as: CalendarEvent(block, in: eventStore.drawn.zone))
     }

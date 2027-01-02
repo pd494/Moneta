@@ -103,6 +103,7 @@ import os
     var undoable: Undoable?
     @ObservationIgnored var undoing: (() -> Void)?
     @ObservationIgnored private var discards = 0
+    @ObservationIgnored private var removals: [String: Int] = [:]
     var lifted: CalendarEvent?
     var sketch: Sketch?
     var sketchFrame: CGRect?
@@ -454,17 +455,20 @@ import os
     }
 
     func plan(_ todo: Todo, reminders: [Int]? = nil) {
-        guard todo.parentId == nil, !todoStore.isDone(todo) else { return }
+        if let removal = removals.removeValue(forKey: todo.id), writes.withdraw(removal) { redrawLoaded() }
+        guard todo.parentId == nil, !todoStore.isDone(todo), !loaded.events.contains(where: { $0.todo == todo.id && $0.inSeries }) else { return }
+        let block = block(of: todo)
         guard let due = todo.due else {
-            for block in openBlocks(of: todo) { _ = save(block, .delete, scope: .this, undo: nil) }
-            return
+            guard let block, save(block, .delete, scope: .this) != nil else { return }
+            removals[todo.id] = undoable?.id
+            return undoable = nil
         }
-        guard home != nil else { return }
-        if let block = block(of: todo) {
-            if self.due(of: block) != due { self.block(todo, at: due.start, length: due.timed ? nil : 86_400) }
-        } else if !loaded.events.contains(where: { $0.todo == todo.id && $0.inSeries }) {
-            self.block(todo, at: due.start, length: due.timed ? nil : 86_400, reminders: reminders)
-        }
+        guard home != nil, block.map(self.due(of:)) != due else { return }
+        self.block(todo, at: due.start, length: due.timed ? nil : 86_400, reminders: reminders, quiet: true)
+    }
+
+    func unplan(_ todo: Todo) {
+        for block in loaded.events where block.todo == todo.id && block.recurringEventId == nil && editable(block) { _ = save(block, .delete, scope: .this, undo: nil) }
     }
 
     private func due(of block: Event) -> Due { Due(block.start.instant(in: drawn.zone), timed: !block.start.isDay) }
@@ -472,14 +476,14 @@ import os
     private func follow(_ edit: EventEdit?, of block: Event) {
         guard edit == nil || edit?.start != nil || edit?.allDay != nil, !block.inSeries, let todo = todoStore.todo(block.todo), todo.repeat == nil, let old = todo.due else { return }
         let before = due(of: block)
-        guard old == before || !old.timed && Calendar.current.isDate(old.start, inSameDayAs: before.start) else { return }
+        guard old.matches(before.start, timed: before.timed) else { return }
         let new = edit.map { Due($0.start ?? before.start, timed: !($0.allDay ?? block.start.isDay)) }
         guard new != old else { return }
         todoStore.redate(todo.id, to: new)
         undoing = { todoStore.redate(todo.id, to: old) }
     }
 
-    func block(_ todo: Todo, at start: Date, length: TimeInterval? = nil, reminders: [Int]? = nil, undo: String? = nil) {
+    func block(_ todo: Todo, at start: Date, length: TimeInterval? = nil, reminders: [Int]? = nil, undo: String? = nil, quiet: Bool = false) {
         let length = length ?? self.length(of: todo), allDay = length == 86_400
         let start = allDay ? Calendar.current.startOfDay(for: start) : start
         let end = allDay ? Calendar.current.date(byAdding: .day, value: 1, to: start)! : start + length
@@ -488,8 +492,8 @@ import os
             let old = (block.start.instant(in: drawn.zone), block.end.instant(in: drawn.zone), block.start.isDay)
             edit.setTimes(start: start, end: end, allDay: allDay, from: old, zone: drawn.zone)
             if let calendar = calendar(of: block), !isShown(calendar) { toggle(calendar) }
-            let landing = save(block, .edit(edit), scope: .this, undo: undo ?? "Event changed")
-            if undo == nil { land(landing) }
+            let landing = save(block, .edit(edit), scope: .this, undo: quiet ? nil : undo ?? "Event changed")
+            if undo == nil, !quiet { land(landing) }
             return
         }
         edit.start = start

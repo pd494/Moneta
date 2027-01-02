@@ -18,6 +18,7 @@ struct TodoEditor: View {
     @State private var nextStep = TodoForm.Step(title: "")
     @State private var titleHint: String
     @State private var closing = false
+    @State private var discarded: TodoForm?
     @State private var pageBelow = false
     @State private var pageHeight: CGFloat = 0
     @State private var deleting = false
@@ -56,6 +57,7 @@ struct TodoEditor: View {
     var body: some View {
         Card(closing: closing, paged: [.repeats, .length, .alerts].contains(open), target: target, pageHeight: pageHeight, typing: new, leave: leave) {
             if todoStore.opened?.id == todo.id { todoStore.opened = nil }
+            if let discarded { eventStore.discard("To-do discarded") { todoStore.compose(todo, as: discarded) } }
         } header: {
             title
         } rows: {
@@ -74,7 +76,7 @@ struct TodoEditor: View {
 
     @ViewBuilder private var rows: some View {
         StepRows(steps: $form.steps, next: $nextStep, open: $stepsOpen, editable: editing, accent: accent, focus: $focus, edit: edit)
-        DueRow(due: $form.due, open: open == .due, editable: editing, accent: accent, schedule: !new && eventStore.schedulable(current) ? { schedule() } : nil, toggle: { toggle(.due) })
+        DueRow(due: $form.due, open: open == .due, editable: editing, accent: accent, schedule: !new && form.due == nil && eventStore.schedulable(current) ? { schedule() } : nil, toggle: { toggle(.due) })
         if options.count > 1 {
             CategoryRow(list: $form.list, category: category, options: options, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })
         }
@@ -164,16 +166,15 @@ struct TodoEditor: View {
 
     private func leave(save: Bool) {
         guard new, !titled || !save else { return close(save: save) }
-        let form = titled ? finishedForm : nil
+        discarded = titled ? finishedForm : nil
         closing = true
-        if let form { eventStore.discard("To-do discarded") { todoStore.compose(todo, as: form) } }
     }
 
     private func close(save: Bool) {
         guard !closing else { return }
         if save, editing, changed {
             let form = finishedForm
-            guard !form.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            guard titled else {
                 titleHint = "Add a title first"
                 focus = .title
                 return

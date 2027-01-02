@@ -82,16 +82,10 @@ extension TodoStore {
     }
 
     @discardableResult func duplicate(_ todo: Todo, titled title: String? = nil, planned: Bool = true) -> Todo {
-        let steps = steps(of: todo)
         var copy = Todo(title: todo.title, listId: todo.listId)
         copy.take(todo, over: copy)
         if let title { copy.title = title }
-        add(copy, planned: planned)
-        for step in steps {
-            var fresh = Todo(title: step.title, listId: todo.listId)
-            fresh.parentId = copy.id
-            add(fresh)
-        }
+        add(copy, steps: steps(of: todo).map { TodoForm.Step(title: $0.title) }, planned: planned)
         return copy
     }
 
@@ -111,12 +105,14 @@ extension TodoStore {
         save(failure: "Couldn't save the to-do.") {
             try await moneta.todos.edit(id) { $0.due = due }
         } undo: { [self] in
-            if let index = todos.firstIndex(where: { $0.id == id }) { todos[index].due = old }
+            guard let index = todos.firstIndex(where: { $0.id == id }) else { return }
+            todos[index].due = old
+            eventStore.plan(todos[index])
         }
     }
 
-    func add(_ todo: Todo, steps: [TodoForm.Step], reminders: [Int]?) {
-        add(todo, reminders: reminders)
+    func add(_ todo: Todo, steps: [TodoForm.Step], planned: Bool = true, reminders: [Int]? = nil) {
+        add(todo, planned: planned, reminders: reminders)
         for step in steps {
             var fresh = Todo(id: step.id, title: step.title, listId: todo.listId)
             fresh.parentId = todo.id
@@ -124,7 +120,7 @@ extension TodoStore {
         }
     }
 
-    func change(_ old: Todo, to new: Todo, steps: [TodoForm.Step], reminders: [Int]? = nil) {
+    func change(_ old: Todo, to new: Todo, steps: [TodoForm.Step], planned: Bool = true, reminders: [Int]? = nil) {
         let before = todos, current = self.steps(of: old)
         let touched = Set([old.id] + current.map(\.id) + steps.map(\.id))
         let kept = Set(steps.map(\.id)), known = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0.title) })
@@ -147,7 +143,7 @@ extension TodoStore {
         blockChanges.delete(removed)
         if new.title != old.title { blockChanges.rename(old.id, to: new.title) }
         for step in renamed { blockChanges.rename(step.id, to: step.title) }
-        let replans = new.due != old.due || new.due != nil && (new.repeat != old.repeat || reminders != nil)
+        let replans = planned && (new.due != old.due || new.due != nil && (new.repeat != old.repeat || reminders != nil))
         if replans, let todo = todo(old.id) { eventStore.plan(todo, reminders: reminders) }
         save(failure: "Couldn't save the to-do.") {
             try await moneta.todos.edit(old.id) { $0.take(new, over: old) }

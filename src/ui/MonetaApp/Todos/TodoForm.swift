@@ -57,7 +57,7 @@ struct TodoForm: Equatable {
     @MainActor var alerts: [Int] { reminders ?? (due?.timed == true ? EventForm.minutes(eventStore.home?.defaultReminders ?? []) : []) }
 
     @MainActor mutating func toggleAlert(_ minutes: Int) {
-        reminders = alerts.contains(minutes) ? alerts.filter { $0 != minutes } : (alerts + [minutes]).sorted()
+        reminders = Set(alerts).symmetricDifference([minutes]).sorted()
     }
 
     private var rule: Repeat? {
@@ -82,6 +82,10 @@ extension Due {
     }
 
     var start: Date { date(in: .current) }
+
+    func matches(_ date: Date, timed: Bool) -> Bool {
+        self == Due(date, timed: timed) || !self.timed && Calendar.current.isDate(start, inSameDayAs: date)
+    }
 
     var timed: Bool {
         if case .at = self { true } else { false }
