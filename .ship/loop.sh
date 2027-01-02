@@ -61,10 +61,11 @@ tip() { git ls-remote origin refs/heads/chore/ship | cut -f1; }
 NOW=$(tip)
 say warming "$NOW" "$(sysctl -n hw.ncpu) cores"
 if out=$(build "$NOW" no); then say ready "$NOW" "$out"; else say failed "$NOW" "$out"; fi
-say timing "$NOW" "$(build "$NOW" edit)"
 idle=$(date +%s)
 while [ $(($(date +%s) - idle)) -lt 5400 ]; do
   new=$(tip)
+  # Xcode Cloud already has it
+  if [ -n "$new" ] && [ "$new" != "$NOW" ] && [ "$new" = "$(git ls-remote origin refs/heads/chore/testflight | cut -f1)" ]; then NOW=$new; idle=$(date +%s); fi
   if [ -n "$new" ] && [ "$new" != "$NOW" ]; then
     NOW=$new; begin=$(date +%s); say building "$NOW"
     if out=$(build "$NOW" yes); then
