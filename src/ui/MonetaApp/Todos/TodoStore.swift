@@ -74,7 +74,8 @@ extension Todo {
         case loading, loaded, failed
     }
 
-    var opened: Todo?
+    var opened: Todo? { didSet { if opened == nil { draft = nil } } }
+    private(set) var draft: TodoForm?
     var todos: [Todo] = [] {
         didSet {
             revision += 1
@@ -366,7 +367,13 @@ extension Todo {
         hasUnsent = (try? await moneta.todos.hasUnsent) ?? false
     }
 
-    func add(_ todo: Todo) {
+    func compose(_ todo: Todo, as form: TodoForm? = nil) {
+        guard opened == nil else { return }
+        draft = form ?? TodoForm(todo, steps: [])
+        opened = todo
+    }
+
+    func add(_ todo: Todo, planned: Bool = true, reminders: [Int]? = nil) {
         undoable = nil
         if category.list == nil { selected = Category.all.id }
         withAnimation(.change) {
@@ -374,10 +381,13 @@ extension Todo {
             todos.insert(todo, at: 0)
         }
         if todo.parentId == nil { added = todo.id }
+        let waits = todo.listId == Todo.reminders
+        if planned, !waits { eventStore.plan(todo, reminders: reminders) }
         save(failure: "Couldn't add the to-do.") {
             try await moneta.todos.add(todo)
         } saved: { [self] saved in
             if saved.id != todo.id { outdated = true }
+            if planned, waits { eventStore.plan(saved, reminders: reminders) }
         } undo: { [self] in
             todos.removeAll { $0.id == todo.id }
             if let block = eventStore.block(of: todo) { eventStore.delete(block) { _ in } }

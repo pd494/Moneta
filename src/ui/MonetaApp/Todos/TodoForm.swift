@@ -12,6 +12,7 @@ struct TodoForm: Equatable {
     var list: String
     var due: Due?
     var minutes: Int?
+    var reminders: [Int]?
     var priority: Priority?
     var repeats: EventForm.Repeat
     var steps: [Step]
@@ -51,6 +52,12 @@ struct TodoForm: Equatable {
     mutating func startRepeating() {
         guard due == nil, let rule else { return }
         due = try? rule.next(after: nil, in: .current, inclusive: true)
+    }
+
+    @MainActor var alerts: [Int] { reminders ?? (due?.timed == true ? EventForm.minutes(eventStore.home?.defaultReminders ?? []) : []) }
+
+    @MainActor mutating func toggleAlert(_ minutes: Int) {
+        reminders = alerts.contains(minutes) ? alerts.filter { $0 != minutes } : (alerts + [minutes]).sorted()
     }
 
     private var rule: Repeat? {

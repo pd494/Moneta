@@ -516,7 +516,7 @@ struct EventEditor: View {
             withAnimation(.fade) { eventStore.sketch = nil }
             return dismiss {
                 eventStore.opened = nil
-                if let draft { eventStore.discard(draft) }
+                if let draft { eventStore.discard("Event discarded") { (eventStore.sketch, eventStore.opened) = (draft.times, draft) } }
             }
         }
         if opened.new || todo != nil, form.title.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -532,7 +532,7 @@ struct EventEditor: View {
         }
         var edit = finishedForm.edit(from: initial, rules: rules, times: times.wrappedValue, initialTimes: opened.times, new: opened.new)
         closing = times.wrappedValue
-        if let original = todoStore.todo(opened.copied?.todo) { edit.block(todoStore.duplicate(original, titled: edit.title)) }
+        if let original = todoStore.todo(opened.copied?.todo) { edit.block(todoStore.duplicate(original, titled: edit.title, planned: false)) }
         guard opened.new else {
             return eventStore.change(opened.event, edit) { version in
                 if version != nil { saveTodo(saved, undoable: true) }
@@ -555,7 +555,9 @@ struct EventEditor: View {
         if changedOnce(saved, of: todo) { (changes.title, changes.notes) = (todo.title, todo.notes) }
         todoStore.change(todo, to: changes, steps: saved.steps)
         guard undoable else { return }
+        let others = eventStore.undoing
         eventStore.undoing = {
+            others?()
             todoStore.change(changes, to: todo, steps: steps.map { kept.contains($0.id) ? $0 : TodoForm.Step(title: $0.title) })
         }
     }
