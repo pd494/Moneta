@@ -49,6 +49,7 @@ struct EventEditor: View {
     @State private var choicesHeight: CGFloat = 0
     @State private var rowsBelow = false
     @State private var choicesBelow = false
+    @AppStorage("tallEventCard") private var tall = true
     @FocusState private var focus: Field?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -210,7 +211,10 @@ struct EventEditor: View {
     private var content: CGFloat { headerHeight + rowsHeight + actionsHeight }
     private var page: Panel? { [.alerts, .repeats, .zone, .endZone].contains(open) ? open : nil }
 
+    private var overKeyboard: Bool { editable && keyboard > 0 }
+
     private var height: CGFloat {
+        if tall, overKeyboard, space.height > 0 { return room }
         if page?.picksZone == true { return min(max(content, Self.zonePage), room) }
         guard page == .repeats, choicesHeight > 0 else { return min(content, room) }
         let choices = SlidingPage<EmptyView, EmptyView>.header + choicesHeight + footer
@@ -340,14 +344,11 @@ struct EventEditor: View {
             .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { titleWidth = $0 }
             .opacity(deleting ? 0 : 1)
-            Group {
-                if opened.new {
-                    save
-                } else if owned {
-                    HStack(spacing: 8) {
-                        TitleTrash(name: todo == nil ? "event" : "to-do", titleWidth: titleWidth, wide: $deleting, delete: delete)
-                        if editing { save } else { pencil }
-                    }
+            HStack(spacing: 8) {
+                if owned {
+                    if !opened.new { TitleTrash(name: todo == nil ? "event" : "to-do", titleWidth: titleWidth, wide: $deleting, delete: delete) }
+                    if overKeyboard { heightArrow }
+                    if editing { save } else { pencil }
                 } else {
                     menu(accent)
                 }
@@ -366,6 +367,19 @@ struct EventEditor: View {
 
     private var save: some View {
         ReadyButton(title: opened.new ? "Create" : "Save", ready: changed, tone: tone) { finish() }
+    }
+
+    private var heightArrow: some View {
+        Button { withAnimation(reduceMotion ? .fade : .change) { tall.toggle() } } label: {
+            Image(systemName: tall ? "chevron.down" : "chevron.up")
+                .font(.symbol(13, weight: .bold))
+                .foregroundStyle(Color.muted)
+                .frame(width: 34, height: 34)
+                .background(Color.chipFill, in: .circle)
+                .contentShape(.rect.inset(by: -5))
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(tall ? "Shorter card" : "Taller card")
     }
 
     private func menu(_ ink: Color, fill: Color? = nil) -> EventMenu {
