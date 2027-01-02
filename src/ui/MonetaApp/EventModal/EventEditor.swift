@@ -382,14 +382,16 @@ struct EventEditor: View {
 
     private var heightArrow: some View {
         Button { tall.toggle() } label: {
-            Image(systemName: tall ? "chevron.down" : "chevron.up")
+            Image(systemName: "chevron.down")
                 .font(.symbol(13, weight: .bold))
                 .foregroundStyle(Color.muted)
+                .rotationEffect(.degrees(tall ? 0 : 180))
                 .frame(width: 34, height: 34)
                 .background(Color.chipFill, in: .circle)
                 .contentShape(.rect.inset(by: -5))
         }
         .buttonStyle(PressStyle())
+        .geometryGroup()
         .accessibilityLabel(tall ? "Shorter card" : "Taller card")
     }
 
