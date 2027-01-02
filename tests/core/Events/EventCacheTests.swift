@@ -25,11 +25,13 @@ private func cancelled(_ id: String, of series: String, on day: String) throws -
 }
 
 struct EventCacheTests {
-    let cache = EventCache(LocalDatabase())
+    let database = LocalDatabase()
+    let cache: EventCache
     let work: CalendarListEntry
     let home: CalendarListEntry
 
     init() async throws {
+        cache = EventCache(database)
         let kept = try await cache.keep([calendar("work"), calendar("home")], account: "one")
         (work, home) = (kept[0], kept[1])
     }
@@ -98,6 +100,24 @@ struct EventCacheTests {
         #expect(try await save([item(#"{"id":"a","start":{"date":"soon"}}"#)]).events.map(\.id) == ["b"])
     }
 
+    @Test func aCalendarThatNoLongerDecodesIsListedAgainAndTheOthersStay() async throws {
+        try await save([titled("a")], replacing: true)
+        try await save([titled("h")], in: home, replacing: true)
+        try await database.queue.write { try $0.execute(sql: "UPDATE calendar SET entry = '{}' WHERE id = 'work'") }
+        let saved = try await cache.read()
+        #expect(saved.calendars.map(\.id) == ["home"] && saved.events.map(\.id) == ["h"])
+        #expect(try await cache.syncToken(of: work) == nil)
+    }
+
+    @Test func manyEventsKeepTheirOrderInEachCalendar() async throws {
+        let ids = (0..<1_234).map { "\($0)" }
+        for entry in [work, home] { try await save(ids.map { try titled($0) }, in: entry, replacing: true) }
+        let stored = try await database.queue.read { try String.fetchAll($0, sql: "SELECT id FROM event WHERE calendar = 'work'") }
+        let events = try await cache.read().events
+        #expect(events.filter { $0.calendar == "work" }.map(\.id) == stored)
+        #expect(events.count == 2 * ids.count)
+    }
+
     @Test func clearingRemovesEverything() async throws {
         try await save([titled("a")], replacing: true)
         try cache.clear()
@@ -125,5 +145,77 @@ struct LocalDatabaseTests {
         try Data(repeating: 7, count: 8192).write(to: file)
         _ = try await EventCache(LocalDatabase(at: file)).keep([calendar("work")], account: "one")
         #expect(try await EventCache(LocalDatabase(at: file)).read().calendars.map(\.id) == ["work"])
+    }
+
+    @Test func aDatabaseFromBeforeWriteAheadLoggingKeepsItsData() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        _ = try await EventCache(LocalDatabase(at: file)).keep([calendar("work")], account: "one")
+        let old = try DatabaseQueue(path: file.path)
+        let journal = try await old.writeWithoutTransaction { try String.fetchOne($0, sql: "PRAGMA journal_mode = DELETE") }
+        #expect(journal == "delete")
+        try old.close()
+        let database = LocalDatabase(at: file)
+        #expect(try await EventCache(database).read().calendars.map(\.id) == ["work"])
+        let (reopened, synchronous) = try await database.queue.writeWithoutTransaction { db in
+            (try String.fetchOne(db, sql: "PRAGMA journal_mode"), try Int.fetchOne(db, sql: "PRAGMA synchronous"))
+        }
+        #expect(reopened == "wal" && synchronous == 2)
+    }
+
+    private func damage(_ name: String, in database: LocalDatabase) throws {
+        let root = try database.queue.writeWithoutTransaction { db in
+            try db.checkpoint(.truncate)
+            return try Int.fetchOne(db, sql: "SELECT rootpage FROM sqlite_master WHERE name = ?", arguments: [name])
+        }
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.seek(toOffset: UInt64((try #require(root) - 1) * 4096))
+        try handle.write(contentsOf: Data(repeating: 7, count: 4096))
+        try handle.close()
+    }
+
+    @Test(arguments: ["calendar", "event", "eventColor", "eventSeries", "todoRecord", "owner"]) func aDamagedPageIsRepairedAndUnsentChangesStay(table: String) async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        do {
+            let database = LocalDatabase(at: file)
+            try database.open(for: "me", launching: true)
+            let cache = EventCache(database)
+            let entry = try await cache.keep([calendar("work")], account: "one")[0]
+            _ = try await cache.save([titled("old")], in: entry, syncToken: "t", replacing: true)
+            try await TodoCache(database).add(TodoWrite(patches: [["kind": .string("todo")]], effects: []))
+            try await database.queue.write { try $0.execute(sql: "INSERT INTO eventWrite (id, data) VALUES (7, 'e'); INSERT INTO calendarChange (id, data) VALUES (8, 'c'); INSERT INTO todoRecord (kind, id, body) VALUES ('todo', 'x', '{}')") }
+            try damage(table, in: database)
+        }
+        let database = LocalDatabase(at: file)
+        let cache = EventCache(database)
+        try database.open(for: "me", launching: true)
+        _ = try await cache.read()
+        _ = try await TodoCache(database).bodies("todo")
+        let occurrence = try item(#"{"id":"s_1","recurringEventId":"s","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}}"#)
+        func sync() async throws {
+            let entry = try await cache.keep([calendar("work")], account: "one")[0]
+            _ = try await cache.save([occurrence], in: entry, syncToken: "t", replacing: true)
+        }
+        do { try await sync() } catch { try await sync() }
+        let reopened = LocalDatabase(at: file)
+        #expect(try await EventCache(reopened).read().events.map(\.id) == ["s_1"])
+        #expect(try await TodoCache(reopened).unsent().count == 1)
+        let (check, owner, unsent) = try await reopened.queue.read { db in
+            (
+                try String.fetchAll(db, sql: "PRAGMA integrity_check"), try String.fetchAll(db, sql: "SELECT person FROM owner"),
+                try Int.fetchAll(db, sql: "SELECT id FROM eventWrite UNION ALL SELECT id FROM calendarChange")
+            )
+        }
+        #expect(check == ["ok"] && owner == ["me"] && unsent == [7, 8])
+    }
+
+    @Test func clearingADamagedDatabaseForgetsUnsentChanges() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = LocalDatabase(at: file)
+        try await TodoCache(database).add(TodoWrite(patches: [["kind": .string("todo")]], effects: []))
+        try damage("calendar", in: database)
+        let damaged = LocalDatabase(at: file)
+        try damaged.clear()
+        #expect(try await TodoCache(damaged).unsent().isEmpty)
+        #expect(try await EventCache(damaged).read().calendars.isEmpty)
     }
 }
