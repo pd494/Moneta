@@ -4,11 +4,12 @@ struct GridPages: View {
     let pages: ClosedRange<Int>
     let step: Int
     let scaled: CGFloat
+    let clearance: CGFloat
 
     var body: some View {
         LazyHStack(spacing: 0) {
             ForEach(pages, id: \.self) { page in
-                GridPage(page: page, step: step, scaled: scaled)
+                GridPage(page: page, step: step, scaled: scaled, clearance: clearance)
                     .padding(.leading, TimeGrid.overhang)
                     .containerRelativeFrame(.horizontal)
             }
@@ -26,6 +27,7 @@ struct GridPage: View {
     let page: Int
     let step: Int
     let scaled: CGFloat
+    let clearance: CGFloat
     @State private var listed: Listed?
 
     var body: some View {
@@ -76,7 +78,13 @@ struct GridPage: View {
         .padding(.leading, TimeGrid.inset(step))
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay(alignment: .leading) {
-            if step > 1 { Rectangle().fill(Color.gridLine).frame(width: TimeGrid.line) }
+            if step > 1 {
+                VStack(spacing: 0) {
+                    Color.gridLine
+                    LinearGradient(colors: [.gridLine, .gridLine.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: clearance)
+                }
+                .frame(width: TimeGrid.line)
+            }
         }
         .overlay(alignment: .topLeading) { nowLine(day) }
     }
