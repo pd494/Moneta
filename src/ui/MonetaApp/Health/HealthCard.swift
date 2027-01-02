@@ -21,7 +21,7 @@ struct HealthCard: View {
             time
             switch entry {
             case .workout(let workout): WorkoutFigures(workout: workout, distance: entry.distance)
-            case .sleep(let sleep): SleepDetails(sleep: sleep, tone: entry.tone)
+            case .sleep(let sleep): SleepDetails(sleep: sleep)
             }
         } actions: {
         } page: { _ in
@@ -69,13 +69,12 @@ private struct WorkoutFigures: View {
 
 private struct SleepDetails: View {
     private static let rows: [SleepSample.Stage] = [.awake, .rem, .core, .deep]
-    private static let row: CGFloat = 22
-    private static let bar: CGFloat = 10
-    private static let names: CGFloat = 40
+    private static let row: CGFloat = 30
+    private static let bar: CGFloat = 14
+    private static let names: CGFloat = 36
     private static let times: CGFloat = 50
 
     let sleep: Sleep
-    let tone: Tone
     @State private var touched: Date?
     @State private var reached: CGFloat = 0
 
@@ -106,15 +105,16 @@ private struct SleepDetails: View {
     private var chart: some View {
         let rows = Self.rows.filter { time(in: $0) >= 60 }
         let height = CGFloat(rows.count) * Self.row
-        return HStack(alignment: .top, spacing: 2) {
+        return HStack(alignment: .top, spacing: 0) {
             column(rows.map(\.name), width: Self.names, alignment: .leading)
-                .font(.text(13, weight: 400))
+                .font(.text(12, weight: 400))
                 .foregroundStyle(Color.muted)
             VStack(spacing: 4) {
                 plot(rows)
                     .frame(height: height)
-                hours
+                ends
             }
+            .padding(.trailing, 8)
             column(rows.map { total($0) }, width: Self.times, alignment: .trailing)
                 .font(.text(13, weight: 600, digits: true))
                 .foregroundStyle(Color.cardInk)
@@ -143,7 +143,7 @@ private struct SleepDetails: View {
                 ForEach(Array(sleep.spans.enumerated()), id: \.offset) { _, span in
                     if let row = rows.firstIndex(of: span.stage.charted) {
                         RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .fill(span.stage.charted == .awake ? Color.soft.opacity(0.5) : tone.faint)
+                            .fill(span.stage.color)
                             .frame(width: max(2, x(span.end, in: width) - x(span.start, in: width) - 1), height: Self.bar)
                             .offset(x: x(span.start, in: width), y: CGFloat(row) * Self.row + (Self.row - Self.bar) / 2)
                     }
@@ -163,25 +163,11 @@ private struct SleepDetails: View {
         }
     }
 
-    private var marks: [Date] {
-        let calendar = Calendar.current
-        let step = max(1, Int((length / 3600 / 4).rounded(.up)))
-        var marks: [Date] = []
-        var mark = calendar.dateInterval(of: .hour, for: sleep.start)!.end
-        while mark < sleep.end {
-            if calendar.component(.hour, from: mark).isMultiple(of: step) { marks.append(mark) }
-            mark += 3600
-        }
-        return marks
-    }
-
-    private var hours: some View {
-        GeometryReader { space in
-            ForEach(marks, id: \.self) { mark in
-                Text(Locale.autoupdatingCurrent.clock(Calendar.current.component(.hour, from: mark), short: true))
-                    .fixedSize()
-                    .position(x: x(mark, in: space.size.width), y: space.size.height / 2)
-            }
+    private var ends: some View {
+        HStack {
+            Text(EventForm.clock(sleep.start))
+            Spacer()
+            Text(EventForm.clock(sleep.end))
         }
         .frame(height: 16)
         .font(.text(11, weight: 400, digits: true))
@@ -212,6 +198,17 @@ private struct SleepDetails: View {
     }
 
     private func total(_ stage: SleepSample.Stage) -> String { HealthEntry.short(time(in: stage)) }
+}
+
+private extension SleepSample.Stage {
+    var color: Color {
+        switch self {
+        case .awake, .inBed: Color(0xFF8A65)
+        case .rem: Color(0x5AC8FA)
+        case .core, .asleep: Color(0x3B82F6)
+        case .deep: Color(0x6C5CE7)
+        }
+    }
 }
 
 private struct Figure {
