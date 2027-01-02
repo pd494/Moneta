@@ -220,7 +220,7 @@ struct CalendarScreen: View {
 
     private func followKeyboard(_ note: Notification, in space: PaneSpace) {
         guard let keyboard = note.keyboardHeight else { return }
-        if keyboard > 0, panes.adding || panes.naming { Keyboard.remember(keyboard) }
+        if keyboard > 0 { Keyboard.remember(keyboard) }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         withAnimation(.timingCurve(0.38, 0.7, 0.125, 1, duration: duration)) {
             if keyboard > 0, !space.beside, panes.adding || panes.naming {
