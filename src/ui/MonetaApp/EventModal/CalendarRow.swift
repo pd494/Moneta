@@ -41,7 +41,7 @@ struct CalendarRow: View {
                     ForEach(choices.filter { !PhoneCalendars.has($0.id) }, id: \.id, content: choice)
                     if !phone.isEmpty, form.guests.isEmpty || form.onPhone {
                         if phone.count < choices.count {
-                            SectionTitle("On this iPhone").frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10).padding(.bottom, 2)
+                            SectionTitle("On this iPhone").frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6).padding(.top, 10).padding(.bottom, 2)
                         }
                         ForEach(phone, id: \.id, content: choice)
                     }
