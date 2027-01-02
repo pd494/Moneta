@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Workout: Hashable, Sendable {
+public struct Workout: Codable, Hashable, Sendable {
     private static let sameOverlap = 0.5
 
     public let id: String

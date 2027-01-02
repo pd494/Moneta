@@ -125,6 +125,12 @@ public struct Event: Codable, Sendable, Identifiable {
         case homeOffice, officeLocation, customLocation
     }
 
+    private static let decoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }()
+
     public internal(set) var id: String
     public internal(set) var status: String?
     public internal(set) var summary: String?
@@ -163,9 +169,7 @@ public struct Event: Codable, Sendable, Identifiable {
     }
 
     init(stored data: Data) throws {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        self = try decoder.decode(Event.self, from: data)
+        self = try Self.decoder.decode(Event.self, from: data)
     }
 
     static func stored(_ raw: [String: JSON]) throws -> Data {

@@ -11,7 +11,12 @@ import os
     private static let margin: TimeInterval = 45 * 86_400
 
     private(set) var shown = Set((UserDefaults.standard.stringArray(forKey: shownKey) ?? []).compactMap(HealthEntry.Kind.init(rawValue:)))
-    private(set) var entries: [HealthEntry] = [] { didSet { groupByDay() } }
+    private(set) var entries: [HealthEntry] = [] {
+        didSet {
+            groupByDay()
+            save()
+        }
+    }
     private(set) var checked = false
     var opened: HealthEntry?
     private(set) var days: [Date: [HealthEntry]] = [:]
@@ -20,7 +25,14 @@ import os
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var watching: [HealthEntry.Kind: HKObserverQuery] = [:]
     @ObservationIgnored private var asked: [HealthEntry.Kind: Task<Void, Never>] = [:]
+    @ObservationIgnored private var saving: Task<Void, Never>?
     private let reader = HealthReader()
+
+    init() {
+        guard !shown.isEmpty, EventStore.fixture == nil, moneta.backend.launchedSignedIn, let saved: [HealthEntry] = firstFrame.read(.health) else { return }
+        entries = saved.filter { shown.contains($0.kind) }
+        days = Self.byDay(entries)
+    }
 
     var available: Bool { EventStore.launchFixture != nil || HealthReader.available }
 
@@ -127,6 +139,16 @@ import os
     }
 
     func groupByDay() {
+        days = Self.byDay(entries)
+    }
+
+    private func save() {
+        guard EventStore.fixture == nil else { return }
+        saving?.cancel()
+        saving = Task { await firstFrame.save(entries, as: .health) }
+    }
+
+    private static func byDay(_ entries: [HealthEntry]) -> [Date: [HealthEntry]] {
         let calendar = Calendar.current
         var days: [Date: [HealthEntry]] = [:]
         for entry in entries {
@@ -136,7 +158,7 @@ import os
                 day = calendar.date(byAdding: .day, value: 1, to: day)!
             } while day < entry.end
         }
-        self.days = days
+        return days
     }
 
     func clear() {

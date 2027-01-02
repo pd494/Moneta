@@ -24,6 +24,7 @@ import SwiftUI
     var listed: PhoneCalendars { found.without(Set(accountStore.calendarAccounts.map { $0.email.lowercased() })) }
 
     func show(_ on: Bool) {
+        if on, demoMode.on { return eventStore.failure = "Sign in to add Apple calendars." }
         turn(on)
         Task { await load() }
     }

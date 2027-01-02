@@ -18,7 +18,7 @@ import os
 
     private let table: String
     private let log: Logger
-    private let queue: DatabaseQueue
+    private let database: LocalDatabase
     private let retryDelay: Duration
     private let send: @MainActor (Write) async throws -> Void
     private let done: @MainActor (Write, (any Error)?) -> Void
@@ -32,7 +32,7 @@ import os
     ) {
         self.table = table
         self.log = log
-        queue = database.queue
+        self.database = database
         self.retryDelay = retryDelay
         self.send = send
         self.done = done
@@ -87,6 +87,7 @@ import os
     }
 
     public func reload() {
+        if last > 0 { database.queue.writeWithoutTransaction { _ in } }
         readUnfinished()
         resume()
     }
@@ -147,7 +148,7 @@ import os
 
     private func readUnfinished() {
         do {
-            for row in try queue.read({ [table] in try Row.fetchAll($0, sql: "SELECT id, data, sent FROM \(table)") }) {
+            for row in try database.read({ [table] in try Row.fetchAll($0, sql: "SELECT id, data, sent FROM \(table)") }) {
                 let id: Int = row["id"]
                 guard entries[id] == nil else { continue }
                 last = max(last, id)
@@ -164,7 +165,7 @@ import os
     }
 
     private func save(_ sql: String, _ arguments: @escaping @Sendable () throws -> StatementArguments) {
-        queue.asyncWrite { try $0.execute(sql: sql, arguments: arguments()) } completion: { [log] _, result in
+        database.queue.asyncWrite { try $0.execute(sql: sql, arguments: arguments()) } completion: { [log] _, result in
             if case .failure(let error) = result { log.error("Saving an unsent change failed: \(error.localizedDescription)") }
         }
     }

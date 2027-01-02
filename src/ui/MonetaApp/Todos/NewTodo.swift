@@ -54,7 +54,7 @@ struct BlankTodo: View {
         .onChange(of: typing) { _, typing in
             panes.adding = typing
             guard !typing else { return }
-            add()
+            if todoStore.draft == nil { add() } else { clear() }
             closed += 1
         }
         .sensoryFeedback(.impact(weight: .light), trigger: added)
@@ -77,14 +77,15 @@ struct BlankTodo: View {
         let written = Todo(title: typed, listId: todoStore.home(todoStore.category))
         Task {
             let todo = typed.isEmpty ? written : await todoStore.read(typed, plain: kept)?.todo ?? written
-            (title, plain) = ("", [])
             todoStore.compose(todo)
         }
     }
 
+    private func clear() { (title, plain, read) = ("", [], nil) }
+
     private func add() {
         let typed = title.trimmingCharacters(in: .whitespacesAndNewlines), kept = plain
-        (title, plain) = ("", [])
+        clear()
         guard !typed.isEmpty else { return }
         todoStore.add(typed, plain: kept)
         added += 1

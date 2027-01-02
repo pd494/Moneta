@@ -130,15 +130,19 @@ struct SplitNewTodo: View {
 
     var body: some View {
         let shown = busy ? 0 : panes.opened
-        NewButton(size: Self.size) { panes.adding = true }
-            .accessibilityLabel("New to-do")
-            .opacity(shown)
-            .allowsHitTesting(shown > 0.5)
-            .accessibilityHidden(shown <= 0.5)
-            .padding(.trailing, TodoList.side)
-            .padding(.bottom, space.beside || panes.tab != .todos ? max(space.insets.bottom + 8, TodoList.side) : Self.aboveSeam)
-            .animation(.fade, value: busy)
-            .hotReload()
+        Group {
+            if panes.opened > 0 {
+                NewButton(size: Self.size) { panes.adding = true }
+                    .accessibilityLabel("New to-do")
+                    .opacity(shown)
+                    .allowsHitTesting(shown > 0.5)
+                    .accessibilityHidden(shown <= 0.5)
+                    .padding(.trailing, TodoList.side)
+                    .padding(.bottom, space.beside || panes.tab != .todos ? max(space.insets.bottom + 8, TodoList.side) : Self.aboveSeam)
+                    .animation(.fade, value: busy)
+            }
+        }
+        .hotReload()
     }
 }
 
