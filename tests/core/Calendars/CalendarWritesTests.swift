@@ -13,10 +13,11 @@ private let home = try! decode(CalendarListEntry.self, #"{"id":"home","summary":
     var gate: AsyncStream<Void>?
     var sent: [String] = []
     var results: [String] = []
-    let database = LocalDatabase()
+    var database: LocalDatabase
     var writes: CalendarWrites!
 
-    init() throws {
+    init(_ database: LocalDatabase = LocalDatabase()) throws {
+        self.database = database
         synced.add(.calendars([work, home]))
         let events = [
             #"{"id":"one","summary":"Lunch","start":\#(timed("2027-01-04 12:00")),"end":\#(timed("2027-01-04 13:00"))}"#,
@@ -221,6 +222,24 @@ private func offline(_ name: String) -> (any Error)? { URLError(.notConnectedToI
         await server.settle()
         #expect(server.sent == ["delete"])
         #expect(!server.writes.withdraw(second))
+    }
+
+    @Test func anUnsentDeleteStaysDeletedAfterTheAppIsReopened() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "moneta-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "moneta.sqlite")
+        let server = try Server(LocalDatabase(at: file))
+        server.failure = offline
+        try server.delete(heldFor: .seconds(3600))
+        try await server.database.queue.write { _ in }
+        #expect(server.sent.isEmpty)
+        server.database = LocalDatabase(at: file)
+        server.restart()
+        #expect(!server.shown.events.contains { $0.id == "one" })
+        server.writes.resume()
+        await server.settle()
+        #expect(server.sent == ["delete"])
+        #expect(!server.shown.events.contains { $0.id == "one" })
     }
 
     @Test func aHeldDeleteIsSentWhenItsTimeIsUp() async throws {
