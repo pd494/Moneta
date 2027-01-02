@@ -62,25 +62,15 @@ private struct WorkoutFigures: View {
     var body: some View {
         let energy = workout.calories.flatMap { $0 < 1 ? nil : Measurement(value: $0, unit: UnitEnergy.kilocalories).formatted(.measurement(width: .abbreviated, usage: .workout, numberFormatStyle: .number.precision(.fractionLength(0)))) }
         let heartRate = workout.heartRate.map { "\(Int($0.rounded())) bpm" }
-        let figures = [("Distance", "point.topleft.down.to.point.bottomright.curvepath", distance), ("Energy", "flame", energy), ("Heart rate", "waveform.path.ecg", heartRate)]
-        ForEach(figures, id: \.0) { name, symbol, value in
-            if let value {
-                Line(symbol: symbol) {
-                    HStack(spacing: 12) {
-                        RowText(name, on: false)
-                        Text(value).font(.text(15, weight: 600, digits: true)).foregroundStyle(Color.cardInk).fixedSize()
-                    }
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
+        let figures = [("Distance", distance), ("Energy", energy), ("Heart rate", heartRate)].compactMap { name, value in value.map { Figure(name: name, value: $0) } }
+        if !figures.isEmpty { FigureRow(figures: figures) }
     }
 }
 
 private struct SleepDetails: View {
     private static let rows: [SleepSample.Stage] = [.awake, .rem, .core, .deep]
-    private static let row: CGFloat = 30
-    private static let bar: CGFloat = 14
+    private static let row: CGFloat = 22
+    private static let bar: CGFloat = 10
     private static let names: CGFloat = 36
     private static let times: CGFloat = 50
 
@@ -119,10 +109,11 @@ private struct SleepDetails: View {
             column(rows.map(\.name), width: Self.names, alignment: .leading)
                 .font(.text(12, weight: 400))
                 .foregroundStyle(Color.muted)
+                .padding(.trailing, 12)
             VStack(spacing: 4) {
                 plot(rows)
                     .frame(height: height)
-                ends
+                ruler
             }
             .padding(.trailing, 8)
             column(rows.map { total($0) }, width: Self.times, alignment: .trailing)
@@ -173,15 +164,34 @@ private struct SleepDetails: View {
         }
     }
 
-    private var ends: some View {
-        HStack {
-            Text(EventForm.clock(sleep.start))
-            Spacer()
-            Text(EventForm.clock(sleep.end))
+    private var hours: [Date] {
+        let first = Calendar.current.dateInterval(of: .hour, for: sleep.start)!.start
+        return stride(from: first, through: sleep.end, by: 3600).filter { $0 >= sleep.start }
+    }
+
+    private var ruler: some View {
+        GeometryReader { space in
+            let width = space.size.width
+            let step = max(1, Int((18 * length / 3600 / width).rounded(.up)))
+            ZStack(alignment: .topLeading) {
+                Rectangle().frame(height: 1)
+                ForEach(Array(hours.enumerated()), id: \.element) { index, hour in
+                    let named = index.isMultiple(of: step)
+                    Rectangle()
+                        .frame(width: 1, height: named ? 6 : 4)
+                        .offset(x: min(x(hour, in: width), width - 1))
+                    if named {
+                        Text(hour, format: .dateTime.hour(.defaultDigits(amPM: .omitted)))
+                            .foregroundStyle(Color.muted)
+                            .fixedSize()
+                            .position(x: x(hour, in: width), y: 16)
+                    }
+                }
+            }
+            .foregroundStyle(Color.soft)
         }
-        .frame(height: 16)
+        .frame(height: 24)
         .font(.text(11, weight: 400, digits: true))
-        .foregroundStyle(Color.muted)
     }
 
     private func follow(_ state: UIGestureRecognizer.State, _ place: CGFloat) {

@@ -16,16 +16,13 @@ extension Notification {
 @MainActor enum Keyboard {
     private static let key = "keyboardHeights"
 
-    private static var heights = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
-
-    static func usual(in space: CGFloat) -> CGFloat { remembered > 0 ? remembered : space * 0.38 }
-
     static var expected: CGFloat { GCKeyboard.coalesced == nil ? remembered : 0 }
 
-    private static var remembered: CGFloat { heights[window ?? ""].map { CGFloat($0) } ?? 0 }
+    private static var remembered: CGFloat { (UserDefaults.standard.dictionary(forKey: key)?[window ?? ""] as? Double).map { CGFloat($0) } ?? 0 }
 
     static func remember(_ height: CGFloat) {
         guard let window, height != remembered else { return }
+        var heights = UserDefaults.standard.dictionary(forKey: key) ?? [:]
         heights[window] = Double(height)
         UserDefaults.standard.set(heights, forKey: key)
     }

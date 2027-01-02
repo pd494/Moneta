@@ -144,14 +144,16 @@ struct CalendarScreen: View {
         }
     }
 
+    private var clearance: CGFloat { panes.isSplit ? 40 : TabBar.clearance }
+
     private var calendar: some View {
         VStack(spacing: 0) {
             header
             if accountStore.needsCalendar { ConnectCalendar().transition(.opacity) }
             Group {
                 switch mode {
-                case .day: DayView(selected: $selected)
-                case .threeDays, .week: WeekView(selected: $selected, step: mode.step).id([mode.rawValue, "\(mode.step)"])
+                case .day: DayView(selected: $selected, clearance: clearance)
+                case .threeDays, .week: WeekView(selected: $selected, step: mode.step, clearance: clearance).id([mode.rawValue, "\(mode.step)"])
                 case .agenda: Agenda(selected: selected, shown: $shown)
                 case .month:
                     MonthView(selected: selected, shown: $shown) { open($0) }
@@ -218,7 +220,7 @@ struct CalendarScreen: View {
 
     private func followKeyboard(_ note: Notification, in space: PaneSpace) {
         guard let keyboard = note.keyboardHeight else { return }
-        if keyboard > 0, panes.adding || panes.naming { Keyboard.remember(keyboard) }
+        if keyboard > 0 { Keyboard.remember(keyboard) }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         withAnimation(.timingCurve(0.38, 0.7, 0.125, 1, duration: duration)) {
             if keyboard > 0, !space.beside, panes.adding || panes.naming {

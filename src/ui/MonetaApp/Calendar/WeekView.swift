@@ -3,12 +3,13 @@ import SwiftUI
 struct WeekView: View {
     @Binding var selected: Date
     let step: Int
+    let clearance: CGFloat
     @State private var offset = ScrollOffset()
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            TimeGrid(selected: $selected, step: step, scrolled: { offset.x = $0 })
+            TimeGrid(selected: $selected, step: step, clearance: clearance, scrolled: { offset.x = $0 })
         }
         .hotReload()
     }
