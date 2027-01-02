@@ -103,6 +103,7 @@ import os
     var undoable: Undoable?
     @ObservationIgnored var undoing: (() -> Void)?
     @ObservationIgnored private var discards = 0
+    @ObservationIgnored private var removals: [String: Int] = [:]
     var lifted: CalendarEvent?
     var sketch: Sketch?
     var sketchFrame: CGRect?
@@ -453,7 +454,36 @@ import os
         home != nil && !todoStore.isDone(todo) && block(of: todo).map { $0.end.instant(in: drawn.zone) <= .now } ?? true
     }
 
-    func block(_ todo: Todo, at start: Date, length: TimeInterval? = nil, undo: String? = nil) {
+    func plan(_ todo: Todo, reminders: [Int]? = nil) {
+        if let removal = removals.removeValue(forKey: todo.id), writes.withdraw(removal) { redrawLoaded() }
+        guard todo.parentId == nil, !todoStore.isDone(todo), !loaded.events.contains(where: { $0.todo == todo.id && $0.inSeries }) else { return }
+        let block = block(of: todo)
+        guard let due = todo.due else {
+            guard let block, save(block, .delete, scope: .this) != nil else { return }
+            removals[todo.id] = undoable?.id
+            return undoable = nil
+        }
+        guard home != nil, block.map(self.due(of:)) != due else { return }
+        self.block(todo, at: due.start, length: due.timed ? nil : 86_400, reminders: reminders, quiet: true)
+    }
+
+    func unplan(_ todo: Todo) {
+        for block in loaded.events where block.todo == todo.id && block.recurringEventId == nil && editable(block) { _ = save(block, .delete, scope: .this, undo: nil) }
+    }
+
+    private func due(of block: Event) -> Due { Due(block.start.instant(in: drawn.zone), timed: !block.start.isDay) }
+
+    private func follow(_ edit: EventEdit?, of block: Event) {
+        guard edit == nil || edit?.start != nil || edit?.allDay != nil, !block.inSeries, let todo = todoStore.todo(block.todo), todo.repeat == nil, let old = todo.due else { return }
+        let before = due(of: block)
+        guard old.matches(before.start, timed: before.timed) else { return }
+        let new = edit.map { Due($0.start ?? before.start, timed: !($0.allDay ?? block.start.isDay)) }
+        guard new != old else { return }
+        todoStore.redate(todo.id, to: new)
+        undoing = { todoStore.redate(todo.id, to: old) }
+    }
+
+    func block(_ todo: Todo, at start: Date, length: TimeInterval? = nil, reminders: [Int]? = nil, undo: String? = nil, quiet: Bool = false) {
         let length = length ?? self.length(of: todo), allDay = length == 86_400
         let start = allDay ? Calendar.current.startOfDay(for: start) : start
         let end = allDay ? Calendar.current.date(byAdding: .day, value: 1, to: start)! : start + length
@@ -462,8 +492,8 @@ import os
             let old = (block.start.instant(in: drawn.zone), block.end.instant(in: drawn.zone), block.start.isDay)
             edit.setTimes(start: start, end: end, allDay: allDay, from: old, zone: drawn.zone)
             if let calendar = calendar(of: block), !isShown(calendar) { toggle(calendar) }
-            let landing = save(block, .edit(edit), scope: .this, undo: undo ?? "Event changed")
-            if undo == nil { land(landing) }
+            let landing = save(block, .edit(edit), scope: .this, undo: quiet ? nil : undo ?? "Event changed")
+            if undo == nil, !quiet { land(landing) }
             return
         }
         edit.start = start
@@ -475,6 +505,9 @@ import os
         edit.id = Self.newID
         edit.allDay = allDay
         edit.startZone = drawn.zone
+        edit.visibility = calendar.accessRole == .writerWithoutPrivateAccess ? .default : .private
+        edit.recurrence = todo.due?.start == start ? todo.repeat.map { ["RRULE:" + $0.rule] } : nil
+        edit.reminders = reminders.map { Event.Reminders(useDefault: false, overrides: $0.compactMap { Reminder(argument: "popup:\($0)") }) }
         edit.block(todo)
         create(edit, in: calendar.id, undo: undo)
     }
@@ -574,13 +607,17 @@ import os
         case .edit(var edit):
             if scope == .following { edit.id = edit.id ?? Self.newID }
             if let notify { edit.notify = notify }
-            return commit(.edit(event.id, calendar: calendar, scope: scope, edit), undo: undo) {
+            let saved = commit(.edit(event.id, calendar: calendar, scope: scope, edit), undo: undo) {
                 try $0.editing(event, scope: scope, edit, zone: $1)
             }
+            if saved != nil { follow(edit, of: event) }
+            return saved
         case .delete:
-            return commit(.delete(event.id, calendar: calendar, scope: scope, notify: notify ?? .none), undo: "Event deleted") {
+            let saved = commit(.delete(event.id, calendar: calendar, scope: scope, notify: notify ?? .none), undo: undo.map { _ in "Event deleted" }) {
                 try $0.deleting(event, scope: scope, zone: $1)
             }
+            if saved != nil { follow(nil, of: event) }
+            return saved
         case .respond(let response, let comment):
             return commit(.respond(event.id, calendar: calendar, scope: scope, response, comment: comment)) { loaded, _ in
                 try loaded.answering(event, scope: scope, response, comment: comment)
@@ -608,12 +645,12 @@ import os
         undoing = nil
     }
 
-    func discard(_ draft: Opened) {
+    func discard(_ text: String, undo: @escaping () -> Void) {
         todoStore.undoable = nil
         writes.releaseHeld()
         discards += 1
-        undoable = Undoable(id: discards, text: "Event discarded", discarded: true)
-        undoing = { [self] in (sketch, opened) = (draft.times, draft) }
+        undoable = Undoable(id: discards, text: text, discarded: true)
+        undoing = undo
     }
 
     func finishInBackground() {

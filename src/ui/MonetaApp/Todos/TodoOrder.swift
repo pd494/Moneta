@@ -123,12 +123,14 @@ extension TodoStore {
         let new = arranged[index], family = family(of: old)
         let below = arranged[(index + 1)...].first { !family.contains($0.id) }?.id
         todos = arranged
+        if new.due != old.due { eventStore.plan(new) }
         save(failure: "Couldn't move the to-do.") {
             if new.listId != old.listId { try await moneta.todos.move(id, to: new.listId) }
             if new.due != old.due { try await moneta.todos.edit(id) { $0.due = new.due } }
             try await moneta.todos.reorder(id, after: below)
         } undo: { [self] in
             restore([id], from: before)
+            if new.due != old.due { eventStore.plan(old) }
         }
     }
 
@@ -151,7 +153,7 @@ extension TodoStore {
 
     private func day(for todo: Todo, among rows: [Todo], at row: Int) -> Date {
         let own = rank(todo)
-        guard dated, todo.repeat == nil, eventStore.drawn.blocks[todo.id] == nil else { return own }
+        guard dated, todo.repeat == nil, todo.due != nil || eventStore.drawn.blocks[todo.id] == nil else { return own }
         let near = [row - 1, row].filter(rows.indices.contains).map { rank(rows[$0]) }
         return near.contains(own) ? own : near.first ?? own
     }

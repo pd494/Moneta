@@ -2,21 +2,23 @@ import Moneta
 import SwiftUI
 
 struct TodoEditor: View {
-    enum Panel { case due, category, repeats, length }
+    enum Panel { case due, category, repeats, length, alerts }
 
     static let newStep = "new"
     private static let titleSize: CGFloat = 22
 
     let todo: Todo
+    private let new: Bool
     @State private var initial: TodoForm
     @State private var form: TodoForm
-    @State private var editing = false
+    @State private var editing: Bool
     @State private var open: Panel?
     @State private var stepsOpen = false
     @State private var customRepeat = false
     @State private var nextStep = TodoForm.Step(title: "")
-    @State private var titleHint = "To-do"
+    @State private var titleHint: String
     @State private var closing = false
+    @State private var discarded: TodoForm?
     @State private var pageBelow = false
     @State private var pageHeight: CGFloat = 0
     @State private var deleting = false
@@ -25,12 +27,16 @@ struct TodoEditor: View {
 
     init(todo: Todo) {
         self.todo = todo
-        let form = TodoForm(todo, steps: todoStore.steps(of: todo))
+        let form = TodoForm(todo, steps: todoStore.steps(of: todo)), draft = todoStore.draft
+        new = draft != nil
         _initial = State(initialValue: form)
-        _form = State(initialValue: form)
+        _form = State(initialValue: draft ?? form)
+        _editing = State(initialValue: draft != nil)
+        _titleHint = State(initialValue: draft == nil ? "To-do" : "New to-do")
     }
 
-    private var changed: Bool { finishedForm != initial }
+    private var titled: Bool { !form.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var changed: Bool { new ? titled : finishedForm != initial }
     private var current: Todo { todoStore.todos.first { $0.id == todo.id } ?? todo }
     private var done: Bool { todoStore.isDone(current) }
     private var category: Category { todoStore.category(of: todo, in: form.list) }
@@ -49,8 +55,9 @@ struct TodoEditor: View {
     }
 
     var body: some View {
-        Card(closing: closing, paged: open == .repeats || open == .length, target: target, pageHeight: pageHeight, leave: close) {
+        Card(closing: closing, paged: [.repeats, .length, .alerts].contains(open), target: target, pageHeight: pageHeight, typing: new, leave: leave) {
             if todoStore.opened?.id == todo.id { todoStore.opened = nil }
+            if let discarded { eventStore.discard("To-do discarded") { todoStore.compose(todo, as: discarded) } }
         } header: {
             title
         } rows: {
@@ -60,6 +67,7 @@ struct TodoEditor: View {
         } page: { footer in
             SlidingPage(title: pageTitle, footer: footer, moreBelow: $pageBelow, height: $pageHeight, back: back) { choices }
         }
+        .task { if new { focus = .title } }
         .onChange(of: form.repeats) { form.startRepeating() }
         .onOpenURL { if WidgetLink($0)?.leavesCard == true { close(save: true) } }
         .sensoryFeedback(.selection, trigger: open)
@@ -68,7 +76,7 @@ struct TodoEditor: View {
 
     @ViewBuilder private var rows: some View {
         StepRows(steps: $form.steps, next: $nextStep, open: $stepsOpen, editable: editing, accent: accent, focus: $focus, edit: edit)
-        DueRow(due: $form.due, open: open == .due, editable: editing, accent: accent, schedule: eventStore.schedulable(current) ? { schedule() } : nil, toggle: { toggle(.due) })
+        DueRow(due: $form.due, open: open == .due, editable: editing, accent: accent, schedule: !new && form.due == nil && eventStore.schedulable(current) ? { schedule() } : nil, toggle: { toggle(.due) })
         if options.count > 1 {
             CategoryRow(list: $form.list, category: category, options: options, open: open == .category, editable: editing, accent: accent, toggle: { toggle(.category) })
         }
@@ -77,7 +85,7 @@ struct TodoEditor: View {
 
     private var title: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            TitleCheckbox(done: done) { todoStore.toggle(current) }.besideTitle(Self.titleSize)
+            mark.besideTitle(Self.titleSize)
             Group {
                 if editing {
                     TextField("", text: $form.title, prompt: Text(titleHint).font(.text(Self.titleSize, weight: 400)).foregroundStyle(Color.muted), axis: .vertical)
@@ -96,15 +104,23 @@ struct TodoEditor: View {
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { titleWidth = $0 }
             .opacity(deleting ? 0 : 1)
             HStack(spacing: 8) {
-                TitleTrash(name: "to-do", titleWidth: titleWidth, wide: $deleting, delete: delete)
+                if !new { TitleTrash(name: "to-do", titleWidth: titleWidth, wide: $deleting, delete: delete) }
                 if editing { save } else { pencil }
             }
             .besideTitle(Self.titleSize)
         }
     }
 
+    @ViewBuilder private var mark: some View {
+        if new {
+            Circle().fill(accent).frame(width: 12, height: 12).frame(width: 22)
+        } else {
+            TitleCheckbox(done: done) { todoStore.toggle(current) }
+        }
+    }
+
     private var save: some View {
-        ReadyButton(title: "Save", ready: changed, tone: tone) { close(save: true) }
+        ReadyButton(title: new ? "Create" : "Save", ready: changed, tone: tone) { close(save: true) }
     }
 
     private var pencil: some View {
@@ -115,12 +131,15 @@ struct TodoEditor: View {
 
     private var pageTitle: String {
         if open == .length { return "Duration" }
+        if open == .alerts { return "Remind me" }
         return customRepeat ? "Custom repeat" : "Repeat"
     }
 
     @ViewBuilder private var choices: some View {
         if open == .length {
             LengthSetter(minutes: $form.minutes, tone: tone)
+        } else if open == .alerts {
+            ReminderPage(reminders: form.alerts, start: form.due?.start ?? .now, outlook: eventStore.isOutlook(eventStore.home?.id), accent: accent) { form.toggleAlert($0) }
         } else {
             RepeatPicker(repeats: $form.repeats, customizing: $customRepeat, start: form.due?.start ?? .now, accent: accent, picked: { toggle(.repeats) })
         }
@@ -145,16 +164,27 @@ struct TodoEditor: View {
         withAnimation(.change) { customRepeat = false }
     }
 
+    private func leave(save: Bool) {
+        guard new, !titled || !save else { return close(save: save) }
+        discarded = titled ? finishedForm : nil
+        closing = true
+    }
+
     private func close(save: Bool) {
         guard !closing else { return }
         if save, editing, changed {
             let form = finishedForm
-            guard !form.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            guard titled else {
                 titleHint = "Add a title first"
                 focus = .title
                 return
             }
-            todoStore.change(todo, to: form.todo(from: todo, initial: initial), steps: form.steps)
+            let edited = form.todo(from: todo, initial: initial)
+            if new {
+                todoStore.add(edited, steps: form.steps, reminders: form.reminders)
+            } else {
+                todoStore.change(todo, to: edited, steps: form.steps, reminders: form.reminders)
+            }
         }
         closing = true
     }

@@ -9,6 +9,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     let paged: Bool
     let target: String?
     let pageHeight: CGFloat
+    var typing = false
     let leave: (_ save: Bool) -> Void
     let left: () -> Void
     @ViewBuilder let header: Header
@@ -40,7 +41,10 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
         .onGeometryChange(for: CGSize.self, of: \.size) { space = $0 }
         .ignoresSafeArea(.all, edges: .bottom)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification), perform: followKeyboard)
-        .onAppear { withAnimation(motion) { shown = true } }
+        .onAppear {
+            if typing { keyboard = Keyboard.expected }
+            withAnimation(motion) { shown = true }
+        }
         .onChange(of: closing) { _, closing in if closing { dismiss() } }
         .hotReload()
     }

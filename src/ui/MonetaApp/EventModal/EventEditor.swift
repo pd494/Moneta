@@ -414,7 +414,7 @@ struct EventEditor: View {
     private var dueElsewhere: Bool {
         guard let due = initialTodo?.due, !opened.event.inSeries else { return false }
         let start = opened.times.start
-        return due != Due(start, timed: !opened.times.allDay) && (due.timed || !Calendar.current.isDate(due.start, inSameDayAs: start))
+        return !due.matches(start, timed: !opened.times.allDay)
     }
 
     @ViewBuilder private var guestRow: some View {
@@ -516,7 +516,7 @@ struct EventEditor: View {
             withAnimation(.fade) { eventStore.sketch = nil }
             return dismiss {
                 eventStore.opened = nil
-                if let draft { eventStore.discard(draft) }
+                if let draft { eventStore.discard("Event discarded") { (eventStore.sketch, eventStore.opened) = (draft.times, draft) } }
             }
         }
         if opened.new || todo != nil, form.title.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -532,7 +532,7 @@ struct EventEditor: View {
         }
         var edit = finishedForm.edit(from: initial, rules: rules, times: times.wrappedValue, initialTimes: opened.times, new: opened.new)
         closing = times.wrappedValue
-        if let original = todoStore.todo(opened.copied?.todo) { edit.block(todoStore.duplicate(original, titled: edit.title)) }
+        if let original = todoStore.todo(opened.copied?.todo) { edit.block(todoStore.duplicate(original, titled: edit.title, planned: false)) }
         guard opened.new else {
             return eventStore.change(opened.event, edit) { version in
                 if version != nil { saveTodo(saved, undoable: true) }
@@ -553,10 +553,12 @@ struct EventEditor: View {
         let steps = todoStore.steps(of: todo).map { TodoForm.Step(id: $0.id, title: $0.title) }, kept = Set(saved.steps.map(\.id))
         var changes = saved.todo(from: todo, initial: initialTodo)
         if changedOnce(saved, of: todo) { (changes.title, changes.notes) = (todo.title, todo.notes) }
-        todoStore.change(todo, to: changes, steps: saved.steps)
+        todoStore.change(todo, to: changes, steps: saved.steps, planned: false)
         guard undoable else { return }
+        let others = eventStore.undoing
         eventStore.undoing = {
-            todoStore.change(changes, to: todo, steps: steps.map { kept.contains($0.id) ? $0 : TodoForm.Step(title: $0.title) })
+            others?()
+            todoStore.change(changes, to: todo, steps: steps.map { kept.contains($0.id) ? $0 : TodoForm.Step(title: $0.title) }, planned: false)
         }
     }
 

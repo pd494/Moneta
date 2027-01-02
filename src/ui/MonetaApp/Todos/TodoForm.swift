@@ -12,6 +12,7 @@ struct TodoForm: Equatable {
     var list: String
     var due: Due?
     var minutes: Int?
+    var reminders: [Int]?
     var priority: Priority?
     var repeats: EventForm.Repeat
     var steps: [Step]
@@ -53,6 +54,12 @@ struct TodoForm: Equatable {
         due = try? rule.next(after: nil, in: .current, inclusive: true)
     }
 
+    @MainActor var alerts: [Int] { reminders ?? (due?.timed == true ? EventForm.minutes(eventStore.home?.defaultReminders ?? []) : []) }
+
+    @MainActor mutating func toggleAlert(_ minutes: Int) {
+        reminders = Set(alerts).symmetricDifference([minutes]).sorted()
+    }
+
     private var rule: Repeat? {
         repeats.rule(start: due?.start ?? .now).map { Repeat(rule: String($0.dropFirst("RRULE:".count))) }
     }
@@ -75,6 +82,10 @@ extension Due {
     }
 
     var start: Date { date(in: .current) }
+
+    func matches(_ date: Date, timed: Bool) -> Bool {
+        self == Due(date, timed: timed) || !self.timed && Calendar.current.isDate(start, inSameDayAs: date)
+    }
 
     var timed: Bool {
         if case .at = self { true } else { false }

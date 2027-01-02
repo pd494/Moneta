@@ -113,7 +113,7 @@ private struct TodoTime: View {
     var body: some View {
         let block = eventStore.drawn.blocks[todo.id]
         Group {
-            if let block {
+            if let block, todo.due.map({ $0.timed || !Calendar.current.isDate(block, inSameDayAs: $0.start) }) ?? true {
                 Text(short(block, timed: true))
                     .accessibilityLabel("On your calendar \(Due.name(block)), \(EventForm.clock(block))")
             } else if let due = todo.due {
