@@ -7,6 +7,7 @@ struct CallRow: View {
     @Binding var form: EventForm
     @Binding var typed: String
     let meetLink: String?
+    let outlook: Bool
     let accent: Color
     var focus: FocusState<EventEditor.Field?>.Binding
     let keepTyping: () -> Void
@@ -38,16 +39,16 @@ struct CallRow: View {
     private var services: [PopupChoice] {
         let own = accountStore.makesZoomLinks ? nil : preferences.saved.meetingLink.flatMap(URL.init)
         let name = own.map { MeetingLink.service(of: $0) ?? "Your link" } ?? "Zoom"
-        let meet = PopupChoice(title: "Google Meet") { withAnimation(.change) { form.meet = true } }
-        return name == "Meet" ? [meet] : [meet, PopupChoice(title: name, run: addOwn)]
+        let meet = PopupChoice(title: outlook ? "Teams" : "Google Meet") { withAnimation(.change) { form.meet = true } }
+        return name == "Meet" ? [PopupChoice(title: "Google Meet", run: addOwn)] : [meet, PopupChoice(title: name, run: addOwn)]
     }
 
     private func added(_ name: String) -> some View {
-        let link = form.meet && !form.zoom ? meetLink : form.link?.absoluteString
+        let made = form.meet && !form.zoom, link = made ? meetLink : form.link?.absoluteString
         return Line(symbol: "video.fill", tint: accent) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 1) {
-                    RowText(name == "Meet" ? "Google Meet" : name)
+                    RowText(made ? outlook ? "Teams" : "Google Meet" : name == "Meet" ? "Google Meet" : name)
                     Text(link.map { $0.replacing("https://", with: "") } ?? "Link added on save")
                         .font(.text(13, weight: 400))
                         .foregroundStyle(Color.muted)
@@ -93,7 +94,7 @@ struct CallRow: View {
 
     private func stopAsking() {
         keepTyping()
-        typed = ""
+        (typed, refused) = ("", false)
         withAnimation(.change) { asking = false }
     }
 }

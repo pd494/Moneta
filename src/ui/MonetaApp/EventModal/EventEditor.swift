@@ -125,11 +125,15 @@ struct EventEditor: View {
         if open == .guests, EventForm.Guest.isEmail(email), !form.guests.contains(where: { $0.email == email }) {
             form.guests.append(EventForm.Guest(email: email, name: email))
         }
-        let place = placeQuery.trimmingCharacters(in: .whitespaces)
-        if open == .place, !place.isEmpty { form.location = MeetingLink.keep(from: form.location, in: MeetingLink.complete(place)) }
+        form.location = finishedPlace
         if let typedLink { form.location = MeetingLink.add(typedLink, to: form.location) }
         if opened.new { form.title = typed.title(of: form.title) }
         return form
+    }
+
+    private var finishedPlace: String {
+        let place = placeQuery.trimmingCharacters(in: .whitespaces)
+        return open == .place && !place.isEmpty ? MeetingLink.keep(from: form.location, in: MeetingLink.complete(place)) : form.location
     }
 
     private var typedLink: String? { form.callName == nil ? MeetingLink.read(typedCall) : nil }
@@ -268,6 +272,7 @@ struct EventEditor: View {
                 .onChange(of: form.notes) { if focus == .notes { proxy.scrollTo(NoteRow.scrollTarget) } }
                 .onChange(of: focus) { _, field in
                     guard let target = scrollTarget(field) else { return }
+                    if field == .call { form.location = finishedPlace }
                     if open == .guests || open == .place { withAnimation(.change) { open = nil } }
                     Task {
                         try? await Task.sleep(for: Self.panelSettle)
@@ -413,7 +418,7 @@ struct EventEditor: View {
         PlaceRow(form: $form, query: $placeQuery, meetLink: opened.event.videoLink, call: opened.event.callLink, open: open, owned: owned, editable: editable, accent: accent, ink: tone.ink, focus: $focus, toggle: toggle, edit: edit)
             .geometryGroup()
         if editable {
-            CallRow(form: $form, typed: $typedCall, meetLink: opened.event.videoLink, accent: accent, focus: $focus, keepTyping: keepTyping)
+            CallRow(form: $form, typed: $typedCall, meetLink: opened.event.videoLink, outlook: eventStore.isOutlook(form.calendar), accent: accent, focus: $focus, keepTyping: keepTyping)
                 .geometryGroup()
         }
         NoteRow(notes: $form.notes, owned: owned, editable: editable, accent: tone.ink, focus: $focus, edit: edit)

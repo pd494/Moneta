@@ -18,7 +18,7 @@ struct PlaceSearch: View {
         VStack(alignment: .leading, spacing: 0) {
             Line(symbol: "mappin.and.ellipse", tint: accent) {
                 HStack(spacing: 10) {
-                    InlineField(text: $query, prompt: "Add a place or link", accent: accent, focus: focus, field: .place)
+                    InlineField(text: $query, prompt: "Add a place", accent: accent, focus: focus, field: .place)
                         .submitLabel(.done)
                         .onReturn(in: $query) { text in
                             let clean = text.trimmingCharacters(in: .whitespaces)
