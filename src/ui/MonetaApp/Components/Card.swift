@@ -138,8 +138,9 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     private func followKeyboard(_ note: Notification) {
         guard !closing || reduceMotion, let height = note.keyboardHeight else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-        if height > 0 { Keyboard.remember(height) }
-        withAnimation(duration > 0 ? .keyboard : nil) { keyboard = height > 0 ? max(keyboard, height) : 0 }
+        let tallest = height > 0 ? max(keyboard, height) : 0
+        if tallest > 0 { Keyboard.remember(tallest) }
+        withAnimation(duration > 0 ? .keyboard : nil) { keyboard = tallest }
     }
 
     private func dropKeyboard() {
