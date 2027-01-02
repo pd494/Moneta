@@ -112,57 +112,19 @@ struct TabBar: View {
     }
 
     private var add: some View {
-        NewButton(size: Self.height, turned: choosing) {
+        Button {
             if panes.tab == .todos { panes.adding = true } else { choosing.toggle() }
-        }
-        .accessibilityLabel(choosing ? "Cancel" : panes.tab == .todos ? "New to-do" : "New")
-    }
-}
-
-struct SplitNewTodo: View {
-    private static let size: CGFloat = 52
-    private static let aboveSeam: CGFloat = 24
-
-    let panes: Panes
-    let space: PaneSpace
-
-    private var busy: Bool { panes.adding || panes.naming || panes.pulling || todoStore.carried != nil || todoStore.sliding != nil }
-
-    var body: some View {
-        let shown = busy ? 0 : panes.opened
-        Group {
-            if panes.opened > 0 {
-                NewButton(size: Self.size) { panes.adding = true }
-                    .accessibilityLabel("New to-do")
-                    .opacity(shown)
-                    .allowsHitTesting(shown > 0.5)
-                    .accessibilityHidden(shown <= 0.5)
-                    .padding(.trailing, TodoList.side)
-                    .padding(.bottom, space.beside || panes.tab != .todos ? max(space.insets.bottom + 8, TodoList.side) : Self.aboveSeam)
-                    .animation(.fade, value: busy)
-            }
-        }
-        .hotReload()
-    }
-}
-
-private struct NewButton: View {
-    let size: CGFloat
-    var turned = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
+        } label: {
             Image(systemName: "plus")
                 .font(.system(size: 21, weight: .semibold))
                 .foregroundStyle(.white)
-                .rotationEffect(.degrees(turned ? 45 : 0))
-                .frame(width: size, height: size)
+                .rotationEffect(.degrees(choosing ? 45 : 0))
+                .frame(width: Self.height, height: Self.height)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.tint(Color.violet).interactive(), in: .circle)
-        .hotReload()
+        .accessibilityLabel(choosing ? "Cancel" : panes.tab == .todos ? "New to-do" : "New")
     }
 }
 

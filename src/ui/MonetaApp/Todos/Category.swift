@@ -49,8 +49,10 @@ struct CategoryIcon: View {
     }
 
     private func dot(_ color: Color) -> some View {
-        Circle().fill(color).frame(width: (size * 0.75).rounded(), height: (size * 0.75).rounded())
+        Circle().fill(color).frame(width: Self.dot(size), height: Self.dot(size))
     }
+
+    static func dot(_ size: CGFloat) -> CGFloat { (size * 0.75).rounded() }
 }
 
 struct CategoryTabs: View {
@@ -76,6 +78,9 @@ struct CategoryTabs: View {
     private static let gap: CGFloat = 2
     private static let give: CGFloat = 12
     private static let edge: CGFloat = 36
+    private static let side: CGFloat = 12
+    private static let icon: CGFloat = 13
+    private static let lead = TodoList.side + (TodoList.box - CategoryIcon.dot(icon)) / 2 - side
 
     let panes: Panes
     @State private var editing: String?
@@ -98,7 +103,7 @@ struct CategoryTabs: View {
                             if panes.naming { withAnimation(quick) { proxy.scrollTo("new", anchor: .trailing) } }
                         }
                 }
-                .padding(.leading, TodoList.side)
+                .padding(.leading, Self.lead)
                 .animation(quick, value: todoStore.category.id)
             }
             .scrollIndicators(.hidden)
@@ -187,7 +192,7 @@ struct CategoryTabs: View {
         let lifted = moving && held?.lifted == true
         let lit = selected || target
         return HStack(spacing: 6) {
-            CategoryIcon(category: category, size: 13)
+            CategoryIcon(category: category, size: Self.icon)
                 .foregroundStyle(lit ? category.tone.faint : Color.soft)
             Text(category.short).foregroundStyle(lit ? category.tone.ink : Color.muted)
             if count > 0 {
@@ -196,7 +201,7 @@ struct CategoryTabs: View {
         }
         .font(.text(14, weight: 600))
         .lineLimit(1)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Self.side)
         .frame(height: Self.height)
         .background {
             if moving { Capsule().fill(Color.canvas) }

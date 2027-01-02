@@ -10,17 +10,15 @@ struct BlankTodo: View {
     @State private var plain: [String] = []
     @FocusState private var typing: Bool
 
-    private var prompt: String { todoStore.category.list == nil ? "New to-do" : "New to-do in \(todoStore.category.name)" }
-
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "plus")
-                .font(.symbol(16, weight: .heavy))
-                .foregroundStyle(Color.violetInk)
+            Checkbox(done: false, ink: Color.muted.opacity(panes.adding ? 0.6 : 0.35)) {}
+                .scaleEffect(TodoList.box / Grid.mark)
                 .frame(width: TodoList.box, height: TodoList.box)
+                .allowsHitTesting(false)
                 .accessibilityHidden(true)
             HStack(spacing: 10) {
-                TodoField(prompt: prompt, title: $title) {
+                TodoField(title: $title) {
                     if title.isEmpty { panes.adding = false } else { add() }
                 }
                 .tints(read?.understood, in: $title, color: .violetInk.opacity(0.14), plain: $plain)
@@ -35,6 +33,8 @@ struct BlankTodo: View {
             IconButton(symbol: "ellipsis", label: "More options", size: 16, ink: .muted, action: showOptions)
                 .buttonStyle(PressStyle())
                 .padding(.trailing, -12)
+                .opacity(panes.adding ? 1 : 0)
+                .allowsHitTesting(panes.adding)
         }
         .padding(.horizontal, TodoList.side)
         .frame(minHeight: TodoList.row)
@@ -46,10 +46,11 @@ struct BlankTodo: View {
             if !Task.isCancelled { read = found }
         }
         .contentShape(.rect)
-        .onTapGesture {
-            panes.adding = true
-            typing = true
-        }
+        .onTapGesture(perform: begin)
+        .accessibilityElement(children: panes.adding ? .contain : .ignore)
+        .accessibilityLabel("New to-do")
+        .accessibilityAddTraits(panes.adding ? [] : .isButton)
+        .accessibilityAction(.default, begin)
         .onChange(of: panes.adding) { _, adding in if adding { start() } else { stop() } }
         .onChange(of: typing) { _, typing in
             panes.adding = typing
@@ -59,6 +60,11 @@ struct BlankTodo: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: added)
         .hotReload()
+    }
+
+    private func begin() {
+        panes.adding = true
+        typing = true
     }
 
     private func start() {
@@ -93,14 +99,13 @@ struct BlankTodo: View {
 }
 
 private struct TodoField: View {
-    let prompt: String
     @Binding var title: String
     let submit: () -> Void
 
     var body: some View {
-        TextField("", text: $title, prompt: Text(prompt).foregroundStyle(Color.muted), axis: .vertical)
+        TextField("", text: $title, prompt: Text("New to-do").font(.text(16, weight: 500)).foregroundStyle(Color.muted), axis: .vertical)
             .lineLimit(1...5)
-            .font(.text(16, weight: 700))
+            .font(.text(16, weight: 650))
             .foregroundStyle(Color.cardInk)
             .submitLabel(.done)
             .onChange(of: title) { old, typed in

@@ -1,8 +1,16 @@
 import SwiftUI
 
+enum CardHeight {
+    static let side: CGFloat = 8
+
+    @MainActor static func shared(in space: CGFloat, over keyboard: CGFloat) -> CGFloat {
+        space - (keyboard > 0 ? keyboard : Keyboard.usual(in: space)) - 2 * side
+    }
+}
+
 struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     private static var panelSettle: Duration { .milliseconds(350) }
-    private static var side: CGFloat { 8 }
+    private static var side: CGFloat { CardHeight.side }
     private static var shortest: CGFloat { 420 }
 
     let closing: Bool
@@ -25,6 +33,7 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     @State private var rowsHeight: CGFloat = 0
     @State private var actionsHeight: CGFloat = 0
     @State private var below = false
+    @AppStorage("tallEventCard") private var tall = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -55,7 +64,8 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     private var room: CGFloat { space.height > 0 ? space.height - lift - Self.side : .infinity }
     private var footer: CGFloat { keyboard > 0 ? 10 : 22 }
     private var content: CGFloat { headerHeight + rowsHeight + actionsHeight }
-    private var height: CGFloat { min(paged && pageHeight > 0 ? SlidingPage<EmptyView, EmptyView>.header + pageHeight + footer : content, room) }
+    private var limit: CGFloat { tall && space.height > 0 ? CardHeight.shared(in: space.height, over: keyboard) : room }
+    private var height: CGFloat { tall && space.height > 0 ? limit : min(paged && pageHeight > 0 ? SlidingPage<EmptyView, EmptyView>.header + pageHeight + footer : content, room) }
 
     private var sheet: some View {
         ZStack(alignment: .top) {
@@ -82,14 +92,11 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
             top
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 0) { rows }
+                    EvenRows(fill: tall ? height - headerHeight - actionsHeight : 0, natural: $rowsHeight) { rows }
                         .padding(.horizontal, 12)
-                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { tall in
-                            withAnimation(rowsHeight > 0 ? .change : nil) { rowsHeight = tall }
-                        }
                 }
                 .tracksMoreBelow($below)
-                .overlay(alignment: .bottom) { BottomFade(visible: below && content > room + 1) }
+                .overlay(alignment: .bottom) { BottomFade(visible: below && content > limit + 1) }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollDismissesKeyboard(.interactively)
@@ -131,7 +138,9 @@ struct Card<Header: View, Rows: View, Actions: View, Page: View>: View {
     private func followKeyboard(_ note: Notification) {
         guard !closing || reduceMotion, let height = note.keyboardHeight else { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-        withAnimation(duration > 0 ? .keyboard : nil) { keyboard = height > 0 ? max(keyboard, height) : 0 }
+        let tallest = height > 0 ? max(keyboard, height) : 0
+        if tallest > 0 { Keyboard.remember(tallest) }
+        withAnimation(duration > 0 ? .keyboard : nil) { keyboard = tallest }
     }
 
     private func dropKeyboard() {
