@@ -25,9 +25,11 @@ struct EventActions: View {
             }
             Spacer(minLength: 0)
             busy
-            ViewThatFits(in: .horizontal) {
-                privacy(named: true)
-                privacy(named: false)
+            if !form.onPhone {
+                ViewThatFits(in: .horizontal) {
+                    privacy(named: true)
+                    privacy(named: false)
+                }
             }
         }
         .allowsHitTesting(owned)

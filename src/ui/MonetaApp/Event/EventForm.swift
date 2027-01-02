@@ -267,10 +267,16 @@ struct EventForm: Equatable {
         color = event.colorId
     }
 
+    var onPhone: Bool { PhoneCalendars.has(calendar) }
+
     var link: URL? { MeetingLink.find(in: location) }
 
     var callName: String? {
         meet && !zoom ? "Meet" : link.map { MeetingLink.service(of: $0) ?? "Link" } ?? (zoom ? "Zoom" : nil)
+    }
+
+    @MainActor static func rememberCall(_ link: String) {
+        if let url = URL(string: link), MeetingLink.service(of: url) != nil { preferences.saved.meetingLink = link }
     }
 
     mutating func removeCall() {
@@ -306,6 +312,7 @@ struct EventForm: Equatable {
         var copy = EventForm(event, rules: [], start: start, defaults: savedReminders)
         copy.calendar = calendar
         copy.guests = []
+        if !copy.onPhone { copy.reminders.removeAll { $0 < 0 } }
         if copy.zoom { copy.removeCall() }
         copy.rights = rights
         copy.savedReminders = savedReminders
@@ -397,6 +404,7 @@ struct EventForm: Equatable {
     }
 
     static func reminderName(_ minutes: Int) -> String {
+        if minutes < 0 { return reminderName(-minutes) + " after it starts" }
         guard minutes > 0 else { return "When it starts" }
         let (size, unit) = [(10080, "week"), (1440, "day"), (60, "hour")].first { minutes % $0.0 == 0 } ?? (1, "min")
         let count = minutes / size

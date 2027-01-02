@@ -8,7 +8,6 @@ struct TodoList: View {
     static let typingHeight = Panes.headroom + CategoryTabs.row + 3 * row
     private static let header: CGFloat = 44
     private static let title: CGFloat = 24
-    private static let plusSpace: CGFloat = 44 + side
     private static let edge: CGFloat = 40
     private static let nudge: CGFloat = 12
     private static let scrollStep: CGFloat = 7
@@ -25,16 +24,8 @@ struct TodoList: View {
         let entries = todoStore.entries
         VStack(spacing: 0) {
             header
-            HStack(spacing: 0) {
-                CategoryTabs(panes: panes)
-                plus
-                    .padding(.trailing, Self.side)
-                    .frame(width: Self.plusSpace * panes.opened, alignment: .trailing)
-                    .opacity(panes.opened)
-                    .allowsHitTesting(panes.opened > 0.5)
-                    .accessibilityHidden(panes.opened <= 0.5)
-            }
-            .modifier(SplitPull(panes: panes, space: space, axis: .vertical, under: .todos))
+            CategoryTabs(panes: panes)
+                .modifier(SplitPull(panes: panes, space: space, axis: .vertical, under: .todos))
             BlankTodo(panes: panes)
                 .frame(height: panes.adding ? nil : 0, alignment: .top)
                 .clipped()
@@ -174,18 +165,6 @@ struct TodoList: View {
 
     private func group(_ title: String, byDate: Bool) -> PopupChoice {
         PopupChoice(title: title, on: todoStore.byDate == byDate) { withAnimation(.change) { todoStore.byDate = byDate } }
-    }
-
-    private var plus: some View {
-        Button { panes.adding = true } label: {
-            Image(systemName: "plus")
-                .font(.symbol(16, weight: .bold))
-                .foregroundStyle(Color.violetInk)
-                .frame(width: 44, height: 44, alignment: .trailing)
-                .contentShape(.rect)
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel("New to-do")
     }
 
     private func open(_ todo: Todo) {

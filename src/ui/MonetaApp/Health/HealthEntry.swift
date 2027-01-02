@@ -69,13 +69,6 @@ enum HealthEntry: Hashable, Identifiable {
         }
     }
 
-    var source: String {
-        switch self {
-        case .workout(let workout): workout.source
-        case .sleep(let sleep): sleep.source
-        }
-    }
-
     var title: String {
         switch self {
         case .workout(let workout): workout.name ?? "Workout"
@@ -100,10 +93,8 @@ enum HealthEntry: Hashable, Identifiable {
     func ends(on day: Date) -> Bool { Calendar.current.isDate(end - 1, inSameDayAs: day) }
 
     var row: CalendarEvent {
-        CalendarEvent(id: id, title: title, start: start, end: end, tone: tone, detail: detail, fromHealth: true)
+        CalendarEvent(id: id, title: title, start: start, end: end, tone: tone, detail: distance ?? Self.short(length), fromHealth: true)
     }
-
-    var detail: String { distance ?? Self.short(length) }
 
     static func short(_ length: TimeInterval) -> String { CalendarEvent.duration(minutes: minutes(length)) }
 

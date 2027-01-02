@@ -14,7 +14,7 @@ import os
     private(set) var entries: [HealthEntry] = [] { didSet { groupByDay() } }
     private(set) var checked = false
     var opened: HealthEntry?
-    private var days: [Date: [HealthEntry]] = [:]
+    private(set) var days: [Date: [HealthEntry]] = [:]
     @ObservationIgnored private var wanted = DateInterval(start: .now, duration: 0)
     @ObservationIgnored private var loaded: DateInterval?
     @ObservationIgnored private var loading: Task<Void, Never>?
@@ -23,8 +23,6 @@ import os
     private let reader = HealthReader()
 
     var available: Bool { EventStore.launchFixture != nil || HealthReader.available }
-
-    func workouts(on day: Date) -> [CalendarEvent] { entries(on: day).filter { $0.kind == .workouts }.map(\.row) }
 
     func listed(on day: Date) -> [CalendarEvent] {
         entries(on: day).filter { $0.kind == .workouts || $0.ends(on: day) }.map(\.row)
@@ -139,7 +137,6 @@ import os
             } while day < entry.end
         }
         self.days = days
-        eventStore.redrawAll()
     }
 
     func clear() {

@@ -88,7 +88,7 @@ extension Events.Arrival {
     fileprivate func settles(_ source: LoadedCalendars.Source) -> Bool {
         switch self {
         case .accounts(let ids):
-            !ids.contains { $0 == source.account }
+            source.account != PhoneCalendars.account && !ids.contains { $0 == source.account }
         case .unavailable:
             false
         case .calendars(let listed, let account):

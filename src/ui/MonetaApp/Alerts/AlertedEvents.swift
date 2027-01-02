@@ -21,7 +21,7 @@ struct AlertedEvents: ViewModifier {
                 }
                 liveEvents.moved(to: phase)
             }
-            .onChange(of: eventStore.opened == nil) { _, closed in if closed { eventAlerts.cardClosed() } }
+            .onChange(of: eventStore.opened == nil && todoStore.opened == nil) { _, closed in if closed { eventAlerts.cardClosed() } }
             .onChange(of: tapped?.id, initial: true) {
                 guard let tapped else { return }
                 eventAlerts.tapped = nil

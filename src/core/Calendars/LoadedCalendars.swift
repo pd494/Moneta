@@ -186,6 +186,9 @@ public struct LoadedCalendars: Sendable {
         let rewritten = try edited(series, changes, current: series, zone: zone)
         guard !changesCalendar else { return Change(removed: [series] + exceptions, added: [rewritten]) }
         let live = exceptions.filter { $0.status != "cancelled" }
+        if moves, series.account == PhoneCalendars.account, series.start.isDay == rewritten.start.isDay {
+            return Change(removed: [series] + live, added: [rewritten] + live.map { $0.following(series, to: rewritten, in: seriesZone) })
+        }
         let changed = live.compactMap { item -> (item: Event, slot: Date)? in
             guard let time = item.originalStartTime, !moves || time.isDay == rewritten.start.isDay else { return nil }
             return (item, time.instant(in: seriesZone))
@@ -260,7 +263,12 @@ public struct LoadedCalendars: Sendable {
         let added = ((edit?.guests ?? []) + (edit?.optionalGuests ?? [])).filter { address in event.attendees?.contains { $0.has(address) } != true }
         let guests = event.otherGuests.count { $0.organizer != true } + added.count
         let details = edit?.guestDetails ?? []
-        guard event.organizedByMe, guests > 0, edit == nil || !details.isEmpty else { return nil }
+        guard event.organizedByMe, guests > 0 else { return nil }
+        if event.account == PhoneCalendars.account {
+            let tells = edit.map { !details.isEmpty || $0.calendar != nil || $0.availability != nil } ?? true
+            return tells ? GuestNews(guests: guests, details: details) : nil
+        }
+        guard edit == nil || !details.isEmpty else { return nil }
         let end = max(lastEnd(of: event, scope: scope, zone: zone), edit?.end ?? edit?.start ?? .distantPast)
         guard end > now || edit?.repeats == true || !added.isEmpty else { return nil }
         return GuestNews(guests: guests, details: details)
@@ -307,7 +315,7 @@ public struct LoadedCalendars: Sendable {
 
     private func copies(of event: Event) -> [Event] {
         guard let uid = event.iCalUID, event.organizedByMe else { return [] }
-        return items.filter { $0.key.account != event.account }.values.joined().filter { $0.iCalUID == uid }
+        return items.filter { $0.key.account != event.account && $0.key.account != PhoneCalendars.account }.values.joined().filter { $0.iCalUID == uid }
     }
 
     private func exceptions(of seriesID: String, near event: Event) -> [Event] {
@@ -362,6 +370,16 @@ public struct LoadedCalendars: Sendable {
         if edit.colorId != nil || edit.calendar != nil {
             event.color = event.colorId == nil ? calendars.first { $0.id == event.calendar && $0.account == event.account }?.backgroundColor : nil
         }
+        return event
+    }
+}
+
+private extension Event {
+    func following(_ old: Event, to new: Event, in zone: TimeZone) -> Event {
+        guard let slot = originalStartTime?.instant(in: zone) else { return self }
+        let moved = RepeatRules.shifted(slot, from: old.start.instant(in: zone), in: zone, to: new.start.instant(in: zone), in: new.start.zone ?? zone)
+        var event = self
+        event.originalStartTime = new.start.isDay ? .day(Calendar.gregorian(zone).dateComponents([.year, .month, .day], from: moved)) : .moment(moved, zone: new.start.zone?.identifier)
         return event
     }
 }

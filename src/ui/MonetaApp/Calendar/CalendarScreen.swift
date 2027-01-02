@@ -94,7 +94,7 @@ struct CalendarScreen: View {
             let space = PaneSpace(size: size, insets: insets, roomy: roomy, halfFolded: proxy.isHalfFolded)
             PaneLayout(page: panes.page, split: panes.split, space: space) {
                 pane(calendar.padding(.top, panes.inset(.calendar, in: space)).overlay(alignment: .bottom) { if mode == .agenda || mode == .month { fade(in: space) } }.overlay(alignment: .bottomLeading) { today(in: space) }, .calendar, in: space)
-                pane(TodoList(panes: panes, space: space, mode: $mode).overlay(alignment: .bottom) { fade(in: space) }, .todos, in: space)
+                pane(TodoList(panes: panes, space: space, mode: $mode).overlay(alignment: .bottom) { fade(in: space) }.overlay(alignment: .bottomTrailing) { SplitNewTodo(panes: panes, space: space) }, .todos, in: space)
                 TabBar(panes: panes, space: space, newEvent: newEvent, search: { searching = true })
                     .zIndex(2)
                 if space.beside { SideSeam(panes: panes, space: space, newEvent: newEvent).zIndex(3) }
@@ -218,6 +218,7 @@ struct CalendarScreen: View {
 
     private func followKeyboard(_ note: Notification, in space: PaneSpace) {
         guard let keyboard = note.keyboardHeight else { return }
+        if keyboard > 0 { Keyboard.remember(keyboard) }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         withAnimation(.timingCurve(0.38, 0.7, 0.125, 1, duration: duration)) {
             if keyboard > 0, !space.beside, panes.adding || panes.naming {

@@ -98,11 +98,24 @@ struct ChoicesPage: View {
     }
 
     private var alerts: some View {
-        let full = form.reminders.count >= (eventStore.isOutlook(form.calendar) ? 1 : EventForm.mostReminders)
-        return VStack(spacing: 0) {
-            if eventAlerts.denied { AlertsOffRow().overlay(alignment: .bottom) { Hairline(inset: 6) } }
-            ReminderChoices(picked: form.reminders, full: full, accent: accent, detail: time) { form.toggleReminder($0) }
+        ReminderPage(reminders: form.reminders, start: start, outlook: eventStore.isOutlook(form.calendar), onPhone: form.onPhone, accent: accent) { form.toggleReminder($0) }
+    }
+}
+
+struct ReminderPage: View {
+    let reminders: [Int]
+    let start: Date
+    let outlook: Bool
+    var onPhone = false
+    let accent: Color
+    let toggle: (Int) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if eventAlerts.denied, !onPhone { AlertsOffRow().overlay(alignment: .bottom) { Hairline(inset: 6) } }
+            ReminderChoices(picked: reminders, full: reminders.count >= (outlook ? 1 : EventForm.mostReminders), accent: accent, detail: time, toggle: toggle)
         }
+        .hotReload()
     }
 
     private func time(_ minutes: Int) -> String {
