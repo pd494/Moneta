@@ -25,6 +25,7 @@ struct Agenda: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { go(to: selected) }
         .onChange(of: ObjectIdentifier(eventStore.drawn.occurrences)) { if let plan { widen(plan.range) } }
+        .onChange(of: healthStore.days) { if let plan { widen(plan.range) } }
         .onChange(of: top) { _, day in report(day) }
         .onChange(of: shown) { _, day in if day != reported { go(to: day) } }
         .hotReload()

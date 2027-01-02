@@ -9,8 +9,7 @@ struct HealthStrips: View {
         var bottom: CGFloat { top + height }
     }
 
-    private static let labeledColumn: CGFloat = 80
-    private static let markedColumn: CGFloat = 60
+    private static let narrowColumn: CGFloat = 60
     private static let roomyColumn: CGFloat = 120
     private static let ring: CGFloat = 1.5
     private static let touch = CGSize(width: 44, height: 30)
@@ -18,11 +17,10 @@ struct HealthStrips: View {
     let day: Date
     let width: CGFloat
     let scaled: CGFloat
-    let covers: [Slot]
 
     private var side: CGFloat { Self.side(in: width) }
 
-    private static func side(in column: CGFloat) -> CGFloat { column < markedColumn ? 6 : column < roomyColumn ? 16 : 22 }
+    private static func side(in column: CGFloat) -> CGFloat { column < narrowColumn ? 14 : column < roomyColumn ? 16 : 22 }
 
     static func lane(in column: CGFloat) -> CGFloat { side(in: column) + 3 }
 
@@ -49,20 +47,16 @@ struct HealthStrips: View {
     private func strip(_ piece: Piece, ringed: Bool, under above: [Piece]) -> some View {
         let entry = piece.entry
         let row = entry.row
-        let ends = entry.kind == .workouts || entry.ends(on: day)
-        let symbolTop = mark(of: piece, atTop: entry.kind == .workouts || !ends, under: above)
+        let symbolTop = mark(of: piece, atTop: entry.kind == .workouts || !entry.ends(on: day), under: above)
         let slack = max(0, Self.touch.height - piece.height) / 2
         return ZStack(alignment: .topLeading) {
             drawing(piece, ringed: ringed)
                 .frame(minWidth: min(Self.touch.width, width), minHeight: Self.touch.height, alignment: .leading)
                 .contentShape(.rect)
-            if let symbolTop, width >= Self.markedColumn {
-                HStack(spacing: 4) {
-                    HealthBadge(entry: entry, size: side - 4, onSky: true).frame(width: side, height: side)
-                    if width >= Self.labeledColumn, ends, !covered(from: symbolTop) { label(entry) }
-                }
-                .contentShape(.rect)
-                .padding(.top, max(0, symbolTop - piece.top) + slack)
+            if let symbolTop {
+                HealthBadge(entry: entry, size: width < Self.narrowColumn ? side : side - 4, onSky: true)
+                    .frame(width: side, height: side)
+                    .padding(.top, max(0, symbolTop - piece.top) + slack)
             }
         }
         .onTapGesture { eventStore.open(row) }
@@ -96,18 +90,12 @@ struct HealthStrips: View {
                 let top: CGFloat = GridPage.hours(span.start, in: day) * scaled
                 let bottom: CGFloat = GridPage.hours(span.end, in: day) * scaled
                 Rectangle()
-                    .fill(.white.opacity(max(0, 0.65 - span.stage.band) * 0.4))
+                    .fill(.white.opacity(span.stage.veil))
                     .frame(height: max(0, bottom - top))
                     .offset(y: top - piece.top)
             }
         }
         .frame(height: piece.height, alignment: .top)
-    }
-
-    private func label(_ entry: HealthEntry) -> some View {
-        let title = Text(entry.title).font(.allo(12, weight: 600)).foregroundStyle(entry.tone.label)
-        let detail = Text(entry.detail).font(.allo(12, weight: 500)).foregroundStyle(Color.muted)
-        return Text("\(title) \(detail)").lineLimit(1)
     }
 
     private func mark(of piece: Piece, atTop: Bool, under above: [Piece]) -> CGFloat? {
@@ -116,13 +104,6 @@ struct HealthStrips: View {
             y = atTop ? other.bottom + Self.ring : other.top - Self.ring - side
         }
         return y >= piece.top - 0.5 && y + side <= piece.bottom + 0.5 ? y : nil
-    }
-
-    private func covered(from y: CGFloat) -> Bool {
-        covers.contains { slot in
-            let top: CGFloat = slot.top * scaled
-            return top < y + side && max(slot.bottom * scaled, top + GridPage.shortest) > y
-        }
     }
 }
 
@@ -192,12 +173,12 @@ extension SleepSample.Stage {
         }
     }
 
-    var band: Double {
+    var veil: Double {
         switch self {
-        case .deep: 0.65
-        case .core, .asleep: 0.42
-        case .rem: 0.24
-        case .awake, .inBed: 0
+        case .deep: 0
+        case .core, .asleep: 0.09
+        case .rem: 0.16
+        case .awake, .inBed: 0.26
         }
     }
 }

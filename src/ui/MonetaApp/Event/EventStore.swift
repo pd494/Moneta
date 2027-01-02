@@ -231,7 +231,7 @@ import os
         _ = drawn
         if let cached = weeks[week] { return cached }
         let dates = columns(of: week, step: 7)
-        let events = dates.map { (self.events(on: $0) + healthStore.workouts(on: $0)).sorted { $0.start < $1.start } }
+        let events = dates.map { self.events(on: $0).sorted { $0.start < $1.start } }
         let built = (dates, events.map { $0.filter { !$0.inAllDayRow } }, AllDayRow.bars(events.flatMap(\.self), across: dates))
         weeks[week] = built
         return built
