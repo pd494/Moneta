@@ -26,7 +26,7 @@ public struct Sleep: Hashable, Sendable {
     private static let napHours = 9..<20
 
     public let spans: [Span]
-    public let source: String
+    let source: String
 
     public var start: Date { spans[0].start }
     public let end: Date

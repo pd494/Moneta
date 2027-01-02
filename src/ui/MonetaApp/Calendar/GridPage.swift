@@ -46,8 +46,7 @@ struct GridPage: View {
 
     private func column(_ day: Date) -> some View {
         GeometryReader { proxy in
-            let slots = Self.slots(on: day, width: proxy.size.width, scaled: scaled)
-            let all = slots.filter { $0.event.key != eventStore.lifted?.key }
+            let all = Self.slots(on: day, width: proxy.size.width, scaled: scaled).filter { $0.event.key != eventStore.lifted?.key }
             HealthStrips(day: day, width: proxy.size.width, scaled: scaled)
             if proxy.size.width < EventPill.widestNarrow {
                 NarrowDay(slots: all.filter { !$0.folded }, width: proxy.size.width, scaled: scaled)

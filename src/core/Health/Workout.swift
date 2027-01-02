@@ -10,15 +10,14 @@ public struct Workout: Hashable, Sendable {
     public let meters: Double?
     public let calories: Double?
     public let heartRate: Double?
-    public let source: String
     let app: String
 
     public init(
         id: String, name: String?, start: Date, end: Date, active: TimeInterval, meters: Double? = nil, calories: Double? = nil, heartRate: Double? = nil,
-        app: String, source: String
+        app: String
     ) {
         (self.id, self.name, self.start, self.end, self.active) = (id, name, start, end, active)
-        (self.meters, self.calories, self.heartRate, self.app, self.source) = (meters, calories, heartRate, app, source)
+        (self.meters, self.calories, self.heartRate, self.app) = (meters, calories, heartRate, app)
     }
 
     public static func withoutCopies(_ workouts: [Workout]) -> [Workout] {

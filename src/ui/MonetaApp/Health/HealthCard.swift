@@ -104,40 +104,36 @@ private struct SleepDetails: View {
     }
 
     private var chart: some View {
-        let rows = Self.rows.filter { row in sleep.spans.contains { $0.stage.charted == row } }
+        let rows = Self.rows.filter { time(in: $0) >= 60 }
         let height = CGFloat(rows.count) * Self.row
         return HStack(alignment: .top, spacing: 2) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(rows, id: \.self) { row in
-                    Text(row.name).frame(height: Self.row)
-                }
-            }
-            .font(.text(13, weight: 400))
-            .foregroundStyle(Color.muted)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .frame(width: Self.names, alignment: .leading)
+            column(rows.map(\.name), width: Self.names, alignment: .leading)
+                .font(.text(13, weight: 400))
+                .foregroundStyle(Color.muted)
             VStack(spacing: 4) {
                 plot(rows)
                     .frame(height: height)
                 hours
             }
-            VStack(alignment: .trailing, spacing: 0) {
-                ForEach(rows, id: \.self) { row in
-                    Text(HealthEntry.short(time(in: row))).frame(height: Self.row)
-                }
-            }
-            .font(.text(13, weight: 600, digits: true))
-            .foregroundStyle(Color.cardInk)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .frame(width: Self.times, alignment: .trailing)
+            column(rows.map { total($0) }, width: Self.times, alignment: .trailing)
+                .font(.text(13, weight: 600, digits: true))
+                .foregroundStyle(Color.cardInk)
         }
-        .padding(.leading, 6)
-        .padding(.trailing, 6)
+        .padding(.horizontal, 6)
         .padding(.vertical, 8)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Sleep stages: \(totalled(rows)). \(spoken)")
+        .accessibilityLabel("Sleep stages: \(rows.map { "\($0.name) \(total($0))" }.joined(separator: ", ")). \(spoken)")
+    }
+
+    private func column(_ texts: [String], width: CGFloat, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 0) {
+            ForEach(texts.indices, id: \.self) { index in
+                Text(texts[index]).frame(height: Self.row)
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .frame(width: width, alignment: Alignment(horizontal: alignment, vertical: .center))
     }
 
     private func plot(_ rows: [SleepSample.Stage]) -> some View {
@@ -215,9 +211,7 @@ private struct SleepDetails: View {
         sleep.time(in: stage) + (stage == .core ? sleep.time(in: .asleep) : 0)
     }
 
-    private func totalled(_ rows: [SleepSample.Stage]) -> String {
-        rows.map { "\($0.name) \(HealthEntry.short(time(in: $0)))" }.joined(separator: ", ")
-    }
+    private func total(_ stage: SleepSample.Stage) -> String { HealthEntry.short(time(in: stage)) }
 }
 
 private struct Figure {

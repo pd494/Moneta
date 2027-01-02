@@ -5,7 +5,7 @@ import Testing
 
 private func workout(_ id: String, _ start: String, _ end: String, app: String, name: String? = "Run", meters: Double? = nil) throws -> Workout {
     let (start, end) = try (at("2041-03-04 \(start)", newYork), at("2041-03-04 \(end)", newYork))
-    return Workout(id: id, name: name, start: start, end: end, active: end.timeIntervalSince(start), meters: meters, app: app, source: app)
+    return Workout(id: id, name: name, start: start, end: end, active: end.timeIntervalSince(start), meters: meters, app: app)
 }
 
 @Test func theSameWorkoutFromTwoAppsShowsOnce() throws {

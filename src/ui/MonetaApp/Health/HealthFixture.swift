@@ -17,9 +17,9 @@ enum HealthFixture {
         Calendar.current.date(byAdding: .day, value: days, to: Calendar.current.startOfDay(for: .now))! + hour * 3600
     }
 
-    private static func workout(_ name: String?, _ days: Int, _ hour: Double, _ minutes: Double, _ meters: Double? = nil, _ calories: Double? = nil, _ heartRate: Double? = nil, source: String = "Apple Watch") -> Workout {
+    private static func workout(_ name: String?, _ days: Int, _ hour: Double, _ minutes: Double, _ meters: Double? = nil, _ calories: Double? = nil, _ heartRate: Double? = nil) -> Workout {
         let start = moment(days, hour)
-        return Workout(id: "\(name ?? "")\(days)\(hour)", name: name, start: start, end: start + minutes * 60, active: minutes * 60, meters: meters, calories: calories, heartRate: heartRate, app: "watch", source: source)
+        return Workout(id: "\(name ?? "")\(days)\(hour)", name: name, start: start, end: start + minutes * 60, active: minutes * 60, meters: meters, calories: calories, heartRate: heartRate, app: "watch")
     }
 
     private static var workouts: [Workout] {
@@ -33,7 +33,7 @@ enum HealthFixture {
 
     private static var worst: [Workout] {
         [
-            workout(nil, 0, 6, 3), workout("Cross-country skiing", 0, 8, 210, 1_042_000, 12_840, 201, source: "Aleksandra Wiśniewska-Kowalczyk's Apple Watch Ultra"),
+            workout(nil, 0, 6, 3), workout("Cross-country skiing", 0, 8, 210, 1_042_000, 12_840, 201),
             workout("Walk", 0, 8.1, 20, 900), workout("Wheelchair push", -1, 12, 45, 4_000, 0.2, 60), workout("Australian football", -1, 23.5, 80, 0, 640),
         ]
     }
@@ -46,9 +46,9 @@ enum HealthFixture {
             let source = data == "worst" ? "Aleksandra Wiśniewska-Kowalczyk's Apple Watch Ultra" : "Apple Watch"
             let stages = (night.dropFirst(offset) + night.prefix(offset)).map { stage, minutes in
                 defer { start += TimeInterval(minutes * 60) }
-                return SleepSample(stage, start: start, end: start + TimeInterval(minutes * 60), app: "watch", source: source)
+                return SleepSample(stage, start: start, end: start + TimeInterval(minutes * 60), app: "watch")
             }
-            let inBed = SleepSample(.inBed, start: bed, end: start + 10 * 60, app: "watch", source: source)
+            let inBed = SleepSample(.inBed, start: bed, end: start + 10 * 60, app: "watch")
             return stages + [inBed] + (day == -3 ? [SleepSample(.asleep, start: moment(day, 14), end: moment(day, 14.7), app: "ring", source: "Oura")] : [])
         })
     }

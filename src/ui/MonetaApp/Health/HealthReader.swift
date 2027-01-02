@@ -59,7 +59,7 @@ struct HealthReader: Sendable {
             id: workout.uuid.uuidString, name: workout.workoutActivityType.name, start: workout.startDate, end: workout.endDate, active: workout.duration,
             meters: distances.lazy.compactMap { total($0, .meter()) }.first, calories: total(energy, .kilocalorie()),
             heartRate: workout.statistics(for: heartRate)?.averageQuantity()?.doubleValue(for: .count().unitDivided(by: .minute())),
-            app: app.bundleIdentifier, source: app.name)
+            app: app.bundleIdentifier)
     }
 
     private static func sleep(_ sample: HKCategorySample) -> SleepSample? {
@@ -74,7 +74,7 @@ struct HealthReader: Sendable {
         default: return nil
         }
         let app = sample.sourceRevision.source
-        return SleepSample(stage, start: sample.startDate, end: sample.endDate, app: app.bundleIdentifier, source: app.name)
+        return SleepSample(stage, start: sample.startDate, end: sample.endDate, app: app.bundleIdentifier)
     }
 }
 

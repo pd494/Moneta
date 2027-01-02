@@ -47,15 +47,14 @@ struct HealthStrips: View {
     private func strip(_ piece: Piece, ringed: Bool, under above: [Piece]) -> some View {
         let entry = piece.entry
         let row = entry.row
-        let ends = entry.kind == .workouts || entry.ends(on: day)
-        let symbolTop = mark(of: piece, atTop: entry.kind == .workouts || !ends, under: above)
+        let symbolTop = mark(of: piece, atTop: entry.kind == .workouts || !entry.ends(on: day), under: above)
         let slack = max(0, Self.touch.height - piece.height) / 2
         return ZStack(alignment: .topLeading) {
             drawing(piece, ringed: ringed)
                 .frame(minWidth: min(Self.touch.width, width), minHeight: Self.touch.height, alignment: .leading)
                 .contentShape(.rect)
             if let symbolTop {
-                HealthBadge(entry: entry, size: side > 14 ? side - 4 : side, onSky: true)
+                HealthBadge(entry: entry, size: width < Self.narrowColumn ? side : side - 4, onSky: true)
                     .frame(width: side, height: side)
                     .padding(.top, max(0, symbolTop - piece.top) + slack)
             }
@@ -91,7 +90,7 @@ struct HealthStrips: View {
                 let top: CGFloat = GridPage.hours(span.start, in: day) * scaled
                 let bottom: CGFloat = GridPage.hours(span.end, in: day) * scaled
                 Rectangle()
-                    .fill(.white.opacity(max(0, 0.65 - span.stage.band) * 0.4))
+                    .fill(.white.opacity(span.stage.veil))
                     .frame(height: max(0, bottom - top))
                     .offset(y: top - piece.top)
             }
@@ -174,12 +173,12 @@ extension SleepSample.Stage {
         }
     }
 
-    var band: Double {
+    var veil: Double {
         switch self {
-        case .deep: 0.65
-        case .core, .asleep: 0.42
-        case .rem: 0.24
-        case .awake, .inBed: 0
+        case .deep: 0
+        case .core, .asleep: 0.09
+        case .rem: 0.16
+        case .awake, .inBed: 0.26
         }
     }
 }
