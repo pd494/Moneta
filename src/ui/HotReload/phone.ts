@@ -123,6 +123,7 @@ const seconds = (since: number) => `${((Date.now() - since) / 1000).toFixed(1)} 
 
 /** Straight onto the phone when it is near, and otherwise as a download the phone asks about. */
 async function install(): Promise<void> {
+  if (existsSync(join(home, "hold"))) return log(`Not installed, because ${home}/hold exists.`);
   const direct = await $`xcrun devicectl device install app --timeout 60 --device ${config.device} ${app}`.quiet().nothrow();
   if (direct.exitCode === 0) {
     await $`xcrun devicectl device process launch --terminate-existing --device ${config.device} ${bundle}`.quiet().nothrow();
