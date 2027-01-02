@@ -50,8 +50,10 @@ struct HealthCard: View {
 
     private var subtitle: String {
         let day = EventForm.day(entry.end)
-        guard entry.kind == .workouts else { return day }
-        return "\(day) \u{00B7} \(Todo.length(HealthEntry.minutes(entry.length)))"
+        switch entry {
+        case .workout: return "\(day) \u{00B7} \(Todo.length(HealthEntry.minutes(entry.length)))"
+        case .sleep(let sleep): return sleep.inBed.map { "\(day) \u{00B7} \(HealthEntry.short($0)) in bed" } ?? day
+        }
     }
 }
 
@@ -205,15 +207,13 @@ private struct SleepDetails: View {
 
     private var totals: [Figure] {
         if sleep.onlyInBed { return [Figure(name: "In bed", value: HealthEntry.short(length))] }
-        let inBed = sleep.inBed.map { Figure(name: "In bed", value: HealthEntry.short($0)) }
-        return [Figure(name: "Asleep", value: HealthEntry.short(sleep.asleep)), inBed].compactMap(\.self)
+        return [Figure(name: "Asleep", value: HealthEntry.short(sleep.asleep))]
     }
 
     private var stages: [Figure] {
-        let times = Self.rows.map { row in (row, sleep.time(in: row) + (row == .core ? sleep.time(in: .asleep) : 0)) }
-        let night = times.reduce(0.0) { $0 + $1.1 }
-        return times.compactMap { stage, time in
-            time < 60 ? nil : Figure(name: "\(stage.name) \((time / night).formatted(.percent.precision(.fractionLength(0))))", value: HealthEntry.short(time))
+        Self.rows.compactMap { stage in
+            let time = sleep.time(in: stage) + (stage == .core ? sleep.time(in: .asleep) : 0)
+            return time < 60 ? nil : Figure(name: stage.name, value: HealthEntry.short(time))
         }
     }
 }

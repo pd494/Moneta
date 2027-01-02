@@ -9,8 +9,7 @@ struct HealthStrips: View {
         var bottom: CGFloat { top + height }
     }
 
-    private static let labeledColumn: CGFloat = 80
-    private static let markedColumn: CGFloat = 60
+    private static let narrowColumn: CGFloat = 60
     private static let roomyColumn: CGFloat = 120
     private static let ring: CGFloat = 1.5
     private static let touch = CGSize(width: 44, height: 30)
@@ -18,11 +17,10 @@ struct HealthStrips: View {
     let day: Date
     let width: CGFloat
     let scaled: CGFloat
-    let covers: [Slot]
 
     private var side: CGFloat { Self.side(in: width) }
 
-    private static func side(in column: CGFloat) -> CGFloat { column < markedColumn ? 6 : column < roomyColumn ? 16 : 22 }
+    private static func side(in column: CGFloat) -> CGFloat { column < narrowColumn ? 14 : column < roomyColumn ? 16 : 22 }
 
     static func lane(in column: CGFloat) -> CGFloat { side(in: column) + 3 }
 
@@ -56,15 +54,10 @@ struct HealthStrips: View {
             drawing(piece, ringed: ringed)
                 .frame(minWidth: min(Self.touch.width, width), minHeight: Self.touch.height, alignment: .leading)
                 .contentShape(.rect)
-            if let symbolTop, width >= Self.markedColumn {
-                HStack(spacing: 4) {
-                    HealthBadge(entry: entry, size: side - 4).frame(width: side, height: side)
-                    if width >= Self.labeledColumn, ends, !covered(from: symbolTop) {
-                        label(entry).fixedSize(horizontal: false, vertical: true).frame(height: side)
-                    }
-                }
-                .contentShape(.rect)
-                .padding(.top, max(0, symbolTop - piece.top) + slack)
+            if let symbolTop {
+                HealthBadge(entry: entry, size: side > 14 ? side - 4 : side)
+                    .frame(width: side, height: side)
+                    .padding(.top, max(0, symbolTop - piece.top) + slack)
             }
         }
         .onTapGesture { eventStore.open(row) }
@@ -80,33 +73,12 @@ struct HealthStrips: View {
             .background { if ringed { shape.stroke(Color.canvas, lineWidth: 2 * Self.ring) } }
     }
 
-    private func label(_ entry: HealthEntry) -> some View {
-        let title = Text(entry.title).font(.allo(12, weight: 600)).foregroundStyle(entry.tone.label)
-        let detail = Text(entry.detail).font(.allo(12, weight: 500)).foregroundStyle(Color.muted)
-        return VStack(alignment: .leading, spacing: 0) {
-            Text("\(title) \(detail)")
-            if entry.kind == .sleep {
-                Text("\(entry.start.clock(in: .current, short: true)) \u{2013} \(entry.end.clock(in: .current, short: true))")
-                    .font(.allo(11, weight: 500))
-                    .foregroundStyle(Color.muted)
-            }
-        }
-        .lineLimit(1)
-    }
-
     private func mark(of piece: Piece, atTop: Bool, under above: [Piece]) -> CGFloat? {
         var y = atTop ? piece.top : piece.bottom - side
         for other in atTop ? above : above.reversed() where other.top < y + side && other.bottom > y {
             y = atTop ? other.bottom + Self.ring : other.top - Self.ring - side
         }
         return y >= piece.top - 0.5 && y + side <= piece.bottom + 0.5 ? y : nil
-    }
-
-    private func covered(from y: CGFloat) -> Bool {
-        covers.contains { slot in
-            let top: CGFloat = slot.top * scaled
-            return top < y + side && max(slot.bottom * scaled, top + GridPage.shortest) > y
-        }
     }
 }
 
