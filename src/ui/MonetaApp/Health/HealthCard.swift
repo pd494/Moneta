@@ -71,7 +71,7 @@ private struct SleepDetails: View {
     private static let rows: [SleepSample.Stage] = [.awake, .rem, .core, .deep]
     private static let row: CGFloat = 22
     private static let bar: CGFloat = 10
-    private static let names: CGFloat = 36
+    private static let names: CGFloat = 34
     private static let times: CGFloat = 50
 
     let sleep: Sleep
@@ -109,7 +109,7 @@ private struct SleepDetails: View {
             column(rows.map(\.name), width: Self.names, alignment: .leading)
                 .font(.text(12, weight: 400))
                 .foregroundStyle(Color.muted)
-                .padding(.trailing, 12)
+                .padding(.trailing, 8)
             VStack(spacing: 4) {
                 plot(rows)
                     .frame(height: height)
