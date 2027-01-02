@@ -69,13 +69,6 @@ enum HealthEntry: Hashable, Identifiable {
         }
     }
 
-    var source: String {
-        switch self {
-        case .workout(let workout): workout.source
-        case .sleep(let sleep): sleep.source
-        }
-    }
-
     var title: String {
         switch self {
         case .workout(let workout): workout.name ?? "Workout"

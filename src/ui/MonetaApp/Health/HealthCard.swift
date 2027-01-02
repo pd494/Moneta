@@ -23,9 +23,6 @@ struct HealthCard: View {
             case .workout(let workout): WorkoutFigures(workout: workout, distance: entry.distance)
             case .sleep(let sleep): SleepDetails(sleep: sleep, tone: entry.tone)
             }
-            Line(symbol: "heart") {
-                Text(entry.source).font(.row).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
-            }
         } actions: {
         } page: { _ in
         }

@@ -24,8 +24,6 @@ import os
 
     var available: Bool { EventStore.launchFixture != nil || HealthReader.available }
 
-    func workouts(on day: Date) -> [CalendarEvent] { entries(on: day).filter { $0.kind == .workouts }.map(\.row) }
-
     func listed(on day: Date) -> [CalendarEvent] {
         entries(on: day).filter { $0.kind == .workouts || $0.ends(on: day) }.map(\.row)
     }

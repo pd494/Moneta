@@ -54,7 +54,7 @@ struct DayEvents: View {
     let open: (CalendarEvent) -> Void
 
     var body: some View {
-        let events = eventStore.listed(on: day)
+        let events = eventStore.events(on: day).inDayOrder
         let height = min(CGFloat(events.count) * (Self.row + 4) - 4, Self.tallest)
         VStack(alignment: .leading, spacing: 10) {
             Text(day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
