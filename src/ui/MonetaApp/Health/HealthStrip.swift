@@ -55,7 +55,7 @@ struct HealthStrips: View {
                 .frame(minWidth: min(Self.touch.width, width), minHeight: Self.touch.height, alignment: .leading)
                 .contentShape(.rect)
             if let symbolTop {
-                HealthBadge(entry: entry, size: side > 14 ? side - 4 : side)
+                HealthBadge(entry: entry, size: side > 14 ? side - 4 : side, onSky: true)
                     .frame(width: side, height: side)
                     .padding(.top, max(0, symbolTop - piece.top) + slack)
             }
@@ -69,8 +69,34 @@ struct HealthStrips: View {
         let shape = RoundedRectangle(cornerRadius: side / 2, style: .circular)
         return shape
             .fill(piece.entry.tone.fill)
+            .overlay(alignment: .top) {
+                if case .sleep(let sleep) = piece.entry { night(of: sleep, in: piece) }
+            }
+            .clipShape(shape)
             .frame(width: side, height: piece.height)
             .background { if ringed { shape.stroke(Color.canvas, lineWidth: 2 * Self.ring) } }
+    }
+
+    private func night(of sleep: Sleep, in piece: Piece) -> some View {
+        ZStack(alignment: .top) {
+            Color.night
+            if sleep.hasStages { bands(of: sleep, in: piece) }
+            Stars().padding(.vertical, side)
+        }
+    }
+
+    private func bands(of sleep: Sleep, in piece: Piece) -> some View {
+        ZStack(alignment: .top) {
+            ForEach(Array(sleep.spans.enumerated()), id: \.offset) { _, span in
+                let top: CGFloat = GridPage.hours(span.start, in: day) * scaled
+                let bottom: CGFloat = GridPage.hours(span.end, in: day) * scaled
+                Rectangle()
+                    .fill(.white.opacity(max(0, 0.65 - span.stage.band) * 0.4))
+                    .frame(height: max(0, bottom - top))
+                    .offset(y: top - piece.top)
+            }
+        }
+        .frame(height: piece.height, alignment: .top)
     }
 
     private func mark(of piece: Piece, atTop: Bool, under above: [Piece]) -> CGFloat? {
@@ -85,17 +111,53 @@ struct HealthStrips: View {
 struct HealthBadge: View {
     let entry: HealthEntry
     let size: CGFloat
+    var onSky = false
 
     var body: some View {
+        let asleep = entry.kind == .sleep
         Image(systemName: entry.symbol)
             .resizable()
             .scaledToFit()
             .fontWeight(.semibold)
-            .foregroundStyle(entry.tone.onFaint)
+            .foregroundStyle(asleep ? .white : entry.tone.onFaint)
             .frame(width: size * 0.62, height: size * 0.62)
             .frame(width: size, height: size)
-            .background(entry.tone.faint, in: .circle)
+            .background {
+                if !asleep { Circle().fill(entry.tone.faint) } else if !onSky { Circle().fill(Color.night) }
+            }
             .hotReload()
+    }
+}
+
+private extension Color {
+    static let night = LinearGradient(colors: [Color(0x4B3A9E), Color(0x6A4FBE), Color(0x8C6FD8)], startPoint: .top, endPoint: .bottom)
+}
+
+private struct Stars: View {
+    private static let tile: CGFloat = 96
+    private static let dots: [(x: CGFloat, y: CGFloat, radius: CGFloat)] = [(0.3, 8, 1), (0.72, 27, 0.6), (0.22, 44, 0.7), (0.62, 58, 1.1), (0.38, 77, 0.6), (0.78, 90, 0.8)]
+    private static let sparkles: [(x: CGFloat, y: CGFloat)] = [(0.68, 13), (0.34, 67)]
+    private static let arm: CGFloat = 2.4
+
+    var body: some View {
+        Canvas { context, size in
+            let light = Color(0xE4EAFF)
+            for start in stride(from: 0, to: size.height, by: Self.tile) {
+                for dot in Self.dots {
+                    let spot = CGRect(x: dot.x * size.width - dot.radius, y: start + dot.y - dot.radius, width: 2 * dot.radius, height: 2 * dot.radius)
+                    context.fill(Path(ellipseIn: spot), with: .color(light.opacity(0.85)))
+                }
+                for sparkle in Self.sparkles where size.width > 3 * Self.arm {
+                    let x = sparkle.x * size.width, y = start + sparkle.y
+                    var cross = Path()
+                    cross.move(to: CGPoint(x: x - Self.arm, y: y))
+                    cross.addLine(to: CGPoint(x: x + Self.arm, y: y))
+                    cross.move(to: CGPoint(x: x, y: y - Self.arm))
+                    cross.addLine(to: CGPoint(x: x, y: y + Self.arm))
+                    context.stroke(cross, with: .color(light), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
+                }
+            }
+        }
     }
 }
 
